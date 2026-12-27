@@ -113,4 +113,20 @@ describe("crm-intelligence", () => {
     expect(found).toContain("[add demo link]");
     expect(found).not.toContain("[YES]");
   });
+
+  it("detects broader verticals across legal, travel, logistics, jewellery, pets, therapy, and NGO", () => {
+    const cases: [string, string][] = [
+      ["Sharma Legal & Tax Advisors", "Legal, Accounting, CA & Tax"],
+      ["Orbit Tours & Visa Services", "Travel, Tours & Visa"],
+      ["Deccan Freight Logistics", "Manufacturing, Wholesale & Logistics"],
+      ["Kalyan Bridal Boutique", "Jewellery, Fashion & Apparel"],
+      ["Happy Paws Veterinary Clinic", "Pets, Veterinary & Agriculture"],
+      ["Paws & Tails Pet Grooming", "Pets, Veterinary & Agriculture"],
+      ["MindBridge Counselling Centre", "Therapy, Counselling & Care Services"],
+      ["Seva Community Foundation", "Nonprofit, Community & Spiritual"],
+    ];
+    for (const [name, expected] of cases) {
+      expect(computeIntelligenceBrief({ ...LEAD_BASE, name }, NOW).detectedVertical).toBe(expected);
+    }
+  });
 });

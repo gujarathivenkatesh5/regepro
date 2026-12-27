@@ -4,14 +4,19 @@ import {
   buildRecordAnalysis,
   buildRecordPrompt,
   buildRefinePrompt,
+  CALL_SCRIPT_QUESTION_MODES,
   CRM_DECORATIVE_ITEMS,
   CRM_DRAFT_STYLES,
   CRM_GOALS,
+  CRM_INDUSTRY_PACKS,
   CRM_LENGTHS,
   CRM_REFINE_MODES,
+  CRM_TASK_CATEGORIES,
   CRM_TASKS,
   detectRecipientKind,
   flattenRecordJson,
+  formatCrmPromptBundle,
+  parseCrmPromptBundle,
   type RecordFacts,
 } from "@/lib/crm-prompts";
 
@@ -139,7 +144,7 @@ describe("crm-prompts", () => {
     expect(prompt).toContain("MANDATORY PROCESS");
     expect(prompt).toContain("Venkatesh");
     expect(prompt).toContain("Business name");
-    expect(prompt).toContain("quick call, visit, or walkthrough");
+    expect(prompt).toContain("quick call, visit, slot, or walkthrough");
     expect(prompt).toContain("160–240 words");
     expect(prompt).toContain("Consultative and advisory");
     expect(prompt).toContain("Decorative formatting checklist");
@@ -247,5 +252,68 @@ describe("crm-prompts", () => {
     expect(roiPrompt).toContain("Ethical urgency & scarcity");
     expect(roiPrompt).toContain("STRICT SPELLING & NATIVE GRAMMAR CHECK");
     expect(roiPrompt).toContain("Indic Language Quality Rules (Telugu)");
+  });
+
+  it("merges and parses shared CRM instructions & call script questions cleanly with budget checks", () => {
+    // Legacy plain instructions keep default call script settings with zero overhead.
+    const legacy = parseCrmPromptBundle("Keep messages warm and concise.");
+    expect(legacy).toEqual({
+      instructions: "Keep messages warm and concise.",
+      callQuestionMode: "auto",
+      callQuestionCount: 2,
+      callCustomQuestions: "",
+    });
+    expect(formatCrmPromptBundle(legacy).serialized).toBe("Keep messages warm and concise.");
+
+    // Full round-trip with custom mode, max count, and custom questions.
+    const formatted = formatCrmPromptBundle({
+      instructions: "Always stay calm and transparent.",
+      callQuestionMode: "booking",
+      callQuestionCount: 3,
+      callCustomQuestions: "Which service slot works best?\nPreferred branch?",
+    });
+    expect(formatted.tooLong).toBe(false);
+    expect(formatted.serialized).toContain("--- Call Script Settings ---");
+    expect(parseCrmPromptBundle(formatted.serialized)).toEqual({
+      instructions: "Always stay calm and transparent.",
+      callQuestionMode: "booking",
+      callQuestionCount: 3,
+      callCustomQuestions: "Which service slot works best?\nPreferred branch?",
+    });
+
+    // Rejects combined text exceeding 2,000 chars.
+    const overflow = formatCrmPromptBundle({
+      instructions: "x".repeat(1980),
+      callQuestionMode: "custom_only",
+      callQuestionCount: 1,
+      callCustomQuestions: "Which date works best?",
+    });
+    expect(overflow.tooLong).toBe(true);
+  });
+
+  it("covers broad industries, task categories, call modes, and goals with zero duplicates", () => {
+    const packIds = CRM_INDUSTRY_PACKS.map((p) => p.id);
+    expect(new Set(packIds).size).toBe(packIds.length);
+    expect(CRM_INDUSTRY_PACKS.length).toBeGreaterThanOrEqual(18);
+    for (const pack of CRM_INDUSTRY_PACKS) {
+      expect(pack.rules.length).toBeGreaterThan(0);
+      expect(pack.callQuestions.length).toBeGreaterThan(0);
+    }
+
+    const catIds = new Set<string>(CRM_TASK_CATEGORIES.map((c) => c.id));
+    for (const task of CRM_TASKS.filter((t) => t.scope === "record")) {
+      expect(catIds.has(task.category)).toBe(true);
+    }
+
+    expect(CALL_SCRIPT_QUESTION_MODES.map((m) => m.id)).toEqual(
+      expect.arrayContaining(["booking", "service_fit", "decision"]),
+    );
+    expect(CRM_GOALS.map((g) => g.id)).toEqual(
+      expect.arrayContaining(["share_quote", "collect_feedback"]),
+    );
+
+    expect(detectRecipientKind("Sharma & Co Advocates").kind).toBe("business");
+    expect(detectRecipientKind("Apex Logistics Cargo").kind).toBe("business");
+    expect(detectRecipientKind("Veda Veterinary Care").kind).toBe("business");
   });
 });

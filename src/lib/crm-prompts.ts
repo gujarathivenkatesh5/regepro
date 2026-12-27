@@ -46,24 +46,402 @@ export type CrmDraftLength = (typeof CRM_LENGTHS)[number]["id"];
 
 export const CRM_GOALS = [
   { id: "auto", label: "Auto (best for stage)" },
-  { id: "book_demo", label: "Book a call / demo / visit" },
+  { id: "book_demo", label: "Book a call / visit / slot" },
   { id: "get_reply", label: "Get a simple reply" },
   { id: "ask_permission", label: "Ask permission (opt-in)" },
   { id: "close_deal", label: "Move deal forward / close" },
   { id: "re_engage", label: "Warmly reconnect" },
+  { id: "share_quote", label: "Share quote / options" },
+  { id: "collect_feedback", label: "Check in / collect feedback" },
 ] as const;
 export type CrmDraftGoal = (typeof CRM_GOALS)[number]["id"];
 
 export const CALL_SCRIPT_QUESTION_MODES = [
   { id: "auto", label: "Relevant to our business", hint: "Natural questions tied strictly to our description, services & their need" },
   { id: "needs", label: "Needs & preferences", hint: "Focus on what they're looking for and preferences" },
+  { id: "booking", label: "Booking, slot & location", hint: "Focus on appointment/visit date, branch/location, and party/order size" },
+  { id: "service_fit", label: "Service or product fit", hint: "Clarify which item, package, model, or service matches their need" },
   { id: "timing", label: "Timing & scheduling", hint: "Focus on preferred date, time, and availability" },
   { id: "scope", label: "Requirements & budget", hint: "Politely clarify scope, requirements, and expectations" },
+  { id: "decision", label: "Timeline & decision makers", hint: "Understand who else is involved and ideal start/event date" },
   { id: "next_step", label: "Confirm next step only", hint: "Quick check-in focused on agreeing the next step" },
   { id: "custom_only", label: "Only my custom questions", hint: "Ask strictly the questions you type below" },
   { id: "none", label: "No questions (intro only)", hint: "Warm intro and wrap-up without discovery questions" },
 ] as const;
 export type CallScriptQuestionMode = (typeof CALL_SCRIPT_QUESTION_MODES)[number]["id"];
+
+export const CRM_PROMPT_MAX_LEN = 2000;
+const CALL_SCRIPT_MARKER = "--- Call Script Settings ---";
+
+export type CrmPromptBundle = {
+  instructions: string;
+  callQuestionMode: CallScriptQuestionMode;
+  callQuestionCount: number;
+  callCustomQuestions: string;
+};
+
+const VALID_CALL_MODE_SET = new Set<string>(CALL_SCRIPT_QUESTION_MODES.map((m) => m.id));
+
+/** Splits `business_ai_task_settings.instructions` into shared CRM instructions + merged call script settings. */
+export function parseCrmPromptBundle(raw: string | null | undefined): CrmPromptBundle {
+  const text = typeof raw === "string" ? raw : "";
+  const idx = text.lastIndexOf(CALL_SCRIPT_MARKER);
+  if (idx === -1) {
+    return {
+      instructions: text.trim(),
+      callQuestionMode: "auto",
+      callQuestionCount: 2,
+      callCustomQuestions: "",
+    };
+  }
+  const instructions = text.slice(0, idx).trim();
+  const tail = text.slice(idx + CALL_SCRIPT_MARKER.length).trim();
+  let callQuestionMode: CallScriptQuestionMode = "auto";
+  let callQuestionCount = 2;
+  const customLines: string[] = [];
+  let inQuestions = false;
+  for (const rawLine of tail.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!inQuestions) {
+      const mMode = /^Mode:\s*([a-z_]+)$/i.exec(line);
+      if (mMode && VALID_CALL_MODE_SET.has(mMode[1]!.toLowerCase())) {
+        callQuestionMode = mMode[1]!.toLowerCase() as CallScriptQuestionMode;
+        continue;
+      }
+      const mMax = /^Max questions:\s*(\d+)$/i.exec(line);
+      if (mMax) {
+        const n = Number(mMax[1]);
+        if (Number.isInteger(n) && n >= 0 && n <= 5) callQuestionCount = n;
+        continue;
+      }
+      if (/^Questions:$/i.test(line)) {
+        inQuestions = true;
+        continue;
+      }
+    } else if (line) {
+      customLines.push(line.replace(/^[-•]\s*/, ""));
+    }
+  }
+  return {
+    instructions,
+    callQuestionMode,
+    callQuestionCount,
+    callCustomQuestions: customLines.join("\n").slice(0, 800),
+  };
+}
+
+/** Formats shared CRM instructions + call script settings into one human-readable string (<= 2000 chars). */
+export function formatCrmPromptBundle(bundle: CrmPromptBundle): {
+  serialized: string;
+  callBlock: string;
+  tooLong: boolean;
+  maxLen: number;
+} {
+  const cleanIns = bundle.instructions.trim();
+  const cleanMode: CallScriptQuestionMode = VALID_CALL_MODE_SET.has(bundle.callQuestionMode)
+    ? bundle.callQuestionMode
+    : "auto";
+  const cleanCount = Number.isInteger(bundle.callQuestionCount)
+    ? Math.min(5, Math.max(0, bundle.callQuestionCount))
+    : 2;
+  const cleanQuestions = bundle.callCustomQuestions
+    .split(/\r?\n/)
+    .map((l) => l.trim().replace(/^[-•]\s*/, ""))
+    .filter(Boolean)
+    .slice(0, 6)
+    .join("\n");
+
+  const isDefault = cleanMode === "auto" && cleanCount === 2 && !cleanQuestions;
+  const callLines: string[] = [];
+  if (!isDefault) {
+    callLines.push(CALL_SCRIPT_MARKER);
+    if (cleanMode !== "auto") callLines.push(`Mode: ${cleanMode}`);
+    if (cleanCount !== 2) callLines.push(`Max questions: ${cleanCount}`);
+    if (cleanQuestions) {
+      callLines.push("Questions:");
+      for (const q of cleanQuestions.split("\n")) {
+        callLines.push(`- ${q}`);
+      }
+    }
+  }
+  const callBlock = callLines.join("\n");
+  const serialized = [cleanIns, callBlock].filter(Boolean).join("\n\n");
+  return {
+    serialized,
+    callBlock,
+    tooLong: serialized.length > CRM_PROMPT_MAX_LEN,
+    maxLen: CRM_PROMPT_MAX_LEN,
+  };
+}
+
+export type CrmIndustryPack = {
+  id: string;
+  label: string;
+  rules: readonly string[];
+  callQuestions: readonly string[];
+};
+
+export const CRM_INDUSTRY_PACKS: readonly CrmIndustryPack[] = [
+  {
+    id: "universal",
+    label: "Universal / Any business",
+    rules: [
+      "Keep messages short, polite, and easy to reply to.",
+      "Use only our saved description and listed services.",
+      "Never offer discounts or invent prices.",
+      "Use clear placeholders whenever details are missing.",
+    ],
+    callQuestions: [
+      "Which service or option are you most interested in?",
+      "What timeframe works best for you?",
+      "What is the best time and channel to share details?",
+    ],
+  },
+  {
+    id: "beauty_salon",
+    label: "Salon, Spa & Beauty",
+    rules: [
+      "Keep tone warm, pampering, and welcoming — never pushy.",
+      "Highlight hygiene, appointment convenience, and personalized care.",
+      "Offer easy slot confirmation instead of long sales pitches.",
+    ],
+    callQuestions: [
+      "Which hair, skin, bridal, or spa service are you looking for?",
+      "Do you have a preferred date, time slot, or stylist?",
+      "Is this for a regular visit or a special occasion?",
+    ],
+  },
+  {
+    id: "healthcare_clinic",
+    label: "Healthcare, Clinic & Dental",
+    rules: [
+      "Keep tone calm, empathetic, respectful, and reassuring.",
+      "Never give medical diagnoses, cure claims, or guaranteed outcomes.",
+      "Focus on booking clarity, wait times, and doctor/specialist availability.",
+    ],
+    callQuestions: [
+      "Which department, specialist, or check-up would you like to book?",
+      "Do you prefer a morning or evening appointment slot?",
+      "Is this a first-time visit or a follow-up consultation?",
+    ],
+  },
+  {
+    id: "food_hospitality",
+    label: "Restaurant, Cafe & Bakery",
+    rules: [
+      "Keep wording appetizing, warm, and hospitality-first.",
+      "Mention dine-in, takeaway, or catering only if offered by our business.",
+      "Make reservations, table requests, or order enquiries effortless.",
+    ],
+    callQuestions: [
+      "Are you looking for a table booking, takeaway, or event catering?",
+      "What date, preferred time, and group size should we note?",
+      "Any dietary or seating preferences we should keep in mind?",
+    ],
+  },
+  {
+    id: "hotel_stays",
+    label: "Hotel, Resort & Homestay",
+    rules: [
+      "Write with gracious hospitality and clear check-in/stay details.",
+      "Never invent room tariffs, availability, or complimentary perks.",
+    ],
+    callQuestions: [
+      "What check-in and check-out dates are you considering?",
+      "How many adults and children will be staying?",
+      "Would you like details on room options or group/banquet bookings?",
+    ],
+  },
+  {
+    id: "retail_ecommerce",
+    label: "Retail, Boutique & E-Commerce",
+    rules: [
+      "Keep product guidance helpful, honest, and easy to scan on mobile.",
+      "Never invent stock counts, discounts, or delivery promises.",
+    ],
+    callQuestions: [
+      "Which product, style, size, or category are you interested in?",
+      "Do you prefer in-store pickup, viewing, or delivery?",
+      "Are you shopping for a specific date or gift occasion?",
+    ],
+  },
+  {
+    id: "jewellery_fashion",
+    label: "Jewellery, Bridal & Fashion",
+    rules: [
+      "Use graceful, attentive, high-trust wording.",
+      "Invite them to view pieces or discuss customization — never invent metal/price rates.",
+    ],
+    callQuestions: [
+      "Are you browsing for daily wear, gifting, or bridal/occasion wear?",
+      "Would you like to book a private viewing or styling slot?",
+      "Do you have a design preference or occasion date in mind?",
+    ],
+  },
+  {
+    id: "education_coaching",
+    label: "Education, Coaching & Schools",
+    rules: [
+      "Use encouraging, informative, parent- and learner-friendly language.",
+      "Never promise guaranteed exam ranks, placements, or scores.",
+    ],
+    callQuestions: [
+      "Which course, grade, or skill program are you enquiring about?",
+      "Do you prefer weekday/weekend batches or online/in-person?",
+      "Would a quick counselling call or demo class help?",
+    ],
+  },
+  {
+    id: "fitness_sports",
+    label: "Fitness, Gym, Yoga & Sports",
+    rules: [
+      "Keep energy positive, supportive, and beginner-friendly (no body-shaming).",
+      "Focus on trial visits, coaching guidance, and convenient batch timings.",
+    ],
+    callQuestions: [
+      "What is your main goal — fitness, strength, flexibility, or coaching?",
+      "Which time of day works best for sessions?",
+      "Would you like to schedule a trial visit or studio tour?",
+    ],
+  },
+  {
+    id: "real_estate_interiors",
+    label: "Real Estate, Builders & Interiors",
+    rules: [
+      "Maintain high-trust, consultative communication with zero hype.",
+      "Never invent square-foot pricing, appreciation guarantees, or possession dates.",
+    ],
+    callQuestions: [
+      "Which location, property type, or interior space are you planning?",
+      "Do you have a preferred site-visit day or consultation time?",
+      "What is your approximate timeline and key must-haves?",
+    ],
+  },
+  {
+    id: "automotive",
+    label: "Automotive, Garage & Dealers",
+    rules: [
+      "Be crisp, transparent, and safety-minded — never invent repair quotes.",
+      "Confirm vehicle details and convenient drop-off or test-drive slots.",
+    ],
+    callQuestions: [
+      "What is the vehicle make, model, and service or enquiry needed?",
+      "When would it be convenient to bring it in or visit?",
+      "Is there a specific issue or deadline we should know about?",
+    ],
+  },
+  {
+    id: "home_services",
+    label: "Home Services, Repairs & Contractors",
+    rules: [
+      "Keep language practical, reliable, and arrival-time focused.",
+      "Never quote fixed repair charges without inspecting or verifying details.",
+    ],
+    callQuestions: [
+      "Which repair, installation, or cleaning service do you need?",
+      "What area/locality and preferred visit window work best?",
+      "Is this urgent today or flexible for this week?",
+    ],
+  },
+  {
+    id: "events_photo",
+    label: "Photography, Events & Weddings",
+    rules: [
+      "Keep tone warm, celebratory, and detail-oriented.",
+      "Never confirm date availability or package pricing unless listed.",
+    ],
+    callQuestions: [
+      "What type of event or shoot are you planning, and what is the date?",
+      "Which city/venue and approximate guest count should we note?",
+      "What style or deliverables matter most to you?",
+    ],
+  },
+  {
+    id: "legal_accounting",
+    label: "Legal, Accounting, CA & Tax",
+    rules: [
+      "Use formal, confidential, measured, and precise wording.",
+      "Never give binding legal/tax advice or guaranteed outcomes in outreach drafts.",
+    ],
+    callQuestions: [
+      "Briefly, what type of filing, compliance, or advisory matter do you need help with?",
+      "Is there an upcoming deadline we should keep in mind?",
+      "Would you prefer a phone call or an in-office consultation?",
+    ],
+  },
+  {
+    id: "finance_insurance",
+    label: "Finance, Banking & Insurance",
+    rules: [
+      "Keep language transparent, compliant, and free of return promises.",
+      "Never guarantee loan approvals, interest rates, or investment returns.",
+    ],
+    callQuestions: [
+      "Which product or financial goal would you like to review?",
+      "Are you comparing options or looking to complete an application soon?",
+      "When is a good time for a confidential review call?",
+    ],
+  },
+  {
+    id: "travel_logistics",
+    label: "Travel, Tours, Visa & Logistics",
+    rules: [
+      "Be organized, clear on timelines, and helpful with documentation next steps.",
+      "Never guarantee visa approvals, fares, or transit dates unless confirmed.",
+    ],
+    callQuestions: [
+      "What is your destination/route and preferred travel or dispatch dates?",
+      "How many travellers or approximate shipment size is involved?",
+      "Are you looking for an initial estimate or ready to confirm?",
+    ],
+  },
+  {
+    id: "b2b_manufacturing",
+    label: "B2B, Agencies, IT & Wholesale",
+    rules: [
+      "Lead with clear operational value, respect busy schedules, zero fluff.",
+      "Focus on understanding workflow pain points before proposing packages.",
+    ],
+    callQuestions: [
+      "What is the main outcome or bottleneck you are trying to address?",
+      "Who else on your team should join a brief walkthrough or quote review?",
+      "What timeline or volume are you planning for?",
+    ],
+  },
+  {
+    id: "pets_wellness_care",
+    label: "Pets, Vet, Therapy & Childcare",
+    rules: [
+      "Keep wording gentle, caring, calm, and trust-first.",
+      "Prioritize comfort, safety practices, and easy appointment booking.",
+    ],
+    callQuestions: [
+      "Could you share a little about who the appointment or care is for?",
+      "Which service or support option are you looking for?",
+      "What days and times are most comfortable for you?",
+    ],
+  },
+  {
+    id: "nonprofit_community",
+    label: "NGO, Community & Spiritual",
+    rules: [
+      "Use respectful, sincere, inclusive, and pressure-free language.",
+      "Keep event, volunteering, or donation information completely transparent.",
+    ],
+    callQuestions: [
+      "How would you like to participate, connect, or learn more?",
+      "Would you like upcoming schedule or event details shared?",
+      "What is the most convenient way to keep you updated?",
+    ],
+  },
+] as const;
+
+export const CRM_TASK_CATEGORIES = [
+  { id: "outreach", label: "Outreach & WhatsApp" },
+  { id: "strategy", label: "Strategy & Analysis" },
+  { id: "closing", label: "Closing, Docs & Calls" },
+] as const;
+export type CrmTaskCategory = (typeof CRM_TASK_CATEGORIES)[number]["id"];
 
 export const CRM_REFINE_MODES = [
   { id: "shorter", label: "Shorter" },
@@ -89,35 +467,35 @@ export type CrmSalesFramework = (typeof CRM_SALES_FRAMEWORKS)[number]["id"];
 
 export const CRM_TASKS = [
   // Deep Analysis, Strategy, Coaching & Playbooks
-  { id: "full_analysis", label: "Full attribute analysis", scope: "record", group: "insights", tier: "standard", hint: "Executive diagnostic across every CRM attribute, vertical, SLA, and risk." },
-  { id: "battlecard", label: "Deal strategy & battlecard", scope: "record", group: "insights", tier: "standard", hint: "Winning strategy, buyer drivers, objections, and stage exit criteria." },
-  { id: "competitor_analysis", label: "Competitor positioning", scope: "record", group: "insights", tier: "standard", hint: "Honest differentiation vs alternatives without invented competitor claims." },
-  { id: "persuasion_playbook", label: "Persuasion, trust & FOMO", scope: "record", group: "insights", tier: "standard", hint: "Ethical urgency, scarcity, social proof, and trust-building levers." },
-  { id: "roi_value_case", label: "ROI & value case", scope: "record", group: "insights", tier: "standard", hint: "Verified facts, assumptions, and editable ROI estimate framework." },
-  { id: "negotiation_closing", label: "Negotiation & closing", scope: "record", group: "insights", tier: "standard", hint: "Value anchoring, concession rules, and stage-matched closing moves." },
-  { id: "retention_growth", label: "Retention & upsell", scope: "record", group: "insights", tier: "standard", hint: "Repeat-visit, cross-sell, loyalty, referral, or recovery playbook." },
-  { id: "sales_coaching", label: "Sales & call coaching", scope: "record", group: "insights", tier: "standard", hint: "Objective rep coaching on cadence, SLA discipline, and next-call tips." },
-  { id: "sequence", label: "Follow-up sequence (4-step)", scope: "record", group: "insights", tier: "standard", hint: "Logical Day 0/2/5/10 multi-touch plan with stop rules." },
-  { id: "summary", label: "Summarise", scope: "record", group: "insights", tier: "light", hint: "Crisp 6-bullet brief of who they are, stage, risks, and open items." },
-  { id: "next_step", label: "Suggest next step", scope: "record", group: "insights", tier: "light", hint: "Single best next move, timing, channel, and backup options." },
-  { id: "intent", label: "Qualify & intent", scope: "record", group: "insights", tier: "light", hint: "Intent label, 0–100 qualification estimate, and open questions." },
-  { id: "objections", label: "Objections & replies", scope: "record", group: "insights", tier: "standard", hint: "Likeliest hesitations paired with calm, fact-based responses." },
-  { id: "data_gaps", label: "Missing info & questions", scope: "record", group: "insights", tier: "light", hint: "Missing CRM fields, why each matters, and polite questions." },
+  { id: "full_analysis", label: "Full attribute analysis", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Executive diagnostic across every CRM attribute, vertical, SLA, and risk." },
+  { id: "battlecard", label: "Deal strategy & battlecard", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Winning strategy, buyer drivers, objections, and stage exit criteria." },
+  { id: "competitor_analysis", label: "Competitor positioning", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Honest differentiation vs alternatives without invented competitor claims." },
+  { id: "persuasion_playbook", label: "Persuasion, trust & FOMO", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Ethical urgency, scarcity, social proof, and trust-building levers." },
+  { id: "roi_value_case", label: "ROI & value case", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Verified facts, assumptions, and editable ROI estimate framework." },
+  { id: "negotiation_closing", label: "Negotiation & closing", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Value anchoring, concession rules, and stage-matched closing moves." },
+  { id: "retention_growth", label: "Retention & upsell", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Repeat-visit, cross-sell, loyalty, referral, or recovery playbook." },
+  { id: "sales_coaching", label: "Sales & call coaching", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Objective rep coaching on cadence, SLA discipline, and next-call tips." },
+  { id: "sequence", label: "Follow-up sequence (4-step)", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Logical Day 0/2/5/10 multi-touch plan with stop rules." },
+  { id: "summary", label: "Summarise", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Crisp 6-bullet brief of who they are, stage, risks, and open items." },
+  { id: "next_step", label: "Suggest next step", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Single best next move, timing, channel, and backup options." },
+  { id: "intent", label: "Qualify & intent", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Intent label, 0–100 qualification estimate, and open questions." },
+  { id: "objections", label: "Objections & replies", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Likeliest hesitations paired with calm, fact-based responses." },
+  { id: "data_gaps", label: "Missing info & questions", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Missing CRM fields, why each matters, and polite questions." },
   // Outreach, Marketing, Conversion & WhatsApp drafts (draft-only; polite opt-in when unconsented)
-  { id: "whatsapp_intro", label: "Introduction (WhatsApp)", scope: "record", group: "drafts", tier: "standard", hint: "Tailored intro with value points, how it works, and CTA." },
-  { id: "whatsapp_how_it_works", label: "How it works", scope: "record", group: "drafts", tier: "standard", hint: "Simple step-by-step explanation tied to your real services." },
-  { id: "whatsapp_value", label: "How it helps them", scope: "record", group: "drafts", tier: "standard", hint: "Outcome-focused message matched to their vertical & enquiry." },
-  { id: "whatsapp_consent", label: "Ask permission (opt-in)", scope: "record", group: "drafts", tier: "light", hint: "Respectful first-touch opt-in draft with easy opt-out." },
-  { id: "whatsapp", label: "WhatsApp follow-up", scope: "record", group: "drafts", tier: "light", hint: "Stage-aware follow-up tied to recent activity and quotes." },
-  { id: "whatsapp_reengage", label: "Gentle check-in", scope: "record", group: "drafts", tier: "light", hint: "Zero-pressure reconnect message for quiet leads/customers." },
-  { id: "trust_social_proof", label: "Trust & social proof", scope: "record", group: "drafts", tier: "standard", hint: "Credibility draft using verified proof or testimonial placeholders." },
-  { id: "closing_nudge", label: "Closing / decision nudge", scope: "record", group: "drafts", tier: "standard", hint: "Respectful ethical urgency nudge for open quotes or stalling deals." },
-  { id: "marketing_angle", label: "Marketing / offer hooks", scope: "record", group: "drafts", tier: "standard", hint: "3 ethical campaign hooks using real services & value placeholders." },
-  { id: "email", label: "Write email", scope: "record", group: "drafts", tier: "light", hint: "Subject line + tailored email body + sender sign-off." },
-  { id: "proposal", label: "Draft proposal", scope: "record", group: "drafts", tier: "standard", hint: "Structured proposal outline with [add price] placeholders." },
-  { id: "call_script", label: "Call opening script", scope: "record", group: "drafts", tier: "light", hint: "Opening, 1-line intro, customisable questions, and wrap-up." },
+  { id: "whatsapp_intro", label: "Introduction (WhatsApp)", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Tailored intro with value points, how it works, and CTA." },
+  { id: "whatsapp_how_it_works", label: "How it works", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Simple step-by-step explanation tied to your real services." },
+  { id: "whatsapp_value", label: "How it helps them", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Outcome-focused message matched to their vertical & enquiry." },
+  { id: "whatsapp_consent", label: "Ask permission (opt-in)", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Respectful first-touch opt-in draft with easy opt-out." },
+  { id: "whatsapp", label: "WhatsApp follow-up", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Stage-aware follow-up tied to recent activity and quotes." },
+  { id: "whatsapp_reengage", label: "Gentle check-in", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Zero-pressure reconnect message for quiet leads/customers." },
+  { id: "trust_social_proof", label: "Trust & social proof", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Credibility draft using verified proof or testimonial placeholders." },
+  { id: "closing_nudge", label: "Closing / decision nudge", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Respectful ethical urgency nudge for open quotes or stalling deals." },
+  { id: "marketing_angle", label: "Marketing / offer hooks", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "3 ethical campaign hooks using real services & value placeholders." },
+  { id: "email", label: "Write email", scope: "record", group: "drafts", category: "closing", tier: "light", hint: "Subject line + tailored email body + sender sign-off." },
+  { id: "proposal", label: "Draft proposal", scope: "record", group: "drafts", category: "closing", tier: "standard", hint: "Structured proposal outline with [add price] placeholders." },
+  { id: "call_script", label: "Call opening script", scope: "record", group: "drafts", category: "closing", tier: "light", hint: "Opening, 1-line intro, customisable questions, and wrap-up." },
   // Business scope
-  { id: "pipeline", label: "Pipeline insights", scope: "business", group: "insights", tier: "standard", hint: "Bottlenecks, lead-source conversion, lost causes, and weekly plan." },
+  { id: "pipeline", label: "Pipeline insights", scope: "business", group: "insights", category: "strategy", tier: "standard", hint: "Bottlenecks, lead-source conversion, lost causes, and weekly plan." },
 ] as const;
 export type CrmTask = (typeof CRM_TASKS)[number]["id"];
 
@@ -181,7 +559,7 @@ export type RecordAnalysisPayload = {
 };
 
 const BUSINESS_NAME_RE =
-  /\b(salon|saloon|spa|parlour|parlor|beauty|clinic|dental|hospital|diagnostic|diagnostics|lab|labs|pharmacy|pharma|medical|hotel|resort|lodge|inn|cafe|café|coffee|restaurant|bistro|bakery|kitchen|catering|foods|sweets|dhaba|studio|photo|photography|events|weddings|decor|mart|supermarket|store|stores|shop|boutique|garments|textiles|jewellers|jewellery|motors|auto|garage|service|services|enterprises|enterprise|traders|trading|industries|solutions|technologies|tech|digital|agency|media|consulting|consultancy|associates|builders|constructions|realty|properties|travels|tours|school|college|academy|institute|coaching|classes|tuition|gym|fitness|yoga|club|centre|center|hub|point|plaza|mall|emporium|pvt\.?|ltd\.?|llp|inc\.?|corp\.?|co\.?)\b/i;
+  /\b(salon|saloon|spa|parlour|parlor|beauty|clinic|dental|hospital|diagnostic|diagnostics|lab|labs|pharmacy|pharma|medical|optical|therapy|counselling|counseling|physio|hotel|resort|lodge|inn|homestay|cafe|café|coffee|roastery|restaurant|bistro|bakery|kitchen|catering|foods|sweets|dhaba|studio|photo|photography|events|weddings|decor|mart|supermarket|store|stores|shop|boutique|garments|textiles|fashion|jewellers|jewellery|motors|auto|garage|dealership|service|services|enterprises|enterprise|traders|trading|wholesale|distributor|distributors|industries|industrial|manufacturing|factory|logistics|cargo|freight|courier|solutions|technologies|tech|digital|agency|media|printing|packaging|signage|consulting|consultancy|associates|architect|architects|interiors|builders|constructions|realty|properties|travels|tours|visa|school|college|academy|institute|coaching|classes|tuition|preschool|daycare|gym|fitness|yoga|sports|club|centre|center|hub|point|plaza|mall|emporium|advocate|advocates|lawyer|law|legal|notary|chartered|accountant|accountants|tax|finance|insurance|bank|capital|vet|veterinary|pet|pets|nursery|florist|farms|agro|solar|telecom|security|staffing|recruitment|ngo|foundation|trust|charity|pvt\.?|ltd\.?|llp|inc\.?|corp\.?|co\.?)\b/i;
 
 /** Detects whether a CRM record name represents a person, a business name, or both (person + company). */
 export function detectRecipientKind(name: string, company?: string | null): RecipientAnalysis {
@@ -548,11 +926,13 @@ function frameworkInstruction(framework: CrmSalesFramework | undefined): string 
 
 function goalInstruction(goal: CrmDraftGoal): string {
   switch (goal) {
-    case "book_demo": return "Primary goal: Invite them politely to a quick call, visit, or walkthrough (use \"[add slot/link]\" instead of inventing a duration or link).";
+    case "book_demo": return "Primary goal: Invite them politely to a quick call, visit, slot, or walkthrough (use \"[add slot/link]\" instead of inventing a duration or link).";
     case "get_reply": return "Primary goal: End with one easy, low-friction question that makes replying effortless.";
     case "ask_permission": return "Primary goal: Politely ask permission before sharing further info or sending follow-ups, with an easy opt-out line.";
     case "close_deal": return "Primary goal: Clarify remaining questions, confirm readiness, and outline the exact next step to move forward (never invent discounts or urgency).";
     case "re_engage": return "Primary goal: Warmly reopen the conversation with zero pressure, giving them an easy way to reply if timing is better now.";
+    case "share_quote": return "Primary goal: Share options or offer to prepare a clear tailored quote/estimate (use \"[add price]\" placeholders instead of inventing amounts).";
+    case "collect_feedback": return "Primary goal: Warmly check in on their experience and invite honest feedback (strictly non-gated — never incentivize positive ratings).";
     default: return "Primary goal: Pick the smartest call to action matching the pipeline stage, SLA status, consent, and Next Best Action above.";
   }
 }
@@ -583,8 +963,11 @@ function callScriptQuestionInstructions(f: RecordFacts): string {
   const focusMap: Record<Exclude<CallScriptQuestionMode, "none" | "custom_only">, string> = {
     auto: "Keep questions strictly tailored to our business description, real services, and their stated interest.",
     needs: "Focus questions on what they are looking for and their preferences.",
+    booking: "Focus questions on preferred appointment/visit date, slot, location/branch, or party/order size.",
+    service_fit: "Clarify which specific service, product, package, model, or care option best fits what they need.",
     timing: "Focus questions on convenient timing, dates, or scheduling.",
     scope: "Politely clarify requirements, expectations, or approximate budget/scope (no pressure).",
+    decision: "Politely understand their ideal start/event timeline and whether anyone else should be included in the decision.",
     next_step: "Focus questions solely on confirming whether and how they'd like to proceed next.",
   };
 

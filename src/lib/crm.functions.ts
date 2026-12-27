@@ -24,13 +24,17 @@ import {
   CALL_SCRIPT_QUESTION_MODES,
   CRM_DECORATIVE_ITEMS,
   CRM_DRAFT_STYLES,
+  CRM_GOALS,
   CRM_REFINE_MODES,
   CRM_SALES_FRAMEWORKS,
   CRM_TASKS,
   DEFAULT_CRM_DECORATIVE,
   flattenRecordJson,
+  formatCrmPromptBundle,
+  parseCrmPromptBundle,
   type CallScriptQuestionMode,
   type CrmDecorativeOption,
+  type CrmDraftGoal,
   type CrmDraftStyle,
   type CrmRefineMode,
   type CrmSalesFramework,
@@ -412,41 +416,57 @@ async function loadRecordFacts(opts: {
   };
 }
 
-/** Returns the shared CRM Custom Prompt stored in business_ai_task_settings (feature = "crm"). */
+/** Returns the shared CRM Custom Prompt & merged Call Script Questions stored in business_ai_task_settings (feature = "crm"). */
 export const getCrmCustomPrompt = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
-  .handler(async ({ data, context }): Promise<{ businessContext: string; instructions: string; canEdit: boolean }> => {
-    const sb = context.supabase;
-    const userId = (context as { user?: { id?: string } }).user?.id;
-    const [masterRes, manageBizRes, crmManageRes, crmViewRes, crmOwnRes, crmReportsRes] = await Promise.all([
-      userId ? sb.rpc("has_role", { _user_id: userId, _role: "admin" }) : Promise.resolve({ data: false }),
-      sb.rpc("can_manage_business", { _business_id: data.businessId }),
-      sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.manage" }),
-      sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.view" }),
-      sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.own" }),
-      sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.reports" }),
-    ]);
-    const canEdit = masterRes.data === true || manageBizRes.data === true || crmManageRes.data === true;
-    const canRead = canEdit || crmViewRes.data === true || crmOwnRes.data === true || crmReportsRes.data === true;
-    if (!canRead) throw new Error("You don't have CRM access in this business.");
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{
+      businessContext: string;
+      instructions: string;
+      callQuestionMode: CallScriptQuestionMode;
+      callQuestionCount: number;
+      callCustomQuestions: string;
+      canEdit: boolean;
+    }> => {
+      const sb = context.supabase;
+      const userId = (context as { user?: { id?: string } }).user?.id;
+      const [masterRes, manageBizRes, crmManageRes, crmViewRes, crmOwnRes, crmReportsRes] = await Promise.all([
+        userId ? sb.rpc("has_role", { _user_id: userId, _role: "admin" }) : Promise.resolve({ data: false }),
+        sb.rpc("can_manage_business", { _business_id: data.businessId }),
+        sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.manage" }),
+        sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.view" }),
+        sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.own" }),
+        sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.reports" }),
+      ]);
+      const canEdit = masterRes.data === true || manageBizRes.data === true || crmManageRes.data === true;
+      const canRead = canEdit || crmViewRes.data === true || crmOwnRes.data === true || crmReportsRes.data === true;
+      if (!canRead) throw new Error("You don't have CRM access in this business.");
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: row, error } = await supabaseAdmin
-      .from("business_ai_task_settings")
-      .select("business_context, instructions")
-      .eq("business_id", data.businessId)
-      .eq("feature", "crm")
-      .maybeSingle();
-    if (error) throw new Error("Couldn't load the shared CRM custom prompt.");
-    return {
-      businessContext: row?.business_context ?? "",
-      instructions: row?.instructions ?? "",
-      canEdit,
-    };
-  });
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: row, error } = await supabaseAdmin
+        .from("business_ai_task_settings")
+        .select("business_context, instructions")
+        .eq("business_id", data.businessId)
+        .eq("feature", "crm")
+        .maybeSingle();
+      if (error) throw new Error("Couldn't load the shared CRM custom prompt.");
+      const parsed = parseCrmPromptBundle(row?.instructions ?? "");
+      return {
+        businessContext: row?.business_context ?? "",
+        instructions: parsed.instructions,
+        callQuestionMode: parsed.callQuestionMode,
+        callQuestionCount: parsed.callQuestionCount,
+        callCustomQuestions: parsed.callCustomQuestions,
+        canEdit,
+      };
+    },
+  );
 
-/** Saves the shared CRM Custom Prompt applied to all leads, customers, drafts, and pipeline insights. */
+/** Saves the shared CRM Custom Prompt & Call Script Questions applied across all leads, customers, drafts, and pipeline insights. */
 export const saveCrmCustomPrompt = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -455,42 +475,84 @@ export const saveCrmCustomPrompt = createServerFn({ method: "POST" })
         businessId: z.string().regex(BUSINESS_ID_RE),
         businessContext: z.string().max(1200).default(""),
         instructions: z.string().max(2000).default(""),
+        callQuestionMode: z
+          .enum(
+            CALL_SCRIPT_QUESTION_MODES.map((m) => m.id) as [
+              CallScriptQuestionMode,
+              ...CallScriptQuestionMode[],
+            ],
+          )
+          .default("auto"),
+        callQuestionCount: z.number().int().min(0).max(5).default(2),
+        callCustomQuestions: z.string().max(800).default(""),
       })
       .parse(d),
   )
-  .handler(async ({ data, context }): Promise<{ businessContext: string; instructions: string }> => {
-    const userId = (context as { user?: { id?: string } }).user?.id;
-    await requirePermission(context.supabase, data.businessId, "crm.manage", userId);
-    const businessContext = data.businessContext.trim().slice(0, 1200);
-    const instructions = data.instructions.trim().slice(0, 2000);
-    const nowIso = new Date().toISOString();
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{
+      businessContext: string;
+      instructions: string;
+      callQuestionMode: CallScriptQuestionMode;
+      callQuestionCount: number;
+      callCustomQuestions: string;
+    }> => {
+      const userId = (context as { user?: { id?: string } }).user?.id;
+      await requirePermission(context.supabase, data.businessId, "crm.manage", userId);
+      const businessContext = data.businessContext.trim().slice(0, 1200);
+      const formatted = formatCrmPromptBundle({
+        instructions: data.instructions,
+        callQuestionMode: data.callQuestionMode,
+        callQuestionCount: data.callQuestionCount,
+        callCustomQuestions: data.callCustomQuestions,
+      });
+      if (formatted.tooLong) {
+        throw new Error(
+          `Combined CRM instructions and call script questions are ${formatted.serialized.length}/${formatted.maxLen} characters. Please shorten them by ${formatted.serialized.length - formatted.maxLen} characters.`,
+        );
+      }
+      const nowIso = new Date().toISOString();
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: existing, error: readErr } = await supabaseAdmin
-      .from("business_ai_task_settings")
-      .select("id")
-      .eq("business_id", data.businessId)
-      .eq("feature", "crm")
-      .maybeSingle();
-    if (readErr) throw new Error("Couldn't check existing CRM AI settings.");
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: existing, error: readErr } = await supabaseAdmin
+        .from("business_ai_task_settings")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("feature", "crm")
+        .maybeSingle();
+      if (readErr) throw new Error("Couldn't check existing CRM AI settings.");
 
-    const writeRes = existing
-      ? await supabaseAdmin
-          .from("business_ai_task_settings")
-          .update({ business_context: businessContext, instructions, updated_at: nowIso })
-          .eq("business_id", data.businessId)
-          .eq("feature", "crm")
-      : await supabaseAdmin.from("business_ai_task_settings").insert({
-          business_id: data.businessId,
-          feature: "crm",
-          enabled: true,
-          business_context: businessContext,
-          instructions,
-          updated_at: nowIso,
-        });
-    if (writeRes.error) throw new Error(`Couldn't save CRM custom prompt: ${writeRes.error.message}`);
-    return { businessContext, instructions };
-  });
+      const writeRes = existing
+        ? await supabaseAdmin
+            .from("business_ai_task_settings")
+            .update({
+              business_context: businessContext,
+              instructions: formatted.serialized,
+              updated_at: nowIso,
+            })
+            .eq("business_id", data.businessId)
+            .eq("feature", "crm")
+        : await supabaseAdmin.from("business_ai_task_settings").insert({
+            business_id: data.businessId,
+            feature: "crm",
+            enabled: true,
+            business_context: businessContext,
+            instructions: formatted.serialized,
+            updated_at: nowIso,
+          });
+      if (writeRes.error) throw new Error(`Couldn't save CRM custom prompt: ${writeRes.error.message}`);
+      const saved = parseCrmPromptBundle(formatted.serialized);
+      return {
+        businessContext,
+        instructions: saved.instructions,
+        callQuestionMode: saved.callQuestionMode,
+        callQuestionCount: saved.callQuestionCount,
+        callCustomQuestions: saved.callCustomQuestions,
+      };
+    },
+  );
 
 /** Fast, zero-token deterministic CRM analysis shown immediately when opening the AI assistant tab. */
 export const analyzeCrmRecord = createServerFn({ method: "POST" })
@@ -545,7 +607,7 @@ export const crmAssist = createServerFn({ method: "POST" })
           .default([...DEFAULT_CRM_DECORATIVE]),
         length: z.enum(["short", "balanced", "detailed"]).default("balanced"),
         goal: z
-          .enum(["auto", "book_demo", "get_reply", "ask_permission", "close_deal", "re_engage"])
+          .enum(CRM_GOALS.map((g) => g.id) as [CrmDraftGoal, ...CrmDraftGoal[]])
           .default("auto"),
         framework: z
           .enum(
@@ -560,8 +622,8 @@ export const crmAssist = createServerFn({ method: "POST" })
               ...CallScriptQuestionMode[],
             ],
           )
-          .default("auto"),
-        callQuestionCount: z.number().int().min(0).max(5).default(2),
+          .optional(),
+        callQuestionCount: z.number().int().min(0).max(5).optional(),
         callCustomQuestions: z.string().max(800).optional(),
         refineMode: z
           .enum(CRM_REFINE_MODES.map((m) => m.id) as [CrmRefineMode, ...CrmRefineMode[]])
@@ -587,10 +649,15 @@ export const crmAssist = createServerFn({ method: "POST" })
       const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
       const { loadOwnerAiGuidance } = await import("./review-settings.server");
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const [taskSettings, ownerGuidance] = await Promise.all([
+      const [rawTaskSettings, ownerGuidance] = await Promise.all([
         loadBusinessAiTaskSettings(supabaseAdmin, data.businessId, "crm"),
         loadOwnerAiGuidance(data.businessId),
       ]);
+      // Split out merged Call Script settings so non-call prompts never carry call-script metadata.
+      const savedBundle = parseCrmPromptBundle(rawTaskSettings?.instructions ?? "");
+      const taskSettings = rawTaskSettings
+        ? { ...rawTaskSettings, instructions: savedBundle.instructions }
+        : undefined;
 
       if (data.task === "pipeline") {
         const [{ data: b }, { data: services }, { data: settings }, leads, acts, customers] = await Promise.all([
@@ -711,9 +778,16 @@ export const crmAssist = createServerFn({ method: "POST" })
         goal: data.goal,
         framework: data.framework,
         focusNote: data.focusNote ?? "",
-        callQuestionMode: data.callQuestionMode,
-        callQuestionCount: data.callQuestionCount,
-        ...(data.callCustomQuestions?.trim() ? { callCustomQuestions: data.callCustomQuestions.trim() } : {}),
+        callQuestionMode: data.callQuestionMode ?? savedBundle.callQuestionMode,
+        callQuestionCount: data.callQuestionCount ?? savedBundle.callQuestionCount,
+        ...((data.callCustomQuestions?.trim() || savedBundle.callCustomQuestions.trim())
+          ? {
+              callCustomQuestions:
+                data.callCustomQuestions !== undefined
+                  ? data.callCustomQuestions.trim()
+                  : savedBundle.callCustomQuestions.trim(),
+            }
+          : {}),
       };
       const analysis = buildRecordAnalysis(facts);
 

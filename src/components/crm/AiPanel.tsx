@@ -10,6 +10,7 @@ import {
   BookmarkPlus,
   BrainCircuit,
   CalendarClock,
+  Check,
   CheckSquare,
   ChevronDown,
   Compass,
@@ -32,8 +33,10 @@ import {
   Rocket,
   Scale,
   ScanSearch,
+  Search,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Swords,
   Target,
@@ -45,6 +48,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SimpleSelect } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
@@ -60,16 +64,15 @@ import {
   type SlaStatus,
 } from "@/lib/crm-intelligence";
 import {
-  CALL_SCRIPT_QUESTION_MODES,
   CRM_DECORATIVE_ITEMS,
   CRM_DRAFT_STYLES,
   CRM_GOALS,
   CRM_LENGTHS,
   CRM_REFINE_MODES,
   CRM_SALES_FRAMEWORKS,
+  CRM_TASK_CATEGORIES,
   CRM_TASKS,
   DEFAULT_CRM_DECORATIVE,
-  type CallScriptQuestionMode,
   type CrmDecorativeOption,
   type CrmDraftGoal,
   type CrmDraftLength,
@@ -77,6 +80,7 @@ import {
   type CrmRefineMode,
   type CrmSalesFramework,
   type CrmTask,
+  type CrmTaskCategory,
   type RecordAnalysisPayload,
 } from "@/lib/crm-prompts";
 import { REVIEW_LANGUAGES } from "@/lib/review-rules";
@@ -144,7 +148,9 @@ function loadSavedDecorative(businessId: string): CrmDecorativeOption[] {
     if (!raw) return [...DEFAULT_CRM_DECORATIVE];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [...DEFAULT_CRM_DECORATIVE];
-    return parsed.filter((x): x is CrmDecorativeOption => typeof x === "string" && VALID_DECOR_IDS.has(x));
+    return parsed.filter(
+      (x): x is CrmDecorativeOption => typeof x === "string" && VALID_DECOR_IDS.has(x),
+    );
   } catch {
     return [...DEFAULT_CRM_DECORATIVE];
   }
@@ -156,9 +162,6 @@ type SavedAiPrefs = {
   length: CrmDraftLength;
   goal: CrmDraftGoal;
   framework: CrmSalesFramework;
-  callQuestionMode: CallScriptQuestionMode;
-  callQuestionCount: number;
-  callCustomQuestions: string;
 };
 
 const DEFAULT_AI_PREFS: SavedAiPrefs = {
@@ -167,9 +170,6 @@ const DEFAULT_AI_PREFS: SavedAiPrefs = {
   length: "balanced",
   goal: "auto",
   framework: "auto",
-  callQuestionMode: "auto",
-  callQuestionCount: 2,
-  callCustomQuestions: "",
 };
 
 const VALID_LANGS = new Set<string>(REVIEW_LANGUAGES);
@@ -177,7 +177,6 @@ const VALID_STYLES = new Set<string>(CRM_DRAFT_STYLES.map((s) => s.id));
 const VALID_LENGTHS = new Set<string>(CRM_LENGTHS.map((l) => l.id));
 const VALID_GOALS = new Set<string>(CRM_GOALS.map((g) => g.id));
 const VALID_FRAMEWORKS = new Set<string>(CRM_SALES_FRAMEWORKS.map((f) => f.id));
-const VALID_CALL_MODES = new Set<string>(CALL_SCRIPT_QUESTION_MODES.map((m) => m.id));
 
 function loadSavedAiPrefs(businessId: string): SavedAiPrefs {
   if (typeof window === "undefined") return DEFAULT_AI_PREFS;
@@ -185,22 +184,27 @@ function loadSavedAiPrefs(businessId: string): SavedAiPrefs {
     const raw = window.localStorage.getItem(`rgp.crm.aiPrefs.${businessId}`);
     if (!raw) return DEFAULT_AI_PREFS;
     const p = JSON.parse(raw) as Partial<SavedAiPrefs>;
-    const count = Number(p.callQuestionCount);
     return {
-      language: typeof p.language === "string" && VALID_LANGS.has(p.language) ? (p.language as SavedAiPrefs["language"]) : "English",
-      style: typeof p.style === "string" && VALID_STYLES.has(p.style) ? (p.style as CrmDraftStyle) : "friendly",
-      length: typeof p.length === "string" && VALID_LENGTHS.has(p.length) ? (p.length as CrmDraftLength) : "balanced",
-      goal: typeof p.goal === "string" && VALID_GOALS.has(p.goal) ? (p.goal as CrmDraftGoal) : "auto",
+      language:
+        typeof p.language === "string" && VALID_LANGS.has(p.language)
+          ? (p.language as SavedAiPrefs["language"])
+          : "English",
+      style:
+        typeof p.style === "string" && VALID_STYLES.has(p.style)
+          ? (p.style as CrmDraftStyle)
+          : "friendly",
+      length:
+        typeof p.length === "string" && VALID_LENGTHS.has(p.length)
+          ? (p.length as CrmDraftLength)
+          : "balanced",
+      goal:
+        typeof p.goal === "string" && VALID_GOALS.has(p.goal)
+          ? (p.goal as CrmDraftGoal)
+          : "auto",
       framework:
         typeof p.framework === "string" && VALID_FRAMEWORKS.has(p.framework)
           ? (p.framework as CrmSalesFramework)
           : "auto",
-      callQuestionMode:
-        typeof p.callQuestionMode === "string" && VALID_CALL_MODES.has(p.callQuestionMode)
-          ? (p.callQuestionMode as CallScriptQuestionMode)
-          : "auto",
-      callQuestionCount: Number.isInteger(count) && count >= 0 && count <= 5 ? count : 2,
-      callCustomQuestions: typeof p.callCustomQuestions === "string" ? p.callCustomQuestions.slice(0, 800) : "",
     };
   } catch {
     return DEFAULT_AI_PREFS;
@@ -248,11 +252,12 @@ type CachedResult = {
 };
 
 /**
- * Industry-aware CRM AI Assistant with STRICT on-demand generation:
- * - Clicking a task ONLY selects it (0 AI calls).
- * - AI runs ONLY when the user explicitly clicks Generate or Regenerate (or a Refine action).
- * - Preview cache + in-flight deduplication prevent duplicate credit usage.
- * - Users can edit, clean, copy, open in WhatsApp, or save any draft to CRM notes with 0 extra AI calls.
+ * Redesigned Smart CRM AI Assistant for all industries:
+ * - Strict on-demand generation: zero AI calls on mount, selection, filtering, or option changes.
+ * - Clean categorized task picker (Outreach, Strategy, Closing & Docs) with live search.
+ * - Unified Shared Prompt + Industry Starter Pack + Call Script Questions synced across all devices & team.
+ * - Task-scoped preview cache + in-flight deduplication maximize credit savings.
+ * - Edit, clean, copy, open in WhatsApp, or save any draft to CRM notes with 0 extra AI credits.
  */
 export function AiPanel({
   businessId,
@@ -285,23 +290,20 @@ export function AiPanel({
 
   const defaultTask: CrmTask = scope === "business" ? "pipeline" : "whatsapp_intro";
   const [selectedTask, setSelectedTask] = useState<CrmTask>(defaultTask);
+  const [activeCategory, setActiveCategory] = useState<CrmTaskCategory>("outreach");
+  const [taskSearch, setTaskSearch] = useState("");
+  const [showDiagDetails, setShowDiagDetails] = useState(false);
+  const [showFormatting, setShowFormatting] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [savingNote, setSavingNote] = useState(false);
   const [lastTask, setLastTask] = useState<CrmTask | null>(null);
   const [fromCache, setFromCache] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<SavedAiPrefs>(() => loadSavedAiPrefs(businessId));
-  const {
-    language,
-    style,
-    length,
-    goal,
-    framework,
-    callQuestionMode,
-    callQuestionCount,
-    callCustomQuestions,
-  } = prefs;
-  const [decorative, setDecorative] = useState<CrmDecorativeOption[]>(() => loadSavedDecorative(businessId));
+  const { language, style, length, goal, framework } = prefs;
+  const [decorative, setDecorative] = useState<CrmDecorativeOption[]>(() =>
+    loadSavedDecorative(businessId),
+  );
   const sharedPrompt = useCrmCustomPrompt(businessId);
   const [out, setOut] = useState("");
   const [analysisOverride, setAnalysisOverride] = useState<RecordAnalysisPayload | null>(null);
@@ -315,7 +317,7 @@ export function AiPanel({
     });
   }
 
-  // Reset generated output & overrides when switching leads/customers/businesses so stale drafts never leak across records.
+  // Clear cross-record drafts & overrides whenever lead/customer/business changes.
   useEffect(() => {
     reqIdRef.current += 1;
     inFlightKeyRef.current = null;
@@ -325,6 +327,9 @@ export function AiPanel({
     setFromCache(false);
     setGenError(null);
     setSelectedTask(scope === "business" ? "pipeline" : "whatsapp_intro");
+    setActiveCategory("outreach");
+    setTaskSearch("");
+    setShowDiagDetails(false);
     setAnalysisOverride(null);
     setIntelOverride(null);
   }, [businessId, leadId, customerId, scope]);
@@ -355,7 +360,7 @@ export function AiPanel({
     updateDecorative(next);
   }
 
-  // If the manager has unsaved edits in the shared CRM prompt editor, send them immediately for this run.
+  // Unsaved edits in the merged shared prompt apply cleanly on the next run without touching DB.
   const unsavedNote = sharedPrompt.dirty
     ? [sharedPrompt.draft.instructions.trim(), sharedPrompt.draft.businessContext.trim()]
         .filter(Boolean)
@@ -364,7 +369,7 @@ export function AiPanel({
     : "";
 
   const hasRecord = scope === "record" && Boolean(leadId || customerId);
-  // Zero-token deterministic SQL + TS diagnostics (never invokes an LLM).
+  // Zero-token deterministic diagnostics (SQL + pure TS; never invokes an LLM).
   const diagQ = useQuery({
     queryKey: ["crm-ai-diag", businessId, leadId ?? null, customerId ?? null],
     enabled: hasRecord,
@@ -382,21 +387,25 @@ export function AiPanel({
   const intel = intelOverride ?? diagQ.data?.intelligence ?? null;
   const analysis = analysisOverride ?? diagQ.data?.analysis ?? null;
 
+  // Task-scoped cache key so irrelevant option changes never throw away cached drafts.
   function buildCacheKey(task: CrmTask): string {
+    const taskMeta = CRM_TASKS.find((t) => t.id === task);
+    const usesOutreach = taskMeta?.group === "drafts" || task === "sequence";
+    const usesCall = task === "call_script";
     return JSON.stringify([
       businessId,
       leadId ?? "",
       customerId ?? "",
       task,
       language,
-      style,
-      length,
-      goal,
       framework,
-      [...effectiveDecorative].sort().join(","),
-      callQuestionMode,
-      callQuestionCount,
-      callCustomQuestions.trim(),
+      usesOutreach ? style : "",
+      usesOutreach ? length : "",
+      usesOutreach ? goal : "",
+      usesOutreach ? [...effectiveDecorative].sort().join(",") : "",
+      usesCall ? sharedPrompt.draft.callQuestionMode : "",
+      usesCall ? sharedPrompt.draft.callQuestionCount : 0,
+      usesCall ? sharedPrompt.draft.callCustomQuestions.trim() : "",
       sharedPrompt.draft.instructions.trim(),
       sharedPrompt.draft.businessContext.trim(),
     ]);
@@ -405,7 +414,6 @@ export function AiPanel({
   function selectTask(task: CrmTask) {
     setSelectedTask(task);
     setGenError(null);
-    // Show cached preview instantly (0 extra AI calls) if this exact task + config was already generated.
     const cached = cacheRef.current.get(buildCacheKey(task));
     if (cached) {
       setOut(cached.text);
@@ -428,11 +436,10 @@ export function AiPanel({
         setGenError(null);
         if (cached.analysis) setAnalysisOverride(cached.analysis);
         if (cached.intelligence) setIntelOverride(cached.intelligence);
-        toast.info("Restored from preview cache (0 extra AI credits used). Click Regenerate for a fresh draft.");
+        toast.info("Restored from preview cache (0 extra AI credits used).");
         return;
       }
     }
-    // Duplicate-request guard prevents double-clicks from burning extra credits.
     if (inFlightKeyRef.current === cacheKey) return;
     inFlightKeyRef.current = cacheKey;
 
@@ -453,9 +460,9 @@ export function AiPanel({
           length,
           goal,
           framework,
-          callQuestionMode,
-          callQuestionCount,
-          ...(callCustomQuestions.trim() ? { callCustomQuestions: callCustomQuestions.trim() } : {}),
+          callQuestionMode: sharedPrompt.draft.callQuestionMode,
+          callQuestionCount: sharedPrompt.draft.callQuestionCount,
+          callCustomQuestions: sharedPrompt.draft.callCustomQuestions.trim(),
           ...(unsavedNote ? { focusNote: unsavedNote } : {}),
           ...(leadId ? { leadId } : {}),
           ...(customerId ? { customerId } : {}),
@@ -555,9 +562,18 @@ export function AiPanel({
     }
   }
 
-  const scopedTasks = CRM_TASKS.filter((t) => t.scope === scope);
-  const insightTasks = scopedTasks.filter((t) => t.group === "insights");
-  const draftTasks = scopedTasks.filter((t) => t.group === "drafts");
+  const scopedTasks = useMemo(() => CRM_TASKS.filter((t) => t.scope === scope), [scope]);
+  const visibleTasks = useMemo(() => {
+    if (scope === "business") return scopedTasks;
+    const q = taskSearch.trim().toLowerCase();
+    if (q) {
+      return scopedTasks.filter(
+        (t) => t.label.toLowerCase().includes(q) || t.hint.toLowerCase().includes(q),
+      );
+    }
+    return scopedTasks.filter((t) => t.category === activeCategory);
+  }, [scope, scopedTasks, taskSearch, activeCategory]);
+
   const waDigits = phone ? formatPhoneForWhatsApp(phone, refs.data?.country) : "";
   const isWhatsappDraft = lastTask !== null && WHATSAPP_TASK_IDS.has(lastTask);
   const hasVisualDecor =
@@ -565,44 +581,62 @@ export function AiPanel({
     effectiveDecorative.includes("headings") ||
     effectiveDecorative.includes("numbered_steps");
   const showConsentWarning = scope === "record" && hasConsent === false;
-  const openAnalysisByDefault =
-    lastTask === "full_analysis" || lastTask === "battlecard" || lastTask === "data_gaps";
   const currentStyleMeta = CRM_DRAFT_STYLES.find((s) => s.id === style) ?? CRM_DRAFT_STYLES[0];
   const currentFrameworkMeta =
     CRM_SALES_FRAMEWORKS.find((f) => f.id === framework) ?? CRM_SALES_FRAMEWORKS[0];
   const selectedTaskMeta = CRM_TASKS.find((t) => t.id === selectedTask) ?? scopedTasks[0]!;
+  const selectedUsesOutreach =
+    selectedTaskMeta.group === "drafts" || selectedTaskMeta.id === "sequence";
   const activeTaskLabel = CRM_TASKS.find((t) => t.id === lastTask)?.label ?? selectedTaskMeta.label;
   const isNonEnglish = language !== "English" && language !== "Indian English";
-  const selectedHasCached = cacheRef.current.has(buildCacheKey(selectedTask));
+  const selectedCacheKey = buildCacheKey(selectedTask);
+  const selectedHasCached = cacheRef.current.has(selectedCacheKey);
+  const isShowingSelectedCached = selectedHasCached && lastTask === selectedTask && Boolean(out);
   const words = out.trim() ? out.trim().split(/\s+/).length : 0;
   const placeholders = useMemo(() => (out ? extractDraftPlaceholders(out) : []), [out]);
+  const diagDetailCount =
+    (intel?.risks.length ?? 0) +
+    (intel?.opportunities.length ?? 0) +
+    (analysis?.items.length ?? 0);
 
   return (
-    <div className="grid min-w-0 gap-3.5 rounded-xl border border-dashed border-border bg-card/50 p-3.5 sm:p-4">
+    <div className="grid min-w-0 gap-3.5 rounded-2xl border border-border bg-card/70 p-3.5 sm:p-4">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm font-semibold text-foreground">
-            <BrainCircuit className="size-4 shrink-0 text-primary" aria-hidden />
-            <span>{scope === "business" ? "Pipeline AI Insights" : "Smart CRM AI Assistant"}</span>
-            {recipientName && scope === "record" && (
-              <span className="truncate text-xs font-normal text-muted-foreground">
-                · {recipientName}
-              </span>
-            )}
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            On-demand only — AI never runs automatically. Pick a task, adjust options, then click <strong>Generate</strong>.
-          </p>
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <BrainCircuit className="size-4.5" aria-hidden />
+          </div>
+          <div className="min-w-0">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <h3 className="text-sm font-semibold text-foreground">
+                {scope === "business" ? "Pipeline AI Insights" : "Smart CRM AI Assistant"}
+              </h3>
+              {recipientName && scope === "record" && (
+                <Badge variant="secondary" className="max-w-[200px] truncate text-[11px] font-normal">
+                  {recipientName}
+                </Badge>
+              )}
+              {intel?.detectedVertical && scope === "record" && (
+                <Badge variant="outline" className="text-[11px] font-normal">
+                  {intel.detectedVertical}
+                </Badge>
+              )}
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              On-demand only — AI runs solely when you click <strong>Generate</strong>.
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {isNonEnglish && (
             <Badge variant="outline" className="border-primary/35 bg-primary/5 text-[11px] text-primary">
-              Native spelling guard ON
+              Native spelling guard
             </Badge>
           )}
-          {scope === "record" && hasConsent !== undefined && (
-            hasConsent ? (
+          {scope === "record" &&
+            hasConsent !== undefined &&
+            (hasConsent ? (
               <Badge
                 variant="outline"
                 className="gap-1 border-success/40 bg-success/10 text-[11px] text-success"
@@ -616,28 +650,27 @@ export function AiPanel({
                 className="gap-1 border-warning/50 bg-warning-container text-[11px] text-foreground"
               >
                 <ShieldAlert className="size-3 shrink-0 text-warning" aria-hidden />
-                No consent — polite intro draft
+                Permission needed
               </Badge>
-            )
-          )}
+            ))}
         </div>
       </div>
 
-      {/* Live zero-token intelligence dashboard (no AI calls) */}
+      {/* Compact zero-token intelligence strip */}
       {hasRecord && diagQ.isLoading && !intel && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[0, 1, 2, 3].map((k) => (
-            <div key={k} className="h-16 animate-pulse rounded-xl bg-muted/40" />
+            <div key={k} className="h-14 animate-pulse rounded-xl bg-muted/40" />
           ))}
         </div>
       )}
       {hasRecord && diagQ.error && !intel && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-xs"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs"
         >
           <span className="text-destructive">
-            Couldn&apos;t load live diagnostics: {errorText(diagQ.error)}
+            Couldn&apos;t load diagnostics: {errorText(diagQ.error)}
           </span>
           <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void diagQ.refetch()}>
             <RefreshCw className="size-3" /> Retry
@@ -645,40 +678,19 @@ export function AiPanel({
         </div>
       )}
       {hasRecord && intel && (
-        <div className="grid gap-3 rounded-xl border border-border bg-background p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <Badge variant="secondary" className="font-medium">
-                {intel.detectedVertical}
-              </Badge>
-              <span className="text-[11px] text-muted-foreground">Instant diagnostics (0 AI credits)</span>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-7 gap-1 px-2 text-xs text-muted-foreground"
-              disabled={diagQ.isFetching}
-              onClick={() => {
-                setIntelOverride(null);
-                setAnalysisOverride(null);
-                void diagQ.refetch();
-              }}
-            >
-              <RefreshCw className={cn("size-3", diagQ.isFetching && "animate-spin")} />
-              Refresh
-            </Button>
-          </div>
-
+        <div className="grid gap-2.5 rounded-xl border border-border bg-background p-3">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className="rounded-lg border border-border bg-secondary/20 px-2.5 py-2">
+            <div className="rounded-lg border border-border/80 bg-secondary/20 px-2.5 py-2">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Priority
               </p>
               <div className="mt-1 flex items-center gap-1.5">
                 <Badge
                   variant="outline"
-                  className={cn("px-1.5 py-0 text-[10px] font-semibold uppercase tabular-nums", priorityClass(intel.priority))}
+                  className={cn(
+                    "px-1.5 py-0 text-[10px] font-semibold uppercase tabular-nums",
+                    priorityClass(intel.priority),
+                  )}
                 >
                   {intel.priority}
                 </Badge>
@@ -687,7 +699,7 @@ export function AiPanel({
                 </span>
               </div>
             </div>
-            <div className="rounded-lg border border-border bg-secondary/20 px-2.5 py-2">
+            <div className="rounded-lg border border-border/80 bg-secondary/20 px-2.5 py-2">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                 SLA status
               </p>
@@ -695,11 +707,8 @@ export function AiPanel({
                 <Activity className="size-3.5 shrink-0 text-primary" aria-hidden />
                 <span className="truncate">{slaLabel(intel.slaStatus)}</span>
               </p>
-              {intel.slaLimitDays ? (
-                <p className="text-[10px] text-muted-foreground">Target {intel.slaLimitDays}d</p>
-              ) : null}
             </div>
-            <div className="rounded-lg border border-border bg-secondary/20 px-2.5 py-2">
+            <div className="rounded-lg border border-border/80 bg-secondary/20 px-2.5 py-2">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Momentum
               </p>
@@ -708,7 +717,7 @@ export function AiPanel({
                 <span className="truncate">{intel.momentum}</span>
               </p>
             </div>
-            <div className="rounded-lg border border-border bg-secondary/20 px-2.5 py-2">
+            <div className="rounded-lg border border-border/80 bg-secondary/20 px-2.5 py-2">
               <div className="flex items-center justify-between">
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Data score
@@ -726,80 +735,125 @@ export function AiPanel({
             </div>
           </div>
 
-          <div className="rounded-lg border border-primary/25 bg-primary/5 p-2.5 text-xs leading-relaxed">
-            <p className="flex items-center gap-1.5 font-semibold text-foreground">
-              <Compass className="size-3.5 shrink-0 text-primary" aria-hidden />
-              Next best action [Fact-based rule]
-            </p>
-            <p className="mt-1 text-foreground/90">{intel.nextBestAction.action}</p>
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              Channel: <strong>{intel.nextBestAction.channel}</strong> · Timing:{" "}
-              <strong>{intel.nextBestAction.timing}</strong>
-              {intel.nextBestAction.recommendedStage ? (
-                <>
-                  {" "}
-                  · Stage move: <strong>{intel.nextBestAction.recommendedStage}</strong>
-                </>
-              ) : null}
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1.5 font-semibold text-foreground">
+                <Compass className="size-3.5 shrink-0 text-primary" aria-hidden />
+                <span>{intel.nextBestAction.action}</span>
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                {intel.nextBestAction.channel} · {intel.nextBestAction.timing}
+                {intel.nextBestAction.recommendedStage
+                  ? ` · Next stage: ${intel.nextBestAction.recommendedStage}`
+                  : ""}
+                {" · "}0 AI credits
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 gap-1 px-2 text-xs"
+                onClick={() => setShowDiagDetails((v) => !v)}
+              >
+                <span>{showDiagDetails ? "Hide" : `Details (${diagDetailCount})`}</span>
+                <ChevronDown
+                  className={cn(
+                    "size-3.5 transition-transform duration-150",
+                    showDiagDetails && "rotate-180",
+                  )}
+                />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="Refresh diagnostics"
+                className="size-7 text-muted-foreground"
+                disabled={diagQ.isFetching}
+                onClick={() => {
+                  setIntelOverride(null);
+                  setAnalysisOverride(null);
+                  void diagQ.refetch();
+                }}
+              >
+                <RefreshCw className={cn("size-3.5", diagQ.isFetching && "animate-spin")} />
+              </Button>
+            </div>
           </div>
 
-          {(intel.risks.length > 0 || intel.opportunities.length > 0) && (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {intel.risks.length > 0 && (
-                <div className="rounded-lg border border-warning/35 bg-warning-container/60 p-2.5 text-xs">
-                  <p className="mb-1 flex items-center gap-1 font-semibold text-foreground">
-                    <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden />
-                    Risks &amp; logic checks ({intel.risks.length})
-                  </p>
-                  <ul className="list-disc space-y-0.5 pl-4 text-foreground/90">
-                    {intel.risks.map((r) => (
-                      <li key={r}>{r}</li>
-                    ))}
-                  </ul>
+          {showDiagDetails && (
+            <div className="grid gap-2.5 border-t border-border/60 pt-2.5 text-xs">
+              {(intel.risks.length > 0 || intel.opportunities.length > 0) && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {intel.risks.length > 0 && (
+                    <div className="rounded-lg border border-warning/35 bg-warning-container/60 p-2.5">
+                      <p className="mb-1 flex items-center gap-1 font-semibold text-foreground">
+                        <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden />
+                        Risks &amp; checks ({intel.risks.length})
+                      </p>
+                      <ul className="list-disc space-y-0.5 pl-4 text-foreground/90">
+                        {intel.risks.map((r) => (
+                          <li key={r}>{r}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {intel.opportunities.length > 0 && (
+                    <div className="rounded-lg border border-success/30 bg-success/10 p-2.5">
+                      <p className="mb-1 flex items-center gap-1 font-semibold text-foreground">
+                        <Lightbulb className="size-3.5 shrink-0 text-success" aria-hidden />
+                        Opportunities ({intel.opportunities.length})
+                      </p>
+                      <ul className="list-disc space-y-0.5 pl-4 text-foreground/90">
+                        {intel.opportunities.map((o) => (
+                          <li key={o}>{o}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               )}
-              {intel.opportunities.length > 0 && (
-                <div className="rounded-lg border border-success/30 bg-success/10 p-2.5 text-xs">
-                  <p className="mb-1 flex items-center gap-1 font-semibold text-foreground">
-                    <Lightbulb className="size-3.5 shrink-0 text-success" aria-hidden />
-                    Opportunities ({intel.opportunities.length})
-                  </p>
-                  <ul className="list-disc space-y-0.5 pl-4 text-foreground/90">
-                    {intel.opportunities.map((o) => (
-                      <li key={o}>{o}</li>
-                    ))}
-                  </ul>
+              {(intel.matchedServices.length > 0 || intel.missingFields.length > 0) && (
+                <div className="grid gap-1.5 text-[11px]">
+                  {intel.matchedServices.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold uppercase tracking-wide text-muted-foreground">
+                        Best-fit services:
+                      </span>
+                      {intel.matchedServices.map((m) => (
+                        <Badge key={m.service} variant="outline" title={m.reason} className="font-normal">
+                          {m.service}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                  {intel.missingFields.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold uppercase tracking-wide text-muted-foreground">
+                        Missing:
+                      </span>
+                      {intel.missingFields.slice(0, 6).map((f) => (
+                        <Badge key={f} variant="outline" className="border-dashed font-normal text-muted-foreground">
+                          {f}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
-          )}
-
-          {(intel.matchedServices.length > 0 || intel.missingFields.length > 0) && (
-            <div className="flex flex-col gap-1.5 text-[11px]">
-              {intel.matchedServices.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold uppercase tracking-wide text-muted-foreground">
-                    Best-fit services:
-                  </span>
-                  {intel.matchedServices.map((m) => (
-                    <Badge key={m.service} variant="outline" title={m.reason} className="font-normal">
-                      {m.service}
-                    </Badge>
+              {analysis && analysis.items.length > 0 && (
+                <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-lg border border-border/70 bg-secondary/20 p-2.5 sm:grid-cols-2">
+                  {analysis.items.map((item) => (
+                    <div key={item.label} className="min-w-0">
+                      <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        {item.label}
+                      </dt>
+                      <dd className="break-words text-foreground/90">{item.value}</dd>
+                    </div>
                   ))}
-                </div>
-              )}
-              {intel.missingFields.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold uppercase tracking-wide text-muted-foreground">
-                    Missing:
-                  </span>
-                  {intel.missingFields.slice(0, 6).map((f) => (
-                    <Badge key={f} variant="outline" className="border-dashed font-normal text-muted-foreground">
-                      {f}
-                    </Badge>
-                  ))}
-                </div>
+                </dl>
               )}
             </div>
           )}
@@ -808,20 +862,131 @@ export function AiPanel({
 
       {showConsentWarning && (
         <p className="rounded-lg border border-warning/35 bg-warning-container px-3 py-2 text-xs leading-relaxed text-foreground/90">
-          You can still draft polite <strong>introduction</strong>,{" "}
-          <strong>how it works</strong>, and <strong>ask permission</strong> messages for{" "}
-          {recipientName || "this contact"}. The opt-in / opt-out line stays locked on until consent is recorded — verify permission before sending manually.
+          No consent recorded yet — drafts default to a polite permission-seeking intro with an opt-out line locked on. Always verify permission before sending.
         </p>
       )}
 
-      {/* Step 1: Inputs & Strategy Controls */}
-      <div className="grid gap-3 rounded-xl border border-border bg-background/80 p-3">
+      {/* Step 1: Categorized Task Selector (0 AI calls on click) */}
+      {scope === "record" && (
+        <div className="grid gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-border bg-secondary/35 p-1">
+              {CRM_TASK_CATEGORIES.map((cat) => {
+                const count = scopedTasks.filter((t) => t.category === cat.id).length;
+                const active = !taskSearch.trim() && activeCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setTaskSearch("");
+                      setActiveCategory(cat.id);
+                    }}
+                    className={cn(
+                      "shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+                      active
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {cat.label}
+                    <span className="ml-1 text-[10px] tabular-nums opacity-70">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="relative w-full sm:w-52">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="search"
+                value={taskSearch}
+                onChange={(e) => setTaskSearch(e.target.value)}
+                placeholder="Find a task…"
+                aria-label="Filter AI tasks"
+                className="h-8 bg-background pl-8 text-xs"
+              />
+            </div>
+          </div>
+
+          {visibleTasks.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border py-5 text-center text-xs text-muted-foreground">
+              No tasks match &ldquo;{taskSearch}&rdquo;.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {visibleTasks.map((t) => {
+                const Icon = TASK_ICONS[t.id];
+                const isSelected = selectedTask === t.id;
+                const cached = cacheRef.current.has(buildCacheKey(t.id));
+                const isConsentPick =
+                  showConsentWarning &&
+                  (t.id === "whatsapp_intro" || t.id === "whatsapp_consent");
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    disabled={!!busy}
+                    aria-pressed={isSelected}
+                    onClick={() => selectTask(t.id)}
+                    className={cn(
+                      "group flex min-w-0 flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all disabled:opacity-60",
+                      isSelected
+                        ? "border-primary bg-primary/10 ring-1 ring-primary/30"
+                        : "border-border bg-background hover:border-primary/40 hover:bg-primary/5",
+                    )}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <Icon
+                          className={cn(
+                            "size-3.5 shrink-0",
+                            isSelected ? "text-primary" : "text-muted-foreground group-hover:text-primary",
+                          )}
+                          aria-hidden
+                        />
+                        <span className="truncate">{t.label}</span>
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {cached && (
+                          <span
+                            title="Cached preview ready (0 extra credits)"
+                            className="inline-flex size-4 items-center justify-center rounded-full bg-success/15 text-success"
+                          >
+                            <Check className="size-2.5" aria-hidden />
+                          </span>
+                        )}
+                        <span className="rounded bg-secondary px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-muted-foreground">
+                          {isNonEnglish || t.tier === "standard" ? "Std" : "Light"}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+                      {t.hint}
+                    </p>
+                    {isConsentPick && !isSelected && (
+                      <span className="text-[10px] font-medium text-primary">
+                        Recommended for first contact
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Step 2: Smart Options Row + Merged Settings */}
+      <div className="grid gap-2.5 rounded-xl border border-border bg-background p-3">
         <div
           className={cn(
             "grid gap-2.5",
-            scope === "record"
-              ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-5"
-              : "grid-cols-1 sm:max-w-xs",
+            scope === "business"
+              ? "grid-cols-1 sm:max-w-xs"
+              : selectedUsesOutreach
+                ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-5"
+                : "grid-cols-1 sm:grid-cols-2",
           )}
         >
           <SimpleSelect
@@ -832,6 +997,20 @@ export function AiPanel({
             options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))}
           />
           {scope === "record" && (
+            <div className="grid min-w-0 content-start gap-1">
+              <SimpleSelect
+                id={`${uid}-framework`}
+                label="Sales lens"
+                value={framework}
+                onChange={(v) => updatePrefs({ framework: v as CrmSalesFramework })}
+                options={CRM_SALES_FRAMEWORKS.map((f) => ({ value: f.id, label: f.label }))}
+              />
+              <p className="truncate text-[10px] text-muted-foreground" title={currentFrameworkMeta.hint}>
+                {currentFrameworkMeta.hint}
+              </p>
+            </div>
+          )}
+          {scope === "record" && selectedUsesOutreach && (
             <>
               <div className="grid min-w-0 content-start gap-1">
                 <SimpleSelect
@@ -843,18 +1022,6 @@ export function AiPanel({
                 />
                 <p className="truncate text-[10px] text-muted-foreground" title={currentStyleMeta.hint}>
                   {currentStyleMeta.hint}
-                </p>
-              </div>
-              <div className="grid min-w-0 content-start gap-1">
-                <SimpleSelect
-                  id={`${uid}-framework`}
-                  label="Sales lens"
-                  value={framework}
-                  onChange={(v) => updatePrefs({ framework: v as CrmSalesFramework })}
-                  options={CRM_SALES_FRAMEWORKS.map((f) => ({ value: f.id, label: f.label }))}
-                />
-                <p className="truncate text-[10px] text-muted-foreground" title={currentFrameworkMeta.hint}>
-                  {currentFrameworkMeta.hint}
                 </p>
               </div>
               <SimpleSelect
@@ -875,102 +1042,19 @@ export function AiPanel({
           )}
         </div>
 
-        {/* Separate Decorative Checklist */}
-        {scope === "record" && (
-          <div className="grid gap-2 rounded-lg border border-border bg-secondary/20 p-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <CheckSquare className="size-3.5 shrink-0 text-primary" aria-hidden />
-                <span>Decorative checklist</span>
+        {/* Collapsible Decorative Formatting (draft tasks only) */}
+        {scope === "record" && selectedUsesOutreach && (
+          <details
+            open={showFormatting}
+            onToggle={(e) => setShowFormatting((e.currentTarget as HTMLDetailsElement).open)}
+            className="group overflow-hidden rounded-xl border border-border bg-secondary/15"
+          >
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/35 [&::-webkit-details-marker]:hidden">
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <SlidersHorizontal className="size-3.5 shrink-0 text-primary" aria-hidden />
+                <span className="font-semibold">Formatting &amp; decorative checklist</span>
                 <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal tabular-nums">
                   {effectiveDecorative.length}/{CRM_DECORATIVE_ITEMS.length} on
-                </Badge>
-              </div>
-              <div className="flex flex-wrap items-center gap-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-6 px-2 text-[11px]"
-                  onClick={() => updateDecorative([...WHATSAPP_PRESET])}
-                >
-                  WhatsApp-ready
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-6 px-2 text-[11px]"
-                  onClick={() =>
-                    updateDecorative(hasConsent === false ? ["opt_out_line"] : [])
-                  }
-                >
-                  Plain text
-                </Button>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-              {CRM_DECORATIVE_ITEMS.map((item) => {
-                const locked = item.id === "opt_out_line" && hasConsent === false;
-                const checked = effectiveDecorative.includes(item.id);
-                const cid = `${uid}-dec-${item.id}`;
-                return (
-                  <label
-                    key={item.id}
-                    htmlFor={cid}
-                    className={cn(
-                      "flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-xs transition-colors",
-                      checked
-                        ? "border-primary/40 bg-primary/5 text-foreground"
-                        : "border-border bg-background text-muted-foreground hover:border-primary/30",
-                      locked && "cursor-not-allowed opacity-90",
-                    )}
-                  >
-                    <Checkbox
-                      id={cid}
-                      checked={checked}
-                      disabled={locked}
-                      onCheckedChange={() => toggleDecorative(item.id)}
-                      className="mt-0.5 shrink-0"
-                    />
-                    <span className="min-w-0 leading-tight">
-                      <span className="block font-medium text-foreground">
-                        {item.label}
-                        {locked && (
-                          <span className="ml-1 text-[10px] font-normal text-muted-foreground">
-                            (required)
-                          </span>
-                        )}
-                      </span>
-                      <span className="mt-0.5 block text-[10px] text-muted-foreground">
-                        {item.hint}
-                      </span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        <CrmCustomPromptInline state={sharedPrompt} />
-
-        {/* Customizable Call Script Questions */}
-        {scope === "record" && (
-          <details
-            open={selectedTask === "call_script" || Boolean(callCustomQuestions.trim()) || callQuestionMode !== "auto"}
-            className="group overflow-hidden rounded-lg border border-border bg-secondary/20"
-          >
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
-              <span className="flex min-w-0 items-center gap-1.5">
-                <Phone className="size-3.5 shrink-0 text-primary" aria-hidden />
-                <span className="truncate">Call script questions (customisable)</span>
-                <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
-                  {callQuestionMode === "none"
-                    ? "No questions"
-                    : callQuestionMode === "custom_only"
-                      ? "Custom only"
-                      : `Up to ${callQuestionCount}`}
                 </Badge>
               </span>
               <ChevronDown
@@ -978,161 +1062,112 @@ export function AiPanel({
                 aria-hidden
               />
             </summary>
-            <div className="grid gap-2.5 border-t border-border/70 p-3 text-xs">
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_140px]">
-                <SimpleSelect
-                  id={`${uid}-call-mode`}
-                  label="Question focus"
-                  value={callQuestionMode}
-                  onChange={(v) => updatePrefs({ callQuestionMode: v as CallScriptQuestionMode })}
-                  options={CALL_SCRIPT_QUESTION_MODES.map((m) => ({ value: m.id, label: m.label }))}
-                />
-                <SimpleSelect
-                  id={`${uid}-call-count`}
-                  label="Max questions"
-                  value={String(callQuestionCount)}
-                  onChange={(v) => updatePrefs({ callQuestionCount: Number(v) })}
-                  options={["0", "1", "2", "3", "4", "5"].map((n) => ({
-                    value: n,
-                    label: n === "0" ? "0 (none)" : n,
-                  }))}
-                />
-              </div>
-              {callQuestionMode !== "none" && (
-                <div className="grid gap-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor={`${uid}-call-qs`} className="font-medium text-foreground">
-                      Your custom questions (optional, one per line)
-                    </label>
-                    <span className="text-[10px] text-muted-foreground tabular-nums">
-                      {callCustomQuestions.length}/800
-                    </span>
-                  </div>
-                  <Textarea
-                    id={`${uid}-call-qs`}
-                    rows={3}
-                    maxLength={800}
-                    placeholder="Write only the questions that actually fit your business (one per line). Leave blank for relevant questions based on your description & services."
-                    value={callCustomQuestions}
-                    onChange={(e) => updatePrefs({ callCustomQuestions: e.target.value })}
-                    className="bg-background text-xs"
-                  />
-                  {callCustomQuestions.trim() && (
-                    <div className="flex justify-end">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-[11px] text-muted-foreground"
-                        onClick={() => updatePrefs({ callCustomQuestions: "" })}
-                      >
-                        Clear custom questions
-                      </Button>
-                    </div>
-                  )}
+            <div className="grid gap-2 border-t border-border/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <CheckSquare className="size-3.5 shrink-0 text-primary" aria-hidden />
+                  Pick exact structure rules applied to this draft.
+                </span>
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => updateDecorative([...WHATSAPP_PRESET])}
+                  >
+                    WhatsApp-ready
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => updateDecorative(hasConsent === false ? ["opt_out_line"] : [])}
+                  >
+                    Plain text
+                  </Button>
                 </div>
-              )}
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                {CRM_DECORATIVE_ITEMS.map((item) => {
+                  const locked = item.id === "opt_out_line" && hasConsent === false;
+                  const checked = effectiveDecorative.includes(item.id);
+                  const cid = `${uid}-dec-${item.id}`;
+                  return (
+                    <label
+                      key={item.id}
+                      htmlFor={cid}
+                      className={cn(
+                        "flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-xs transition-colors",
+                        checked
+                          ? "border-primary/40 bg-primary/5 text-foreground"
+                          : "border-border bg-background text-muted-foreground hover:border-primary/30",
+                        locked && "cursor-not-allowed opacity-90",
+                      )}
+                    >
+                      <Checkbox
+                        id={cid}
+                        checked={checked}
+                        disabled={locked}
+                        onCheckedChange={() => toggleDecorative(item.id)}
+                        className="mt-0.5 shrink-0"
+                      />
+                      <span className="min-w-0 leading-tight">
+                        <span className="block font-medium text-foreground">
+                          {item.label}
+                          {locked && (
+                            <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+                              (required)
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                          {item.hint}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
           </details>
         )}
+
+        {/* Unified Shared CRM Custom Prompt + Industry Pack + Call Script Questions */}
+        <CrmCustomPromptInline
+          state={sharedPrompt}
+          defaultOpen={selectedTask === "call_script" && scope === "record"}
+        />
       </div>
 
-      {/* Step 2: Select Task (0 AI calls on click!) */}
-      {insightTasks.length > 0 && (
-        <div className="grid gap-1.5">
-          {scope === "record" && (
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Analysis, strategy, competitors, ROI, negotiation &amp; coaching
-            </p>
-          )}
-          <div className="flex flex-wrap gap-1.5">
-            {insightTasks.map((t) => {
-              const Icon = TASK_ICONS[t.id];
-              const isSelected = selectedTask === t.id;
-              return (
-                <Button
-                  key={t.id}
-                  type="button"
-                  size="sm"
-                  variant={isSelected ? "default" : "glass"}
-                  aria-pressed={isSelected}
-                  disabled={!!busy}
-                  onClick={() => selectTask(t.id)}
-                  className="h-8 gap-1.5 text-xs"
-                >
-                  <Icon className="size-3.5 shrink-0 opacity-90" aria-hidden />
-                  <span>{t.label}</span>
-                </Button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {draftTasks.length > 0 && (
-        <div className="grid gap-1.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            WhatsApp, email, trust, urgency, marketing &amp; call drafts
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {draftTasks.map((t) => {
-              const Icon = TASK_ICONS[t.id];
-              const isSelected = selectedTask === t.id;
-              const isIntroHighlight =
-                showConsentWarning &&
-                !isSelected &&
-                (t.id === "whatsapp_intro" || t.id === "whatsapp_consent");
-              return (
-                <Button
-                  key={t.id}
-                  type="button"
-                  size="sm"
-                  variant={isSelected ? "default" : isIntroHighlight ? "outline" : "glass"}
-                  aria-pressed={isSelected}
-                  disabled={!!busy}
-                  onClick={() => selectTask(t.id)}
-                  className={cn(
-                    "h-8 gap-1.5 text-xs",
-                    isIntroHighlight && "border-primary/45 bg-primary/5 text-foreground hover:bg-primary/10",
-                  )}
-                >
-                  <Icon className={cn("size-3.5 shrink-0", !isSelected && "text-primary")} aria-hidden />
-                  <span>{t.label}</span>
-                </Button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Explicit On-Demand Generate Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5">
+      {/* Step 3: Single Clean On-Demand Generate Bar (zero duplicate Regenerate buttons) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-foreground">
-            <span>Selected: {selectedTaskMeta.label}</span>
+            <span>{selectedTaskMeta.label}</span>
             <Badge variant="outline" className="bg-background px-1.5 py-0 text-[10px] font-normal">
               {isNonEnglish || selectedTaskMeta.tier === "standard" ? "Standard quality" : "Light credits"}
             </Badge>
             {selectedHasCached && (
               <Badge variant="outline" className="border-success/40 bg-success/10 px-1.5 py-0 text-[10px] font-normal text-success">
-                Cached preview
+                Cached · 0 credits
               </Badge>
             )}
           </div>
           <p className="mt-0.5 text-[11px] text-muted-foreground">{selectedTaskMeta.hint}</p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {selectedHasCached && (
+          {selectedHasCached && !isShowingSelectedCached && (
             <Button
               type="button"
               size="sm"
               variant="outline"
               disabled={!!busy}
-              onClick={() => void go(selectedTask, true)}
+              onClick={() => void go(selectedTask, false)}
               className="h-9 gap-1.5 text-xs"
             >
-              {busy === selectedTask ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
-              Regenerate
+              View cached
             </Button>
           )}
           <Button
@@ -1140,53 +1175,24 @@ export function AiPanel({
             size="sm"
             variant="hero"
             disabled={!!busy}
-            onClick={() => void go(selectedTask, false)}
+            onClick={() => void go(selectedTask, selectedHasCached)}
             className="h-9 gap-1.5 px-4 text-xs"
           >
             {busy === selectedTask ? (
               <Loader2 className="size-3.5 animate-spin" />
+            ) : selectedHasCached ? (
+              <RefreshCw className="size-3.5" />
             ) : (
               <Sparkles className="size-3.5" />
             )}
             {busy === selectedTask
               ? "Generating…"
               : selectedHasCached
-                ? "Load cached preview"
+                ? "Regenerate"
                 : `Generate ${selectedTaskMeta.label}`}
           </Button>
         </div>
       </div>
-
-      {/* Attributes analysed */}
-      {analysis && analysis.items.length > 0 && (
-        <details
-          open={openAnalysisByDefault}
-          className="group overflow-hidden rounded-xl border border-border bg-secondary/25"
-        >
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <ScanSearch className="size-3.5 shrink-0 text-primary" aria-hidden />
-              <span className="truncate">
-                Attributes analysed ({analysis.items.length}) · {analysis.recipient.label}
-              </span>
-            </span>
-            <ChevronDown
-              className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0"
-              aria-hidden
-            />
-          </summary>
-          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 border-t border-border/70 px-3 py-2.5 text-xs sm:grid-cols-2">
-            {analysis.items.map((item) => (
-              <div key={item.label} className="min-w-0">
-                <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  {item.label}
-                </dt>
-                <dd className="break-words text-foreground/90">{item.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
-      )}
 
       {/* Generating indicator */}
       {busy && !out && (
@@ -1212,12 +1218,12 @@ export function AiPanel({
         </div>
       )}
 
-      {/* Output / Results */}
+      {/* Output / Editable Result Card */}
       {out && (
         <div
           ref={resultRef}
           className={cn(
-            "grid gap-2.5 rounded-xl border border-border bg-background p-3",
+            "grid gap-2.5 rounded-xl border border-border bg-background p-3.5 shadow-sm",
             busy && "opacity-75 transition-opacity",
           )}
         >
@@ -1225,17 +1231,14 @@ export function AiPanel({
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-semibold text-foreground">{activeTaskLabel}</span>
               {scope === "record" && (
-                <>
-                  <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
-                    {currentStyleMeta.label}
-                  </Badge>
-                  <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
-                    {currentFrameworkMeta.label}
-                  </Badge>
-                  <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal tabular-nums">
-                    {effectiveDecorative.length} decorative
-                  </Badge>
-                </>
+                <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
+                  {currentFrameworkMeta.label}
+                </Badge>
+              )}
+              {scope === "record" && selectedUsesOutreach && (
+                <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
+                  {currentStyleMeta.label}
+                </Badge>
               )}
               {fromCache && (
                 <Badge variant="outline" className="border-success/40 bg-success/10 px-1.5 py-0 text-[10px] font-normal text-success">
@@ -1318,7 +1321,11 @@ export function AiPanel({
                 className="h-8 text-xs"
                 onClick={() => void saveDraftAsNote()}
               >
-                {savingNote ? <Loader2 className="size-3.5 animate-spin" /> : <BookmarkPlus className="size-3.5" />}
+                {savingNote ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <BookmarkPlus className="size-3.5" />
+                )}
                 Save as note
               </Button>
             )}
@@ -1352,23 +1359,6 @@ export function AiPanel({
                 >
                   <MessageCircle className="size-3.5" /> Open in WhatsApp
                 </a>
-              </Button>
-            )}
-            {lastTask && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={!!busy}
-                className="h-8 text-xs"
-                onClick={() => void go(lastTask, true)}
-              >
-                {busy === lastTask ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="size-3.5" />
-                )}
-                Regenerate
               </Button>
             )}
             <Button

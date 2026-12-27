@@ -51,58 +51,103 @@ const STAGE_SLA_DAYS: Record<string, number> = {
 
 const VERTICAL_PATTERNS: { vertical: string; re: RegExp; keywords: string[] }[] = [
   {
+    vertical: "Pets, Veterinary & Agriculture",
+    re: /\b(pet|pets|vet|veterinary|pet grooming|kennel|nursery|florist|plant|garden|landscaping|farm|farms|agro|agri|dairy|seed|fertilizer)\b/i,
+    keywords: ["appointment", "booking", "care", "review", "reminder", "whatsapp", "loyalty", "supply"],
+  },
+  {
     vertical: "Salon, Spa & Beauty",
-    re: /\b(salon|saloon|spa|parlour|parlor|beauty|bridal|makeup|hair|skin|grooming|nail)\b/i,
+    re: /\b(salon|saloon|spa|parlour|parlor|beauty|bridal makeup|bridal salon|makeup|hair|skin|grooming|nail|mehendi)\b/i,
     keywords: ["review", "booking", "appointment", "loyalty", "stamp", "whatsapp", "qr", "crm", "followup", "offer"],
   },
   {
-    vertical: "Restaurant, Cafe & Food",
-    re: /\b(restaurant|cafe|café|coffee|bakery|kitchen|bistro|catering|food|foods|sweets|dhaba|bar|pub|dining)\b/i,
-    keywords: ["menu", "order", "qr", "table", "review", "loyalty", "stamp", "booking", "reservation", "offer"],
-  },
-  {
     vertical: "Healthcare, Clinic & Dental",
-    re: /\b(clinic|dental|dentist|hospital|doctor|health|diagnostic|diagnostics|lab|pharmacy|pharma|medical|physio|eye)\b/i,
+    re: /\b(clinic|dental|dentist|hospital|doctor|health|diagnostic|diagnostics|lab|pharmacy|pharma|medical|physio|eye|optical|dermatolog|pediatric|ayurved|homeopath)\b/i,
     keywords: ["appointment", "booking", "review", "reminder", "queue", "crm", "follow", "patient", "whatsapp"],
   },
   {
+    vertical: "Restaurant, Cafe & Food",
+    re: /\b(restaurant|cafe|café|coffee|roastery|bakery|kitchen|bistro|catering|food|foods|sweets|dhaba|bar|pub|dining|pastry|cloud kitchen)\b/i,
+    keywords: ["menu", "order", "qr", "table", "review", "loyalty", "stamp", "booking", "reservation", "offer"],
+  },
+  {
     vertical: "Hotel & Hospitality",
-    re: /\b(hotel|resort|lodge|inn|stay|homestay|villa|hospitality|banquet|guest)\b/i,
+    re: /\b(hotel|resort|lodge|inn|stay|homestay|villa|hospitality|banquet|guest|hostel)\b/i,
     keywords: ["room", "booking", "reservation", "review", "qr", "housekeeping", "whatsapp", "loyalty"],
   },
   {
-    vertical: "Retail & Local Store",
-    re: /\b(mart|supermarket|store|stores|shop|boutique|garments|textiles|jewellers|jewellery|electronics|mobile|hardware|furniture)\b/i,
+    vertical: "Jewellery, Fashion & Apparel",
+    re: /\b(jewellers|jewellery|jewelry|goldsmith|bridal wear|boutique|fashion|apparel|garments|textiles|tailor|saree|clothing)\b/i,
+    keywords: ["viewing", "custom", "design", "loyalty", "voucher", "review", "whatsapp", "offer", "qr"],
+  },
+  {
+    vertical: "Retail & E-Commerce",
+    re: /\b(mart|supermarket|store|stores|shop|electronics|mobile|hardware|furniture|ecommerce|e-commerce|grocery|stationery|bookshop)\b/i,
     keywords: ["loyalty", "voucher", "coupon", "review", "qr", "pos", "inventory", "stock", "whatsapp", "offer"],
   },
   {
-    vertical: "Education & Coaching",
-    re: /\b(school|college|academy|institute|coaching|classes|tuition|training|education|preschool)\b/i,
-    keywords: ["lead", "crm", "enquiry", "review", "whatsapp", "follow", "attendance", "campaign", "landing"],
+    vertical: "Education, Coaching & Schools",
+    re: /\b(school|college|academy|institute|coaching|classes|tuition|training|education|preschool|daycare|montessori|university)\b/i,
+    keywords: ["lead", "crm", "enquiry", "review", "whatsapp", "follow", "attendance", "campaign", "landing", "admission"],
   },
   {
-    vertical: "Fitness & Wellness",
-    re: /\b(gym|fitness|yoga|crossfit|pilates|zumba|wellness|studio)\b/i,
-    keywords: ["membership", "loyalty", "booking", "attendance", "review", "whatsapp", "reminder", "offer"],
+    vertical: "Fitness, Sports & Performing Arts",
+    re: /\b(gym|fitness|yoga|crossfit|pilates|zumba|wellness|dance|music|martial|swimming|sports|badminton|cricket)\b/i,
+    keywords: ["membership", "loyalty", "booking", "attendance", "review", "whatsapp", "reminder", "offer", "trial"],
   },
   {
-    vertical: "Photography, Events & Studio",
-    re: /\b(photo|photography|studio|events|event|wedding|weddings|decor|video|production)\b/i,
+    vertical: "Photography, Events & Weddings",
+    re: /\b(photo|photography|videography|studio|events|event|wedding|weddings|decor|video|production|dj|planner|entertainment)\b/i,
     keywords: ["shoot", "gallery", "quote", "quotation", "booking", "review", "portfolio", "crm", "landing"],
   },
   {
-    vertical: "Automotive & Repairs",
-    re: /\b(motors|auto|car|bike|garage|workshop|repair|repairs|service center|service centre|tyre|wash)\b/i,
+    vertical: "Automotive, Garages & Dealers",
+    re: /\b(motors|auto|car|cars|bike|bikes|garage|workshop|dealership|service center|service centre|tyre|wash|detailing|mechanic)\b/i,
     keywords: ["service", "repair", "invoice", "crm", "reminder", "review", "booking", "whatsapp", "loyalty"],
   },
   {
-    vertical: "Real Estate, Construction & Home Services",
-    re: /\b(realty|real estate|property|properties|builder|builders|construction|interior|interiors|plumbing|electrical|cleaning)\b/i,
+    vertical: "Real Estate, Construction & Interiors",
+    re: /\b(realty|real estate|property|properties|builder|builders|construction|architect|architecture|interior|interiors|tile|cement|civil)\b/i,
     keywords: ["lead", "crm", "quote", "quotation", "follow", "review", "landing", "site", "whatsapp"],
   },
   {
-    vertical: "Agency, IT & B2B Services",
-    re: /\b(agency|digital|marketing|solutions|technologies|tech|software|saas|consulting|consultancy|associates|traders|enterprise|enterprises)\b/i,
+    vertical: "Home Services, Repairs & Utilities",
+    re: /\b(plumbing|plumber|electrical|electrician|carpenter|handyman|ac repair|appliance|pest control|cleaning|housekeeping|painting|solar|telecom|broadband|isp)\b/i,
+    keywords: ["booking", "visit", "quote", "repair", "review", "whatsapp", "reminder", "crm", "follow"],
+  },
+  {
+    vertical: "Legal, Accounting, CA & Tax",
+    re: /\b(advocate|lawyer|law firm|legal|notary|compliance|chartered accountant|accountant|accounting|tax|audit|auditor|company secretary|\bca\b|\bcs\b)\b/i,
+    keywords: ["consultation", "document", "crm", "follow", "reminder", "review", "appointment", "whatsapp"],
+  },
+  {
+    vertical: "Finance, Banking & Insurance",
+    re: /\b(bank|banking|finance|financial|loan|loans|insurance|wealth|investment|mutual fund|credit|fintech|nbfc|capital)\b/i,
+    keywords: ["consultation", "lead", "crm", "follow", "review", "whatsapp", "document", "reminder"],
+  },
+  {
+    vertical: "Travel, Tours & Visa",
+    re: /\b(travel|travels|tour|tours|tourism|visa|flight|flights|ticketing|holiday|holidays|trip|cab|taxi|rental|rentals)\b/i,
+    keywords: ["booking", "quote", "itinerary", "whatsapp", "review", "follow", "crm", "offer"],
+  },
+  {
+    vertical: "Manufacturing, Wholesale & Logistics",
+    re: /\b(manufacturing|factory|industrial|plant|wholesale|distributor|distribution|supplier|traders|trading|logistics|cargo|freight|courier|warehouse|packaging|printing|signage|chemical)\b/i,
+    keywords: ["quote", "quotation", "bulk", "order", "crm", "follow", "invoice", "dispatch", "whatsapp"],
+  },
+  {
+    vertical: "Therapy, Counselling & Care Services",
+    re: /\b(therapy|therapist|counseling|counselling|psycholog|mental health|nutrition|dietitian|elder care|childcare|babysit|home care)\b/i,
+    keywords: ["appointment", "consultation", "reminder", "review", "whatsapp", "follow", "care"],
+  },
+  {
+    vertical: "Nonprofit, Community & Spiritual",
+    re: /\b(ngo|nonprofit|charity|foundation|trust|community|temple|church|mosque|spiritual|astrolog|vastu|pandit|volunteer)\b/i,
+    keywords: ["event", "schedule", "booking", "whatsapp", "donation", "review", "community", "follow"],
+  },
+  {
+    vertical: "Agency, IT, HR & B2B Services",
+    re: /\b(agency|digital|marketing|solutions|technologies|tech|software|saas|consulting|consultancy|associates|staffing|recruitment|hr|security|enterprise|enterprises)\b/i,
     keywords: ["crm", "ai", "automation", "analytics", "review", "seo", "landing", "lead", "report", "white", "agency"],
   },
 ];

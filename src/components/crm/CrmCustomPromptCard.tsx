@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -20,8 +20,9 @@ import { errorText } from "@/components/people/usePeopleRefs";
 import { getCrmCustomPrompt, saveCrmCustomPrompt } from "@/lib/crm.functions";
 import {
   CALL_SCRIPT_QUESTION_MODES,
+  CRM_CONTEXT_MAX_LEN,
   CRM_PROMPT_MAX_LEN,
-  formatCrmPromptBundle,
+  packCrmPromptColumns,
   type CallScriptQuestionMode,
 } from "@/lib/crm-prompts";
 import { cn } from "@/lib/utils";
@@ -162,17 +163,6 @@ export function useCrmCustomPrompt(businessId: string) {
     }
   }, [query.data, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const budget = useMemo(
-    () =>
-      formatCrmPromptBundle({
-        instructions: draft.instructions,
-        callQuestionMode: draft.callQuestionMode,
-        callQuestionCount: draft.callQuestionCount,
-        callCustomQuestions: draft.callCustomQuestions,
-      }),
-    [draft.instructions, draft.callQuestionMode, draft.callQuestionCount, draft.callCustomQuestions],
-  );
-
   const dirty = loaded && JSON.stringify(draft) !== baseline;
   const canEdit = query.data?.canEdit === true;
   const hasCustomCall =
@@ -189,15 +179,16 @@ export function useCrmCustomPrompt(businessId: string) {
   );
 
   async function save(next: CrmPromptDraft = draft) {
-    const check = formatCrmPromptBundle({
+    const check = packCrmPromptColumns({
       instructions: next.instructions,
+      businessContext: next.businessContext,
       callQuestionMode: next.callQuestionMode,
       callQuestionCount: next.callQuestionCount,
       callCustomQuestions: next.callCustomQuestions,
     });
     if (check.tooLong) {
       toast.error(
-        `Combined instructions & call questions are ${check.serialized.length}/${check.maxLen} characters. Shorten them first.`,
+        `Please shorten by ${check.overflow} characters to fit the database storage limit.`,
       );
       return;
     }
@@ -207,7 +198,7 @@ export function useCrmCustomPrompt(businessId: string) {
       const saved = await saveFn({
         data: {
           businessId: targetBusinessId,
-          businessContext: next.businessContext.trim().slice(0, 1200),
+          businessContext: next.businessContext.trim().slice(0, CRM_CONTEXT_MAX_LEN),
           instructions: next.instructions.trim().slice(0, CRM_PROMPT_MAX_LEN),
           callQuestionMode: next.callQuestionMode,
           callQuestionCount: next.callQuestionCount,
@@ -234,7 +225,6 @@ export function useCrmCustomPrompt(businessId: string) {
     query,
     draft,
     setDraft,
-    budget,
     loaded,
     dirty,
     saving,
@@ -268,7 +258,6 @@ function MergedPromptFields({
   compact?: boolean;
 }) {
   const uid = useId();
-  const pct = Math.min(100, Math.round((state.budget.serialized.length / state.budget.maxLen) * 100));
   const customLineCount = state.draft.callCustomQuestions
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -313,7 +302,7 @@ function MergedPromptFields({
                       const res = toggleRuleInline(
                         state.draft.instructions,
                         chip,
-                        state.budget.maxLen,
+                        CRM_PROMPT_MAX_LEN,
                       );
                       if (res.error) toast.warning(res.error);
                       else state.setDraft((d) => ({ ...d, instructions: res.next }));
@@ -455,56 +444,32 @@ function MergedPromptFields({
         </div>
       </div>
 
-      {/* Combined budget bar + Save actions */}
-      <div className="grid gap-2 border-t border-border/60 pt-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <span
-            className={cn(
-              "tabular-nums",
-              state.budget.tooLong ? "font-semibold text-destructive" : "text-muted-foreground",
-            )}
-          >
-            Combined budget: {state.budget.serialized.length}/{state.budget.maxLen} chars
-            {state.budget.tooLong
-              ? ` (shorten by ${state.budget.serialized.length - state.budget.maxLen})`
-              : " · Saved once, synced across all leads, customers & devices"}
-          </span>
-          <div className="h-1.5 w-28 overflow-hidden rounded-full bg-secondary">
-            <div
-              className={cn(
-                "h-full transition-all duration-200",
-                state.budget.tooLong ? "bg-destructive" : pct > 85 ? "bg-warning" : "bg-primary",
-              )}
-              style={{ width: `${pct}%` }}
-            />
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Save actions */}
+      <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5">
+        <Button
+          type="button"
+          size={compact ? "sm" : "default"}
+          variant="hero"
+          disabled={state.saving || !state.dirty}
+          onClick={() => void state.save()}
+        >
+          {state.saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+          {compact ? "Save for all CRM" : "Save CRM AI settings"}
+        </Button>
+        {state.hasSavedPrompt && (
           <Button
             type="button"
             size={compact ? "sm" : "default"}
-            variant="hero"
-            disabled={state.saving || !state.dirty || state.budget.tooLong}
-            onClick={() => void state.save()}
+            variant="outline"
+            disabled={state.saving}
+            onClick={() => void state.save(EMPTY_DRAFT)}
           >
-            {state.saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-            {compact ? "Save for all CRM" : "Save CRM AI settings"}
+            <RotateCcw className="size-3.5" /> Reset all
           </Button>
-          {state.hasSavedPrompt && (
-            <Button
-              type="button"
-              size={compact ? "sm" : "default"}
-              variant="outline"
-              disabled={state.saving}
-              onClick={() => void state.save(EMPTY_DRAFT)}
-            >
-              <RotateCcw className="size-3.5" /> Reset all
-            </Button>
-          )}
-          {state.dirty && !state.budget.tooLong && (
-            <span className="text-xs text-muted-foreground">Unsaved edits apply on your next run</span>
-          )}
-        </div>
+        )}
+        {state.dirty && (
+          <span className="text-xs text-muted-foreground">Unsaved edits apply on your next run</span>
+        )}
       </div>
     </div>
   );

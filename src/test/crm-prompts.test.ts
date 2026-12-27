@@ -18,8 +18,10 @@ import {
   flattenRecordJson,
   formatCrmPromptBundle,
   MAX_COMBINED_TASKS,
+  packCrmPromptColumns,
   parseCrmPromptBundle,
   parsePlaybookSections,
+  unpackCrmPromptColumns,
   type RecordFacts,
 } from "@/lib/crm-prompts";
 
@@ -292,6 +294,41 @@ describe("crm-prompts", () => {
       callCustomQuestions: "Which date works best?",
     });
     expect(overflow.tooLong).toBe(true);
+
+    // Smart 2-column packing saves 2400+ chars across instructions + business_context with zero migration.
+    const packed = packCrmPromptColumns({
+      instructions: "A".repeat(1990),
+      businessContext: "Open 9am-9pm daily.",
+      callQuestionMode: "custom_only",
+      callQuestionCount: 3,
+      callCustomQuestions: "Which service are you interested in?\nWhen is a good time to visit?\nAny special requests?",
+    });
+    expect(packed.tooLong).toBe(false);
+    expect(packed.instructions.length).toBe(1990);
+    expect(packed.businessContext.length).toBeLessThanOrEqual(1200);
+    expect(unpackCrmPromptColumns(packed.instructions, packed.businessContext)).toEqual({
+      instructions: "A".repeat(1990),
+      businessContext: "Open 9am-9pm daily.",
+      callQuestionMode: "custom_only",
+      callQuestionCount: 3,
+      callCustomQuestions: "Which service are you interested in?\nWhen is a good time to visit?\nAny special requests?",
+    });
+
+    // Legacy rows stored in `instructions` still unpack cleanly.
+    const legacyUnpacked = unpackCrmPromptColumns(formatted.serialized, "Store hours 10am-8pm.");
+    expect(legacyUnpacked.instructions).toBe("Always stay calm and transparent.");
+    expect(legacyUnpacked.businessContext).toBe("Store hours 10am-8pm.");
+    expect(legacyUnpacked.callQuestionMode).toBe("booking");
+
+    // True overflow across both columns still reports clearly.
+    const bothFull = packCrmPromptColumns({
+      instructions: "A".repeat(1990),
+      businessContext: "B".repeat(1190),
+      callQuestionMode: "custom_only",
+      callQuestionCount: 2,
+      callCustomQuestions: "Which date works best?",
+    });
+    expect(bothFull.tooLong).toBe(true);
   });
 
   it("covers broad industries, task categories, call modes, and goals with zero duplicates", () => {

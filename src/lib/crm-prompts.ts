@@ -71,6 +71,7 @@ export const CALL_SCRIPT_QUESTION_MODES = [
 export type CallScriptQuestionMode = (typeof CALL_SCRIPT_QUESTION_MODES)[number]["id"];
 
 export const CRM_PROMPT_MAX_LEN = 2000;
+export const CRM_CONTEXT_MAX_LEN = 1200;
 const CALL_SCRIPT_MARKER = "--- Call Script Settings ---";
 
 export type CrmPromptBundle = {
@@ -80,9 +81,17 @@ export type CrmPromptBundle = {
   callCustomQuestions: string;
 };
 
+export type CrmPromptColumns = {
+  instructions: string;
+  businessContext: string;
+  callQuestionMode: CallScriptQuestionMode;
+  callQuestionCount: number;
+  callCustomQuestions: string;
+};
+
 const VALID_CALL_MODE_SET = new Set<string>(CALL_SCRIPT_QUESTION_MODES.map((m) => m.id));
 
-/** Splits `business_ai_task_settings.instructions` into shared CRM instructions + merged call script settings. */
+/** Splits a single column string into clean user text + merged call script settings (if marker present). */
 export function parseCrmPromptBundle(raw: string | null | undefined): CrmPromptBundle {
   const text = typeof raw === "string" ? raw : "";
   const idx = text.lastIndexOf(CALL_SCRIPT_MARKER);
@@ -130,7 +139,7 @@ export function parseCrmPromptBundle(raw: string | null | undefined): CrmPromptB
   };
 }
 
-/** Formats shared CRM instructions + call script settings into one human-readable string (<= 2000 chars). */
+/** Formats shared CRM instructions + call script settings into human-readable text. */
 export function formatCrmPromptBundle(bundle: CrmPromptBundle): {
   serialized: string;
   callBlock: string;
@@ -172,6 +181,86 @@ export function formatCrmPromptBundle(bundle: CrmPromptBundle): {
     tooLong: serialized.length > CRM_PROMPT_MAX_LEN,
     maxLen: CRM_PROMPT_MAX_LEN,
   };
+}
+
+/** Reads CRM prompt & call script settings from BOTH `instructions` and `business_context` (backwards-compatible). */
+export function unpackCrmPromptColumns(
+  rawInstructions: string | null | undefined,
+  rawContext: string | null | undefined,
+): CrmPromptColumns {
+  const insHasMarker = typeof rawInstructions === "string" && rawInstructions.includes(CALL_SCRIPT_MARKER);
+  const ctxHasMarker = typeof rawContext === "string" && rawContext.includes(CALL_SCRIPT_MARKER);
+  const insParsed = parseCrmPromptBundle(rawInstructions);
+  const ctxParsed = parseCrmPromptBundle(rawContext);
+  const callSource = ctxHasMarker ? ctxParsed : insHasMarker ? insParsed : insParsed;
+  return {
+    instructions: insParsed.instructions,
+    businessContext: ctxParsed.instructions,
+    callQuestionMode: callSource.callQuestionMode,
+    callQuestionCount: callSource.callQuestionCount,
+    callCustomQuestions: callSource.callCustomQuestions,
+  };
+}
+
+/**
+ * Packs instructions, extra context, and call script settings across both DB columns
+ * (`business_ai_task_settings.instructions` <= 2000, `business_context` <= 1200) with NO artificial
+ * combined 2000-char limit and zero schema migration. Prefers `business_context` for call settings so
+ * `instructions` keeps its full 2000-char space, falling back to `instructions` if context is full.
+ */
+export function packCrmPromptColumns(input: CrmPromptColumns): {
+  instructions: string;
+  businessContext: string;
+  callBlock: string;
+  tooLong: boolean;
+  overflow: number;
+} {
+  const cleanIns = input.instructions.trim();
+  const cleanCtx = input.businessContext.trim();
+  const { callBlock } = formatCrmPromptBundle({
+    instructions: "",
+    callQuestionMode: input.callQuestionMode,
+    callQuestionCount: input.callQuestionCount,
+    callCustomQuestions: input.callCustomQuestions,
+  });
+
+  if (cleanIns.length > CRM_PROMPT_MAX_LEN) {
+    return {
+      instructions: cleanIns,
+      businessContext: cleanCtx,
+      callBlock,
+      tooLong: true,
+      overflow: cleanIns.length - CRM_PROMPT_MAX_LEN,
+    };
+  }
+  if (cleanCtx.length > CRM_CONTEXT_MAX_LEN) {
+    return {
+      instructions: cleanIns,
+      businessContext: cleanCtx,
+      callBlock,
+      tooLong: true,
+      overflow: cleanCtx.length - CRM_CONTEXT_MAX_LEN,
+    };
+  }
+  if (!callBlock) {
+    return { instructions: cleanIns, businessContext: cleanCtx, callBlock, tooLong: false, overflow: 0 };
+  }
+
+  const ctxWithCall = [cleanCtx, callBlock].filter(Boolean).join("\n\n");
+  if (ctxWithCall.length <= CRM_CONTEXT_MAX_LEN) {
+    return { instructions: cleanIns, businessContext: ctxWithCall, callBlock, tooLong: false, overflow: 0 };
+  }
+
+  const insWithCall = [cleanIns, callBlock].filter(Boolean).join("\n\n");
+  if (insWithCall.length <= CRM_PROMPT_MAX_LEN) {
+    return { instructions: insWithCall, businessContext: cleanCtx, callBlock, tooLong: false, overflow: 0 };
+  }
+
+  const needed = Math.min(
+    ctxWithCall.length - CRM_CONTEXT_MAX_LEN,
+    insWithCall.length - CRM_PROMPT_MAX_LEN,
+  );
+  return { instructions: cleanIns, businessContext: cleanCtx, callBlock, tooLong: true, overflow: needed };
 }
 
 export type CrmIndustryPack = {

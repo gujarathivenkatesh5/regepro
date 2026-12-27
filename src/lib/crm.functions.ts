@@ -31,10 +31,10 @@ import {
   CRM_TASKS,
   DEFAULT_CRM_DECORATIVE,
   flattenRecordJson,
-  formatCrmPromptBundle,
   isRecordWhatsappTask,
   MAX_COMBINED_TASKS,
-  parseCrmPromptBundle,
+  packCrmPromptColumns,
+  unpackCrmPromptColumns,
   type CallScriptQuestionMode,
   type CrmDecorativeOption,
   type CrmDraftGoal,
@@ -529,9 +529,9 @@ export const getCrmCustomPrompt = createServerFn({ method: "POST" })
         .eq("feature", "crm")
         .maybeSingle();
       if (error) throw new Error("Couldn't load the shared CRM custom prompt.");
-      const parsed = parseCrmPromptBundle(row?.instructions ?? "");
+      const parsed = unpackCrmPromptColumns(row?.instructions, row?.business_context);
       return {
-        businessContext: row?.business_context ?? "",
+        businessContext: parsed.businessContext,
         instructions: parsed.instructions,
         callQuestionMode: parsed.callQuestionMode,
         callQuestionCount: parsed.callQuestionCount,
@@ -576,16 +576,16 @@ export const saveCrmCustomPrompt = createServerFn({ method: "POST" })
     }> => {
       const userId = (context as { user?: { id?: string } }).user?.id;
       await requirePermission(context.supabase, data.businessId, "crm.manage", userId);
-      const businessContext = data.businessContext.trim().slice(0, 1200);
-      const formatted = formatCrmPromptBundle({
+      const packed = packCrmPromptColumns({
         instructions: data.instructions,
+        businessContext: data.businessContext,
         callQuestionMode: data.callQuestionMode,
         callQuestionCount: data.callQuestionCount,
         callCustomQuestions: data.callCustomQuestions,
       });
-      if (formatted.tooLong) {
+      if (packed.tooLong) {
         throw new Error(
-          `Combined CRM instructions and call script questions are ${formatted.serialized.length}/${formatted.maxLen} characters. Please shorten them by ${formatted.serialized.length - formatted.maxLen} characters.`,
+          `Database column limit reached (${packed.overflow} chars over storage space across instructions + extra context). Shorten either instructions, extra context, or custom call questions.`,
         );
       }
       const nowIso = new Date().toISOString();
@@ -603,8 +603,8 @@ export const saveCrmCustomPrompt = createServerFn({ method: "POST" })
         ? await supabaseAdmin
             .from("business_ai_task_settings")
             .update({
-              business_context: businessContext,
-              instructions: formatted.serialized,
+              business_context: packed.businessContext,
+              instructions: packed.instructions,
               updated_at: nowIso,
             })
             .eq("business_id", data.businessId)
@@ -613,14 +613,14 @@ export const saveCrmCustomPrompt = createServerFn({ method: "POST" })
             business_id: data.businessId,
             feature: "crm",
             enabled: true,
-            business_context: businessContext,
-            instructions: formatted.serialized,
+            business_context: packed.businessContext,
+            instructions: packed.instructions,
             updated_at: nowIso,
           });
       if (writeRes.error) throw new Error(`Couldn't save CRM custom prompt: ${writeRes.error.message}`);
-      const saved = parseCrmPromptBundle(formatted.serialized);
+      const saved = unpackCrmPromptColumns(packed.instructions, packed.businessContext);
       return {
-        businessContext,
+        businessContext: saved.businessContext,
         instructions: saved.instructions,
         callQuestionMode: saved.callQuestionMode,
         callQuestionCount: saved.callQuestionCount,
@@ -736,8 +736,8 @@ export const crmAssist = createServerFn({ method: "POST" })
           loadBusinessAiTaskSettings(supabaseAdmin, data.businessId, "crm"),
           loadOwnerAiGuidance(data.businessId),
         ]);
-        // Split out merged Call Script settings so non-call prompts never carry call-script metadata.
-        const savedBundle = parseCrmPromptBundle(rawTaskSettings?.instructions ?? "");
+        // Split out merged Call Script settings from either column so non-call prompts never carry call metadata.
+        const savedBundle = unpackCrmPromptColumns(rawTaskSettings?.instructions, rawTaskSettings?.business_context);
         return { rawTaskSettings, ownerGuidance, savedBundle };
       };
       const checkRateLimit = async () => {
@@ -810,6 +810,7 @@ export const crmAssist = createServerFn({ method: "POST" })
           ? {
               ...rawTaskSettings,
               instructions: savedBundle.instructions,
+              business_context: savedBundle.businessContext,
               language: "",
               output_format: "",
             }
@@ -877,6 +878,7 @@ export const crmAssist = createServerFn({ method: "POST" })
         ? {
             ...rawTaskSettings,
             instructions: savedBundle.instructions,
+            business_context: savedBundle.businessContext,
             tone: "",
             language: "",
             output_format: "",

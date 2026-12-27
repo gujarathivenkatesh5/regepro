@@ -71,6 +71,7 @@ export function PlatformThemePolicyCard() {
       toast.success("Platform theme saved");
       void qc.invalidateQueries({ queryKey: ["platform-theme-policy"] });
       void qc.invalidateQueries({ queryKey: ["business-theme"] });
+      void qc.invalidateQueries({ queryKey: ["theme-studio"] });
     },
     onError: (e) =>
       toast.error(friendlyDbError(e as { message?: string }, "Couldn't save the platform theme.")),
@@ -138,6 +139,14 @@ export function PlatformThemePolicyCard() {
                 ))}
               </div>
             </div>
+            {catalogQ.isError && (
+              <p className="text-xs text-destructive">
+                Could not load global theme toggles.{" "}
+                <button type="button" className="underline" onClick={() => void catalogQ.refetch()}>
+                  Retry
+                </button>
+              </p>
+            )}
             <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
               {THEME_CATALOG.map((t) => {
                 const st = catalogQ.data?.get(t.id);

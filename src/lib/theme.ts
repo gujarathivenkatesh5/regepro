@@ -416,15 +416,41 @@ export type BusinessThemeChoice = {
   custom?: CustomColors;
   radius?: Radius;
   sidebar?: SidebarStyle;
+  fontFamily?: string;
+  headingFont?: string;
+  effect?: string;
 };
+
+const SAFE_FONT_NAMES = new Set([
+  "Inter",
+  "Plus Jakarta Sans",
+  "DM Sans",
+  "Poppins",
+  "Playfair Display",
+  "Space Grotesk",
+  "Sora",
+  "JetBrains Mono",
+]);
+
+const SAFE_EFFECTS = new Set(["flat", "shadow", "elevated", "glass", "gradient", "minimal"]);
+
+export function safeThemeFontVar(font: string | undefined | null): string | null {
+  if (!font || !SAFE_FONT_NAMES.has(font)) return null;
+  return `"${font}", ui-sans-serif, system-ui, sans-serif`;
+}
 
 /** Synchronous <head> script for SSR business pages so the owner/admin theme (including Enterprise Studio tokens) paints on frame 0 with no flash. */
 export function businessThemeHeadScripts(bt: BusinessThemeChoice | null | undefined) {
   if (!bt) return [];
-  const vars = bt.custom ? customColorVars(bt.custom, bt.sidebar, bt.mode) : {};
+  const vars = bt.custom ? { ...customColorVars(bt.custom, bt.sidebar, bt.mode) } : {};
+  const sans = safeThemeFontVar(bt.fontFamily);
+  const display = safeThemeFontVar(bt.headingFont);
+  if (sans) vars["--font-sans"] = sans;
+  if (display) vars["--font-display"] = display;
   const attrs: Record<string, string> = { palette: bt.palette };
   if (bt.radius) attrs["radius"] = bt.radius;
   if (bt.sidebar) attrs["sidebar"] = bt.sidebar;
+  if (bt.effect && SAFE_EFFECTS.has(bt.effect)) attrs["effect"] = bt.effect;
   const attrsCode = Object.entries(attrs)
     .map(([k, v]) => `d.setAttribute(${JSON.stringify(`data-${k}`)},${JSON.stringify(v)});`)
     .join("");
@@ -433,7 +459,7 @@ export function businessThemeHeadScripts(bt: BusinessThemeChoice | null | undefi
     .join("");
   return [
     {
-      children: `(function(){try{var d=document.documentElement,k=${JSON.stringify(bt.mode !== "light")};d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.removeAttribute("style");d.style.colorScheme=k?"dark":"light";${attrsCode}${varsCode}}catch(e){}})();`,
+      children: `(function(){try{var d=document.documentElement,k=${JSON.stringify(bt.mode !== "light")};d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.removeAttribute("style");d.removeAttribute("data-effect");d.style.colorScheme=k?"dark":"light";${attrsCode}${varsCode}}catch(e){}})();`,
     },
   ];
 }

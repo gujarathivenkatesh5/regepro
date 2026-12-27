@@ -4,13 +4,18 @@ import QRCode from "qrcode";
 import { AddToWallet } from "@/components/loyalty/AddToWallet";
 import { CARD, CardActivity, CardFace, CardFigure, CounterCode } from "@/components/loyalty/CustomerCardParts";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { getCustomerVoucher } from "@/lib/loyalty-public.functions";
 import { offerText, usesLeft, VOUCHER_EVENT_LABEL, VOUCHER_STATE_LABEL, voucherState } from "@/lib/customer-vouchers";
 
 export const Route = createFileRoute("/my-voucher/$code")({
   staticData: { sitemap: false },
   loader: ({ params }) => (/^[A-Za-z0-9]{6,12}$/.test(params.code) ? getCustomerVoucher({ data: { code: params.code } }) : null),
-  head: ({ loaderData }) => publicHead(loaderData ? `${loaderData.title} — ${loaderData.business_name}` : "My voucher", "Your personal voucher."),
+  head: ({ loaderData }) => ({
+    ...publicHead(loaderData ? `${loaderData.title} — ${loaderData.business_name}` : "My voucher", "Your personal voucher."),
+    scripts: businessThemeHeadScripts(loaderData?.business_theme),
+  }),
   errorComponent: () => <Unavailable what="This voucher" />,
   notFoundComponent: () => <Unavailable what="This voucher" />,
   component: VoucherPage,
@@ -20,6 +25,7 @@ const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
 function VoucherPage() {
   const v = Route.useLoaderData();
+  useBusinessPageTheme(null, v?.business_theme ?? null);
   const [qr, setQr] = useState("");
   useEffect(() => {
     if (!v) {

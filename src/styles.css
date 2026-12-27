@@ -374,6 +374,46 @@
   --sidebar-border: oklch(1 0 0 / 14%);
 }
 
+/* Enterprise Theme Studio surface effects (flat, shadow, elevated, glass, gradient, minimal). */
+:root[data-effect="flat"] .glass,
+:root[data-effect="flat"] [data-slot="card"] {
+  box-shadow: none;
+  backdrop-filter: none;
+}
+:root[data-effect="minimal"] .glass,
+:root[data-effect="minimal"] [data-slot="card"] {
+  box-shadow: none;
+  border-color: color-mix(in oklch, var(--border) 65%, transparent);
+}
+:root[data-effect="shadow"] .glass,
+:root[data-effect="shadow"] [data-slot="card"] {
+  box-shadow: 0 4px 16px -4px oklch(0 0 0 / 10%), 0 1px 3px 0 oklch(0 0 0 / 6%);
+}
+:root.dark[data-effect="shadow"] .glass,
+:root.dark[data-effect="shadow"] [data-slot="card"] {
+  box-shadow: 0 6px 20px -6px oklch(0 0 0 / 45%);
+}
+:root[data-effect="elevated"] .glass,
+:root[data-effect="elevated"] [data-slot="card"] {
+  box-shadow: 0 14px 36px -12px oklch(0 0 0 / 18%), 0 4px 12px -4px oklch(0 0 0 / 10%);
+}
+:root.dark[data-effect="elevated"] .glass,
+:root.dark[data-effect="elevated"] [data-slot="card"] {
+  box-shadow: 0 16px 40px -12px oklch(0 0 0 / 60%);
+}
+:root[data-effect="glass"] .glass,
+:root[data-effect="glass"] [data-slot="card"] {
+  background-color: color-mix(in oklch, var(--card) 82%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+:root[data-effect="gradient"] body {
+  background-image:
+    radial-gradient(60rem 40rem at 15% -10%, color-mix(in oklch, var(--primary) 16%, transparent), transparent 60%),
+    radial-gradient(50rem 36rem at 88% 8%, color-mix(in oklch, var(--brand-2, var(--primary)) 12%, transparent), transparent 62%);
+  background-attachment: fixed;
+}
+
 /* Reduced motion: the person's own choice, or their device setting. */
 :root[data-motion="reduce"],
 :root[data-motion="reduce"] *,

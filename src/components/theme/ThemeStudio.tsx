@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
@@ -37,6 +37,7 @@ import {
   type ThemeTokens,
   type VisualEffect,
 } from "@/lib/theme-catalog";
+import { useTheme } from "@/components/theme/ThemeProvider";
 import {
   deleteCustomTheme,
   getThemeStudio,
@@ -49,6 +50,8 @@ import {
 const DEFAULT_TOKENS: ThemeTokens = THEME_CATALOG[0]!.tokens;
 
 export function ThemeStudio({ businessId }: { businessId: string }) {
+  const qc = useQueryClient();
+  const { appearance, save: savePortalTheme } = useTheme();
   const loadFn = useServerFn(getThemeStudio);
   const saveFn = useServerFn(saveCustomThemeDraft);
   const pubFn = useServerFn(publishCustomTheme);
@@ -109,7 +112,11 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
     try {
       await fn();
       if (ok) toast.success(ok);
-      await q.refetch();
+      await Promise.all([
+        q.refetch(),
+        qc.invalidateQueries({ queryKey: ["business-theme"] }),
+        qc.invalidateQueries({ queryKey: ["business-theme-settings", businessId] }),
+      ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Theme action failed");
     } finally {
@@ -154,6 +161,24 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
           <Badge variant={aaOk ? "default" : "destructive"} className="tabular-nums">
             WCAG Contrast {contrast}:1 ({aaOk ? "AA Pass" : "Low"})
           </Badge>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              savePortalTheme({
+                mode,
+                palette: "default",
+                custom: { ...tokens.colors },
+                density: appearance.density,
+                radius: tokens.radius,
+                sidebar: tokens.sidebar,
+                motion: appearance.motion,
+              });
+              toast.success("Applied preview theme to your dashboard");
+            }}
+          >
+            <Sparkles className="size-3.5" /> Apply to dashboard
+          </Button>
           <Button size="sm" variant="outline" onClick={exportCurrent}>
             <Download className="size-3.5" /> Export JSON
           </Button>
@@ -594,8 +619,18 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
                     onClick={() => {
                       setEditingId(t.id);
                       setName(t.name);
+                      setCategory((t.category as ThemeCategory) || "custom");
+                      setSurfaceTarget(t.surface_target || "all");
                       setMode(t.mode === "light" ? "light" : "dark");
                       if (t.tokens?.colors) setTokens(t.tokens);
+                      if (t.branding && typeof t.branding === "object") {
+                        setBranding({
+                          logoLightUrl: t.branding["logoLightUrl"] ?? "",
+                          logoDarkUrl: t.branding["logoDarkUrl"] ?? "",
+                          faviconUrl: t.branding["faviconUrl"] ?? "",
+                          welcomeMessage: t.branding["welcomeMessage"] ?? "",
+                        });
+                      }
                     }}
                   >
                     Edit

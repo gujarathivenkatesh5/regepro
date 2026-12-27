@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Check, Moon, Palette, Sparkles, Sun } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -9,6 +10,7 @@ import { appearanceFromThemeChoice, THEME_CATALOG, themeById } from "@/lib/theme
 import { EnterpriseThemePicker } from "@/components/theme/EnterpriseThemePicker";
 import { useTheme } from "@/components/theme/ThemeProvider";
 import { ThemeStudio } from "@/components/theme/ThemeStudio";
+import { deactivateCustomTheme, getThemeStudio } from "@/lib/theme-enterprise.functions";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -127,6 +129,15 @@ export function PaletteGrid({
 export function BusinessThemeSettings({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const { appearance, save: savePortalTheme } = useTheme();
+  const deactivateFn = useServerFn(deactivateCustomTheme);
+  const studioFn = useServerFn(getThemeStudio);
+  const studioMeta = useQuery({
+    queryKey: ["theme-studio", businessId],
+    queryFn: () => studioFn({ data: { businessId } }),
+  });
+  const activeCustomTheme = studioMeta.data?.themes.find(
+    (t) => t.is_active && t.status === "published" && t.surface_target !== "dashboard",
+  );
   const saved = useQuery({
     queryKey: ["business-theme-settings", businessId],
     queryFn: async () => {
@@ -158,6 +169,8 @@ export function BusinessThemeSettings({ businessId }: { businessId: string }) {
   }, [saved.data]);
   const save = useMutation({
     mutationFn: async (c: ThemeChoice) => {
+      // Deactivate any previously published custom Studio theme so the newly chosen palette takes effect on customer pages.
+      await deactivateFn({ data: { businessId } }).catch(() => undefined);
       const { error } = await supabase
         .from("business_themes")
         .upsert(
@@ -169,6 +182,7 @@ export function BusinessThemeSettings({ businessId }: { businessId: string }) {
     onSuccess: () => {
       toast.success("Theme saved. Your customer & review pages now use it.");
       void qc.invalidateQueries({ queryKey: ["business-theme-settings", businessId] });
+      void qc.invalidateQueries({ queryKey: ["theme-studio", businessId] });
       void qc.invalidateQueries({ queryKey: ["business-theme"] });
     },
     onError: (e) =>
@@ -195,6 +209,13 @@ export function BusinessThemeSettings({ businessId }: { businessId: string }) {
         <p className="rounded-xl bg-muted/50 p-3 text-xs">
           The platform currently uses one theme for every business, so your choice is saved but
           customers see the platform theme until that is switched off.
+        </p>
+      )}
+      {!enforced && activeCustomTheme && (
+        <p className="rounded-xl border border-primary/30 bg-primary/10 p-3 text-xs text-foreground">
+          Custom Enterprise Studio theme <strong>{activeCustomTheme.name}</strong> (v
+          {activeCustomTheme.version}) is currently live on your customer pages. Clicking{" "}
+          <strong>Save theme</strong> below switches customer pages back to the selected preset.
         </p>
       )}
       <PaletteGrid value={choice} onChange={setChoice} disabled={save.isPending} />

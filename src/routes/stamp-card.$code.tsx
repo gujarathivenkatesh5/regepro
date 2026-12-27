@@ -13,6 +13,8 @@ import { SwipeToUse } from "@/components/loyalty/SwipeToUse";
 import { LiveUsedProof } from "@/components/loyalty/LiveUsedProof";
 import { CARD, CounterCode } from "@/components/loyalty/CustomerCardParts";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { getStampCard, recordLoyaltyShareEvent } from "@/lib/loyalty-public.functions";
 import { redeemPublicStampReward } from "@/lib/stamppass-public.functions";
 import { loadLocalCardDesign, type CardPalette, type StampPassIconId, type StampPassShape, type WalletPlatform } from "@/lib/stamppass-themes";
@@ -20,7 +22,10 @@ import { loadLocalCardDesign, type CardPalette, type StampPassIconId, type Stamp
 export const Route = createFileRoute("/stamp-card/$code")({
   staticData: { sitemap: false },
   loader: ({ params }) => (/^[A-Za-z0-9]{6,12}$/.test(params.code) ? getStampCard({ data: { code: params.code } }) : null),
-  head: ({ loaderData }) => publicHead(loaderData ? `${loaderData.program_name} — ${loaderData.business_name}` : "My stamp card", "Your digital stamp card."),
+  head: ({ loaderData }) => ({
+    ...publicHead(loaderData ? `${loaderData.program_name} — ${loaderData.business_name}` : "My stamp card", "Your digital stamp card."),
+    scripts: businessThemeHeadScripts(loaderData?.business_theme),
+  }),
   errorComponent: () => <Unavailable what="This card" />,
   notFoundComponent: () => <Unavailable what="This card" />,
   component: CardPage,
@@ -28,6 +33,7 @@ export const Route = createFileRoute("/stamp-card/$code")({
 
 function CardPage() {
   const initial = Route.useLoaderData();
+  useBusinessPageTheme(null, initial?.business_theme ?? null);
   const redeemFn = useServerFn(redeemPublicStampReward);
   const [card, setCard] = useState(initial);
   const [qr, setQr] = useState("");

@@ -729,14 +729,85 @@ async function similarityOf(sb: ReturnType<typeof createPublicClient>, businessI
   return { textSim: Number(row?.text_sim ?? 0), openingSim: Number(row?.opening_sim ?? 0) };
 }
 
-/** Server-side lookup of a business's public theme so SSR paints the owner's theme on frame 0 without flashing. */
+/** Server-side lookup of a business's public theme (including active published Enterprise Theme Studio tokens) so SSR and client navigation match on frame 0. */
 export async function loadPublicBusinessTheme(key: string) {
-  const { resolveBusinessThemeWithCatalog } = await import("./theme-catalog");
-  const sb = createPublicClient();
-  const { data, error } = await sb.rpc("public_business_theme", { _key: key });
-  if (error) {
-    console.error("Public business theme read failed", error.message);
-    return null;
+  const cleanKey = key.trim();
+  if (!cleanKey) return null;
+  const { resolveBusinessThemeWithCatalog, resolveEnterpriseBusinessTheme } = await import("./theme-catalog");
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { asUntypedDb } = await import("./untyped-db");
+    const db = asUntypedDb(supabaseAdmin);
+
+    const [policyRes, bizByIdRes] = await Promise.all([
+      db
+        .from<{ palette: string; mode: string; enforce: boolean }>("platform_theme_policy")
+        .select("palette, mode, enforce")
+        .maybeSingle(),
+      db
+        .from<{ id: string }>("businesses")
+        .select("id")
+        .eq("id", cleanKey)
+        .is("deleted_at", null)
+        .maybeSingle(),
+    ]);
+
+    let resolvedBizId = bizByIdRes.data?.id ?? null;
+    if (!resolvedBizId) {
+      const bizByBidRes = await db
+        .from<{ id: string }>("businesses")
+        .select("id")
+        .eq("bid", cleanKey)
+        .is("deleted_at", null)
+        .maybeSingle();
+      resolvedBizId = bizByBidRes.data?.id ?? null;
+    }
+
+    if (policyRes.data?.enforce === true) {
+      return resolveEnterpriseBusinessTheme({ policy: policyRes.data });
+    }
+
+    if (!resolvedBizId) {
+      return resolveEnterpriseBusinessTheme({ policy: policyRes.data ?? null });
+    }
+
+    const [btRes, customRes] = await Promise.all([
+      db
+        .from<{ palette: string; mode: string }>("business_themes")
+        .select("palette, mode")
+        .eq("business_id", resolvedBizId)
+        .maybeSingle(),
+      db
+        .from<{
+          surface_target: string;
+          status: string;
+          is_active: boolean;
+          mode: string;
+          tokens: Record<string, unknown>;
+        }>("business_custom_themes")
+        .select("surface_target, status, is_active, mode, tokens")
+        .eq("business_id", resolvedBizId)
+        .eq("status", "published")
+        .eq("is_active", true)
+        .in("surface_target", ["all", "customer_portal"])
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+
+    return resolveEnterpriseBusinessTheme({
+      policy: policyRes.data ?? null,
+      businessTheme: btRes.data ?? null,
+      customTheme: customRes.data ?? null,
+    });
+  } catch (err) {
+    console.warn("Enterprise theme read failed, falling back to RPC", err instanceof Error ? err.message : err);
+    const sb = createPublicClient();
+    const { data, error } = await sb.rpc("public_business_theme", { _key: cleanKey });
+    if (error) {
+      console.error("Public business theme read failed", error.message);
+      return null;
+    }
+    return resolveBusinessThemeWithCatalog(data);
   }
-  return resolveBusinessThemeWithCatalog(data);
 }

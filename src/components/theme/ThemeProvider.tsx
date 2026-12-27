@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import {
-  BOOT_KEY, DEFAULT_APPEARANCE, STORAGE_KEY, appearanceAttrs, customColorVars, parseAppearance, resolveMode,
+  BOOT_KEY, DEFAULT_APPEARANCE, STORAGE_KEY, appearanceAttrs, customColorVars, parseAppearance, resolveMode, safeThemeFontVar,
   type Appearance, type BusinessThemeChoice,
 } from "@/lib/theme";
 
@@ -28,15 +28,25 @@ function systemDark() {
   return typeof window !== "undefined" && window.matchMedia(MEDIA).matches;
 }
 
-/** Puts an appearance on <html>: light/dark class, data-* attributes and the person's own colours. */
-function applyToDocument(a: Appearance): "light" | "dark" {
+/** Puts an appearance on <html>: light/dark class, data-* attributes, fonts, effects, and custom colours. */
+function applyToDocument(a: Appearance, bt?: BusinessThemeChoice | null): "light" | "dark" {
   const root = document.documentElement;
   const mode = resolveMode(a.mode, systemDark());
   root.classList.toggle("dark", mode === "dark");
   root.classList.toggle("light", mode === "light");
   root.style.colorScheme = mode;
   for (const [k, v] of Object.entries(appearanceAttrs(a))) root.setAttribute(`data-${k}`, v);
-  const vars = customColorVars(a.custom, a.sidebar, mode);
+  const SAFE_EFFECTS = new Set(["flat", "shadow", "elevated", "glass", "gradient", "minimal"]);
+  if (bt?.effect && SAFE_EFFECTS.has(bt.effect)) {
+    root.setAttribute("data-effect", bt.effect);
+  } else {
+    root.removeAttribute("data-effect");
+  }
+  const vars = { ...customColorVars(a.custom, a.sidebar, mode) };
+  const sans = safeThemeFontVar(bt?.fontFamily);
+  const display = safeThemeFontVar(bt?.headingFont);
+  if (sans) vars["--font-sans"] = sans;
+  if (display) vars["--font-display"] = display;
   for (const name of appliedVarNames) if (!(name in vars)) root.style.removeProperty(name);
   for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
   appliedVarNames = Object.keys(vars);
@@ -123,13 +133,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Until the device choice is read, keep what the head script already painted.
     if (!ready) return;
-    setResolved(applyToDocument(shown));
+    const activeBiz = previewing ? null : businessTheme;
+    setResolved(applyToDocument(shown, activeBiz));
     if (shown.mode !== "system") return;
     const mq = window.matchMedia(MEDIA);
-    const onChange = () => setResolved(applyToDocument(shown));
+    const onChange = () => setResolved(applyToDocument(shown, activeBiz));
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
-  }, [shown, ready]);
+  }, [shown, previewing, businessTheme, ready]);
 
   const save = useCallback((next: Appearance) => {
     const clean = parseAppearance(next);

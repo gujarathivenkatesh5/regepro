@@ -1,5 +1,39 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import type { BusinessThemeChoice } from "./theme";
+
+async function loadThemeForProgram(programId: string): Promise<BusinessThemeChoice | null> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { loadPublicBusinessTheme } = await import("./public-review.server");
+    const { data } = await supabaseAdmin
+      .from("loyalty_programs")
+      .select("business_id")
+      .eq("id", programId)
+      .maybeSingle();
+    return data?.business_id ? await loadPublicBusinessTheme(data.business_id) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadThemeForTableCode(
+  table: "loyalty_visit_packs" | "customer_vouchers",
+  code: string,
+): Promise<BusinessThemeChoice | null> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { loadPublicBusinessTheme } = await import("./public-review.server");
+    const { data } = await supabaseAdmin
+      .from(table)
+      .select("business_id")
+      .eq("code", code)
+      .maybeSingle();
+    return data?.business_id ? await loadPublicBusinessTheme(data.business_id) : null;
+  } catch {
+    return null;
+  }
+}
 
 export type PublicJoinQuestion = { label: string; type: "text" | "choice"; required: boolean; options: string };
 export type PublicStampProgram = {
@@ -10,12 +44,14 @@ export type PublicStampProgram = {
   terms_text?: string; join_headline?: string; join_welcome?: string; welcome_bonus?: number;
   phone_mode?: "required" | "optional" | "hidden"; phone_label?: "phone" | "whatsapp"; email_mode?: "required" | "optional" | "hidden"; birthday_mode?: "optional" | "hidden";
   extra_questions_json?: PublicJoinQuestion[];
+  business_theme?: BusinessThemeChoice | null;
 };
 export type PublicStampCard = {
   code: string; first_name: string; stamps: number; rewards_available: number; rewards_redeemed: number; program_name: string; reward: string; stamps_required: number; color: string; active: boolean; business_name: string; logo_url: string | null;
   program_id: string; ref_code: string; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; friends_joined: number; friends_rewarded: number; in_wallet: boolean; frozen?: boolean;
   stamp_style?: "ink_seal" | "badge" | "postage"; bg_pattern?: "none" | "rings" | "grid" | "dots" | "stripes" | "waves"; treat_at?: number | null; treat?: string | null; double_days?: number[]; allow_phone_redeem?: boolean;
   icon?: string; shape?: "circle" | "square" | "none"; watermark?: boolean; palette_json?: Record<string, string>; cover_image_url?: string; terms_text?: string; expire_after_days?: number;
+  business_theme?: BusinessThemeChoice | null;
 };
 
 /** Join page: active programme of a publicly listed business, read with the public key. */
@@ -39,6 +75,7 @@ export const getStampProgram = createServerFn({ method: "GET" })
     } catch {
       // Non-fatal fallback to base program metadata.
     }
+    program.business_theme = await loadThemeForProgram(program.id);
     return program;
   });
 
@@ -78,6 +115,7 @@ export const getStampCard = createServerFn({ method: "GET" })
     } catch {
       // Non-fatal: card still renders cleanly with defaults if enhancement row isn't created yet.
     }
+    card.business_theme = await loadThemeForProgram(card.program_id);
     return card;
   });
 
@@ -202,7 +240,8 @@ export const recordLoyaltyShareEvent = createServerFn({ method: "POST" })
   });
 
 export type PublicVisitPack = { code: string; first_name: string; visits_total: number; visits_used: number; status: string; expires_at: string | null; sold_at: string;
-  program_name: string; service: string; description: string; color: string; business_name: string; logo_url: string | null; history: { kind: string; visits: number; at: string }[] };
+  program_name: string; service: string; description: string; color: string; business_name: string; logo_url: string | null; history: { kind: string; visits: number; at: string }[];
+  business_theme?: BusinessThemeChoice | null };
 
 /** Customer's own visit pack by its private code (first name only, no staff notes). */
 export const getVisitPack = createServerFn({ method: "GET" })
@@ -211,12 +250,16 @@ export const getVisitPack = createServerFn({ method: "GET" })
     const { createPublicClient } = await import("./public-client.server");
     const { data: row, error } = await createPublicClient().rpc("visit_pack_public", { _code: data.code });
     if (error) { console.error("visit_pack_public", error.message); return null; }
-    return (row as PublicVisitPack | null) ?? null;
+    const pack = (row as PublicVisitPack | null) ?? null;
+    if (!pack) return null;
+    pack.business_theme = await loadThemeForTableCode("loyalty_visit_packs", data.code);
+    return pack;
   });
 
 export type PublicCustomerVoucher = { code: string; first_name: string; title: string; kind: string; discount_type: string | null; value: number | null; reward: string;
   min_order: number; terms: string; valid_from: string | null; expires_at: string | null; max_uses: number; used_count: number; status: string; issued_at: string;
-  business_name: string; logo_url: string | null; history: { kind: string; at: string }[] };
+  business_name: string; logo_url: string | null; history: { kind: string; at: string }[];
+  business_theme?: BusinessThemeChoice | null };
 
 /** Customer's own personal voucher by its private code (first name only, no phone, no staff notes). */
 export const getCustomerVoucher = createServerFn({ method: "GET" })
@@ -225,5 +268,8 @@ export const getCustomerVoucher = createServerFn({ method: "GET" })
     const { createPublicClient } = await import("./public-client.server");
     const { data: row, error } = await createPublicClient().rpc("customer_voucher_public", { _code: data.code });
     if (error) { console.error("customer_voucher_public", error.message); return null; }
-    return (row as PublicCustomerVoucher | null) ?? null;
+    const voucher = (row as PublicCustomerVoucher | null) ?? null;
+    if (!voucher) return null;
+    voucher.business_theme = await loadThemeForTableCode("customer_vouchers", data.code);
+    return voucher;
   });

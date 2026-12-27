@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { getStampProgram, joinStampCard, recordLoyaltyShareEvent } from "@/lib/loyalty-public.functions";
 import { cleanRefCode, loyaltyErrorMessage, phoneKey } from "@/lib/loyalty-stamps";
 import { cleanSource } from "@/lib/growth-rules";
@@ -20,7 +22,10 @@ export const Route = createFileRoute("/join/$programId")({
     return { ...(ref ? { ref } : {}), ...(src ? { src } : {}) };
   },
   loader: ({ params }) => (/^[0-9a-f-]{36}$/i.test(params.programId) ? getStampProgram({ data: { programId: params.programId } }) : null),
-  head: ({ loaderData }) => publicHead(loaderData ? `Join ${loaderData.name} — ${loaderData.business_name}` : "Join stamp card", loaderData ? `Collect ${loaderData.stamps_required} stamps and get ${loaderData.reward}.` : "Digital stamp card."),
+  head: ({ loaderData }) => ({
+    ...publicHead(loaderData ? `Join ${loaderData.name} — ${loaderData.business_name}` : "Join stamp card", loaderData ? `Collect ${loaderData.stamps_required} stamps and get ${loaderData.reward}.` : "Digital stamp card."),
+    scripts: businessThemeHeadScripts(loaderData?.business_theme),
+  }),
   errorComponent: () => <Unavailable what="This stamp card" />,
   notFoundComponent: () => <Unavailable what="This stamp card" />,
   component: JoinPage,
@@ -28,6 +33,7 @@ export const Route = createFileRoute("/join/$programId")({
 
 function JoinPage() {
   const program = Route.useLoaderData();
+  useBusinessPageTheme(null, program?.business_theme ?? null);
   const { ref, src } = Route.useSearch();
   const join = useServerFn(joinStampCard);
   const navigate = useNavigate();

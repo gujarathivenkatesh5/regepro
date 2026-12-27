@@ -16,6 +16,7 @@ import {
   CounterCode,
 } from "@/components/loyalty/CustomerCardParts";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import {
   getPublicSpinCard,
   playPublicSpinWheel,
@@ -58,6 +59,7 @@ function SpinCardPage() {
   const [result, setResult] = useState<{ title: string; blank: boolean } | null>(null);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [proof, setProof] = useState<string | null>(null);
+  useBusinessPageTheme(card?.business_id ?? null);
 
   useEffect(() => {
     setCard(initial);

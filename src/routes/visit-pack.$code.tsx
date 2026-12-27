@@ -4,13 +4,18 @@ import QRCode from "qrcode";
 import { AddToWallet } from "@/components/loyalty/AddToWallet";
 import { CARD, CardActivity, CardFace, CardFigure, CounterCode } from "@/components/loyalty/CustomerCardParts";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { getVisitPack } from "@/lib/loyalty-public.functions";
 import { PACK_EVENT_LABEL, PACK_STATE_LABEL, packState, remainingVisits } from "@/lib/visit-packs";
 
 export const Route = createFileRoute("/visit-pack/$code")({
   staticData: { sitemap: false },
   loader: ({ params }) => (/^[A-Za-z0-9]{6,12}$/.test(params.code) ? getVisitPack({ data: { code: params.code } }) : null),
-  head: ({ loaderData }) => publicHead(loaderData ? `${loaderData.program_name} — ${loaderData.business_name}` : "My visit pack", "Your visit pack and visits left."),
+  head: ({ loaderData }) => ({
+    ...publicHead(loaderData ? `${loaderData.program_name} — ${loaderData.business_name}` : "My visit pack", "Your visit pack and visits left."),
+    scripts: businessThemeHeadScripts(loaderData?.business_theme),
+  }),
   errorComponent: () => <Unavailable what="This pack" />,
   notFoundComponent: () => <Unavailable what="This pack" />,
   component: PackPage,
@@ -18,6 +23,7 @@ export const Route = createFileRoute("/visit-pack/$code")({
 
 function PackPage() {
   const pack = Route.useLoaderData();
+  useBusinessPageTheme(null, pack?.business_theme ?? null);
   const [qr, setQr] = useState("");
   useEffect(() => {
     if (!pack) {

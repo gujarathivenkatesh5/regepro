@@ -264,6 +264,32 @@ export const restoreThemeVersion = createServerFn({ method: "POST" })
       .eq("id", v.theme_id)
       .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);
+    const modeForBiz = v.mode === "light" ? "light" : "dark";
+    const matchedPalette = matchingCatalogThemeId(v.tokens.colors) ?? "default";
+    await db.from("business_themes").upsert(
+      {
+        business_id: data.businessId,
+        palette: matchedPalette,
+        mode: modeForBiz,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_id" },
+    );
+    return { ok: true };
+  });
+
+export const deactivateCustomTheme = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
+  .handler(async ({ data, context }) => {
+    const userId = await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    await db
+      .from("business_custom_themes")
+      .update({ is_active: false, updated_by: userId, updated_at: new Date().toISOString() })
+      .eq("business_id", data.businessId)
+      .eq("is_active", true);
     return { ok: true };
   });
 

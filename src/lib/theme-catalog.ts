@@ -1318,7 +1318,7 @@ export function matchingCatalogThemeId(custom: CustomColors): string | null {
   return hit?.id ?? null;
 }
 
-/** Expands a saved palette ID (either one of 17 classic PALETTES or any of the 74 Enterprise Theme Studio IDs) into full tokens. */
+/** Expands a saved palette ID (either one of 17 classic PALETTES or any Enterprise Theme Studio ID) into full tokens. */
 export function expandBusinessThemeChoice(
   paletteId: string | null | undefined,
   mode: "light" | "dark",
@@ -1335,9 +1335,79 @@ export function expandBusinessThemeChoice(
       custom: { ...studio.tokens.colors },
       radius: studio.tokens.radius,
       sidebar: studio.tokens.sidebar,
+      fontFamily: studio.tokens.fontFamily,
+      headingFont: studio.tokens.headingFont,
+      effect: studio.tokens.effect,
     };
   }
   return { palette: DEFAULT_APPEARANCE.palette, mode };
+}
+
+export type CustomThemeInput = {
+  surface_target?: string | null;
+  status?: string | null;
+  is_active?: boolean | null;
+  mode?: string | null;
+  tokens?: Partial<ThemeTokens> | null;
+};
+
+const VALID_HEX = /^#[0-9a-f]{6}$/i;
+
+function customThemeToChoice(row: CustomThemeInput | null | undefined): BusinessThemeChoice | null {
+  if (!row || row.is_active !== true || row.status !== "published") return null;
+  if (row.surface_target === "dashboard") return null;
+  const tok = row.tokens;
+  const cols = tok?.colors;
+  if (!cols || typeof cols !== "object") return null;
+  const cleanColors: CustomColors = {};
+  for (const k of ["primary", "secondary", "accent", "background", "card", "foreground", "border"] as const) {
+    const v = cols[k];
+    if (typeof v === "string" && VALID_HEX.test(v)) cleanColors[k] = v.toLowerCase();
+  }
+  if (!Object.keys(cleanColors).length) return null;
+  const mode: "light" | "dark" =
+    row.mode === "light" ? "light" : row.mode === "dark" ? "dark" : "dark";
+  const matchedId = matchingCatalogThemeId(cleanColors) ?? "default";
+  return {
+    palette: matchedId,
+    mode,
+    custom: cleanColors,
+    ...(tok?.radius ? { radius: tok.radius } : {}),
+    ...(tok?.sidebar ? { sidebar: tok.sidebar } : {}),
+    ...(tok?.fontFamily ? { fontFamily: tok.fontFamily } : {}),
+    ...(tok?.headingFont ? { headingFont: tok.headingFont } : {}),
+    ...(tok?.effect ? { effect: tok.effect } : {}),
+  };
+}
+
+/**
+ * Unified Enterprise Theme resolver for all customer-facing pages.
+ * Precedence: Master Admin enforce > active published business_custom_themes (all/customer_portal)
+ * > business_themes (classic or catalog ID) > platform_theme_policy default > app default.
+ */
+export function resolveEnterpriseBusinessTheme(opts: {
+  policy?: { palette?: string | null; mode?: string | null; enforce?: boolean | null } | null;
+  businessTheme?: { palette?: string | null; mode?: string | null } | null;
+  customTheme?: CustomThemeInput | null;
+}): BusinessThemeChoice {
+  const policyMode: "light" | "dark" =
+    opts.policy?.mode === "light" || opts.policy?.mode === "dark" ? opts.policy.mode : "dark";
+  const policyChoice = opts.policy
+    ? expandBusinessThemeChoice(opts.policy.palette ?? null, policyMode)
+    : null;
+  if (policyChoice && opts.policy?.enforce === true) return policyChoice;
+
+  const customChoice = customThemeToChoice(opts.customTheme);
+  if (customChoice) return customChoice;
+
+  if (opts.businessTheme) {
+    const bizMode: "light" | "dark" =
+      opts.businessTheme.mode === "light" || opts.businessTheme.mode === "dark"
+        ? opts.businessTheme.mode
+        : "dark";
+    return expandBusinessThemeChoice(opts.businessTheme.palette ?? null, bizMode);
+  }
+  return policyChoice ?? { palette: DEFAULT_APPEARANCE.palette, mode: "dark" };
 }
 
 /**

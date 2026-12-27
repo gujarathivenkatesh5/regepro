@@ -1,13 +1,12 @@
 import { useEffect, useLayoutEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
 import { type BusinessThemeChoice } from "@/lib/theme";
-import { resolveBusinessThemeWithCatalog } from "@/lib/theme-catalog";
 import { useTheme } from "./ThemeProvider";
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
-/** Query for one business's public theme (by internal id or Business ID). Always refetched so saved changes show on reload. */
+/** Query for one business's public theme (including active published Enterprise Theme Studio tokens). Always refetched so saved changes show on reload. */
 export function businessThemeQuery(
   key: string | null | undefined,
   initialTheme?: BusinessThemeChoice | null,
@@ -18,15 +17,13 @@ export function businessThemeQuery(
     staleTime: 0,
     ...(initialTheme ? { initialData: initialTheme, initialDataUpdatedAt: 0 } : {}),
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("public_business_theme", { _key: key ?? "" });
-      if (error) throw error;
-      return resolveBusinessThemeWithCatalog(data);
+      return getPublicBusinessTheme({ data: { id: key ?? "" } });
     },
   };
 }
 
 /** Customer-facing business pages call this so they show that business's own theme (or the Master Admin's enforced one).
- * Passing `initialTheme` from the SSR route loader prevents flashing the visitor's theme before the RPC returns. */
+ * Passing `initialTheme` from the SSR route loader prevents flashing the visitor's theme before the lookup returns. */
 export function useBusinessPageTheme(
   key: string | null | undefined,
   initialTheme?: BusinessThemeChoice | null,

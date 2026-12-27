@@ -2,13 +2,16 @@ import { useEffect,useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import QRCode from "qrcode";
 import { PublicShell,Unavailable,publicHead } from "@/components/public/PublicShell";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { AddToWallet } from "@/components/loyalty/AddToWallet";
 import { getLoyaltyAccount } from "@/lib/loyalty-accounts.functions";
 import { accountState } from "@/lib/loyalty-accounts";
 import { CARD,CardActivity,CardFace,CardFigure,CounterCode } from "@/components/loyalty/CustomerCardParts";
-export const Route=createFileRoute("/loyalty-card/$code")({staticData:{sitemap:false},loader:({params})=>/^[A-Za-z0-9]{6,12}$/.test(params.code)?getLoyaltyAccount({data:{code:params.code}}):null,head:({loaderData})=>publicHead(loaderData?`${loaderData.program_name} — ${loaderData.business_name}`:"My loyalty card","Your customer loyalty balance and membership."),errorComponent:()=> <Unavailable what="This card"/>,notFoundComponent:()=> <Unavailable what="This card"/>,component:CustomerCard});
+export const Route=createFileRoute("/loyalty-card/$code")({staticData:{sitemap:false},loader:({params})=>/^[A-Za-z0-9]{6,12}$/.test(params.code)?getLoyaltyAccount({data:{code:params.code}}):null,head:({loaderData})=>({...publicHead(loaderData?`${loaderData.program_name} — ${loaderData.business_name}`:"My loyalty card","Your customer loyalty balance and membership."),scripts:businessThemeHeadScripts(loaderData?.business_theme)}),errorComponent:()=> <Unavailable what="This card"/>,notFoundComponent:()=> <Unavailable what="This card"/>,component:CustomerCard});
 function CustomerCard() {
   const a = Route.useLoaderData();
+  useBusinessPageTheme(null, a?.business_theme ?? null);
   const [qr, setQr] = useState("");
   useEffect(() => {
     if (!a) {

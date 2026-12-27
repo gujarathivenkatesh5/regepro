@@ -16,6 +16,7 @@ import {
   cardAccent,
 } from "@/components/loyalty/CustomerCardParts";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import {
   getPublicChallengeCard,
   redeemPublicChallengeReward,
@@ -56,6 +57,7 @@ function ChallengeCardPage() {
   const [qr, setQr] = useState("");
   const [busy, setBusy] = useState(false);
   const [proof, setProof] = useState<string | null>(null);
+  useBusinessPageTheme(card?.business_id ?? null);
 
   useEffect(() => {
     setCard(initial);

@@ -41,10 +41,25 @@ export const actLoyaltyAccount = createServerFn({ method: "POST" }).middleware([
   });
 export const getLoyaltyAccount = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ code: z.string().regex(/^[A-Za-z0-9]{6,12}$/) }).parse(d))
-  .handler(async ({ data }): Promise<PublicLoyaltyAccount | null> => {
+  .handler(async ({ data }): Promise<(PublicLoyaltyAccount & { business_theme?: import("./theme").BusinessThemeChoice | null }) | null> => {
     const { createPublicClient } = await import("./public-client.server");
     const result = await createPublicClient().rpc("loyalty_account_public", { _code: data.code });
-    if (result.error) throw new Error("This card couldn't be loaded."); return result.data as PublicLoyaltyAccount | null;
+    if (result.error) throw new Error("This card couldn't be loaded.");
+    const acc = (result.data as (PublicLoyaltyAccount & { business_theme?: import("./theme").BusinessThemeChoice | null }) | null) ?? null;
+    if (!acc) return null;
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { loadPublicBusinessTheme } = await import("./public-review.server");
+      const { data: row } = await supabaseAdmin
+        .from("loyalty_accounts")
+        .select("business_id")
+        .eq("code", data.code)
+        .maybeSingle();
+      acc.business_theme = row?.business_id ? await loadPublicBusinessTheme(row.business_id) : null;
+    } catch {
+      acc.business_theme = null;
+    }
+    return acc;
   });
 
 export const saveLoyaltySourceRules = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])

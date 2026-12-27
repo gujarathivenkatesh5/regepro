@@ -53,6 +53,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { SimpleSelect } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import { CrmCustomPromptInline, useCrmCustomPrompt } from "./CrmCustomPromptCard";
+import { PlaybookPreview, splitEmailDraft } from "./PlaybookPreview";
 import { useCrmRefs } from "./useCrmRefs";
 import { analyzeCrmRecord, crmAssist } from "@/lib/crm.functions";
 import { cleanAiOutput } from "@/lib/ai-text-cleaner";
@@ -76,6 +77,7 @@ import {
   isRecordOutreachTask,
   isRecordWhatsappTask,
   MAX_COMBINED_TASKS,
+  parsePlaybookSections,
   type CrmDecorativeOption,
   type CrmDraftGoal,
   type CrmDraftLength,
@@ -260,6 +262,7 @@ export function AiPanel({
   customerId,
   scope,
   phone,
+  recipientEmail,
   recipientName,
   hasConsent,
   canEdit = false,
@@ -269,6 +272,7 @@ export function AiPanel({
   customerId?: string;
   scope: "record" | "business";
   phone?: string | null;
+  recipientEmail?: string | null;
   recipientName?: string | null;
   hasConsent?: boolean;
   canEdit?: boolean;
@@ -289,6 +293,7 @@ export function AiPanel({
   const [taskSearch, setTaskSearch] = useState("");
   const [showDiagDetails, setShowDiagDetails] = useState(false);
   const [showFormatting, setShowFormatting] = useState(false);
+  const [resultView, setResultView] = useState<"preview" | "edit">("preview");
   const [busy, setBusy] = useState(false);
   const [busyRefine, setBusyRefine] = useState<CrmRefineMode | null>(null);
   const [savingNote, setSavingNote] = useState(false);
@@ -506,6 +511,7 @@ export function AiPanel({
       });
       if (reqId !== reqIdRef.current) return;
       setOut(r.text);
+      setResultView(/^##\s+/m.test(r.text) ? "preview" : "edit");
       if (r.analysis) setAnalysisOverride(r.analysis);
       if (r.intelligence) setIntelOverride(r.intelligence);
       cacheRef.current.set(cacheKey, {
@@ -559,6 +565,7 @@ export function AiPanel({
       });
       if (reqId !== reqIdRef.current) return;
       setOut(r.text);
+      setResultView(/^##\s+/m.test(r.text) ? "preview" : "edit");
       if (r.analysis) setAnalysisOverride(r.analysis);
       if (r.intelligence) setIntelOverride(r.intelligence);
     } catch (e) {
@@ -581,9 +588,13 @@ export function AiPanel({
     try {
       const title =
         lastTasks.length > 1
-          ? `Custom Pack (${lastTasks.length}): ${lastTasks.map((t) => taskLabel(t)).join(", ")}`
+          ? `Custom Playbook (${lastTasks.length}): ${lastTasks.map((t) => taskLabel(t)).join(", ")}`
           : taskLabel(lastTasks[0] ?? "whatsapp_intro");
-      const summary = `[AI Draft · ${title} · ${language}]\n${out.trim()}`.slice(0, 2000);
+      const rawNote = `[AI Draft · ${title} · ${language}]\n${out.trim()}`;
+      const truncated = rawNote.length > 2000;
+      const summary = truncated
+        ? `${rawNote.slice(0, rawNote.lastIndexOf("\n", 1960) > 1200 ? rawNote.lastIndexOf("\n", 1960) : 1960).trim()}\n… [trimmed to 2,000 chars]`
+        : rawNote;
       const { error } = await supabase.from("crm_activities").insert({
         business_id: businessId,
         lead_id: leadId ?? null,
@@ -597,7 +608,11 @@ export function AiPanel({
       void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
       void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
       void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
-      toast.success("Saved draft to CRM history (0 AI credits used)");
+      if (truncated) {
+        toast.info("Saved trimmed note (2,000 char CRM limit) — use Copy for the full playbook.");
+      } else {
+        toast.success("Saved draft to CRM history (0 AI credits used)");
+      }
     } catch (e) {
       toast.error(errorText(e));
     } finally {
@@ -623,6 +638,12 @@ export function AiPanel({
   const someVisibleSelected = visibleIds.some((id) => selectedTasks.includes(id));
 
   const waDigits = phone ? formatPhoneForWhatsApp(phone, refs.data?.country) : "";
+  const isDoNotContact = intel?.outreachPhase === "do_not_contact";
+  const playbookSections = useMemo(() => parsePlaybookSections(out), [out]);
+  const isStructuredPlaybook = playbookSections.length > 0;
+  const waSection = playbookSections.find((s) => s.kind === "whatsapp");
+  const emailSection = playbookSections.find((s) => s.kind === "email");
+  const singleEmailMode = !isStructuredPlaybook && lastTasks.length === 1 && lastTasks[0] === "email";
   const allLastWhatsapp = lastTasks.length > 0 && lastTasks.every((t) => isRecordWhatsappTask(t));
   const hasVisualDecor =
     effectiveDecorative.includes("emojis") ||
@@ -684,6 +705,21 @@ export function AiPanel({
               {intel?.detectedVertical && scope === "record" && (
                 <Badge variant="outline" className="text-[11px] font-normal">
                   {intel.detectedVertical}
+                </Badge>
+              )}
+              {intel?.outreachPhaseLabel && scope === "record" && (
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "text-[11px] font-semibold",
+                    intel.outreachPhase === "do_not_contact" || intel.outreachPhase === "recovery"
+                      ? "border-destructive/45 bg-destructive-container text-destructive"
+                      : intel.outreachPhase === "initial"
+                        ? "border-primary/40 bg-primary/10 text-primary"
+                        : "border-border bg-secondary text-foreground",
+                  )}
+                >
+                  {intel.outreachPhaseLabel}
                 </Badge>
               )}
             </div>
@@ -926,7 +962,12 @@ export function AiPanel({
         </div>
       )}
 
-      {showConsentWarning && (
+      {isDoNotContact && (
+        <p role="alert" className="rounded-lg border border-destructive/45 bg-destructive-container px-3 py-2 text-xs font-medium text-destructive">
+          This contact is marked Do Not Contact. Direct WhatsApp/Email send buttons are disabled — pause promotional outreach.
+        </p>
+      )}
+      {!isDoNotContact && showConsentWarning && (
         <p className="rounded-lg border border-warning/35 bg-warning-container px-3 py-2 text-xs leading-relaxed text-foreground/90">
           No consent recorded yet — outreach drafts default to polite permission-seeking messages with an opt-out line locked on. Verify permission before sending.
         </p>
@@ -1390,6 +1431,11 @@ export function AiPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-semibold text-foreground">{activeTitle}</span>
+              {intel?.outreachPhaseLabel && scope === "record" && (
+                <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-medium">
+                  {intel.outreachPhaseLabel}
+                </Badge>
+              )}
               {scope === "record" && (
                 <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
                   {currentFrameworkMeta.label}
@@ -1407,9 +1453,37 @@ export function AiPanel({
               )}
               {busy && <Loader2 className="size-3.5 animate-spin text-primary" />}
             </div>
-            <span className="tabular-nums">
-              {words} word{words === 1 ? "" : "s"} · {out.length} chars
-            </span>
+            <div className="flex items-center gap-2">
+              {isStructuredPlaybook && (
+                <div className="inline-flex rounded-lg border border-border bg-secondary/40 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    aria-pressed={resultView === "preview"}
+                    onClick={() => setResultView("preview")}
+                    className={cn(
+                      "rounded-md px-2 py-0.5 font-medium transition-colors",
+                      resultView === "preview" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground",
+                    )}
+                  >
+                    Cards
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={resultView === "edit"}
+                    onClick={() => setResultView("edit")}
+                    className={cn(
+                      "rounded-md px-2 py-0.5 font-medium transition-colors",
+                      resultView === "edit" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground",
+                    )}
+                  >
+                    Edit text
+                  </button>
+                </div>
+              )}
+              <span className="tabular-nums">
+                {words} word{words === 1 ? "" : "s"} · {out.length} chars
+              </span>
+            </div>
           </div>
 
           {placeholders.length > 0 && (
@@ -1424,16 +1498,25 @@ export function AiPanel({
             </div>
           )}
 
-          <Textarea
-            aria-label="Editable AI draft"
-            rows={Math.min(24, Math.max(6, out.split("\n").length + 1))}
-            value={out}
-            onChange={(e) => {
-              setOut(e.target.value);
-              setFromCache(false);
-            }}
-            className="resize-y bg-secondary/20 text-sm leading-relaxed"
-          />
+          {isStructuredPlaybook && resultView === "preview" ? (
+            <PlaybookPreview
+              sections={playbookSections}
+              waDigits={waDigits}
+              recipientEmail={recipientEmail}
+              doNotContact={isDoNotContact}
+            />
+          ) : (
+            <Textarea
+              aria-label="Editable AI draft"
+              rows={Math.min(24, Math.max(6, out.split("\n").length + 1))}
+              value={out}
+              onChange={(e) => {
+                setOut(e.target.value);
+                setFromCache(false);
+              }}
+              className="resize-y bg-secondary/20 text-sm leading-relaxed"
+            />
+          )}
 
           {scope === "record" && (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1496,7 +1579,11 @@ export function AiPanel({
               className="h-8 text-xs"
               onClick={() => {
                 const cleaned = cleanAiOutput(out, {
-                  mode: allLastWhatsapp && hasVisualDecor ? "whatsapp" : "plain",
+                  mode: isStructuredPlaybook
+                    ? "playbook"
+                    : allLastWhatsapp && hasVisualDecor
+                      ? "whatsapp"
+                      : "plain",
                   maxBoldSpans: lastTasks.length > 1 ? Math.min(20, lastTasks.length * 3) : lastTasks[0] === "sequence" ? 8 : 3,
                 });
                 setOut(cleaned);
@@ -1505,22 +1592,34 @@ export function AiPanel({
             >
               <Sparkles className="size-3.5" /> Clean text
             </Button>
-            {waDigits && (
+            {!isDoNotContact && waDigits && (waSection || !isStructuredPlaybook) && (
               <Button
                 asChild
                 size="sm"
-                variant={allLastWhatsapp ? "hero" : "outline"}
+                variant={allLastWhatsapp || waSection ? "hero" : "outline"}
                 className="h-8 text-xs"
               >
                 <a
-                  href={`https://wa.me/${waDigits}?text=${encodeURIComponent(out)}`}
+                  href={`https://wa.me/${waDigits}?text=${encodeURIComponent(waSection ? waSection.body : out)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  <MessageCircle className="size-3.5" /> Open in WhatsApp
+                  <MessageCircle className="size-3.5" /> {waSection ? "Send WhatsApp section" : "Open in WhatsApp"}
                 </a>
               </Button>
             )}
+            {!isDoNotContact && recipientEmail?.trim() && (emailSection || singleEmailMode) && (() => {
+              const parts = splitEmailDraft(emailSection ? emailSection.body : out);
+              return (
+                <Button asChild size="sm" variant="outline" className="h-8 text-xs">
+                  <a
+                    href={`mailto:${encodeURIComponent(recipientEmail.trim())}?subject=${encodeURIComponent(parts.subject)}&body=${encodeURIComponent(parts.body)}`}
+                  >
+                    <Mail className="size-3.5" /> Open in Email
+                  </a>
+                </Button>
+              );
+            })()}
             <Button
               type="button"
               size="sm"

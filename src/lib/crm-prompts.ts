@@ -1007,6 +1007,7 @@ function formatIntelligenceSection(intel: IntelligenceBrief | undefined): string
   if (!intel) return "";
   return [
     "Pre-computed CRM Diagnostics (authoritative — use this logic):",
+    `- Outreach phase (CRITICAL): ${intel.outreachPhaseLabel} — ${intel.outreachPhaseRule}`,
     `- Detected vertical: ${intel.detectedVertical}`,
     `- Priority: ${intel.priority.toUpperCase()} (${intel.priorityScore}/100) · Momentum: ${intel.momentum} · SLA: ${intel.slaStatus}${intel.slaLimitDays ? ` (target ${intel.slaLimitDays}d)` : ""}`,
     `- Data completeness: ${intel.completenessPct}%${intel.missingFields.length ? ` (missing: ${intel.missingFields.join(", ")})` : ""}`,
@@ -1154,12 +1155,12 @@ function buildRecordAskMap(f: RecordFacts): Record<Exclude<CrmTask, "pipeline">,
 
 const ANALYSIS_BEFORE_WRITE =
   "MANDATORY PROCESS (apply before writing): Carefully analyse ALL attributes and the pre-computed CRM diagnostics first — " +
-  "(1) who the current CRM user/sender is and who is assigned, " +
-  "(2) whether the record name is an individual person or a business/company name (and their detected vertical/location/tags), " +
-  "(3) exact pipeline stage, SLA status, momentum, lead score, age, overdue follow-ups, visits, feedback, and quotes, " +
-  "(4) all risks/contradictions, missing data gaps, matched services, form answers, custom attributes, and notes, and " +
-  "(5) consent status and preferred contact method/time. " +
-  "Let that logic drive your exact wording, priority, risks flagged, services highlighted, and call to action.";
+  "(1) exact OUTREACH PHASE (Initial contact vs Active follow-up vs Quote follow-up vs Re-engagement vs Service recovery vs Retention vs Do not contact) — NEVER claim a previous call/chat occurred on an Initial contact, and NEVER pitch sales on Service recovery or Do not contact, " +
+  "(2) who the current CRM user/sender is and who is assigned, " +
+  "(3) whether the record name is an individual person or a business/company name (and their detected vertical/location/tags), " +
+  "(4) exact pipeline stage, SLA status, momentum, lead score, age, overdue follow-ups, visits, feedback, and quotes, and " +
+  "(5) all risks/contradictions, missing data gaps, matched services, form answers, custom attributes, notes, consent, and preferred contact method/time. " +
+  "Let that logic drive ONE consistent narrative, priority, CTA, and wording.";
 
 export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordFacts, language: string): string {
   const style: CrmDraftStyle = f.style ?? "friendly";
@@ -1173,6 +1174,12 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
   const ownerGuidanceBlock = formatOwnerAiGuidance(f.business);
   const facts = buildRecordFactsBlock(f);
   const ask = buildRecordAskMap(f);
+  const phaseLabel = f.intelligence?.outreachPhaseLabel ?? (f.activities.length === 0 ? "Initial contact" : "Active follow-up");
+  const phaseRule =
+    f.intelligence?.outreachPhaseRule ??
+    (f.activities.length === 0
+      ? "FIRST-TIME outreach (no prior call/message logged). Introduce clearly and NEVER claim you already spoke."
+      : "Continuing conversation grounded in the logged activity timeline.");
 
   const consentGuidance = needsConsentNote
     ? "\nIMPORTANT (contact consent not yet recorded): Write this strictly as a polite, low-pressure first-touch introduction draft that the team will review manually before sending. Briefly explain who we are and how we can help, avoid pushy language, and ALWAYS end with a respectful permission/opt-out line written naturally in the selected output language (avoid forcing asterisks unless Short headings is ON)."
@@ -1184,10 +1191,100 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
     ? `\n${styleInstruction(style)}\n${decorativeInstruction(decorative, isWhatsapp, f.hasConsent)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}\n${frameworkLine}`
     : `\n${frameworkLine}`;
 
-  return `You are an expert, deeply logical sales, marketing, coaching & business strategist for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\n${ANALYSIS_BEFORE_WRITE}${outreachExtras}${consentGuidance}${ownerGuidanceBlock ? `\n\n${ownerGuidanceBlock}` : ""}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: ${ask[task]}\nReturn ready-to-use text only (no preamble or meta commentary).`;
+  return `You are an expert, deeply logical sales, marketing, coaching & business strategist for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\n${ANALYSIS_BEFORE_WRITE}\nOUTREACH PHASE = "${phaseLabel}": ${phaseRule}${outreachExtras}${consentGuidance}${ownerGuidanceBlock ? `\n\n${ownerGuidanceBlock}` : ""}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: ${ask[task]}\nReturn ready-to-use text only (no preamble or meta commentary).`;
 }
 
-/** Builds ONE unified custom CRM prompt combining ANY checked subset of outreach, strategy, closing, docs & call tasks. */
+export type PlaybookSectionKind =
+  | "strategy"
+  | "whatsapp"
+  | "email"
+  | "call"
+  | "proposal"
+  | "sequence"
+  | "marketing"
+  | "closing"
+  | "checklist";
+
+export type PlaybookSection = {
+  heading: string;
+  body: string;
+  kind: PlaybookSectionKind;
+};
+
+function classifySectionHeading(heading: string): PlaybookSectionKind {
+  const h = heading.toLowerCase();
+  if (h.includes("whatsapp")) return "whatsapp";
+  if (h.includes("email")) return "email";
+  if (h.includes("call") && (h.includes("script") || h.includes("opening"))) return "call";
+  if (h.includes("proposal")) return "proposal";
+  if (h.includes("cadence") || h.includes("sequence") || h.includes("follow-up plan")) return "sequence";
+  if (h.includes("marketing") || h.includes("campaign") || h.includes("hook")) return "marketing";
+  if (h.includes("checklist") || h.includes("send check") || h.includes("next action")) return "checklist";
+  if (h.includes("objection") || h.includes("negotiat") || h.includes("closing") || h.includes("coaching") || h.includes("retention")) return "closing";
+  return "strategy";
+}
+
+/** Splits a unified `## Heading` playbook into structured renderable sections with channel classification. */
+export function parsePlaybookSections(text: string): PlaybookSection[] {
+  const trimmed = (text ?? "").trim();
+  if (!trimmed) return [];
+  const matches = [...trimmed.matchAll(/^##\s+(.+)$/gm)];
+  if (!matches.length) return [];
+  const sections: PlaybookSection[] = [];
+  const lead = trimmed.slice(0, matches[0]!.index ?? 0).trim();
+  if (lead) {
+    sections.push({ heading: "Overview", body: lead, kind: "strategy" });
+  }
+  for (let i = 0; i < matches.length; i++) {
+    const m = matches[i]!;
+    const heading = (m[1] ?? "").trim();
+    const start = (m.index ?? 0) + m[0].length;
+    const end = i + 1 < matches.length ? (matches[i + 1]!.index ?? trimmed.length) : trimmed.length;
+    const body = trimmed.slice(start, end).trim();
+    if (heading && body) {
+      sections.push({ heading, body, kind: classifySectionHeading(heading) });
+    }
+  }
+  return sections;
+}
+
+const WHATSAPP_COMBINABLE = new Set<CrmTask>([
+  "whatsapp_intro",
+  "whatsapp_how_it_works",
+  "whatsapp_value",
+  "whatsapp_consent",
+  "whatsapp",
+  "whatsapp_reengage",
+  "trust_social_proof",
+  "closing_nudge",
+]);
+
+const STRATEGY_TASKS = new Set<CrmTask>([
+  "full_analysis",
+  "battlecard",
+  "competitor_analysis",
+  "persuasion_playbook",
+  "roi_value_case",
+  "summary",
+  "next_step",
+  "intent",
+  "data_gaps",
+]);
+
+const CLOSING_COACHING_TASKS = new Set<CrmTask>([
+  "objections",
+  "negotiation_closing",
+  "retention_growth",
+  "sales_coaching",
+]);
+
+/**
+ * Builds ONE deeply synthesized, logically connected Executive CRM Playbook prompt
+ * for ANY combination of checked Outreach, Strategy, Closing, Docs & Call items.
+ * - Merges all checked WhatsApp angles into ONE single ready-to-send WhatsApp message (never N repetitive messages).
+ * - Merges all checked Strategy/Analysis items into ONE concise brief without duplicate facts.
+ * - Keeps Email, Call Opening Script, and Proposal each clean, distinct, and copy-paste-ready — all aligned to the SAME strategy & outreach phase.
+ */
 export function buildCombinedRecordPrompt(
   tasks: readonly Exclude<CrmTask, "pipeline">[],
   f: RecordFacts,
@@ -1197,63 +1294,160 @@ export function buildCombinedRecordPrompt(
   if (unique.length <= 1) {
     return buildRecordPrompt(unique[0] ?? "whatsapp_intro", f, language);
   }
+
   const style: CrmDraftStyle = f.style ?? "friendly";
   const decorative: readonly CrmDecorativeOption[] = f.decorative ?? DEFAULT_CRM_DECORATIVE;
   const length: CrmDraftLength = f.length ?? "balanced";
   const goal: CrmDraftGoal = f.goal ?? "auto";
   const hasOutreach = unique.some((t) => OUTREACH_DRAFT_TASKS.has(t));
-  const allWhatsapp = unique.every((t) => WHATSAPP_TASKS.has(t));
   const needsConsentNote = hasOutreach && f.hasConsent === false;
   const intelBlock = formatIntelligenceSection(f.intelligence);
   const ownerGuidanceBlock = formatOwnerAiGuidance(f.business);
   const facts = buildRecordFactsBlock(f);
-  const ask = buildRecordAskMap(f);
+  const phaseLabel = f.intelligence?.outreachPhaseLabel ?? (f.activities.length === 0 ? "Initial contact" : "Active follow-up");
+  const phaseRule =
+    f.intelligence?.outreachPhaseRule ??
+    (f.activities.length === 0
+      ? "FIRST-TIME outreach (no prior call/message logged). Introduce clearly and NEVER claim you already spoke."
+      : "Continuing conversation grounded in the logged activity timeline.");
+
+  const strategyPicked = unique.filter((t) => STRATEGY_TASKS.has(t));
+  const waPicked = unique.filter((t) => WHATSAPP_COMBINABLE.has(t));
+  const hasEmail = unique.includes("email");
+  const hasCall = unique.includes("call_script");
+  const hasProposal = unique.includes("proposal");
+  const hasSequence = unique.includes("sequence");
+  const hasMarketing = unique.includes("marketing_angle");
+  const closingPicked = unique.filter((t) => CLOSING_COACHING_TASKS.has(t));
+
+  const strategyNames: Record<string, string> = {
+    full_analysis: "recipient/vertical/SLA/risk diagnostic",
+    battlecard: "deal battlecard (why buy, risks, exit criteria)",
+    competitor_analysis: "honest competitor positioning (no invented competitor names/prices)",
+    persuasion_playbook: "ethical trust, social proof, authentic FOMO & real-deadline urgency",
+    roi_value_case: "ROI framework strictly split into [Fact], [Assumption], [Estimate] with placeholders",
+    summary: "crisp executive snapshot",
+    next_step: "single best next action, channel, timing & stage move",
+    intent: "intent label & 0–100 qualification estimate citing real signals",
+    data_gaps: "missing fields + why they matter + polite questions to ask",
+  };
+
+  const waAngles: Record<string, string> = {
+    whatsapp_intro: "warm intro tied to their business/vertical & real services",
+    whatsapp_how_it_works: "3 crisp step-by-step points for how it works",
+    whatsapp_value: "concrete outcome points showing how our real services help them",
+    whatsapp_consent: "respectful permission ask before sending further details",
+    whatsapp: `stage-appropriate ${phaseLabel.toLowerCase()} note tied to real facts`,
+    whatsapp_reengage: "zero-pressure gentle check-in acknowledging the quiet gap",
+    trust_social_proof: "credibility using verified facts or [add real testimonial] placeholder",
+    closing_nudge: "respectful ethical urgency using real dates/slots or [add real deadline]",
+  };
+
+  const closingNames: Record<string, string> = {
+    objections: "top 3–4 likely hesitations paired with calm, fact-based replies",
+    negotiation_closing: "value anchor, non-price concession rules & respectful closing questions",
+    retention_growth: "retention/repeat-visit/referral plan (recovery-first if feedback < 3.5/5)",
+    sales_coaching: "brief rep coaching tips on tone, SLA discipline & next conversation",
+  };
+
+  const blueprint: string[] = [];
+
+  if (strategyPicked.length > 0) {
+    blueprint.push(
+      `## Context & Strategy\nSynthesize into ONE tight, non-repetitive brief (never repeat the same attribute across sub-lists). Tag judgments with [Fact], [Assumption], or [Estimate]. Cover: ${strategyPicked.map((t) => strategyNames[t]).join("; ")}.`,
+    );
+  }
+
+  if (waPicked.length > 0) {
+    blueprint.push(
+      `## WhatsApp Message\nWrite ONE single, cohesive, ready-to-send WhatsApp message (do NOT write multiple separate WhatsApp messages or repeat greetings/opt-out lines!). Seamlessly weave together: ${waPicked.map((t) => waAngles[t]).join(" + ")}. Respect outreach phase "${phaseLabel}" strictly. Follow the Decorative formatting checklist.${needsConsentNote ? " End ONCE with a respectful permission/opt-out line." : ""}`,
+    );
+  }
+
+  if (hasEmail) {
+    blueprint.push(
+      `## Email Draft\nWrite ONE ready-to-send email aligned to the EXACT same strategy, angle, CTA, and "${phaseLabel}" phase above (do NOT contradict or pretend a past call happened if this is Initial contact). Start with "Subject: ...", polite greeting (person vs business name), crisp body tailored to their vertical & real services, clear CTA, and sender sign-off.${needsConsentNote ? " Include a brief polite opt-out/permission line." : ""}`,
+    );
+  }
+
+  if (hasCall) {
+    blueprint.push(
+      `## Call Opening Script\nWrite ONE practical phone call script aligned to the EXACT same "${phaseLabel}" phase & angle above: (1) polite opening + check if it's a good time, (2) 1-sentence intro tied to our real services, (3) ${callScriptQuestionInstructions(f)} (4) one calm line if they hesitate, and (5) warm zero-pressure wrap-up.`,
+    );
+  }
+
+  if (hasProposal) {
+    blueprint.push(
+      `## Proposal Outline\nWrite ONE crisp, structured proposal outline using the exact same recommended services above (Understanding of their need, How we help, 3-step How it works, Suggested services, Next steps, and "[add price]" placeholders wherever pricing is missing).`,
+    );
+  }
+
+  if (hasSequence) {
+    blueprint.push(
+      `## Follow-Up Cadence\nGive a logical 4-touch cadence starting from "${phaseLabel}" (Day 0 = today's first outreach above without duplicating the full script, Day 2 = short helpful value nudge, Day 5 = calm hesitation check, Day 10 = zero-pressure close-the-loop), with channel and clear stop rule (pause on reply or opt-out).`,
+    );
+  }
+
+  if (hasMarketing) {
+    blueprint.push(
+      `## Marketing & Offer Hooks\nProvide 3 concise, ethical campaign hooks matched to our real services & their vertical (Headline, Core Value Angle with [add real offer/deadline] placeholders, Best Channel, 1-line CTA).`,
+    );
+  }
+
+  if (closingPicked.length > 0) {
+    blueprint.push(
+      `## Objections, Closing & Coaching\nSynthesize into ONE connected execution guide tailored directly to the outreach/call above: ${closingPicked.map((t) => closingNames[t]).join("; ")}.`,
+    );
+  }
+
+  blueprint.push(
+    `## Send Checklist & Next Action\nKeep this to 3–5 concise bullets: exact [add ...] placeholders to fill before sending, consent verification status, and the single immediate CRM action + timing/stage move.`,
+  );
 
   const consentGuidance = needsConsentNote
-    ? "\nIMPORTANT (contact consent not yet recorded): For any outreach/message sections, write them strictly as polite, low-pressure first-touch drafts for manual review with a respectful permission/opt-out line in the selected language."
+    ? "\nIMPORTANT (contact consent not yet recorded): Every outreach message in this playbook must be polite, low-pressure, and permission-first for manual review — never pushy."
     : "";
 
   const langQuality = languageQualityGuard(language);
   const frameworkLine = frameworkInstruction(f.framework);
   const outreachExtras = hasOutreach
-    ? `\n${styleInstruction(style)}\n${decorativeInstruction(decorative, allWhatsapp, f.hasConsent)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}\n${frameworkLine}`
+    ? `\n${styleInstruction(style)}\n${decorativeInstruction(decorative, waPicked.length > 0 && !hasEmail && !hasProposal, f.hasConsent)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}\n${frameworkLine}`
     : `\n${frameworkLine}`;
 
-  const sections = unique
-    .map((taskId, i) => {
-      const label = CRM_TASKS.find((t) => t.id === taskId)?.label ?? taskId;
-      return `Section ${i + 1} — ${label}:\n${ask[taskId]}`;
-    })
-    .join("\n\n");
-
-  return `You are an expert, deeply logical sales, marketing, coaching & business strategist for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\n${ANALYSIS_BEFORE_WRITE}${outreachExtras}${consentGuidance}${ownerGuidanceBlock ? `\n\n${ownerGuidanceBlock}` : ""}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nCustom Multi-Section Request (${unique.length} checked items — produce EVERY section clearly in order, separated by a blank line and starting each section with its exact plain heading "=== N. <Title> ===" — no preamble or closing commentary):\n\n${sections}\n\nReturn ready-to-use sections only.`;
+  return `You are a Principal Revenue Strategist & CRM Coach for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\n${ANALYSIS_BEFORE_WRITE}\n\nCRITICAL SYNTHESIS RULES:\n- OUTREACH PHASE = "${phaseLabel}": ${phaseRule}\n- Do NOT produce separate disconnected mini-answers that repeat the same facts, greetings, or boilerplate!\n- Think ONCE, build ONE cohesive story across every section so Strategy drives WhatsApp, Email, Call Script, Proposal, and Closing seamlessly.\n- Format EVERY section using the EXACT "## <Heading>" headers below so the app renders them as structured executive cards. Never output preamble before the first "## " heading or commentary after the last section.${outreachExtras}${consentGuidance}${ownerGuidanceBlock ? `\n\n${ownerGuidanceBlock}` : ""}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nProduce this unified Executive CRM Playbook (synthesizing all ${unique.length} checked items):\n\n${blueprint.join("\n\n")}\n\nReturn the structured "## " sections only.`;
 }
 
-/** Rewrites an existing draft cleanly using a logical refinement action, keeping all factual rules intact. */
+/** Rewrites an existing draft or structured multi-section playbook cleanly, preserving all factual rules & headings. */
 export function buildRefinePrompt(opts: {
   currentDraft: string;
   mode: CrmRefineMode;
   language: string;
   hasConsent: boolean;
+  isPlaybook?: boolean;
   decorative?: readonly CrmDecorativeOption[];
   focusNote?: string;
   brandVoice?: string;
   customInstructions?: string;
 }): string {
   const modeAsk: Record<CrmRefineMode, string> = {
-    shorter: "Make the draft noticeably shorter and punchier (aim for ~40–70 words) while keeping the greeting, core value, and polite CTA intact.",
+    shorter: opts.isPlaybook
+      ? "Tighten EVERY \"## \" section so it is noticeably crisper and faster to scan while keeping ALL sections, exact \"## \" headings, core logic, and polite CTAs intact."
+      : "Make the draft noticeably shorter and punchier (aim for ~40–70 words) while keeping the greeting, core value, and polite CTA intact.",
     detailed: "Expand the draft with clearer structure (benefits, brief how-it-works steps, and a warm next step) using ONLY facts already in the draft — do NOT invent prices, discounts, percentages, or guarantees.",
-    more_emojis: "Keep the exact facts and meaning, and add tasteful emojis sparingly (👋, ✨, 💡, ✅, 📲) with clean • bullets — never **double asterisks** or * bullets.",
+    more_emojis: "Keep the exact facts, structure, and meaning, and add tasteful emojis sparingly (👋, ✨, 💡, ✅, 📲) in message sections with clean • bullets — never **double asterisks** or * bullets.",
     no_emojis: "Remove ALL emojis and decorative symbols while keeping the message warm, clear, polite, and well-structured.",
     stronger_cta: "Keep the facts intact and sharpen the closing call to action into one clear, effortless next step (still polite and zero-pressure; never invent discounts or urgency).",
     more_formal: "Rewrite in a polished, respectful, executive/business tone (no slang, minimal/no emojis).",
     simpler: "Rewrite using simpler, everyday words and shorter sentences so anyone can read it effortlessly on a phone.",
   };
+  const structureLine = opts.isPlaybook
+    ? "\nKEEP EVERY \"## <Heading>\" section in the exact same order — never merge, drop, or collapse the playbook into a single message."
+    : "";
   const consentLine = opts.hasConsent
     ? ""
-    : "\nKeep the respectful opt-in / opt-out permission line at the end because contact consent is not yet recorded.";
+    : "\nKeep the respectful opt-in / opt-out permission line in the outreach message section(s) because contact consent is not yet recorded.";
   const decorativeBlock =
-    opts.decorative && opts.mode !== "more_emojis" && opts.mode !== "no_emojis"
+    !opts.isPlaybook && opts.decorative && opts.mode !== "more_emojis" && opts.mode !== "no_emojis"
       ? `\n${decorativeInstruction(opts.decorative, true, opts.hasConsent)}`
       : "";
   const guidanceBlock = formatOwnerAiGuidance({
@@ -1262,7 +1456,7 @@ export function buildRefinePrompt(opts: {
   });
 
   const langQuality = languageQualityGuard(opts.language);
-  return `You are a careful sales editor refining a draft message.\nLanguage: ${languageInstruction(opts.language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}${consentLine}${decorativeBlock}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nExisting draft to refine:\n"""${quote(opts.currentDraft, 4000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 3200)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
+  return `You are a careful sales editor refining a ${opts.isPlaybook ? "multi-section CRM playbook" : "draft message"}.\nLanguage: ${languageInstruction(opts.language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}${structureLine}${consentLine}${decorativeBlock}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nExisting text to refine:\n"""${quote(opts.currentDraft, 4000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 3200)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
 }
 
 export type PipelineFacts = {

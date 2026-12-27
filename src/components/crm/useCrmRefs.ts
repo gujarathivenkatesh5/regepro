@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { can, type PermissionSet } from "@/lib/people-rules";
+import { countryLocale } from "@/lib/world-locale";
 
 /** Team names (for assignment), branches and CRM settings of a business. */
 export function useCrmRefs(businessId: string) {
@@ -19,7 +20,7 @@ export function useCrmRefs(businessId: string) {
       return {
         team: team.data ?? [],
         branches: branches.data ?? [],
-        currency: settings.data?.currency ?? "INR",
+        currency: settings.data?.currency?.trim() || countryLocale(biz.data?.country).currency,
         autoAssign: settings.data?.auto_assign ?? false,
         country: biz.data?.country ?? "",
       };

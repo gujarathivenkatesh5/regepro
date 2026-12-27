@@ -310,14 +310,14 @@ async function loadRecordFacts(opts: {
         .order("visited_at", { ascending: false })
         .limit(50)
         .then((r) => r, () => ({ data: null, error: null })),
-      pk.length >= 7 || c.email
-        ? sb
-            .from("feedback")
-            .select("rating, phone, email, created_at")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(200)
-        : Promise.resolve({ data: null }),
+    pk.length >= 7 || c.email
+      ? sb
+          .from("feedback")
+          .select("rating, phone, email, created_at")
+          .eq("business_id", businessId)
+          .order("created_at", { ascending: false })
+          .limit(500)
+      : Promise.resolve({ data: null, error: null }),
     ]);
 
   const activityList = (acts ?? []) as {
@@ -723,7 +723,8 @@ export const crmAssist = createServerFn({ method: "POST" })
         for (const l of ls) stageCounts[stageLabel(l.status)] = (stageCounts[stageLabel(l.status)] ?? 0) + 1;
         const lostReasons: Record<string, number> = {};
         for (const l of ls.filter((x) => x.status === "lost")) {
-          lostReasons[l.lost_reason] = (lostReasons[l.lost_reason] ?? 0) + 1;
+          const reason = (l.lost_reason || "").trim() || "Not given";
+          lostReasons[reason] = (lostReasons[reason] ?? 0) + 1;
         }
         const pv = pipelineValue(ls);
         const prompt = buildPipelinePrompt(
@@ -815,12 +816,16 @@ export const crmAssist = createServerFn({ method: "POST" })
           ? [...new Set(data.selectedTasks)].slice(0, MAX_COMBINED_TASKS)
           : null;
       const isCombo = Boolean(comboTasks && comboTasks.length > 1);
+      const isRefinePlaybook = Boolean(
+        isRefinement && /^##\s+/m.test(data.currentDraft ?? ""),
+      );
       const prompt = isRefinement
         ? buildRefinePrompt({
             currentDraft: data.currentDraft!,
             mode: data.refineMode!,
             language: data.language,
             hasConsent: facts.hasConsent === true,
+            isPlaybook: isRefinePlaybook,
             decorative: data.decorative,
             focusNote: data.focusNote ?? "",
             ...(ownerGuidance.brandVoice ? { brandVoice: ownerGuidance.brandVoice } : {}),
@@ -833,8 +838,8 @@ export const crmAssist = createServerFn({ method: "POST" })
       const isNonEnglish = data.language !== "English" && data.language !== "Indian English";
       const effectiveTask = comboTasks?.[0] ?? data.task;
       const taskMeta = CRM_TASKS.find((t) => t.id === effectiveTask);
-      // Always use medium effort for combined packs, non-English/native scripts, or standard-tier tasks.
-      const effort = isCombo || isNonEnglish || taskMeta?.tier === "standard" ? "medium" : "low";
+      // Always use medium effort for combined playbooks, non-English/native scripts, or standard-tier tasks.
+      const effort = isCombo || isRefinePlaybook || isNonEnglish || taskMeta?.tier === "standard" ? "medium" : "low";
 
       const hasWhatsappDecor =
         data.refineMode !== "no_emojis" &&
@@ -843,7 +848,7 @@ export const crmAssist = createServerFn({ method: "POST" })
           data.decorative.includes("numbered_steps") ||
           data.refineMode === "more_emojis");
 
-      const allWhatsapp = isCombo && comboTasks ? comboTasks.every((t) => isRecordWhatsappTask(t)) : isRecordWhatsappTask(effectiveTask);
+      const allWhatsapp = !isCombo && !isRefinePlaybook && isRecordWhatsappTask(effectiveTask);
       const out = cleanAiOutput(
         applyScript(
           await generateText(prompt, effort, "default", {
@@ -855,11 +860,13 @@ export const crmAssist = createServerFn({ method: "POST" })
         ),
         {
           mode:
-            !isCombo && effectiveTask === "email"
-              ? "email"
-              : hasWhatsappDecor && (allWhatsapp || data.refineMode === "more_emojis")
-                ? "whatsapp"
-                : "plain",
+            isCombo || isRefinePlaybook
+              ? "playbook"
+              : effectiveTask === "email"
+                ? "email"
+                : hasWhatsappDecor && (allWhatsapp || data.refineMode === "more_emojis")
+                  ? "whatsapp"
+                  : "plain",
           maxBoldSpans: isCombo && comboTasks ? Math.min(20, comboTasks.length * 3) : effectiveTask === "sequence" ? 8 : 3,
         },
       );

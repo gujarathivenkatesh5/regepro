@@ -129,4 +129,55 @@ describe("crm-intelligence", () => {
       expect(computeIntelligenceBrief({ ...LEAD_BASE, name }, NOW).detectedVertical).toBe(expected);
     }
   });
+
+  it("computes accurate outreach phases so Initial contact is never confused with Follow-up", () => {
+    const initial = computeIntelligenceBrief(LEAD_BASE, NOW);
+    expect(initial.outreachPhase).toBe("initial");
+    expect(initial.outreachPhaseLabel).toBe("Initial contact");
+    expect(initial.outreachPhaseRule).toContain("FIRST-TIME");
+
+    const followup = computeIntelligenceBrief(
+      {
+        ...LEAD_BASE,
+        stage: "Contacted",
+        lastActivityAt: "2026-12-26T10:00:00Z",
+        activities: [{ when: "2026-12-26", kind: "call", summary: "Spoke with owner", outcome: "Asked for overview", done: true }],
+      },
+      NOW,
+    );
+    expect(followup.outreachPhase).toBe("followup");
+
+    const quote = computeIntelligenceBrief(
+      {
+        ...LEAD_BASE,
+        stage: "Proposal",
+        quotations: [{ number: "QT-101", total: 15000, status: "sent", title: "Growth Plan" }],
+      },
+      NOW,
+    );
+    expect(quote.outreachPhase).toBe("quote_followup");
+
+    const stale = computeIntelligenceBrief(
+      {
+        ...LEAD_BASE,
+        stage: "Contacted",
+        lastActivityAt: "2026-12-01T10:00:00Z",
+        activities: [{ when: "2026-12-01", kind: "whatsapp", summary: "Sent intro", outcome: "", done: true }],
+      },
+      NOW,
+    );
+    expect(stale.outreachPhase).toBe("reengage");
+
+    const recovery = computeIntelligenceBrief(
+      { ...LEAD_BASE, kind: "customer", status: "active", hasConsent: true, feedbackSummary: "2 entries, avg 2.0/5" },
+      NOW,
+    );
+    expect(recovery.outreachPhase).toBe("recovery");
+
+    const dnc = computeIntelligenceBrief(
+      { ...LEAD_BASE, kind: "customer", status: "do_not_contact", hasConsent: false, consent: "do not contact" },
+      NOW,
+    );
+    expect(dnc.outreachPhase).toBe("do_not_contact");
+  });
 });

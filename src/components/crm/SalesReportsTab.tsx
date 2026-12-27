@@ -58,8 +58,12 @@ export function SalesReportsTab({ businessId, perms }: { businessId: string; per
 
   async function saveTarget(staffId: string | null) {
     const k = staffId ?? "business";
-    const amount = Number(edit[k]);
-    if (!(amount >= 0)) { toast.error("Enter an amount"); return; }
+    const raw = (edit[k] ?? "").trim();
+    const amount = Number(raw);
+    if (!raw || !Number.isFinite(amount) || amount < 0) {
+      toast.error("Enter a valid non-negative target amount");
+      return;
+    }
     const existing = data!.targets.find((t) => t.staff_id === staffId && t.month === thisMonth);
     const res = existing
       ? await supabase.from("sales_targets").update({ amount }).eq("id", existing.id).eq("business_id", businessId)

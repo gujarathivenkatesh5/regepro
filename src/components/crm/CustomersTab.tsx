@@ -154,17 +154,27 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
       const c = customer!;
       const pk = phoneKey(c.phone);
       const [leads, quotes, feedback, invites] = await Promise.all([
-        supabase.from("leads").select("id, status, interest, value, created_at, won_at").eq("customer_id", c.id),
-        supabase.from("quotations").select("id, number, title, total, status, created_at").eq("customer_id", c.id),
-        isOwner && (pk.length >= 7 || c.email) ? supabase.from("feedback").select("id, rating, comments, kind, phone, email, created_at").eq("business_id", businessId).limit(2000) : Promise.resolve({ data: [] as { id: string; rating: number; comments: string; kind: string; phone: string; email: string; created_at: string }[] }),
-        isOwner && (pk.length >= 7 || c.email) ? supabase.from("review_invitations").select("id, channel, recipient, created_at").eq("business_id", businessId).limit(2000) : Promise.resolve({ data: [] as { id: string; channel: string; recipient: string; created_at: string }[] }),
+        supabase.from("leads").select("id, status, interest, value, created_at, won_at").eq("business_id", businessId).eq("customer_id", c.id),
+        supabase.from("quotations").select("id, number, title, total, status, created_at").eq("business_id", businessId).eq("customer_id", c.id),
+        isOwner && (pk.length >= 7 || c.email)
+          ? supabase.from("feedback").select("id, rating, comments, kind, phone, email, created_at").eq("business_id", businessId).order("created_at", { ascending: false }).limit(500)
+          : Promise.resolve({ data: [] as { id: string; rating: number; comments: string; kind: string; phone: string; email: string; created_at: string }[], error: null }),
+        isOwner && (pk.length >= 7 || c.email)
+          ? supabase.from("review_invitations").select("id, channel, recipient, created_at").eq("business_id", businessId).order("created_at", { ascending: false }).limit(500)
+          : Promise.resolve({ data: [] as { id: string; channel: string; recipient: string; created_at: string }[], error: null }),
       ]);
       const match = (phone: string, email: string) => (pk.length >= 7 && phoneKey(phone) === pk) || (!!c.email && email.toLowerCase() === c.email.toLowerCase());
+      const matchRecipient = (recip: string) => {
+        const r = (recip ?? "").trim();
+        if (!r) return false;
+        if (r.includes("@")) return Boolean(c.email && r.toLowerCase() === c.email.toLowerCase());
+        return pk.length >= 7 && phoneKey(r) === pk;
+      };
       return {
         leads: (leads.data ?? []).map((l) => ({ ...l, value: Number(l.value) })),
         quotes: (quotes.data ?? []).map((x) => ({ ...x, total: Number(x.total) })),
         feedback: (feedback.data ?? []).filter((x) => match(x.phone, x.email)),
-        invites: (invites.data ?? []).filter((x) => match(x.recipient, x.recipient)),
+        invites: (invites.data ?? []).filter((x) => matchRecipient(x.recipient)),
       };
     },
   });
@@ -188,7 +198,9 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
       ...(acc.manage ? { assigned_staff_id: f.assigned === NONE ? null : f.assigned, branch_id: f.branch === NONE ? null : f.branch } : {}),
     };
     setBusy(true);
-    const res = customer ? await supabase.from("customers").update(values).eq("id", customer.id) : await supabase.from("customers").insert({ ...values, business_id: businessId });
+    const res = customer
+      ? await supabase.from("customers").update(values).eq("id", customer.id).eq("business_id", businessId)
+      : await supabase.from("customers").insert({ ...values, business_id: businessId });
     setBusy(false);
     if (res.error) { toast.error(res.error.message); return; }
     toast.success(customer ? "Saved" : "Customer added");
@@ -235,17 +247,22 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
         )}
         {customer ? (
           <Tabs defaultValue="timeline">
-            <TabsList><TabsTrigger value="timeline">Timeline</TabsTrigger><TabsTrigger value="details">Details</TabsTrigger><TabsTrigger value="ai">AI assistant</TabsTrigger></TabsList>
+            <TabsList className="max-w-full justify-start overflow-x-auto">
+              <TabsTrigger value="timeline">Timeline</TabsTrigger>
+              <TabsTrigger value="details">Details</TabsTrigger>
+              <TabsTrigger value="ai">AI assistant</TabsTrigger>
+            </TabsList>
             <TabsContent value="timeline" className="mt-3">
               <ActivityPanel businessId={businessId} customerId={customer.id} leadIds={related?.leads.map((l) => l.id) ?? []} team={team} canEdit={canEdit} extras={extras} />
             </TabsContent>
             <TabsContent value="details" forceMount className="mt-3 data-[state=inactive]:hidden">{details}</TabsContent>
-            <TabsContent value="ai" className="mt-3">
+            <TabsContent value="ai" forceMount className="mt-3 data-[state=inactive]:hidden">
               <AiPanel
                 businessId={businessId}
                 customerId={customer.id}
                 scope="record"
                 phone={customer.status === "do_not_contact" ? null : customer.phone}
+                recipientEmail={customer.status === "do_not_contact" ? null : customer.email}
                 recipientName={customer.name}
                 canEdit={canEdit}
                 hasConsent={

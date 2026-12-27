@@ -9,6 +9,14 @@ import {
 export type PriorityLevel = "urgent" | "high" | "medium" | "low";
 export type SlaStatus = "on_track" | "due_soon" | "stalling" | "critical" | "closed";
 export type Momentum = "rising" | "steady" | "silent" | "declining";
+export type OutreachPhase =
+  | "initial"
+  | "followup"
+  | "quote_followup"
+  | "reengage"
+  | "recovery"
+  | "won_retention"
+  | "do_not_contact";
 
 export type MatchedService = {
   service: string;
@@ -19,6 +27,9 @@ export type IntelligenceBrief = {
   recipientKind: "person" | "business" | "person_at_business";
   recipientLabel: string;
   detectedVertical: string;
+  outreachPhase: OutreachPhase;
+  outreachPhaseLabel: string;
+  outreachPhaseRule: string;
   priority: PriorityLevel;
   priorityScore: number; // 0–100
   slaStatus: SlaStatus;
@@ -38,6 +49,105 @@ export type IntelligenceBrief = {
   };
   discoveryQuestions: string[];
 };
+
+function highValueThreshold(currency: string): number {
+  const c = (currency || "").toUpperCase();
+  if (c === "JPY" || c === "KRW" || c === "IDR" || c === "VND") return 1_000_000;
+  if (c === "INR" || c === "PKR" || c === "LKR" || c === "PHP" || c === "THB") return 50_000;
+  if (c === "USD" || c === "EUR" || c === "GBP" || c === "SGD" || c === "AUD" || c === "CAD" || c === "AED") return 2_500;
+  return 10_000;
+}
+
+/** Deterministically determines the exact contact phase so AI never writes "following up on our last chat" to a brand-new lead. */
+export function resolveOutreachPhase(f: RecordFacts, nowMs = Date.now()): {
+  phase: OutreachPhase;
+  label: string;
+  rule: string;
+} {
+  const stageKey = (f.stage ?? "").trim().toLowerCase();
+  const isDoNotContact =
+    f.status === "do_not_contact" || (f.consent ?? "").toLowerCase() === "do not contact";
+  if (isDoNotContact) {
+    return {
+      phase: "do_not_contact",
+      label: "Do not contact",
+      rule: "Contact opted out / Do Not Contact. Do NOT draft promotional outreach — note compliance hold only.",
+    };
+  }
+  const avgRating = parseAvgRating(f.feedbackSummary);
+  if (avgRating !== null && avgRating < 3.5) {
+    return {
+      phase: "recovery",
+      label: "Service recovery",
+      rule: `Average feedback is ${avgRating.toFixed(1)}/5. Focus strictly on calm apology, listening, and fixing their issue first — ZERO sales pitch or upsell.`,
+    };
+  }
+  if (f.quotations.some((q) => q.status === "sent")) {
+    return {
+      phase: "quote_followup",
+      label: "Quote follow-up",
+      rule: "An active sent quotation is awaiting decision. Reference the real quotation cleanly and answer questions with zero fake urgency.",
+    };
+  }
+  if (stageKey === "won" || (f.kind === "customer" && f.status !== "inactive")) {
+    if (f.activities.length === 0 && stageKey === "won") {
+      return {
+        phase: "won_retention",
+        label: "Won · onboarding",
+        rule: "Lead was just marked won. Warmly welcome them and confirm next onboarding steps — do NOT pitch them like a stranger.",
+      };
+    }
+    const lastActDays =
+      f.lastActivityAt && Number.isFinite(Date.parse(f.lastActivityAt))
+        ? Math.max(0, Math.floor((nowMs - Date.parse(f.lastActivityAt)) / 86_400_000))
+        : null;
+    if (lastActDays !== null && lastActDays >= 30) {
+      return {
+        phase: "reengage",
+        label: "Re-engagement",
+        rule: `Customer has had no recorded activity for ${lastActDays} days. Write a warm, zero-pressure check-in referencing real past history.`,
+      };
+    }
+    return {
+      phase: "won_retention",
+      label: "Customer retention",
+      rule: "Existing customer relationship. Speak warmly as someone who already knows them — focus on care, repeat value, or honest check-in.",
+    };
+  }
+  if (stageKey === "lost" || f.status === "inactive") {
+    return {
+      phase: "reengage",
+      label: "Gentle re-engagement",
+      rule: `Previously closed/inactive${f.lostReason ? ` (${f.lostReason})` : ""}. Keep it light, respectful, and completely pressure-free.`,
+    };
+  }
+  const hasPriorOutbound = f.activities.some(
+    (a) => a.kind !== "note" && a.kind !== "system" && a.done !== false,
+  );
+  if (f.activities.length === 0 || (stageKey === "new" && !hasPriorOutbound)) {
+    return {
+      phase: "initial",
+      label: "Initial contact",
+      rule: "FIRST-TIME outreach (no completed call/message logged yet). Introduce who we are clearly and reference their enquiry if any — NEVER say 'following up on our last chat', 'as discussed earlier', or 'checking back in' as if you already spoke!",
+    };
+  }
+  const lastActDays =
+    f.lastActivityAt && Number.isFinite(Date.parse(f.lastActivityAt))
+      ? Math.max(0, Math.floor((nowMs - Date.parse(f.lastActivityAt)) / 86_400_000))
+      : null;
+  if (lastActDays !== null && lastActDays >= 14) {
+    return {
+      phase: "reengage",
+      label: "Re-engagement",
+      rule: `Quiet for ${lastActDays} days since last recorded activity. Acknowledge the pause politely and keep it zero-pressure.`,
+    };
+  }
+  return {
+    phase: "followup",
+    label: "Active follow-up",
+    rule: "Continuing an ongoing conversation with prior activity logged. Build naturally on the real latest activity without repeating a cold stranger intro.",
+  };
+}
 
 const STAGE_SLA_DAYS: Record<string, number> = {
   new: 1,
@@ -343,7 +453,7 @@ export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): In
       risks.push(`Expected close date (${f.expectedClose}) has already passed.`);
     }
   }
-  if (f.kind === "lead" && (f.value ?? 0) >= 10000 && (!f.assignedStaff?.name || !f.expectedClose)) {
+  if (f.kind === "lead" && (f.value ?? 0) >= highValueThreshold(f.currency) && (!f.assignedStaff?.name || !f.expectedClose)) {
     risks.push("High-value deal is missing an assigned owner or expected close date.");
   }
   if (stageKey === "lost" && f.lostReason) {
@@ -482,10 +592,14 @@ export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): In
     discoveryQuestions.push("Is there anything specific you'd like us to keep in mind before we share options?");
   }
 
+  const outreachPhaseInfo = resolveOutreachPhase(f, nowMs);
   return {
     recipientKind: recipient.kind,
     recipientLabel: recipient.label,
     detectedVertical: vertical,
+    outreachPhase: outreachPhaseInfo.phase,
+    outreachPhaseLabel: outreachPhaseInfo.label,
+    outreachPhaseRule: outreachPhaseInfo.rule,
     priority,
     priorityScore,
     slaStatus,

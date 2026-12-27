@@ -2,7 +2,7 @@
 // Strips conversational preambles, trailing AI filler, wrapping fences/quotes,
 // markdown clutter, and excessive asterisks ("*") in WhatsApp and plain-text drafts.
 
-export type AiCleanMode = "whatsapp" | "email" | "plain" | "markdown";
+export type AiCleanMode = "whatsapp" | "email" | "plain" | "markdown" | "playbook";
 
 const DIVIDER_LINE_RE = /^[ \t]*([-*_━═—–·.]{3,}|[ \t]*\*[ \t]*\*[ \t]*\*[\s*]*)[ \t]*$/;
 
@@ -172,11 +172,41 @@ function cleanPlainStars(text: string): string {
     .replace(/(\d\s*\*\s*\d)|\*/g, (_m, math?: string) => math ?? "");
 }
 
+function cleanPlaybookText(text: string): string {
+  const lines = text.split("\n").map((line) => {
+    const trimmed = line.trim();
+    if (DIVIDER_LINE_RE.test(trimmed)) return "";
+    // Normalize any markdown heading depth (#, ##, ###) cleanly to "## Title" so UI renders section cards.
+    const heading = /^#{1,6}\s+(.+?)\s*#*$/.exec(trimmed);
+    if (heading) {
+      const title = (heading[1] ?? "").replace(/\*+/g, "").trim();
+      return title ? `## ${title}` : "";
+    }
+    // Convert plain "=== 1. Title ===" legacy headings to "## Title".
+    const legacyHeading = /^={2,}\s*(.+?)\s*={2,}$/.exec(trimmed);
+    if (legacyHeading) {
+      const title = (legacyHeading[1] ?? "").replace(/^\d+\.\s*/, "").replace(/\*+/g, "").trim();
+      return title ? `## ${title}` : "";
+    }
+    const bullet = /^(\s*)[*-]\s+(.*)$/.exec(line);
+    if (bullet) return `${bullet[1]}• ${bullet[2]}`;
+    return line;
+  });
+
+  return lines
+    .join("\n")
+    .replace(/\*{2,}([^*\n]+?)\*{2,}/g, "$1")
+    .replace(/_{2}([^_\n]+?)_{2}/g, "$1")
+    .replace(/(?<![A-Za-z0-9*])\*([^*\n]+?)\*(?![A-Za-z0-9*])/g, "$1")
+    .replace(/\*{2,}/g, "")
+    .replace(/(\d\s*\*\s*\d)|\*/g, (_m, math?: string) => math ?? "");
+}
+
 /**
  * Cleans AI-generated drafts & responses deterministically:
  * - Removes preambles ("Sure! Here's a draft:") and trailing meta-notes ("Let me know if...")
  * - Removes code fences, wrapping quotes, and divider noise ("---", "***")
- * - Eliminates excessive `*` / `**` / `***` stars in WhatsApp, email, and plain-text outputs
+ * - Eliminates excessive `*` / `**` / `***` stars in WhatsApp, email, plain-text, and playbook outputs
  */
 export function cleanAiOutput(
   raw: string,
@@ -199,6 +229,8 @@ export function cleanAiOutput(
 
   if (mode === "whatsapp") {
     text = cleanWhatsAppStars(text, opts?.maxBoldSpans ?? 3);
+  } else if (mode === "playbook") {
+    text = cleanPlaybookText(text);
   } else if (mode === "email" || mode === "plain") {
     text = cleanPlainStars(text);
   } else {

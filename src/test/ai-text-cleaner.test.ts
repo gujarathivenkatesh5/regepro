@@ -75,4 +75,20 @@ Venkatesh`;
     const malayalamChillu = "അവൻ\u200D നല്ല സേവനം\u200C നൽകി";
     expect(cleanAiOutput(malayalamChillu, { mode: "plain" })).toBe(malayalamChillu);
   });
+
+  it("normalizes headings cleanly in playbook mode while stripping preamble, filler, and extra stars", () => {
+    const raw = `Sure! Here is your combined playbook:
+### **Context & Strategy**
+* **Fact** New lead with 0 prior calls.
+=== 2. WhatsApp Message ===
+Hi team! Ready to help.
+Let me know if you need tweaks!`;
+    const cleaned = cleanAiOutput(raw, { mode: "playbook" });
+    expect(cleaned).not.toContain("Sure!");
+    expect(cleaned).not.toContain("Let me know");
+    expect(cleaned).not.toContain("**");
+    expect(cleaned).toContain("## Context & Strategy");
+    expect(cleaned).toContain("## WhatsApp Message");
+    expect(cleaned).toContain("• Fact New lead");
+  });
 });

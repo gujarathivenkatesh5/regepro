@@ -730,15 +730,20 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
         )}
         {lead ? (
           <Tabs defaultValue="details">
-            <TabsList><TabsTrigger value="details">Details</TabsTrigger><TabsTrigger value="history">History & follow-ups</TabsTrigger><TabsTrigger value="ai">AI assistant</TabsTrigger></TabsList>
+            <TabsList className="max-w-full justify-start overflow-x-auto">
+              <TabsTrigger value="details">Details</TabsTrigger>
+              <TabsTrigger value="history">History &amp; follow-ups</TabsTrigger>
+              <TabsTrigger value="ai">AI assistant</TabsTrigger>
+            </TabsList>
             <TabsContent value="details" forceMount className="mt-3 data-[state=inactive]:hidden">{details}</TabsContent>
             <TabsContent value="history" className="mt-3"><ActivityPanel businessId={businessId} leadId={lead.id} team={team} canEdit={canEdit} /></TabsContent>
-            <TabsContent value="ai" className="mt-3">
+            <TabsContent value="ai" forceMount className="mt-3 data-[state=inactive]:hidden">
               <AiPanel
                 businessId={businessId}
                 leadId={lead.id}
                 scope="record"
                 phone={lead.phone}
+                recipientEmail={lead.email}
                 recipientName={lead.name}
                 hasConsent={lead.consent}
                 canEdit={canEdit}

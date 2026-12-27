@@ -19,6 +19,7 @@ import {
   formatCrmPromptBundle,
   MAX_COMBINED_TASKS,
   parseCrmPromptBundle,
+  parsePlaybookSections,
   type RecordFacts,
 } from "@/lib/crm-prompts";
 
@@ -319,28 +320,53 @@ describe("crm-prompts", () => {
     expect(detectRecipientKind("Veda Veterinary Care").kind).toBe("business");
   });
 
-  it("builds a combined custom multi-section prompt across Outreach, Strategy & Closing tabs", () => {
+  it("synthesizes a unified Executive CRM Playbook across checked Outreach, Strategy, Email & Call items", () => {
     expect(MAX_COMBINED_TASKS).toBeGreaterThanOrEqual(9);
+    const intel = computeIntelligenceBrief(BASE_FACTS, Date.parse("2026-12-27T12:00:00Z"));
     const combined = buildCombinedRecordPrompt(
-      ["whatsapp_intro", "full_analysis", "call_script", "whatsapp_intro"],
+      ["whatsapp_intro", "whatsapp_how_it_works", "whatsapp_value", "full_analysis", "email", "call_script", "whatsapp_intro"],
       {
         ...BASE_FACTS,
+        intelligence: intel,
         callQuestionMode: "custom_only",
         callCustomQuestions: "When is a good time to visit?",
         decorative: ["emojis", "bullets", "opt_out_line"],
       },
       "English",
     );
-    expect(combined).toContain("Custom Multi-Section Request (3 checked items");
-    expect(combined).toContain("Section 1 — Introduction (WhatsApp)");
-    expect(combined).toContain("Section 2 — Full attribute analysis");
-    expect(combined).toContain("Section 3 — Call opening script");
+    expect(combined).toContain('OUTREACH PHASE = "Initial contact"');
+    expect(combined).toContain("Do NOT produce separate disconnected mini-answers");
+    expect(combined).toContain("## Context & Strategy");
+    expect(combined).toContain("## WhatsApp Message");
+    expect(combined).toContain("ONE single, cohesive, ready-to-send WhatsApp message");
+    expect(combined).toContain("## Email Draft");
+    expect(combined).toContain("## Call Opening Script");
+    expect(combined).toContain("## Send Checklist & Next Action");
     expect(combined).toContain("When is a good time to visit?");
     expect(combined).toContain("Decorative formatting checklist");
     expect(combined).toContain("contact consent not yet recorded");
     expect(combined).toContain("[Fact]");
-    // Single item falls back directly to buildRecordPrompt without multi-section wrapper.
-    const single = buildCombinedRecordPrompt(["summary"], BASE_FACTS, "English");
-    expect(single).not.toContain("Custom Multi-Section Request");
+
+    // Single item falls back directly to buildRecordPrompt with explicit outreach phase.
+    const single = buildCombinedRecordPrompt(["summary"], { ...BASE_FACTS, intelligence: intel }, "English");
+    expect(single).toContain('OUTREACH PHASE = "Initial contact"');
+    expect(single).not.toContain("## Send Checklist & Next Action");
+
+    // Playbook parser classifies each section cleanly for card rendering & channel actions.
+    const parsed = parsePlaybookSections(
+      "## Context & Strategy\nKey brief.\n\n## WhatsApp Message\nHi team!\n\n## Email Draft\nSubject: Hello\nBody.\n\n## Call Opening Script\nHello!\n\n## Send Checklist & Next Action\n• Check consent",
+    );
+    expect(parsed.map((s) => s.kind)).toEqual(["strategy", "whatsapp", "email", "call", "checklist"]);
+
+    // Refine keeps playbook structure intact.
+    const refined = buildRefinePrompt({
+      currentDraft: "## Context & Strategy\nA\n\n## WhatsApp Message\nB",
+      mode: "shorter",
+      language: "English",
+      hasConsent: false,
+      isPlaybook: true,
+    });
+    expect(refined).toContain('KEEP EVERY "## <Heading>" section');
+    expect(refined).not.toContain("aim for ~40–70 words");
   });
 });

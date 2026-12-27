@@ -39,8 +39,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { SimpleSelect } from "@/components/manage/shared";
 import { CrmCustomPromptInline, useCrmCustomPrompt } from "./CrmCustomPromptCard";
+import { useCrmRefs } from "./useCrmRefs";
 import { analyzeCrmRecord, crmAssist } from "@/lib/crm.functions";
 import { cleanAiOutput } from "@/lib/ai-text-cleaner";
+import { formatPhoneForWhatsApp } from "@/lib/world-locale";
 import {
   extractDraftPlaceholders,
   type IntelligenceBrief,
@@ -63,7 +65,6 @@ import {
   type CrmTask,
   type RecordAnalysisPayload,
 } from "@/lib/crm-prompts";
-import { phoneDigits } from "@/lib/growth-rules";
 import { REVIEW_LANGUAGES } from "@/lib/review-rules";
 import { errorText } from "@/components/people/usePeopleRefs";
 import { cn } from "@/lib/utils";
@@ -90,12 +91,6 @@ const TASK_ICONS: Record<CrmTask, IconComp> = {
   call_script: Phone,
   pipeline: Target,
 };
-
-function normalizeWaPhone(raw: string): string {
-  const d = phoneDigits(raw);
-  if (!d) return "";
-  return d.length === 10 ? `91${d}` : d;
-}
 
 const WHATSAPP_TASK_IDS = new Set<CrmTask>([
   "whatsapp_intro",
@@ -127,6 +122,51 @@ function loadSavedDecorative(businessId: string): CrmDecorativeOption[] {
     return parsed.filter((x): x is CrmDecorativeOption => typeof x === "string" && VALID_DECOR_IDS.has(x));
   } catch {
     return [...DEFAULT_CRM_DECORATIVE];
+  }
+}
+
+type SavedAiPrefs = {
+  language: (typeof REVIEW_LANGUAGES)[number];
+  style: CrmDraftStyle;
+  length: CrmDraftLength;
+  goal: CrmDraftGoal;
+};
+
+const DEFAULT_AI_PREFS: SavedAiPrefs = {
+  language: "English",
+  style: "friendly",
+  length: "balanced",
+  goal: "auto",
+};
+
+const VALID_LANGS = new Set<string>(REVIEW_LANGUAGES);
+const VALID_STYLES = new Set<string>(CRM_DRAFT_STYLES.map((s) => s.id));
+const VALID_LENGTHS = new Set<string>(CRM_LENGTHS.map((l) => l.id));
+const VALID_GOALS = new Set<string>(CRM_GOALS.map((g) => g.id));
+
+function loadSavedAiPrefs(businessId: string): SavedAiPrefs {
+  if (typeof window === "undefined") return DEFAULT_AI_PREFS;
+  try {
+    const raw = window.localStorage.getItem(`rgp.crm.aiPrefs.${businessId}`);
+    if (!raw) return DEFAULT_AI_PREFS;
+    const p = JSON.parse(raw) as Partial<SavedAiPrefs>;
+    return {
+      language: typeof p.language === "string" && VALID_LANGS.has(p.language) ? (p.language as SavedAiPrefs["language"]) : "English",
+      style: typeof p.style === "string" && VALID_STYLES.has(p.style) ? (p.style as CrmDraftStyle) : "friendly",
+      length: typeof p.length === "string" && VALID_LENGTHS.has(p.length) ? (p.length as CrmDraftLength) : "balanced",
+      goal: typeof p.goal === "string" && VALID_GOALS.has(p.goal) ? (p.goal as CrmDraftGoal) : "auto",
+    };
+  } catch {
+    return DEFAULT_AI_PREFS;
+  }
+}
+
+function saveAiPrefs(businessId: string, prefs: SavedAiPrefs) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(`rgp.crm.aiPrefs.${businessId}`, JSON.stringify(prefs));
+  } catch {
+    // ignore storage quota / privacy mode errors
   }
 }
 
@@ -173,6 +213,7 @@ export function AiPanel({
   hasConsent?: boolean;
 }) {
   const uid = useId();
+  const refs = useCrmRefs(businessId);
   const analyzeFn = useServerFn(analyzeCrmRecord);
   const run = useServerFn(crmAssist);
   const resultRef = useRef<HTMLDivElement | null>(null);
@@ -180,15 +221,21 @@ export function AiPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [lastTask, setLastTask] = useState<CrmTask | null>(null);
   const [genError, setGenError] = useState<string | null>(null);
-  const [language, setLanguage] = useState<(typeof REVIEW_LANGUAGES)[number]>("English");
-  const [style, setStyle] = useState<CrmDraftStyle>("friendly");
+  const [prefs, setPrefs] = useState<SavedAiPrefs>(() => loadSavedAiPrefs(businessId));
+  const { language, style, length, goal } = prefs;
   const [decorative, setDecorative] = useState<CrmDecorativeOption[]>(() => loadSavedDecorative(businessId));
-  const [length, setLength] = useState<CrmDraftLength>("balanced");
-  const [goal, setGoal] = useState<CrmDraftGoal>("auto");
   const sharedPrompt = useCrmCustomPrompt(businessId);
   const [out, setOut] = useState("");
   const [analysisOverride, setAnalysisOverride] = useState<RecordAnalysisPayload | null>(null);
   const [intelOverride, setIntelOverride] = useState<IntelligenceBrief | null>(null);
+
+  function updatePrefs(patch: Partial<SavedAiPrefs>) {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveAiPrefs(businessId, next);
+      return next;
+    });
+  }
 
   // Reset generated output & overrides when switching leads/customers/businesses so stale drafts never leak across records.
   useEffect(() => {
@@ -201,6 +248,7 @@ export function AiPanel({
 
   useEffect(() => {
     setDecorative(loadSavedDecorative(businessId));
+    setPrefs(loadSavedAiPrefs(businessId));
   }, [businessId]);
 
   const effectiveDecorative = useMemo<CrmDecorativeOption[]>(() => {
@@ -319,7 +367,7 @@ export function AiPanel({
   const scopedTasks = CRM_TASKS.filter((t) => t.scope === scope);
   const insightTasks = scopedTasks.filter((t) => t.group === "insights");
   const draftTasks = scopedTasks.filter((t) => t.group === "drafts");
-  const waDigits = phone ? normalizeWaPhone(phone) : "";
+  const waDigits = phone ? formatPhoneForWhatsApp(phone, refs.data?.country) : "";
   const isWhatsappDraft = lastTask !== null && WHATSAPP_TASK_IDS.has(lastTask);
   const hasVisualDecor =
     effectiveDecorative.includes("emojis") ||
@@ -579,7 +627,7 @@ export function AiPanel({
             id={`${uid}-lang`}
             label="Language"
             value={language}
-            onChange={(v) => setLanguage(v as (typeof REVIEW_LANGUAGES)[number])}
+            onChange={(v) => updatePrefs({ language: v as SavedAiPrefs["language"] })}
             options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))}
           />
           {scope === "record" && (
@@ -589,7 +637,7 @@ export function AiPanel({
                   id={`${uid}-style`}
                   label="Draft style"
                   value={style}
-                  onChange={(v) => setStyle(v as CrmDraftStyle)}
+                  onChange={(v) => updatePrefs({ style: v as CrmDraftStyle })}
                   options={CRM_DRAFT_STYLES.map((s) => ({ value: s.id, label: s.label }))}
                 />
                 <p className="truncate text-[10px] text-muted-foreground" title={currentStyleMeta.hint}>
@@ -600,14 +648,14 @@ export function AiPanel({
                 id={`${uid}-length`}
                 label="Length"
                 value={length}
-                onChange={(v) => setLength(v as CrmDraftLength)}
+                onChange={(v) => updatePrefs({ length: v as CrmDraftLength })}
                 options={CRM_LENGTHS.map((l) => ({ value: l.id, label: l.label }))}
               />
               <SimpleSelect
                 id={`${uid}-goal`}
                 label="Primary goal"
                 value={goal}
-                onChange={(v) => setGoal(v as CrmDraftGoal)}
+                onChange={(v) => updatePrefs({ goal: v as CrmDraftGoal })}
                 options={CRM_GOALS.map((g) => ({ value: g.id, label: g.label }))}
               />
             </>

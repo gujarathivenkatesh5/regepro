@@ -32,6 +32,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { readAllPages } from "@/lib/complete-read";
 import { phoneDigits } from "@/lib/growth-rules";
+import { formatPhoneForWhatsApp } from "@/lib/world-locale";
 import type { PermissionSet } from "@/lib/people-rules";
 import {
   conversionRate, csvToLeads, findDuplicates, formatMoney, LEAD_SOURCES, LEAD_STAGES, leadScore, LOST_REASONS, pipelineValue, scoreBand,
@@ -696,7 +697,7 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
             <SimpleSelect id="ld-stage" value={lead.status} onChange={(v) => void onStage(lead, v).then(onClose)} className="w-44" options={LEAD_STAGES.map((s) => ({ value: s.value, label: s.label }))} />
             {lead.status === "lost" && lead.lost_reason && <Badge variant="outline">Lost: {lead.lost_reason}</Badge>}
             {phoneDigits(lead.phone) && <Button asChild variant="glass" size="sm"><a href={`tel:+${phoneDigits(lead.phone)}`}><Phone /> Call</a></Button>}
-            {phoneDigits(lead.phone) && <Button asChild variant="glass" size="sm"><a href={`https://wa.me/${phoneDigits(lead.phone)}`} target="_blank" rel="noreferrer"><MessageCircle /> WhatsApp</a></Button>}
+            {phoneDigits(lead.phone) && <Button asChild variant="glass" size="sm"><a href={`https://wa.me/${formatPhoneForWhatsApp(lead.phone, refs.data?.country)}`} target="_blank" rel="noreferrer"><MessageCircle /> WhatsApp</a></Button>}
             {lead.email && <Button asChild variant="glass" size="sm"><a href={`mailto:${lead.email}`}><Mail /> Email</a></Button>}
             {canEdit && <Button size="sm" variant="secondary" disabled={converting || busy} onClick={convert}>{converting ? <Loader2 className="animate-spin" /> : <UserCheck />} {lead.customer_id ? "Mark won" : "Won → save as customer"}</Button>}
           </div>

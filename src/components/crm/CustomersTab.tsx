@@ -15,6 +15,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { readAllPages } from "@/lib/complete-read";
 import type { Tables } from "@/integrations/supabase/types";
 import { phoneDigits } from "@/lib/growth-rules";
+import { formatPhoneForWhatsApp } from "@/lib/world-locale";
 import type { PermissionSet } from "@/lib/people-rules";
 import { CUSTOMER_STATUSES, findDuplicates, formatMoney, LEAD_SOURCES, phoneKey, sourceLabel, stageLabel } from "@/lib/crm-rules";
 import { ActivityPanel, type TimelineExtra } from "./ActivityPanel";
@@ -228,7 +229,7 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
         {customer && (
           <div className="flex flex-wrap gap-2">
             {phoneDigits(customer.phone) && <Button asChild variant="glass" size="sm"><a href={`tel:+${phoneDigits(customer.phone)}`}><Phone /> Call</a></Button>}
-            {phoneDigits(customer.phone) && customer.status !== "do_not_contact" && <Button asChild variant="glass" size="sm"><a href={`https://wa.me/${phoneDigits(customer.phone)}`} target="_blank" rel="noreferrer"><MessageCircle /> WhatsApp</a></Button>}
+            {phoneDigits(customer.phone) && customer.status !== "do_not_contact" && <Button asChild variant="glass" size="sm"><a href={`https://wa.me/${formatPhoneForWhatsApp(customer.phone, refs.data?.country)}`} target="_blank" rel="noreferrer"><MessageCircle /> WhatsApp</a></Button>}
             {customer.email && customer.status !== "do_not_contact" && <Button asChild variant="glass" size="sm"><a href={`mailto:${customer.email}`}><Mail /> Email</a></Button>}
           </div>
         )}

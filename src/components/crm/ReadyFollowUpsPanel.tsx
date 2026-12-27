@@ -33,17 +33,15 @@ import {
   followUpRowKey,
   type FollowUpContactChannel,
 } from "@/lib/followups-rules";
+import { detectRecipientKind } from "@/lib/crm-prompts";
 import { publicOrigin } from "@/lib/public-origin";
+import { formatPhoneForWhatsApp } from "@/lib/world-locale";
+import { useCrmRefs } from "./useCrmRefs";
 import { cn } from "@/lib/utils";
 
 type SegmentKey = "lapsed" | "birthdays" | "uncontactedLeads";
 type StatusFilter = "pending" | "contacted" | "all";
 const PAGE_STEP = 50;
-
-function normalizeWaPhone(raw: string): string {
-  const d = raw.replace(/\D/g, "");
-  return d.length === 10 ? `91${d}` : d;
-}
 
 function buildTargetUrl(
   links: FollowUpActionLinks,
@@ -61,7 +59,11 @@ function buildMessage(
   item: FollowUpSegmentItem,
   links: FollowUpActionLinks,
 ): string {
-  const first = item.name.trim().split(/\s+/)[0] || "there";
+  const recipient = detectRecipientKind(item.name);
+  const first =
+    recipient.kind === "business"
+      ? `${item.name.trim()} team`
+      : item.name.trim().split(/\s+/)[0] || "there";
   const url = buildTargetUrl(links, item.sourceTag);
   const cta = url
     ? links.offerPath
@@ -129,6 +131,7 @@ function patchPayloadItem(
 
 export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
+  const refs = useCrmRefs(businessId);
   const loadFn = useServerFn(getReadyFollowUps);
   const markFn = useServerFn(markFollowUpContacted);
   const [segment, setSegment] = useState<SegmentKey>("lapsed");
@@ -415,7 +418,7 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
                 const isBusy = busyKeys.has(rowKey);
                 const isContacted = Boolean(item.contactedAt);
                 const msg = buildMessage(data!.businessName, item, data!.links);
-                const waPhone = normalizeWaPhone(item.phone);
+                const waPhone = formatPhoneForWhatsApp(item.phone, refs.data?.country);
                 const smsPhone = item.phone.replace(/[^\d+]/g, "");
                 const waHref = `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
                 const smsHref = `sms:${smsPhone}?body=${encodeURIComponent(msg)}`;

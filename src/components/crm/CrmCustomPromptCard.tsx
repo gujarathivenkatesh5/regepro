@@ -12,12 +12,28 @@ import { errorText } from "@/components/people/usePeopleRefs";
 import { getCrmCustomPrompt, saveCrmCustomPrompt } from "@/lib/crm.functions";
 
 export const CRM_PROMPT_STARTERS = [
-  "Keep WhatsApp messages short, polite, and easy to reply to.",
-  "Always mention our quick 5-minute walkthrough/demo call.",
-  "Never offer discounts, freebies, or invented pricing.",
-  "Highlight how we save time and help local businesses grow.",
-  "Use warm, respectful business English without slang.",
+  "Keep messages short, polite, and easy to reply to.",
+  "Write naturally in the selected language without slang.",
+  "Never offer discounts or invent prices.",
+  "Invite them to reply with a convenient time or question.",
+  "Keep the tone warm, respectful, and pressure-free.",
+  "Use only our saved description and listed services.",
+  "Use clear placeholders whenever details are missing.",
 ] as const;
+
+function toggleInstructionRule(current: string, rule: string, maxLen: number): { next: string; error?: string } {
+  const escaped = rule.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const removeRe = new RegExp(`(?:^|\\s+)${escaped}(?=\\s|$)`, "i");
+  if (removeRe.test(current)) {
+    return { next: current.replace(removeRe, " ").replace(/\s{2,}/g, " ").trim() };
+  }
+  const base = current.trim();
+  const next = base ? `${base} ${rule}` : rule;
+  if (next.length > maxLen) {
+    return { next: current, error: `Not enough space left (${current.length}/${maxLen} characters). Shorten the text first.` };
+  }
+  return { next };
+}
 
 export type CrmCustomPromptState = {
   businessContext: string;
@@ -111,30 +127,38 @@ export function useCrmCustomPrompt(businessId: string) {
 function StarterChips({
   disabled,
   current,
-  onAdd,
+  maxLen,
+  onChange,
 }: {
   disabled: boolean;
   current: string;
-  onAdd: (chip: string) => void;
+  maxLen: number;
+  onChange: (next: string) => void;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-0.5 text-[11px] font-medium text-muted-foreground">Quick add:</span>
+      <span className="mr-0.5 text-[11px] font-medium text-muted-foreground">Quick toggle:</span>
       {CRM_PROMPT_STARTERS.map((chip) => {
         const present = current.toLowerCase().includes(chip.toLowerCase());
         return (
           <button
             key={chip}
             type="button"
-            disabled={disabled || present}
-            onClick={() => onAdd(chip)}
-            className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
+            disabled={disabled}
+            aria-pressed={present}
+            onClick={() => {
+              const res = toggleInstructionRule(current, chip, maxLen);
+              if (res.error) toast.warning(res.error);
+              else onChange(res.next);
+            }}
+            className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors disabled:opacity-50 ${
               present
-                ? "border-primary/40 bg-primary/10 text-primary"
-                : "border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground disabled:opacity-50"
+                ? "border-primary/50 bg-primary/15 text-primary hover:bg-primary/20"
+                : "border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground"
             }`}
           >
-            + {chip}
+            {present ? "✓ " : "+ "}
+            {chip}
           </button>
         );
       })}
@@ -221,14 +245,9 @@ export function CrmCustomPromptCard({ businessId }: { businessId: string }) {
             <StarterChips
               disabled={state.saving}
               current={state.draft.instructions}
-              onAdd={(chip) =>
-                state.setDraft((d) => {
-                  const base = d.instructions.trim();
-                  return {
-                    ...d,
-                    instructions: (base ? `${base} ${chip}` : chip).slice(0, 2000),
-                  };
-                })
+              maxLen={2000}
+              onChange={(next) =>
+                state.setDraft((d) => ({ ...d, instructions: next }))
               }
             />
           </div>
@@ -239,7 +258,7 @@ export function CrmCustomPromptCard({ businessId }: { businessId: string }) {
               id={`${uid}-context`}
               rows={3}
               maxLength={1200}
-              placeholder="e.g. Packages we highlight, turnaround times, industries we serve best, demo link placeholder, or key FAQs every sales draft should know..."
+              placeholder="e.g. Key packages, timings, service areas, links, booking process, or FAQs every CRM draft should know..."
               value={state.draft.businessContext}
               onChange={(e) =>
                 state.setDraft((d) => ({ ...d, businessContext: e.target.value }))
@@ -370,7 +389,7 @@ export function CrmCustomPromptInline({
                 id={`${uid}-ins`}
                 rows={3}
                 maxLength={2000}
-                placeholder="e.g. Mention our AI assistant, QR review cards, and free 5-min demo. Keep WhatsApp drafts concise and polite..."
+                placeholder="e.g. Your tone, key points to mention, how to follow up, what never to promise, and preferred call to action..."
                 value={state.draft.instructions}
                 onChange={(e) =>
                   state.setDraft((d) => ({ ...d, instructions: e.target.value }))
@@ -380,14 +399,9 @@ export function CrmCustomPromptInline({
               <StarterChips
                 disabled={state.saving}
                 current={state.draft.instructions}
-                onAdd={(chip) =>
-                  state.setDraft((d) => {
-                    const base = d.instructions.trim();
-                    return {
-                      ...d,
-                      instructions: (base ? `${base} ${chip}` : chip).slice(0, 2000),
-                    };
-                  })
+                maxLen={2000}
+                onChange={(next) =>
+                  state.setDraft((d) => ({ ...d, instructions: next }))
                 }
               />
             </div>

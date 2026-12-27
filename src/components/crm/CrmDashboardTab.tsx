@@ -11,13 +11,14 @@ import { Switch } from "@/components/ui/switch";
 import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import { readAllPages } from "@/lib/complete-read";
+import { ALL_COUNTRY_OPTIONS } from "@/lib/world-locale";
 import type { PermissionSet } from "@/lib/people-rules";
 import { activityLabel, followUpBucket, formatMoney, isOpen, pipelineValue, stageLabel, targetProgress } from "@/lib/crm-rules";
 import { CustomerDeletePolicySetting } from "./CustomerDeletePolicySetting";
 import { CrmCustomPromptCard } from "./CrmCustomPromptCard";
 import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
 
-const CURRENCIES = ["INR", "USD", "AED", "EUR", "GBP", "SGD", "AUD", "NPR", "BDT", "LKR"];
+const CURRENCIES = [...new Set(["INR", "USD", "AED", "EUR", "GBP", "SGD", "AUD", ...ALL_COUNTRY_OPTIONS.map((c) => c.currency)])].sort();
 
 export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: { businessId: string; perms: PermissionSet; myStaffId?: string | null; onGo: (tab: "leads" | "customers" | "quotes") => void }) {
   const qc = useQueryClient();
@@ -71,6 +72,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
   });
   const [mine, setMine] = useState(!!myStaffId && !acc.seeAll);
   const [bucketLimits, setBucketLimits] = useState<Record<string, number>>({});
+  const [showAllStale, setShowAllStale] = useState(false);
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
   const [completing, setCompleting] = useState<{ id: string; label: string } | null>(null);
   const [outcomeText, setOutcomeText] = useState("");
@@ -207,8 +209,13 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
       {stale.length > 0 && (
         <SectionCard title="Leads going cold" description="Open leads with no stage change for 14 days or more.">
           <ul className="flex flex-wrap gap-2">
-            {stale.slice(0, 30).map((l) => <li key={l.id}><Badge variant="outline" className="cursor-pointer" onClick={() => onGo("leads")}>{l.name} · {stageLabel(l.status)}</Badge></li>)}
+            {(showAllStale ? stale : stale.slice(0, 30)).map((l) => <li key={l.id}><Badge variant="outline" className="cursor-pointer" onClick={() => onGo("leads")}>{l.name} · {stageLabel(l.status)}</Badge></li>)}
           </ul>
+          {stale.length > 30 && (
+            <Button type="button" variant="ghost" size="sm" className="mt-2 h-7 text-xs" onClick={() => setShowAllStale((v) => !v)}>
+              {showAllStale ? "Show fewer" : `Show all (${stale.length})`}
+            </Button>
+          )}
         </SectionCard>
       )}
       <CrmCustomPromptCard businessId={businessId} />

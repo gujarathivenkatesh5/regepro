@@ -178,11 +178,11 @@ const SETUP_NAV = [
 ] as const;
 
 const AI_GUIDANCE_CHIPS = [
-  "Keep replies warm and consultative.",
-  "Keep WhatsApp drafts short and mobile-ready.",
+  "Keep replies warm, respectful, and pressure-free.",
+  "Write naturally in the chosen language without slang.",
+  "Keep messages short and easy to read on mobile.",
   "Never offer discounts or invented pricing.",
-  "Invite interested leads to book a quick call.",
-  "Highlight our local trust and service quality.",
+  "Stick strictly to our saved description and services.",
 ] as const;
 
 type AiGuidanceDraft = { brand_voice: string; custom_instructions: string };
@@ -1874,28 +1874,44 @@ export function SetupTab({
               />
             </Field>
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-xs text-muted-foreground">Quick ideas:</span>
+              <span className="mr-1 text-xs text-muted-foreground">Quick toggle:</span>
               {AI_GUIDANCE_CHIPS.map((chipText) => {
                 const active = aiGuidance.custom_instructions.toLowerCase().includes(chipText.toLowerCase());
                 return (
                   <button
                     key={chipText}
                     type="button"
-                    disabled={active}
+                    aria-pressed={active}
                     onClick={() =>
                       setAiGuidance((x) => {
+                        const escaped = chipText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                        const removeRe = new RegExp(`(?:^|\\s+)${escaped}(?=\\s|$)`, "i");
+                        if (removeRe.test(x.custom_instructions)) {
+                          return {
+                            ...x,
+                            custom_instructions: x.custom_instructions
+                              .replace(removeRe, " ")
+                              .replace(/\s{2,}/g, " ")
+                              .trim(),
+                          };
+                        }
                         const base = x.custom_instructions.trim();
                         const next = base ? `${base} ${chipText}` : chipText;
-                        return { ...x, custom_instructions: next.slice(0, 500) };
+                        if (next.length > 500) {
+                          toast.warning(`Not enough space left (${x.custom_instructions.length}/500 characters). Shorten the text first.`);
+                          return x;
+                        }
+                        return { ...x, custom_instructions: next };
                       })
                     }
                     className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
                       active
-                        ? "border-primary/40 bg-primary/10 text-primary"
+                        ? "border-primary/50 bg-primary/15 text-primary hover:bg-primary/20"
                         : "border-border bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground"
                     }`}
                   >
-                    + {chipText}
+                    {active ? "✓ " : "+ "}
+                    {chipText}
                   </button>
                 );
               })}

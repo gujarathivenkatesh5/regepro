@@ -139,7 +139,7 @@ describe("crm-prompts", () => {
     expect(prompt).toContain("MANDATORY PROCESS");
     expect(prompt).toContain("Venkatesh");
     expect(prompt).toContain("Business name");
-    expect(prompt).toContain("5–10 minute demo");
+    expect(prompt).toContain("quick call, visit, or walkthrough");
     expect(prompt).toContain("160–240 words");
     expect(prompt).toContain("Consultative and advisory");
     expect(prompt).toContain("Decorative formatting checklist");

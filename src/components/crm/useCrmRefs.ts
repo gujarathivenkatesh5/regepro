@@ -7,10 +7,11 @@ export function useCrmRefs(businessId: string) {
   return useQuery({
     queryKey: ["crm-refs", businessId],
     queryFn: async () => {
-      const [team, branches, settings] = await Promise.all([
+      const [team, branches, settings, biz] = await Promise.all([
         supabase.rpc("crm_team", { _business_id: businessId }),
         supabase.from("branches").select("id, name").eq("business_id", businessId).eq("is_active", true).order("position"),
         supabase.from("crm_settings").select("*").eq("business_id", businessId).maybeSingle(),
+        supabase.from("businesses").select("country").eq("id", businessId).maybeSingle(),
       ]);
       if (team.error) throw team.error;
       if (branches.error) throw branches.error;
@@ -20,6 +21,7 @@ export function useCrmRefs(businessId: string) {
         branches: branches.data ?? [],
         currency: settings.data?.currency ?? "INR",
         autoAssign: settings.data?.auto_assign ?? false,
+        country: biz.data?.country ?? "",
       };
     },
   });

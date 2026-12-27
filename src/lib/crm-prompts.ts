@@ -1,7 +1,7 @@
 // CRM assistant prompts. Built on the server from records the caller is allowed to read; customer text is
 // passed only as quoted data, and every prompt repeats the honesty rules.
 
-import { languageInstruction } from "./language-script";
+import { clusivityPromptNote, indicNaturalnessBlock, languageInstruction } from "./language-script";
 import { quoteData, safetyBlock } from "./review-safety";
 import type { IntelligenceBrief } from "./crm-intelligence";
 
@@ -76,28 +76,48 @@ export const CRM_REFINE_MODES = [
 ] as const;
 export type CrmRefineMode = (typeof CRM_REFINE_MODES)[number]["id"];
 
+export const CRM_SALES_FRAMEWORKS = [
+  { id: "auto", label: "Auto (best for stage)", hint: "Automatically matches framework to stage, consent, and vertical" },
+  { id: "trust_first", label: "Trust & social proof", hint: "Lead with credibility, transparency, and real feedback/proof" },
+  { id: "ethical_urgency", label: "Ethical urgency & scarcity", hint: "Highlight real deadlines or limited slots — never fake timers" },
+  { id: "roi_value", label: "ROI & value case", hint: "Frame time/value outcomes using verified facts & placeholders" },
+  { id: "consultative", label: "Consultative & calm", hint: "Low-pressure advisory discovery tailored to their needs" },
+  { id: "fomo_authentic", label: "Authentic FOMO", hint: "Honest opportunity cost of waiting — zero hype or fabricated claims" },
+  { id: "loss_aversion", label: "Cost of inaction", hint: "Clarify real friction/risks of staying with the status quo" },
+] as const;
+export type CrmSalesFramework = (typeof CRM_SALES_FRAMEWORKS)[number]["id"];
+
 export const CRM_TASKS = [
-  // Deep Analysis & Strategy
-  { id: "full_analysis", label: "Full attribute analysis", scope: "record", group: "insights" },
-  { id: "battlecard", label: "Deal strategy & battlecard", scope: "record", group: "insights" },
-  { id: "sequence", label: "Follow-up sequence (4-step)", scope: "record", group: "insights" },
-  { id: "summary", label: "Summarise", scope: "record", group: "insights" },
-  { id: "next_step", label: "Suggest next step", scope: "record", group: "insights" },
-  { id: "intent", label: "Qualify & intent", scope: "record", group: "insights" },
-  { id: "objections", label: "Objections & replies", scope: "record", group: "insights" },
-  { id: "data_gaps", label: "Missing info & questions", scope: "record", group: "insights" },
-  // WhatsApp, introduction & outreach drafts (all work even when consent is not yet recorded — draft only)
-  { id: "whatsapp_intro", label: "Introduction (WhatsApp)", scope: "record", group: "drafts" },
-  { id: "whatsapp_how_it_works", label: "How it works", scope: "record", group: "drafts" },
-  { id: "whatsapp_value", label: "How it helps their business", scope: "record", group: "drafts" },
-  { id: "whatsapp_consent", label: "Ask permission (opt-in)", scope: "record", group: "drafts" },
-  { id: "whatsapp", label: "WhatsApp follow-up", scope: "record", group: "drafts" },
-  { id: "whatsapp_reengage", label: "Gentle check-in", scope: "record", group: "drafts" },
-  { id: "email", label: "Write email", scope: "record", group: "drafts" },
-  { id: "proposal", label: "Draft proposal", scope: "record", group: "drafts" },
-  { id: "call_script", label: "Call opening script", scope: "record", group: "drafts" },
+  // Deep Analysis, Strategy, Coaching & Playbooks
+  { id: "full_analysis", label: "Full attribute analysis", scope: "record", group: "insights", tier: "standard", hint: "Executive diagnostic across every CRM attribute, vertical, SLA, and risk." },
+  { id: "battlecard", label: "Deal strategy & battlecard", scope: "record", group: "insights", tier: "standard", hint: "Winning strategy, buyer drivers, objections, and stage exit criteria." },
+  { id: "competitor_analysis", label: "Competitor positioning", scope: "record", group: "insights", tier: "standard", hint: "Honest differentiation vs alternatives without invented competitor claims." },
+  { id: "persuasion_playbook", label: "Persuasion, trust & FOMO", scope: "record", group: "insights", tier: "standard", hint: "Ethical urgency, scarcity, social proof, and trust-building levers." },
+  { id: "roi_value_case", label: "ROI & value case", scope: "record", group: "insights", tier: "standard", hint: "Verified facts, assumptions, and editable ROI estimate framework." },
+  { id: "negotiation_closing", label: "Negotiation & closing", scope: "record", group: "insights", tier: "standard", hint: "Value anchoring, concession rules, and stage-matched closing moves." },
+  { id: "retention_growth", label: "Retention & upsell", scope: "record", group: "insights", tier: "standard", hint: "Repeat-visit, cross-sell, loyalty, referral, or recovery playbook." },
+  { id: "sales_coaching", label: "Sales & call coaching", scope: "record", group: "insights", tier: "standard", hint: "Objective rep coaching on cadence, SLA discipline, and next-call tips." },
+  { id: "sequence", label: "Follow-up sequence (4-step)", scope: "record", group: "insights", tier: "standard", hint: "Logical Day 0/2/5/10 multi-touch plan with stop rules." },
+  { id: "summary", label: "Summarise", scope: "record", group: "insights", tier: "light", hint: "Crisp 6-bullet brief of who they are, stage, risks, and open items." },
+  { id: "next_step", label: "Suggest next step", scope: "record", group: "insights", tier: "light", hint: "Single best next move, timing, channel, and backup options." },
+  { id: "intent", label: "Qualify & intent", scope: "record", group: "insights", tier: "light", hint: "Intent label, 0–100 qualification estimate, and open questions." },
+  { id: "objections", label: "Objections & replies", scope: "record", group: "insights", tier: "standard", hint: "Likeliest hesitations paired with calm, fact-based responses." },
+  { id: "data_gaps", label: "Missing info & questions", scope: "record", group: "insights", tier: "light", hint: "Missing CRM fields, why each matters, and polite questions." },
+  // Outreach, Marketing, Conversion & WhatsApp drafts (draft-only; polite opt-in when unconsented)
+  { id: "whatsapp_intro", label: "Introduction (WhatsApp)", scope: "record", group: "drafts", tier: "standard", hint: "Tailored intro with value points, how it works, and CTA." },
+  { id: "whatsapp_how_it_works", label: "How it works", scope: "record", group: "drafts", tier: "standard", hint: "Simple step-by-step explanation tied to your real services." },
+  { id: "whatsapp_value", label: "How it helps them", scope: "record", group: "drafts", tier: "standard", hint: "Outcome-focused message matched to their vertical & enquiry." },
+  { id: "whatsapp_consent", label: "Ask permission (opt-in)", scope: "record", group: "drafts", tier: "light", hint: "Respectful first-touch opt-in draft with easy opt-out." },
+  { id: "whatsapp", label: "WhatsApp follow-up", scope: "record", group: "drafts", tier: "light", hint: "Stage-aware follow-up tied to recent activity and quotes." },
+  { id: "whatsapp_reengage", label: "Gentle check-in", scope: "record", group: "drafts", tier: "light", hint: "Zero-pressure reconnect message for quiet leads/customers." },
+  { id: "trust_social_proof", label: "Trust & social proof", scope: "record", group: "drafts", tier: "standard", hint: "Credibility draft using verified proof or testimonial placeholders." },
+  { id: "closing_nudge", label: "Closing / decision nudge", scope: "record", group: "drafts", tier: "standard", hint: "Respectful ethical urgency nudge for open quotes or stalling deals." },
+  { id: "marketing_angle", label: "Marketing / offer hooks", scope: "record", group: "drafts", tier: "standard", hint: "3 ethical campaign hooks using real services & value placeholders." },
+  { id: "email", label: "Write email", scope: "record", group: "drafts", tier: "light", hint: "Subject line + tailored email body + sender sign-off." },
+  { id: "proposal", label: "Draft proposal", scope: "record", group: "drafts", tier: "standard", hint: "Structured proposal outline with [add price] placeholders." },
+  { id: "call_script", label: "Call opening script", scope: "record", group: "drafts", tier: "light", hint: "Opening, 1-line intro, customisable questions, and wrap-up." },
   // Business scope
-  { id: "pipeline", label: "Pipeline insights", scope: "business", group: "insights" },
+  { id: "pipeline", label: "Pipeline insights", scope: "business", group: "insights", tier: "standard", hint: "Bottlenecks, lead-source conversion, lost causes, and weekly plan." },
 ] as const;
 export type CrmTask = (typeof CRM_TASKS)[number]["id"];
 
@@ -108,6 +128,9 @@ const OUTREACH_DRAFT_TASKS = new Set<CrmTask>([
   "whatsapp_consent",
   "whatsapp",
   "whatsapp_reengage",
+  "trust_social_proof",
+  "closing_nudge",
+  "marketing_angle",
   "email",
   "proposal",
   "call_script",
@@ -121,17 +144,28 @@ const WHATSAPP_TASKS = new Set<CrmTask>([
   "whatsapp_consent",
   "whatsapp",
   "whatsapp_reengage",
+  "trust_social_proof",
+  "closing_nudge",
   "sequence",
 ]);
 
 const RULES = `Rules you must follow:
-- Use ONLY the facts given below. Never invent prices, discounts, percentages, dates, people, offers, results, customer counts or promises.
-- If something needed is missing, write a clear placeholder like "[add price]" or "[add demo link]" instead of making it up.
+- Use ONLY the facts given below. Never invent prices, discounts, percentages, ROI claims, customer counts, reviews, testimonials, deadlines, stock limits, competitor prices/ratings, offers, results, or promises.
+- Clearly distinguish fact from judgment in analysis/strategy tasks using [Fact], [Assumption], or [Estimate] tags where helpful.
+- If something needed is missing, write a clear placeholder like "[add price]", "[add real testimonial]", "[add real deadline]", or "[add link]" instead of making it up.
+- Ethical persuasion only: NEVER invent fake countdowns, fake scarcity ("only 1 left!"), fake urgency, guilt, pressure tactics, or misleading claims.
 - Never claim a message was sent; you only write drafts for a person to review and send manually.
 - Start DIRECTLY with the greeting or first heading. NEVER output any preamble, intro line, or conversational filler (no "Sure!", "Here is...", "Certainly!", "Based on the facts..."), and NEVER output closing commentary (no "Let me know if...", "Hope this helps", "Feel free to...").
 - Avoid excessive asterisks: NEVER use **double asterisks**, NEVER use * for bullet points (use • instead), and NEVER bold whole sentences.
-- Be respectful; no pressure tactics, no fake urgency, no spammy phrasing.
 - ${safetyBlock({ kind: "business" })}`;
+
+function languageQualityGuard(language: string): string {
+  const isEnglish = language === "English" || language === "Indian English";
+  const block = indicNaturalnessBlock(language);
+  const clusivity = clusivityPromptNote(language);
+  if (isEnglish) return "";
+  return `${clusivity}${block}\nSTRICT SPELLING & NATIVE GRAMMAR CHECK (perform silently before returning): Verify every single word in ${language} — accurate vowel marks/matras, conjuncts, double consonants, accents/diacritics, respectful honorifics, and verb/gender agreement. Never drop vowel signs, invent garbled syllables, or slip into another language's vocabulary. When uncertain about a rare word, use a simpler everyday ${language} word you are 100% sure is spelled accurately.`;
+}
 
 export type RecordAnalysisItem = { label: string; value: string };
 
@@ -224,6 +258,9 @@ export type RecordFacts = {
     phone?: string;
     email?: string;
     services: string[];
+    industryCategory?: string;
+    businessModels?: string[];
+    operatingStructures?: string[];
     brandVoice?: string;
     customInstructions?: string;
   };
@@ -278,6 +315,7 @@ export type RecordFacts = {
   decorative?: readonly CrmDecorativeOption[];
   length?: CrmDraftLength;
   goal?: CrmDraftGoal;
+  framework?: CrmSalesFramework;
   focusNote?: string;
   callQuestionMode?: CallScriptQuestionMode;
   callQuestionCount?: number;
@@ -489,6 +527,25 @@ function lengthInstruction(length: CrmDraftLength): string {
   return "Length target: Balanced and scannable (~90–150 words).";
 }
 
+function frameworkInstruction(framework: CrmSalesFramework | undefined): string {
+  switch (framework) {
+    case "trust_first":
+      return "Persuasion lens: Trust & social proof — emphasize transparency, real customer care, verified credentials/feedback only (use \"[add real testimonial/rating]\" if none provided), and zero pressure.";
+    case "ethical_urgency":
+      return "Persuasion lens: Ethical urgency & scarcity — highlight only real scheduling limits, seasonal timing, or genuine deadlines (use \"[add real deadline/slots]\" instead of inventing fake scarcity or countdowns).";
+    case "roi_value":
+      return "Persuasion lens: ROI & value case — focus on concrete time, quality, or revenue-hygiene benefits tied to real services, clearly tagging [Fact], [Assumption], and [Estimate] with placeholders for unprovided figures.";
+    case "consultative":
+      return "Persuasion lens: Consultative — calm, advisory, helpful framing centered on understanding their real need first.";
+    case "fomo_authentic":
+      return "Persuasion lens: Authentic FOMO — highlight the realistic upside peers in their category gain from acting thoughtfully vs postponing, with ZERO fake hype, fabricated numbers, or manipulative pressure.";
+    case "loss_aversion":
+      return "Persuasion lens: Cost of inaction — respectfully show what friction or missed opportunities continue if nothing changes, without fear-mongering or invented dollar/percentage losses.";
+    default:
+      return "Persuasion lens: Auto — pick the most ethical, effective mix of trust, relevance, value, and calm urgency matching the stage and consent status.";
+  }
+}
+
 function goalInstruction(goal: CrmDraftGoal): string {
   switch (goal) {
     case "book_demo": return "Primary goal: Invite them politely to a quick call, visit, or walkthrough (use \"[add slot/link]\" instead of inventing a duration or link).";
@@ -592,6 +649,9 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
       ? `Current CRM user preparing this (sender): """${quote(f.actor.name, 120)}""" (${f.actor.isOwner ? "Business owner" : f.actor.role || "Team member"})`
       : "",
     `Our business: ${f.business.name} (${f.business.category}${f.business.location ? `, ${f.business.location}` : ""})`,
+    f.business.industryCategory ? `Industry classification: """${quote(f.business.industryCategory, 120)}"""` : "",
+    f.business.businessModels?.length ? `Business model: """${quote(f.business.businessModels.slice(0, 8).join(", "), 200)}"""` : "",
+    f.business.operatingStructures?.length ? `Operating structure: """${quote(f.business.operatingStructures.slice(0, 8).join(", "), 200)}"""` : "",
     f.business.description ? `About our business: """${quote(f.business.description, 1000)}"""` : "",
     f.business.services.length ? `Services / features offered: """${quote(f.business.services.slice(0, 40).join(", "))}"""` : "",
     f.business.phone ? `Our business phone: """${quote(f.business.phone, 40)}"""` : "",
@@ -667,9 +727,27 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
 
   const ask: Record<Exclude<CrmTask, "pipeline">, string> = {
     full_analysis:
-      "Write a crisp, executive diagnostic report grounded in ALL attributes and Pre-computed CRM Diagnostics:\n1. Recipient & Vertical (person vs business name, company, industry vertical, location, tags, custom fields/answers)\n2. Pipeline Health & Logic Checks (stage, SLA status, momentum, score/band, days in stage, age, source/campaign/page, detected risks & contradictions)\n3. Sender & Ownership (who is preparing this vs assigned rep/branch)\n4. Needs, Relationship & Consent (interest, message, quotes, visits, feedback, consent & preferred contact/time, missing data %)\n5. Next Best Action & Talking Points (exact channel/timing/stage move + 3 value points tied ONLY to matched real services above).",
+      "Write a crisp, executive diagnostic report grounded in ALL attributes and Pre-computed CRM Diagnostics. Tag statements with [Fact], [Assumption], or [Estimate]:\n1. Recipient & Vertical (person vs business name, company, industry vertical, location, tags, custom fields/answers)\n2. Pipeline Health & Logic Checks (stage, SLA status, momentum, score/band, days in stage, age, source/campaign/page, detected risks & contradictions)\n3. Sender & Ownership (who is preparing this vs assigned rep/branch)\n4. Needs, Relationship & Consent (interest, message, quotes, visits, feedback, consent & preferred contact/time, missing data %)\n5. Next Best Action & Talking Points (exact channel/timing/stage move + 3 value points tied ONLY to matched real services above).",
     battlecard:
-      "Create a sharp, practical Deal Strategy & Battlecard tailored to this exact record:\n• Objective & Target Stage Move\n• Why They May Buy (signals from vertical, interest, quotes, feedback)\n• Best Services to Lead With (ONLY from the matched real services above)\n• Risks / Deal-Breakers (cite detected risks, SLA breaches, low feedback, consent gaps, or missing owner/close date)\n• Top 3 Likely Objections + Calm Fact-Based Counters\n• Exit Criteria (what must be true before moving to the next stage).",
+      "Create a sharp, practical Deal Strategy & Battlecard tailored to this exact record (tag [Fact] vs [Assumption] vs [Estimate]):\n• Objective & Target Stage Move\n• Why They May Buy (signals from vertical, interest, quotes, feedback)\n• Best Services to Lead With (ONLY from the matched real services above)\n• Risks / Deal-Breakers (cite detected risks, SLA breaches, low feedback, consent gaps, or missing owner/close date)\n• Top 3 Likely Objections + Calm Fact-Based Counters\n• Exit Criteria (what must be true before moving to the next stage).",
+    competitor_analysis:
+      "Write an honest Competitor Positioning brief tailored to our industry, real services, and this contact's notes/objections (tag [Fact] vs [Assumption]). NEVER invent competitor names, prices, ratings, or claims not in the notes:\n• Stated / Likely Alternatives (explicitly mark inferred ones as [Assumption])\n• Where Our Real Offering Stands Out (ONLY backed by our description & listed services)\n• Fair Comparison Questions to Ask (help the buyer compare transparently)\n• Honest Differentiator Summary (1–2 sentences the rep can share calmly).",
+    persuasion_playbook:
+      "Build an ethical Persuasion, Trust & Urgency Playbook tailored to this contact's vertical, stage, and consent status (tag [Fact], [Assumption], [Estimate]):\n• Trust Builders (real signals on file + what proof to add like \"[add real rating/testimonial]\")\n• Social Proof Ideas (strictly verified facts only or placeholders — never fabricate reviews/counts)\n• Ethical Urgency & Scarcity Angles (ONLY real capacity/seasonal/deadline hooks with \"[add real date/slot]\" — zero fake timers)\n• Authentic FOMO / Cost of Waiting (realistic status-quo friction, no fear-mongering)\n• Reciprocity & Low-Friction First Step (helpful next move with zero pressure).",
+    roi_value_case:
+      "Build a transparent ROI & Value Case tailored to our real business/services and this contact's vertical/deal value. Strictly separate three sections:\n• Verified Facts [Fact] (only CRM/business facts given above — e.g. deal value, stage, services)\n• Working Assumptions [Assumption] (what must be confirmed with the customer before quoting ROI)\n• Illustrative Estimate Framework [Estimate] (simple formula using placeholders like \"[add current monthly enquiries]\", \"[add avg order value]\", \"[add hours saved/week]\" — NEVER invent ROI %, payback days, or revenue figures!)\nEnd with 2 concise questions to validate the real numbers.",
+    negotiation_closing:
+      "Write a calm, ethical Negotiation & Closing Plan matched to this contact's stage, quotations, lost reason (if any), and industry (tag [Fact] vs [Assumption]):\n• Value Anchor (what real outcomes/services to reinforce before talking price)\n• Concession Rules (what non-price options can be adjusted vs hard boundaries — never suggest unauthorized discounts)\n• Likeliest Pushback & Calm Responses\n• Stage-Matched Closing Questions (2–3 natural, respectful options)\n• Walk-Away / Pause Criteria (when to defer cleanly instead of chasing).",
+    retention_growth:
+      "Write a Customer Retention, Upsell & Referral Playbook matched to this record's history, visits, feedback, and our listed services (tag [Fact] vs [Assumption]):\n• Health Check (recovery-first if feedback < 3.5/5, otherwise warm relationship review)\n• Repeat-Visit / Renewal Hook (tied to real offerings)\n• Natural Cross-Sell / Upsell Fits (ONLY from our real listed services — never irrelevant add-ons)\n• Referral & Review Moment (only when happy; polite and strictly non-gated — never incentives for positive ratings)\n• 30-Day Light Touchpoint Plan.",
+    sales_coaching:
+      "Write a constructive, non-punitive Sales & Call Coaching Brief based ONLY on this record's CRM data (tag [Fact] vs [Assumption]):\n• What's Going Well (SLA adherence, data captured, channel fit, notes)\n• Gaps to Tighten (missing details, overdue items, stage stall, consent gaps)\n• Next Conversation Gameplan (opening, tone, listening tip, clear closing check)\n• Manager / Rep Micro-Habits (2 concrete skills to practice on the next touch).",
+    trust_social_proof:
+      "After analysing all attributes silently, output ONLY a warm, credible message building trust and confidence tailored to their vertical/enquiry — formatted per the Decorative formatting checklist. Use ONLY verified feedback/facts on file or clear \"[add verified testimonial / customer count / certification]\" placeholders (never invent reviews or stats). End with a low-pressure CTA matching the Primary goal. Do NOT include your analysis scratchpad.",
+    closing_nudge:
+      "After analysing all attributes silently, output ONLY a respectful, ethical urgency nudge for moving forward on their enquiry or open quotation — formatted per the Decorative formatting checklist. Reference only real timing/slots/validity dates or \"[add real deadline/slot]\" (zero fake countdowns, pressure, or invented discounts). Do NOT include your analysis scratchpad.",
+    marketing_angle:
+      "After analysing all attributes silently, write 3 distinct, ethical Marketing / Campaign Hooks tailored to our real business/services and this vertical/segment — each with: Hook Headline, Core Value Angle (trust, authentic FOMO, or ethical urgency using \"[add real offer/deadline]\" placeholders — never invent discounts/stats), Best Channel, and 1-line CTA. Follow the Decorative formatting checklist.",
     sequence:
       "Design a logical 4-Step Follow-Up Sequence tailored to this record's exact stage, consent status, vertical, and preferred channel/time, following the Decorative formatting checklist strictly:\n• Touch 1 (Day 0) — ready-to-send opening message\n• Touch 2 (Day 2) — short helpful angle (how it works or matched service value)\n• Touch 3 (Day 5) — address a realistic hesitation or offer a quick next step\n• Touch 4 (Day 10) — gentle, zero-pressure close-the-loop check-in\nInclude the channel for each touch AND a clear stop rule (pause immediately if they reply or ask not to be contacted).",
     summary:
@@ -702,11 +780,13 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
       `After analysing all attributes silently, write a concise, practical phone call opening script tailored to this sender, recipient (person vs business name), stage, preferred time, and our real business/services: (1) polite opening greeting + check if it's a good time, (2) 1-sentence intro of our business tied strictly to what we actually offer, (3) ${callScriptQuestionInstructions(f)} (4) one brief, calm line for a realistic hesitation (optional — skip if not needed), and (5) a warm, zero-pressure wrap-up.`,
   };
 
+  const langQuality = languageQualityGuard(language);
+  const frameworkLine = frameworkInstruction(f.framework);
   const outreachExtras = isOutreach
-    ? `\n${styleInstruction(style)}\n${decorativeInstruction(decorative, isWhatsapp, f.hasConsent)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}`
-    : "";
+    ? `\n${styleInstruction(style)}\n${decorativeInstruction(decorative, isWhatsapp, f.hasConsent)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}\n${frameworkLine}`
+    : `\n${frameworkLine}`;
 
-  return `You are an expert, deeply logical sales & business strategist for a small business.\nLanguage: ${languageInstruction(language)}\n${RULES}\n${analysisBeforeWrite}${outreachExtras}${consentGuidance}${ownerGuidanceBlock ? `\n\n${ownerGuidanceBlock}` : ""}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: ${ask[task]}\nReturn ready-to-use text only (no preamble or meta commentary).`;
+  return `You are an expert, deeply logical sales, marketing, coaching & business strategist for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\n${analysisBeforeWrite}${outreachExtras}${consentGuidance}${ownerGuidanceBlock ? `\n\n${ownerGuidanceBlock}` : ""}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: ${ask[task]}\nReturn ready-to-use text only (no preamble or meta commentary).`;
 }
 
 /** Rewrites an existing draft cleanly using a logical refinement action, keeping all factual rules intact. */
@@ -741,7 +821,8 @@ export function buildRefinePrompt(opts: {
     ...(opts.customInstructions ? { customInstructions: opts.customInstructions } : {}),
   });
 
-  return `You are a careful sales editor refining a draft message.\nLanguage: ${languageInstruction(opts.language)}\n${RULES}${consentLine}${decorativeBlock}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nExisting draft to refine:\n"""${quote(opts.currentDraft, 4000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 3200)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
+  const langQuality = languageQualityGuard(opts.language);
+  return `You are a careful sales editor refining a draft message.\nLanguage: ${languageInstruction(opts.language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}${consentLine}${decorativeBlock}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nExisting draft to refine:\n"""${quote(opts.currentDraft, 4000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 3200)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
 }
 
 export type PipelineFacts = {
@@ -768,7 +849,8 @@ export type PipelineFacts = {
 
 export function buildPipelinePrompt(f: PipelineFacts, language: string): string {
   const guidanceBlock = formatOwnerAiGuidance(f.business);
-  return `You are a careful, analytical sales strategist for a small business.\nLanguage: ${languageInstruction(language)}\n${RULES}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}${f.focusNote?.trim() ? `\n\nExtra CRM instruction: """${quote(f.focusNote.trim(), 3200)}"""` : ""}\n\nFacts (counts calculated by the app):
+  const langQuality = languageQualityGuard(language);
+  return `You are a careful, analytical sales strategist for a small business.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}${f.focusNote?.trim() ? `\n\nExtra CRM instruction: """${quote(f.focusNote.trim(), 3200)}"""` : ""}\n\nFacts (counts calculated by the app):
 Business: ${f.business.name} (${f.business.category})${f.business.description?.trim() ? `\nAbout our business: """${quote(f.business.description, 1000)}"""` : ""}${f.business.services?.length ? `\nServices / features offered: """${quote(f.business.services.slice(0, 40).join(", "))}"""` : ""}
 Leads per stage: ${Object.entries(f.stageCounts).map(([k, v]) => `${k} ${v}`).join(", ")}
 Open pipeline: ${f.openValue} ${f.currency}; weighted forecast: ${f.weighted} ${f.currency}

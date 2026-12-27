@@ -10,6 +10,7 @@ import { asUntypedDb } from "@/lib/untyped-db";
 import { generateText } from "./ai.server";
 import { cleanAiOutput } from "./ai-text-cleaner";
 import { getBusinessType } from "./business-types";
+import { countryLocale } from "./world-locale";
 import {
   computeIntelligenceBrief,
   type IntelligenceBrief,
@@ -24,6 +25,7 @@ import {
   CRM_DECORATIVE_ITEMS,
   CRM_DRAFT_STYLES,
   CRM_REFINE_MODES,
+  CRM_SALES_FRAMEWORKS,
   CRM_TASKS,
   DEFAULT_CRM_DECORATIVE,
   flattenRecordJson,
@@ -31,6 +33,7 @@ import {
   type CrmDecorativeOption,
   type CrmDraftStyle,
   type CrmRefineMode,
+  type CrmSalesFramework,
   type CrmTask,
   type RecordAnalysisPayload,
   type RecordFacts,
@@ -71,7 +74,7 @@ async function loadRecordFacts(opts: {
   const [{ data: b }, { data: services }, { data: settings }, actorRes] = await Promise.all([
     sb
       .from("businesses")
-      .select("name, owner_name, location, business_type, custom_business_type_name, description, phone, business_email")
+      .select("name, owner_name, location, country, business_type, custom_business_type_name, industry_category, business_models, operating_structures, description, phone, business_email")
       .eq("id", businessId)
       .maybeSingle(),
     sb.from("business_services").select("name").eq("business_id", businessId).order("position"),
@@ -95,8 +98,11 @@ async function loadRecordFacts(opts: {
     phone: b?.phone ?? "",
     email: b?.business_email ?? "",
     services: ((services ?? []) as { name: string }[]).map((s) => s.name),
+    ...(b?.industry_category ? { industryCategory: String(b.industry_category) } : {}),
+    ...(Array.isArray(b?.business_models) && b.business_models.length ? { businessModels: b.business_models as string[] } : {}),
+    ...(Array.isArray(b?.operating_structures) && b.operating_structures.length ? { operatingStructures: b.operating_structures as string[] } : {}),
   };
-  const currency = settings?.currency?.trim() || "USD";
+  const currency = settings?.currency?.trim() || countryLocale(b?.country).currency;
   const actor = actorRes.data?.full_name
     ? {
         name: actorRes.data.full_name,
@@ -541,6 +547,11 @@ export const crmAssist = createServerFn({ method: "POST" })
         goal: z
           .enum(["auto", "book_demo", "get_reply", "ask_permission", "close_deal", "re_engage"])
           .default("auto"),
+        framework: z
+          .enum(
+            CRM_SALES_FRAMEWORKS.map((f) => f.id) as [CrmSalesFramework, ...CrmSalesFramework[]],
+          )
+          .default("auto"),
         focusNote: z.string().max(3200).optional(),
         callQuestionMode: z
           .enum(
@@ -585,7 +596,7 @@ export const crmAssist = createServerFn({ method: "POST" })
         const [{ data: b }, { data: services }, { data: settings }, leads, acts, customers] = await Promise.all([
           sb
             .from("businesses")
-            .select("name, business_type, custom_business_type_name, description")
+            .select("name, country, business_type, custom_business_type_name, description")
             .eq("id", data.businessId)
             .maybeSingle(),
           sb.from("business_services").select("name").eq("business_id", data.businessId).order("position"),
@@ -643,7 +654,7 @@ export const crmAssist = createServerFn({ method: "POST" })
               ...(ownerGuidance.brandVoice ? { brandVoice: ownerGuidance.brandVoice } : {}),
               ...(ownerGuidance.customInstructions ? { customInstructions: ownerGuidance.customInstructions } : {}),
             },
-            currency: settings?.currency?.trim() || "USD",
+            currency: settings?.currency?.trim() || countryLocale(b?.country).currency,
             stageCounts,
             openValue: pv.open,
             weighted: pv.weighted,
@@ -698,6 +709,7 @@ export const crmAssist = createServerFn({ method: "POST" })
         decorative: data.decorative,
         length: data.length,
         goal: data.goal,
+        framework: data.framework,
         focusNote: data.focusNote ?? "",
         callQuestionMode: data.callQuestionMode,
         callQuestionCount: data.callQuestionCount,
@@ -722,18 +734,10 @@ export const crmAssist = createServerFn({ method: "POST" })
           })
         : buildRecordPrompt(data.task, facts, data.language);
 
-      const effort =
-        !isRefinement &&
-        (data.task === "full_analysis" ||
-          data.task === "battlecard" ||
-          data.task === "sequence" ||
-          data.task === "proposal" ||
-          data.task === "whatsapp_intro" ||
-          data.task === "whatsapp_how_it_works" ||
-          data.task === "whatsapp_value" ||
-          data.task === "objections")
-          ? "medium"
-          : "low";
+      const isNonEnglish = data.language !== "English" && data.language !== "Indian English";
+      const taskMeta = CRM_TASKS.find((t) => t.id === data.task);
+      // Always use medium effort for non-English/native scripts to eliminate vowel-mark, conjunct, and spelling errors.
+      const effort = isNonEnglish || taskMeta?.tier === "standard" ? "medium" : "low";
 
       const hasWhatsappDecor =
         data.refineMode !== "no_emojis" &&
@@ -762,6 +766,8 @@ export const crmAssist = createServerFn({ method: "POST" })
                     data.task === "whatsapp_value" ||
                     data.task === "whatsapp_consent" ||
                     data.task === "whatsapp_reengage" ||
+                    data.task === "trust_social_proof" ||
+                    data.task === "closing_nudge" ||
                     data.task === "sequence" ||
                     data.refineMode === "more_emojis")
                 ? "whatsapp"

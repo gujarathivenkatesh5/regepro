@@ -1,6 +1,6 @@
 // AI Studio prompts. Built on the server from database facts the signed-in person may see, with their
 // question passed only as quoted data. Every prompt uses shared language and safety guardrails.
-import { languageInstruction } from "./language-script";
+import { clusivityPromptNote, indicNaturalnessBlock, languageInstruction } from "./language-script";
 import { REVIEW_LANGUAGES } from "./review-rules";
 import { DATA_FENCE_RULE, quoteData, safetyBlock } from "./review-safety";
 
@@ -119,7 +119,7 @@ Rules:
 - Give structured, ranked practical steps in plain words (bullet points, most important first, under 350 words unless asked for more).
 - Never suggest fake reviews, review gating, spam, or anything against platform messaging/review policies.
 - ${safetyBlock({ kind: "internal" })}
-- ${languageInstruction(p.language)}`;
+- ${languageInstruction(p.language)}${clusivityPromptNote(p.language)}${indicNaturalnessBlock(p.language)}`;
 }
 
 export function buildKeywordPrompt(p: { businessName: string; category: string; location: string; description?: string | undefined; services: string[]; brandVoice?: string | undefined; customInstructions?: string | undefined; language: string }): string {
@@ -136,7 +136,7 @@ Return JSON only: {"keywords":[{"keyword":string,"intent":"discover"|"compare"|"
 export function buildTicketReplyPrompt(p: { businessName: string; description?: string | undefined; services?: string[] | undefined; brandVoice?: string | undefined; customInstructions?: string | undefined; subject: string; thread: { who: string; text: string }[]; kb: { title: string; body: string }[]; language?: string }): string {
   const extra = formatOwnerGuidanceLines(p);
   const langRule = p.language
-    ? languageInstruction(p.language)
+    ? `${languageInstruction(p.language)}${clusivityPromptNote(p.language)}${indicNaturalnessBlock(p.language)}`
     : "Write strictly in the same language and script as the customer's latest message, using natural everyday wording and accurate grammar.";
   return `Draft a reply from ${p.businessName} to a customer support ticket.${extra ? `\n${extra}` : ""}
 Subject: """${quote(p.subject)}"""
@@ -158,7 +158,7 @@ Topic: """${quote(p.topic)}"""
 Rules:
 - Only true, general statements; no invented offers, prices, awards or reviews; one clear call to action; up to 5 relevant hashtags.
 - ${safetyBlock({ kind: "business" })}
-- ${languageInstruction(p.language)}
+- ${languageInstruction(p.language)}${clusivityPromptNote(p.language)}${indicNaturalnessBlock(p.language)}
 Return JSON only: {"options":[string,string,string]}.`;
 }
 
@@ -169,7 +169,7 @@ Problems found:
 ${p.findings.slice(0, 40).map((f) => `- [${quote(f.severity).slice(0, 20)}] ${quote(f.title).slice(0, 120)}: """${quote(f.detail).slice(0, 400)}"""`).join("\n")}
 Write: a 2-sentence summary, then the 5 most important fixes in order with why each matters and who usually does it (owner or web developer). Never promise rankings. Plain words, under 250 words.
 - ${safetyBlock({ kind: "internal" })}
-- ${languageInstruction(p.language ?? "English")}`;
+- ${languageInstruction(p.language ?? "English")}${clusivityPromptNote(p.language ?? "English")}${indicNaturalnessBlock(p.language ?? "English")}`;
 }
 
 export const STUDIO_TOOLS = [
@@ -190,40 +190,41 @@ export type StudioTool = (typeof STUDIO_TOOLS)[number]["id"];
 
 export function buildStudioToolPrompt(p: { tool: StudioTool; businessName: string; category: string; location: string; description?: string | undefined; services?: string[] | undefined; brandVoice?: string | undefined; customInstructions?: string | undefined; input: string; language: string }): string {
   const text = quote(p.input);
+  const langGuard = `${languageInstruction(p.language)}${clusivityPromptNote(p.language)}${indicNaturalnessBlock(p.language)}`;
   const extra = p.tool === "translator" ? "" : formatOwnerGuidanceLines(p);
   const ctx = `${p.businessName}${p.location ? `, ${p.location}` : ""} (${p.category || "business"})${extra ? `\n${extra}` : ""}`;
   if (p.tool === "profile_optimizer") {
-    return `Rewrite and optimize the business profile description for ${ctx}.\nCurrent text: """${text}"""\nRules:\n- Keep only true facts from the input and business context; never invent awards, years, prices or claims; make it clear, welcoming and easy to scan in under 150 words.\n- ${safetyBlock({ kind: "business" })}\n- ${languageInstruction(p.language)}`;
+    return `Rewrite and optimize the business profile description for ${ctx}.\nCurrent text: """${text}"""\nRules:\n- Keep only true facts from the input and business context; never invent awards, years, prices or claims; make it clear, welcoming and easy to scan in under 150 words.\n- ${safetyBlock({ kind: "business" })}\n- ${langGuard}`;
   }
   if (p.tool === "sms_writer") {
-    return `Write 3 short SMS options (under 160 characters each) for ${ctx}.\nGoal: """${text}"""\nRules:\n- Clear, polite, no spammy all-caps, no invented discounts or links, ready for compliant business SMS templates.\n- ${safetyBlock({ kind: "business" })}\n- ${languageInstruction(p.language)}`;
+    return `Write 3 short SMS options (under 160 characters each) for ${ctx}.\nGoal: """${text}"""\nRules:\n- Clear, polite, no spammy all-caps, no invented discounts or links, ready for compliant business SMS templates.\n- ${safetyBlock({ kind: "business" })}\n- ${langGuard}`;
   }
   if (p.tool === "whatsapp_broadcast") {
-    return `Write 3 distinct, decorative, WhatsApp-ready campaign drafts for ${ctx}.\nGoal / topic: """${text}"""\nRules:\n- Use tasteful emojis (👋, ✨, ✅, 📲, 1️⃣ 2️⃣ 3️⃣), clean • bullet points (never * bullets), single *bold* on at most 1–2 short headings per draft (never **double asterisks**), short airy mobile paragraphs, and clear "[add link/price]" placeholders wherever details are missing.\n- Start directly with Option 1 — no preamble, intro phrase, or closing commentary.\n- End each draft with a polite opt-out note ("Reply STOP if you'd prefer not to receive updates.").\n- Never invent discounts, dates, prices, customer counts, or guarantees.\n- ${safetyBlock({ kind: "business" })}\n- ${languageInstruction(p.language)}`;
+    return `Write 3 distinct, decorative, WhatsApp-ready campaign drafts for ${ctx}.\nGoal / topic: """${text}"""\nRules:\n- Use tasteful emojis (👋, ✨, ✅, 📲, 1️⃣ 2️⃣ 3️⃣), clean • bullet points (never * bullets), single *bold* on at most 1–2 short headings per draft (never **double asterisks**), short airy mobile paragraphs, and clear "[add link/price]" placeholders wherever details are missing.\n- Start directly with Option 1 — no preamble, intro phrase, or closing commentary.\n- End each draft with a polite opt-out note ("Reply STOP if you'd prefer not to receive updates.").\n- Never invent discounts, dates, prices, customer counts, or guarantees.\n- ${safetyBlock({ kind: "business" })}\n- ${langGuard}`;
   }
   if (p.tool === "promo_offer_builder") {
-    return `Design 3 structured promotional/voucher offer concepts for ${ctx}.\nGoal: """${text}"""\nRules:\n- Use "[add discount/amount]" and "[add valid dates]" placeholders instead of inventing numbers.\n- For each concept give: *Offer Name*, *Who to Target*, *How It Works*, *Recommended Terms Checklist*, and a 1-line teaser copy.\n- No fake urgency or misleading terms.\n- ${safetyBlock({ kind: "internal" })}\n- ${languageInstruction(p.language)}`;
+    return `Design 3 structured promotional/voucher offer concepts for ${ctx}.\nGoal: """${text}"""\nRules:\n- Use "[add discount/amount]" and "[add valid dates]" placeholders instead of inventing numbers.\n- For each concept give: *Offer Name*, *Who to Target*, *How It Works*, *Recommended Terms Checklist*, and a 1-line teaser copy.\n- No fake urgency or misleading terms.\n- ${safetyBlock({ kind: "internal" })}\n- ${langGuard}`;
   }
   if (p.tool === "sop_writer") {
-    return `Create a clear, practical Standard Operating Procedure (SOP) and shift checklist for ${ctx}.\nProcess requested: """${text}"""\nRules:\n- Structure with: *Purpose*, *Before Starting*, *Step-by-Step Checklist* (numbered checkboxes [ ]), *Quality Checks*, and *If Something Goes Wrong*.\n- Keep steps practical, safe, and tailored to the business category; no invented legal/medical claims.\n- ${safetyBlock({ kind: "internal" })}\n- ${languageInstruction(p.language)}`;
+    return `Create a clear, practical Standard Operating Procedure (SOP) and shift checklist for ${ctx}.\nProcess requested: """${text}"""\nRules:\n- Structure with: *Purpose*, *Before Starting*, *Step-by-Step Checklist* (numbered checkboxes [ ]), *Quality Checks*, and *If Something Goes Wrong*.\n- Keep steps practical, safe, and tailored to the business category; no invented legal/medical claims.\n- ${safetyBlock({ kind: "internal" })}\n- ${langGuard}`;
   }
   if (p.tool === "job_description") {
-    return `Draft a complete hiring kit for ${ctx}.\nRole details: """${text}"""\nRules:\n- Include: *Role Title & Summary*, *Key Responsibilities*, *Skills & Qualities*, *What We Offer* (placeholders like "[add pay/hours]"), and *5 Practical Interview Questions*.\n- Fair, inclusive, non-discriminatory wording; never invent salary figures.\n- ${safetyBlock({ kind: "internal" })}\n- ${languageInstruction(p.language)}`;
+    return `Draft a complete hiring kit for ${ctx}.\nRole details: """${text}"""\nRules:\n- Include: *Role Title & Summary*, *Key Responsibilities*, *Skills & Qualities*, *What We Offer* (placeholders like "[add pay/hours]"), and *5 Practical Interview Questions*.\n- Fair, inclusive, non-discriminatory wording; never invent salary figures.\n- ${safetyBlock({ kind: "internal" })}\n- ${langGuard}`;
   }
   if (p.tool === "faq_generator") {
-    return `Create 8 clear, honest customer FAQs for ${ctx}.\nBusiness details / topics: """${text}"""\nRules:\n- Only state facts present in the input/context; for unknowns (exact pricing, refunds, timings), write placeholders like "[add exact timing]" or advise contacting the business directly.\n- Friendly, concise answers under 45 words each.\n- ${safetyBlock({ kind: "business" })}\n- ${languageInstruction(p.language)}`;
+    return `Create 8 clear, honest customer FAQs for ${ctx}.\nBusiness details / topics: """${text}"""\nRules:\n- Only state facts present in the input/context; for unknowns (exact pricing, refunds, timings), write placeholders like "[add exact timing]" or advise contacting the business directly.\n- Friendly, concise answers under 45 words each.\n- ${safetyBlock({ kind: "business" })}\n- ${langGuard}`;
   }
   if (p.tool === "executive_action_plan") {
-    return `Build a practical *30-60-90 Day Action Plan* for ${ctx}.\nMain goal: """${text}"""\nRules:\n- Break into *Days 1–30 (Foundations & Quick Wins)*, *Days 31–60 (Systems & Repeat Growth)*, and *Days 61–90 (Optimization & Scale)* with 4 concrete bullets each, plus *Key Metrics to Track*.\n- Never invent revenue projections, percentages, or guaranteed outcomes.\n- ${safetyBlock({ kind: "internal" })}\n- ${languageInstruction(p.language)}`;
+    return `Build a practical *30-60-90 Day Action Plan* for ${ctx}.\nMain goal: """${text}"""\nRules:\n- Break into *Days 1–30 (Foundations & Quick Wins)*, *Days 31–60 (Systems & Repeat Growth)*, and *Days 61–90 (Optimization & Scale)* with 4 concrete bullets each, plus *Key Metrics to Track*.\n- Never invent revenue projections, percentages, or guaranteed outcomes.\n- ${safetyBlock({ kind: "internal" })}\n- ${langGuard}`;
   }
   if (p.tool === "competitor_research") {
-    return `Compare ${ctx} against the competitor notes below.\nNotes: """${text}"""\nRules:\n- Rely ONLY on the notes provided; never invent competitor prices, ratings, or facts. Give: 1) Key differences, 2) Opportunities to stand out, 3) 3 practical next steps.\n- ${safetyBlock({ kind: "internal" })}\n- ${languageInstruction(p.language)}`;
+    return `Compare ${ctx} against the competitor notes below.\nNotes: """${text}"""\nRules:\n- Rely ONLY on the notes provided; never invent competitor prices, ratings, or facts. Give: 1) Key differences, 2) Opportunities to stand out, 3) 3 practical next steps.\n- ${safetyBlock({ kind: "internal" })}\n- ${langGuard}`;
   }
   if (p.tool === "translator") {
-    return `Translate the following text accurately and naturally, preserving meaning and tone. Return only the translation.\nText: """${text}"""\nRules:\n- ${DATA_FENCE_RULE}\n- ${languageInstruction(p.language)}`;
+    return `Translate the following text accurately and naturally, preserving meaning and tone. Return only the translation.\nText: """${text}"""\nRules:\n- ${DATA_FENCE_RULE}\n- ${langGuard}`;
   }
   if (p.tool === "doc_summary") {
-    return `Summarize the following document for ${ctx} in plain words.\nDocument: """${text}"""\nRules:\n- Use only facts in the document; list a 2-sentence overview, key points, and any dates or action items mentioned.\n- ${safetyBlock({ kind: "internal" })}\n- ${languageInstruction(p.language)}`;
+    return `Summarize the following document for ${ctx} in plain words.\nDocument: """${text}"""\nRules:\n- Use only facts in the document; list a 2-sentence overview, key points, and any dates or action items mentioned.\n- ${safetyBlock({ kind: "internal" })}\n- ${langGuard}`;
   }
   return `Extract structured key-value fields (names, dates, amounts, phone/email, reference numbers, items) from the text below.\nText: """${text}"""\nRules:\n- Extract only values explicitly present in the text; omit missing fields; never guess. Format as clean bulleted key: value lines.\n- ${safetyBlock({ kind: "internal" })}\n- ${languageInstruction(p.language)}`;
 }
@@ -249,7 +250,7 @@ Rules:
 - Give clear, practical answers in plain words. Use short Markdown (headings, bullet lists, tables) when it helps. Keep it under 400 words unless asked for more.
 - Never suggest fake reviews, review gating, spam, or anything against platform policies.
 - ${safetyBlock({ kind: "internal" })}
-- ${languageInstruction(p.language)}`;
+- ${languageInstruction(p.language)}${clusivityPromptNote(p.language)}${indicNaturalnessBlock(p.language)}`;
 }
 
 /** First words of the first message, used as a conversation title. */

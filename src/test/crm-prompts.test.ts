@@ -220,4 +220,32 @@ describe("crm-prompts", () => {
     expect(intel.discoveryQuestions.join(" ")).not.toContain("locations or team members");
     expect(intel.discoveryQuestions.join(" ")).not.toContain("more reviews, repeat visits");
   });
+
+  it("includes new industry-aware sales, competitor, persuasion, ROI, coaching & closing playbooks with non-English spelling guards", () => {
+    const ids = CRM_TASKS.map((t) => t.id);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "competitor_analysis",
+        "persuasion_playbook",
+        "roi_value_case",
+        "negotiation_closing",
+        "retention_growth",
+        "sales_coaching",
+        "trust_social_proof",
+        "closing_nudge",
+        "marketing_angle",
+      ]),
+    );
+    const roiPrompt = buildRecordPrompt(
+      "roi_value_case",
+      { ...BASE_FACTS, framework: "ethical_urgency" },
+      "Telugu",
+    );
+    expect(roiPrompt).toContain("[Fact]");
+    expect(roiPrompt).toContain("[Assumption]");
+    expect(roiPrompt).toContain("[Estimate]");
+    expect(roiPrompt).toContain("Ethical urgency & scarcity");
+    expect(roiPrompt).toContain("STRICT SPELLING & NATIVE GRAMMAR CHECK");
+    expect(roiPrompt).toContain("Indic Language Quality Rules (Telugu)");
+  });
 });

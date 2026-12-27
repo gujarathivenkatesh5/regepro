@@ -187,7 +187,10 @@ export function cleanAiOutput(
 
   let text = raw
     .replace(/^\uFEFF/, "")
-    .replace(/[\u200B-\u200D\u2060]/g, "")
+    // Strip zero-width space (U+200B) and word joiner (U+2060), but PRESERVE
+    // ZWNJ (U+200C) and ZWJ (U+200D) which Indic/Arabic/Malayalam/Bengali/Sinhala
+    // scripts require for valid conjuncts, chillu letters, and ligatures.
+    .replace(/[\u200B\u2060]/g, "")
     .replace(/\r\n?/g, "\n");
 
   text = stripCodeFence(text);

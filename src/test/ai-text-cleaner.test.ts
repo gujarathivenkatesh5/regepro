@@ -70,4 +70,9 @@ Venkatesh`;
     const fenced = "```markdown\nHi Ravi,\n\nQuick follow-up on your enquiry.\n```";
     expect(cleanAiOutput(fenced, { mode: "whatsapp" })).toBe("Hi Ravi,\n\nQuick follow-up on your enquiry.");
   });
+
+  it("preserves ZWNJ and ZWJ needed by Indic, Malayalam, Bengali, and Arabic scripts", () => {
+    const malayalamChillu = "അവൻ\u200D നല്ല സേവനം\u200C നൽകി";
+    expect(cleanAiOutput(malayalamChillu, { mode: "plain" })).toBe(malayalamChillu);
+  });
 });

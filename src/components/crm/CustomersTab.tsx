@@ -247,6 +247,7 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
                 scope="record"
                 phone={customer.status === "do_not_contact" ? null : customer.phone}
                 recipientName={customer.name}
+                canEdit={canEdit}
                 hasConsent={
                   customer.status !== "do_not_contact" &&
                   Boolean(customer.consent_whatsapp || customer.consent_email || customer.consent_sms)

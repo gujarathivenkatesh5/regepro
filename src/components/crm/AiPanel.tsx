@@ -1,10 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
   Activity,
   AlertTriangle,
+  Award,
+  BadgeDollarSign,
+  BookmarkPlus,
   BrainCircuit,
   CalendarClock,
   CheckSquare,
@@ -12,6 +15,8 @@ import {
   Compass,
   Copy,
   FileText,
+  Flame,
+  GraduationCap,
   Handshake,
   HelpCircle,
   Layers,
@@ -19,14 +24,18 @@ import {
   ListChecks,
   Loader2,
   Mail,
+  Megaphone,
   MessageCircle,
   Phone,
   RefreshCw,
+  Repeat,
   Rocket,
+  Scale,
   ScanSearch,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Swords,
   Target,
   TrendingUp,
   Undo2,
@@ -38,6 +47,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { SimpleSelect } from "@/components/manage/shared";
+import { supabase } from "@/integrations/supabase/client";
 import { CrmCustomPromptInline, useCrmCustomPrompt } from "./CrmCustomPromptCard";
 import { useCrmRefs } from "./useCrmRefs";
 import { analyzeCrmRecord, crmAssist } from "@/lib/crm.functions";
@@ -56,6 +66,7 @@ import {
   CRM_GOALS,
   CRM_LENGTHS,
   CRM_REFINE_MODES,
+  CRM_SALES_FRAMEWORKS,
   CRM_TASKS,
   DEFAULT_CRM_DECORATIVE,
   type CallScriptQuestionMode,
@@ -64,6 +75,7 @@ import {
   type CrmDraftLength,
   type CrmDraftStyle,
   type CrmRefineMode,
+  type CrmSalesFramework,
   type CrmTask,
   type RecordAnalysisPayload,
 } from "@/lib/crm-prompts";
@@ -76,6 +88,12 @@ type IconComp = ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
 const TASK_ICONS: Record<CrmTask, IconComp> = {
   full_analysis: ScanSearch,
   battlecard: Layers,
+  competitor_analysis: Swords,
+  persuasion_playbook: Flame,
+  roi_value_case: BadgeDollarSign,
+  negotiation_closing: Scale,
+  retention_growth: Repeat,
+  sales_coaching: GraduationCap,
   sequence: CalendarClock,
   summary: ListChecks,
   next_step: Compass,
@@ -88,6 +106,9 @@ const TASK_ICONS: Record<CrmTask, IconComp> = {
   whatsapp_consent: Handshake,
   whatsapp: MessageCircle,
   whatsapp_reengage: Undo2,
+  trust_social_proof: Award,
+  closing_nudge: CalendarClock,
+  marketing_angle: Megaphone,
   email: Mail,
   proposal: FileText,
   call_script: Phone,
@@ -101,6 +122,8 @@ const WHATSAPP_TASK_IDS = new Set<CrmTask>([
   "whatsapp_consent",
   "whatsapp",
   "whatsapp_reengage",
+  "trust_social_proof",
+  "closing_nudge",
   "sequence",
 ]);
 
@@ -132,6 +155,7 @@ type SavedAiPrefs = {
   style: CrmDraftStyle;
   length: CrmDraftLength;
   goal: CrmDraftGoal;
+  framework: CrmSalesFramework;
   callQuestionMode: CallScriptQuestionMode;
   callQuestionCount: number;
   callCustomQuestions: string;
@@ -142,6 +166,7 @@ const DEFAULT_AI_PREFS: SavedAiPrefs = {
   style: "friendly",
   length: "balanced",
   goal: "auto",
+  framework: "auto",
   callQuestionMode: "auto",
   callQuestionCount: 2,
   callCustomQuestions: "",
@@ -151,6 +176,7 @@ const VALID_LANGS = new Set<string>(REVIEW_LANGUAGES);
 const VALID_STYLES = new Set<string>(CRM_DRAFT_STYLES.map((s) => s.id));
 const VALID_LENGTHS = new Set<string>(CRM_LENGTHS.map((l) => l.id));
 const VALID_GOALS = new Set<string>(CRM_GOALS.map((g) => g.id));
+const VALID_FRAMEWORKS = new Set<string>(CRM_SALES_FRAMEWORKS.map((f) => f.id));
 const VALID_CALL_MODES = new Set<string>(CALL_SCRIPT_QUESTION_MODES.map((m) => m.id));
 
 function loadSavedAiPrefs(businessId: string): SavedAiPrefs {
@@ -165,6 +191,10 @@ function loadSavedAiPrefs(businessId: string): SavedAiPrefs {
       style: typeof p.style === "string" && VALID_STYLES.has(p.style) ? (p.style as CrmDraftStyle) : "friendly",
       length: typeof p.length === "string" && VALID_LENGTHS.has(p.length) ? (p.length as CrmDraftLength) : "balanced",
       goal: typeof p.goal === "string" && VALID_GOALS.has(p.goal) ? (p.goal as CrmDraftGoal) : "auto",
+      framework:
+        typeof p.framework === "string" && VALID_FRAMEWORKS.has(p.framework)
+          ? (p.framework as CrmSalesFramework)
+          : "auto",
       callQuestionMode:
         typeof p.callQuestionMode === "string" && VALID_CALL_MODES.has(p.callQuestionMode)
           ? (p.callQuestionMode as CallScriptQuestionMode)
@@ -210,7 +240,20 @@ function slaLabel(s: SlaStatus): string {
   return "On track";
 }
 
-/** Advanced logical CRM AI Assistant: diagnostics dashboard, expanded tone styles, separate decorative checklist, shared CRM prompt, and grounded editable drafts. */
+type CachedResult = {
+  text: string;
+  task: CrmTask;
+  analysis?: RecordAnalysisPayload;
+  intelligence?: IntelligenceBrief;
+};
+
+/**
+ * Industry-aware CRM AI Assistant with STRICT on-demand generation:
+ * - Clicking a task ONLY selects it (0 AI calls).
+ * - AI runs ONLY when the user explicitly clicks Generate or Regenerate (or a Refine action).
+ * - Preview cache + in-flight deduplication prevent duplicate credit usage.
+ * - Users can edit, clean, copy, open in WhatsApp, or save any draft to CRM notes with 0 extra AI calls.
+ */
 export function AiPanel({
   businessId,
   leadId,
@@ -219,6 +262,7 @@ export function AiPanel({
   phone,
   recipientName,
   hasConsent,
+  canEdit = false,
 }: {
   businessId: string;
   leadId?: string;
@@ -227,19 +271,36 @@ export function AiPanel({
   phone?: string | null;
   recipientName?: string | null;
   hasConsent?: boolean;
+  canEdit?: boolean;
 }) {
   const uid = useId();
+  const qc = useQueryClient();
   const refs = useCrmRefs(businessId);
   const analyzeFn = useServerFn(analyzeCrmRecord);
   const run = useServerFn(crmAssist);
   const resultRef = useRef<HTMLDivElement | null>(null);
   const reqIdRef = useRef(0);
+  const inFlightKeyRef = useRef<string | null>(null);
+  const cacheRef = useRef<Map<string, CachedResult>>(new Map());
 
+  const defaultTask: CrmTask = scope === "business" ? "pipeline" : "whatsapp_intro";
+  const [selectedTask, setSelectedTask] = useState<CrmTask>(defaultTask);
   const [busy, setBusy] = useState<string | null>(null);
+  const [savingNote, setSavingNote] = useState(false);
   const [lastTask, setLastTask] = useState<CrmTask | null>(null);
+  const [fromCache, setFromCache] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<SavedAiPrefs>(() => loadSavedAiPrefs(businessId));
-  const { language, style, length, goal, callQuestionMode, callQuestionCount, callCustomQuestions } = prefs;
+  const {
+    language,
+    style,
+    length,
+    goal,
+    framework,
+    callQuestionMode,
+    callQuestionCount,
+    callCustomQuestions,
+  } = prefs;
   const [decorative, setDecorative] = useState<CrmDecorativeOption[]>(() => loadSavedDecorative(businessId));
   const sharedPrompt = useCrmCustomPrompt(businessId);
   const [out, setOut] = useState("");
@@ -257,15 +318,19 @@ export function AiPanel({
   // Reset generated output & overrides when switching leads/customers/businesses so stale drafts never leak across records.
   useEffect(() => {
     reqIdRef.current += 1;
+    inFlightKeyRef.current = null;
     setBusy(null);
     setOut("");
     setLastTask(null);
+    setFromCache(false);
     setGenError(null);
+    setSelectedTask(scope === "business" ? "pipeline" : "whatsapp_intro");
     setAnalysisOverride(null);
     setIntelOverride(null);
-  }, [businessId, leadId, customerId]);
+  }, [businessId, leadId, customerId, scope]);
 
   useEffect(() => {
+    cacheRef.current.clear();
     setDecorative(loadSavedDecorative(businessId));
     setPrefs(loadSavedAiPrefs(businessId));
   }, [businessId]);
@@ -299,10 +364,11 @@ export function AiPanel({
     : "";
 
   const hasRecord = scope === "record" && Boolean(leadId || customerId);
+  // Zero-token deterministic SQL + TS diagnostics (never invokes an LLM).
   const diagQ = useQuery({
     queryKey: ["crm-ai-diag", businessId, leadId ?? null, customerId ?? null],
     enabled: hasRecord,
-    staleTime: 30_000,
+    staleTime: 60_000,
     queryFn: () =>
       analyzeFn({
         data: {
@@ -316,10 +382,65 @@ export function AiPanel({
   const intel = intelOverride ?? diagQ.data?.intelligence ?? null;
   const analysis = analysisOverride ?? diagQ.data?.analysis ?? null;
 
-  async function go(task: CrmTask) {
+  function buildCacheKey(task: CrmTask): string {
+    return JSON.stringify([
+      businessId,
+      leadId ?? "",
+      customerId ?? "",
+      task,
+      language,
+      style,
+      length,
+      goal,
+      framework,
+      [...effectiveDecorative].sort().join(","),
+      callQuestionMode,
+      callQuestionCount,
+      callCustomQuestions.trim(),
+      sharedPrompt.draft.instructions.trim(),
+      sharedPrompt.draft.businessContext.trim(),
+    ]);
+  }
+
+  function selectTask(task: CrmTask) {
+    setSelectedTask(task);
+    setGenError(null);
+    // Show cached preview instantly (0 extra AI calls) if this exact task + config was already generated.
+    const cached = cacheRef.current.get(buildCacheKey(task));
+    if (cached) {
+      setOut(cached.text);
+      setLastTask(cached.task);
+      setFromCache(true);
+      if (cached.analysis) setAnalysisOverride(cached.analysis);
+      if (cached.intelligence) setIntelOverride(cached.intelligence);
+    }
+  }
+
+  async function go(task: CrmTask, forceRegenerate = false) {
+    const cacheKey = buildCacheKey(task);
+    if (!forceRegenerate) {
+      const cached = cacheRef.current.get(cacheKey);
+      if (cached) {
+        setSelectedTask(task);
+        setLastTask(cached.task);
+        setOut(cached.text);
+        setFromCache(true);
+        setGenError(null);
+        if (cached.analysis) setAnalysisOverride(cached.analysis);
+        if (cached.intelligence) setIntelOverride(cached.intelligence);
+        toast.info("Restored from preview cache (0 extra AI credits used). Click Regenerate for a fresh draft.");
+        return;
+      }
+    }
+    // Duplicate-request guard prevents double-clicks from burning extra credits.
+    if (inFlightKeyRef.current === cacheKey) return;
+    inFlightKeyRef.current = cacheKey;
+
     const reqId = ++reqIdRef.current;
+    setSelectedTask(task);
     setBusy(task);
     setLastTask(task);
+    setFromCache(false);
     setGenError(null);
     try {
       const r = await run({
@@ -331,6 +452,7 @@ export function AiPanel({
           decorative: effectiveDecorative,
           length,
           goal,
+          framework,
           callQuestionMode,
           callQuestionCount,
           ...(callCustomQuestions.trim() ? { callCustomQuestions: callCustomQuestions.trim() } : {}),
@@ -343,6 +465,12 @@ export function AiPanel({
       setOut(r.text);
       if (r.analysis) setAnalysisOverride(r.analysis);
       if (r.intelligence) setIntelOverride(r.intelligence);
+      cacheRef.current.set(cacheKey, {
+        text: r.text,
+        task,
+        ...(r.analysis ? { analysis: r.analysis } : {}),
+        ...(r.intelligence ? { intelligence: r.intelligence } : {}),
+      });
       requestAnimationFrame(() =>
         resultRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
       );
@@ -352,14 +480,20 @@ export function AiPanel({
       setGenError(msg);
       toast.error(msg);
     } finally {
+      if (inFlightKeyRef.current === cacheKey) inFlightKeyRef.current = null;
       if (reqId === reqIdRef.current) setBusy(null);
     }
   }
 
   async function refine(mode: CrmRefineMode) {
     if (!out.trim() || !lastTask) return;
+    const dedupeKey = `refine:${lastTask}:${mode}:${out.length}:${out.slice(0, 64)}`;
+    if (inFlightKeyRef.current === dedupeKey) return;
+    inFlightKeyRef.current = dedupeKey;
+
     const reqId = ++reqIdRef.current;
     setBusy(`refine:${mode}`);
+    setFromCache(false);
     setGenError(null);
     try {
       const r = await run({
@@ -371,6 +505,7 @@ export function AiPanel({
           decorative: effectiveDecorative,
           length,
           goal,
+          framework,
           refineMode: mode,
           currentDraft: out,
           ...(unsavedNote ? { focusNote: unsavedNote } : {}),
@@ -388,7 +523,35 @@ export function AiPanel({
       setGenError(msg);
       toast.error(msg);
     } finally {
+      if (inFlightKeyRef.current === dedupeKey) inFlightKeyRef.current = null;
       if (reqId === reqIdRef.current) setBusy(null);
+    }
+  }
+
+  async function saveDraftAsNote() {
+    if (!out.trim() || (!leadId && !customerId) || savingNote) return;
+    setSavingNote(true);
+    try {
+      const label = CRM_TASKS.find((t) => t.id === lastTask)?.label ?? "AI Draft";
+      const summary = `[AI Draft · ${label} · ${language}]\n${out.trim()}`.slice(0, 2000);
+      const { error } = await supabase.from("crm_activities").insert({
+        business_id: businessId,
+        lead_id: leadId ?? null,
+        customer_id: customerId ?? null,
+        kind: "note",
+        summary,
+        outcome: "",
+        done_at: new Date().toISOString(),
+      });
+      if (error) throw error;
+      void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
+      toast.success("Saved draft to CRM history (0 AI credits used)");
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setSavingNote(false);
     }
   }
 
@@ -405,7 +568,12 @@ export function AiPanel({
   const openAnalysisByDefault =
     lastTask === "full_analysis" || lastTask === "battlecard" || lastTask === "data_gaps";
   const currentStyleMeta = CRM_DRAFT_STYLES.find((s) => s.id === style) ?? CRM_DRAFT_STYLES[0];
-  const activeTaskLabel = CRM_TASKS.find((t) => t.id === lastTask)?.label ?? "Draft";
+  const currentFrameworkMeta =
+    CRM_SALES_FRAMEWORKS.find((f) => f.id === framework) ?? CRM_SALES_FRAMEWORKS[0];
+  const selectedTaskMeta = CRM_TASKS.find((t) => t.id === selectedTask) ?? scopedTasks[0]!;
+  const activeTaskLabel = CRM_TASKS.find((t) => t.id === lastTask)?.label ?? selectedTaskMeta.label;
+  const isNonEnglish = language !== "English" && language !== "Indian English";
+  const selectedHasCached = cacheRef.current.has(buildCacheKey(selectedTask));
   const words = out.trim() ? out.trim().split(/\s+/).length : 0;
   const placeholders = useMemo(() => (out ? extractDraftPlaceholders(out) : []), [out]);
 
@@ -424,33 +592,38 @@ export function AiPanel({
             )}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {scope === "business"
-              ? "Live diagnostics across your pipeline, conversion rates, sources, and overdue follow-ups."
-              : "Diagnostics, deal strategy, tone controls, decorative checklist, and editable drafts."}
+            On-demand only — AI never runs automatically. Pick a task, adjust options, then click <strong>Generate</strong>.
           </p>
         </div>
-        {scope === "record" && hasConsent !== undefined && (
-          hasConsent ? (
-            <Badge
-              variant="outline"
-              className="gap-1 border-success/40 bg-success/10 text-[11px] text-success"
-            >
-              <ShieldCheck className="size-3 shrink-0" aria-hidden />
-              Consent recorded
+        <div className="flex flex-wrap items-center gap-1.5">
+          {isNonEnglish && (
+            <Badge variant="outline" className="border-primary/35 bg-primary/5 text-[11px] text-primary">
+              Native spelling guard ON
             </Badge>
-          ) : (
-            <Badge
-              variant="outline"
-              className="gap-1 border-warning/50 bg-warning-container text-[11px] text-foreground"
-            >
-              <ShieldAlert className="size-3 shrink-0 text-warning" aria-hidden />
-              No consent — polite intro draft
-            </Badge>
-          )
-        )}
+          )}
+          {scope === "record" && hasConsent !== undefined && (
+            hasConsent ? (
+              <Badge
+                variant="outline"
+                className="gap-1 border-success/40 bg-success/10 text-[11px] text-success"
+              >
+                <ShieldCheck className="size-3 shrink-0" aria-hidden />
+                Consent recorded
+              </Badge>
+            ) : (
+              <Badge
+                variant="outline"
+                className="gap-1 border-warning/50 bg-warning-container text-[11px] text-foreground"
+              >
+                <ShieldAlert className="size-3 shrink-0 text-warning" aria-hidden />
+                No consent — polite intro draft
+              </Badge>
+            )
+          )}
+        </div>
       </div>
 
-      {/* Live zero-token intelligence dashboard */}
+      {/* Live zero-token intelligence dashboard (no AI calls) */}
       {hasRecord && diagQ.isLoading && !intel && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[0, 1, 2, 3].map((k) => (
@@ -478,7 +651,7 @@ export function AiPanel({
               <Badge variant="secondary" className="font-medium">
                 {intel.detectedVertical}
               </Badge>
-              <span className="text-[11px] text-muted-foreground">Live diagnostics</span>
+              <span className="text-[11px] text-muted-foreground">Instant diagnostics (0 AI credits)</span>
             </div>
             <Button
               type="button"
@@ -556,7 +729,7 @@ export function AiPanel({
           <div className="rounded-lg border border-primary/25 bg-primary/5 p-2.5 text-xs leading-relaxed">
             <p className="flex items-center gap-1.5 font-semibold text-foreground">
               <Compass className="size-3.5 shrink-0 text-primary" aria-hidden />
-              Next best action
+              Next best action [Fact-based rule]
             </p>
             <p className="mt-1 text-foreground/90">{intel.nextBestAction.action}</p>
             <p className="mt-1 text-[11px] text-muted-foreground">
@@ -641,13 +814,13 @@ export function AiPanel({
         </p>
       )}
 
-      {/* Inputs & controls */}
+      {/* Step 1: Inputs & Strategy Controls */}
       <div className="grid gap-3 rounded-xl border border-border bg-background/80 p-3">
         <div
           className={cn(
             "grid gap-2.5",
             scope === "record"
-              ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
+              ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-5"
               : "grid-cols-1 sm:max-w-xs",
           )}
         >
@@ -670,6 +843,18 @@ export function AiPanel({
                 />
                 <p className="truncate text-[10px] text-muted-foreground" title={currentStyleMeta.hint}>
                   {currentStyleMeta.hint}
+                </p>
+              </div>
+              <div className="grid min-w-0 content-start gap-1">
+                <SimpleSelect
+                  id={`${uid}-framework`}
+                  label="Sales lens"
+                  value={framework}
+                  onChange={(v) => updatePrefs({ framework: v as CrmSalesFramework })}
+                  options={CRM_SALES_FRAMEWORKS.map((f) => ({ value: f.id, label: f.label }))}
+                />
+                <p className="truncate text-[10px] text-muted-foreground" title={currentFrameworkMeta.hint}>
+                  {currentFrameworkMeta.hint}
                 </p>
               </div>
               <SimpleSelect
@@ -773,7 +958,7 @@ export function AiPanel({
         {/* Customizable Call Script Questions */}
         {scope === "record" && (
           <details
-            open={lastTask === "call_script" || Boolean(callCustomQuestions.trim()) || callQuestionMode !== "auto"}
+            open={selectedTask === "call_script" || Boolean(callCustomQuestions.trim()) || callQuestionMode !== "auto"}
             className="group overflow-hidden rounded-lg border border-border bg-secondary/20"
           >
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
@@ -852,32 +1037,30 @@ export function AiPanel({
         )}
       </div>
 
-      {/* Action Buttons */}
+      {/* Step 2: Select Task (0 AI calls on click!) */}
       {insightTasks.length > 0 && (
         <div className="grid gap-1.5">
           {scope === "record" && (
             <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Deep analysis, battlecard &amp; strategy
+              Analysis, strategy, competitors, ROI, negotiation &amp; coaching
             </p>
           )}
           <div className="flex flex-wrap gap-1.5">
             {insightTasks.map((t) => {
               const Icon = TASK_ICONS[t.id];
-              const isActive = lastTask === t.id && !!out;
+              const isSelected = selectedTask === t.id;
               return (
                 <Button
                   key={t.id}
+                  type="button"
                   size="sm"
-                  variant={isActive ? "secondary" : "glass"}
+                  variant={isSelected ? "default" : "glass"}
+                  aria-pressed={isSelected}
                   disabled={!!busy}
-                  onClick={() => void go(t.id)}
+                  onClick={() => selectTask(t.id)}
                   className="h-8 gap-1.5 text-xs"
                 >
-                  {busy === t.id ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : (
-                    <Icon className="size-3.5 shrink-0 opacity-80" aria-hidden />
-                  )}
+                  <Icon className="size-3.5 shrink-0 opacity-90" aria-hidden />
                   <span>{t.label}</span>
                 </Button>
               );
@@ -889,32 +1072,31 @@ export function AiPanel({
       {draftTasks.length > 0 && (
         <div className="grid gap-1.5">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            WhatsApp, introduction &amp; outreach drafts
+            WhatsApp, email, trust, urgency, marketing &amp; call drafts
           </p>
           <div className="flex flex-wrap gap-1.5">
             {draftTasks.map((t) => {
               const Icon = TASK_ICONS[t.id];
-              const isActive = lastTask === t.id && !!out;
+              const isSelected = selectedTask === t.id;
               const isIntroHighlight =
                 showConsentWarning &&
+                !isSelected &&
                 (t.id === "whatsapp_intro" || t.id === "whatsapp_consent");
               return (
                 <Button
                   key={t.id}
+                  type="button"
                   size="sm"
-                  variant={isActive ? "secondary" : isIntroHighlight ? "outline" : "glass"}
+                  variant={isSelected ? "default" : isIntroHighlight ? "outline" : "glass"}
+                  aria-pressed={isSelected}
                   disabled={!!busy}
-                  onClick={() => void go(t.id)}
+                  onClick={() => selectTask(t.id)}
                   className={cn(
                     "h-8 gap-1.5 text-xs",
                     isIntroHighlight && "border-primary/45 bg-primary/5 text-foreground hover:bg-primary/10",
                   )}
                 >
-                  {busy === t.id ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : (
-                    <Icon className="size-3.5 shrink-0 text-primary" aria-hidden />
-                  )}
+                  <Icon className={cn("size-3.5 shrink-0", !isSelected && "text-primary")} aria-hidden />
                   <span>{t.label}</span>
                 </Button>
               );
@@ -922,6 +1104,58 @@ export function AiPanel({
           </div>
         </div>
       )}
+
+      {/* Explicit On-Demand Generate Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-foreground">
+            <span>Selected: {selectedTaskMeta.label}</span>
+            <Badge variant="outline" className="bg-background px-1.5 py-0 text-[10px] font-normal">
+              {isNonEnglish || selectedTaskMeta.tier === "standard" ? "Standard quality" : "Light credits"}
+            </Badge>
+            {selectedHasCached && (
+              <Badge variant="outline" className="border-success/40 bg-success/10 px-1.5 py-0 text-[10px] font-normal text-success">
+                Cached preview
+              </Badge>
+            )}
+          </div>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">{selectedTaskMeta.hint}</p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {selectedHasCached && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!!busy}
+              onClick={() => void go(selectedTask, true)}
+              className="h-9 gap-1.5 text-xs"
+            >
+              {busy === selectedTask ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+              Regenerate
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="hero"
+            disabled={!!busy}
+            onClick={() => void go(selectedTask, false)}
+            className="h-9 gap-1.5 px-4 text-xs"
+          >
+            {busy === selectedTask ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="size-3.5" />
+            )}
+            {busy === selectedTask
+              ? "Generating…"
+              : selectedHasCached
+                ? "Load cached preview"
+                : `Generate ${selectedTaskMeta.label}`}
+          </Button>
+        </div>
+      </div>
 
       {/* Attributes analysed */}
       {analysis && analysis.items.length > 0 && (
@@ -972,11 +1206,9 @@ export function AiPanel({
           className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3.5 py-2.5 text-xs"
         >
           <span className="text-destructive">{genError}</span>
-          {lastTask && (
-            <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void go(lastTask)}>
-              <RefreshCw className="size-3" /> Try again
-            </Button>
-          )}
+          <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void go(selectedTask, true)}>
+            <RefreshCw className="size-3" /> Try again
+          </Button>
         </div>
       )}
 
@@ -997,10 +1229,18 @@ export function AiPanel({
                   <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
                     {currentStyleMeta.label}
                   </Badge>
+                  <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
+                    {currentFrameworkMeta.label}
+                  </Badge>
                   <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal tabular-nums">
                     {effectiveDecorative.length} decorative
                   </Badge>
                 </>
+              )}
+              {fromCache && (
+                <Badge variant="outline" className="border-success/40 bg-success/10 px-1.5 py-0 text-[10px] font-normal text-success">
+                  From cache · 0 extra credits
+                </Badge>
               )}
               {busy && <Loader2 className="size-3.5 animate-spin text-primary" />}
             </div>
@@ -1023,9 +1263,12 @@ export function AiPanel({
 
           <Textarea
             aria-label="Editable AI draft"
-            rows={Math.min(18, Math.max(6, out.split("\n").length + 1))}
+            rows={Math.min(20, Math.max(6, out.split("\n").length + 1))}
             value={out}
-            onChange={(e) => setOut(e.target.value)}
+            onChange={(e) => {
+              setOut(e.target.value);
+              setFromCache(false);
+            }}
             className="resize-y bg-secondary/20 text-sm leading-relaxed"
           />
 
@@ -1066,6 +1309,19 @@ export function AiPanel({
             >
               <Copy className="size-3.5" /> Copy
             </Button>
+            {scope === "record" && canEdit && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={savingNote}
+                className="h-8 text-xs"
+                onClick={() => void saveDraftAsNote()}
+              >
+                {savingNote ? <Loader2 className="size-3.5 animate-spin" /> : <BookmarkPlus className="size-3.5" />}
+                Save as note
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"
@@ -1105,7 +1361,7 @@ export function AiPanel({
                 variant="ghost"
                 disabled={!!busy}
                 className="h-8 text-xs"
-                onClick={() => void go(lastTask)}
+                onClick={() => void go(lastTask, true)}
               >
                 {busy === lastTask ? (
                   <Loader2 className="size-3.5 animate-spin" />
@@ -1125,6 +1381,7 @@ export function AiPanel({
                 setOut("");
                 setGenError(null);
                 setLastTask(null);
+                setFromCache(false);
               }}
             >
               <X className="size-3.5" /> Clear

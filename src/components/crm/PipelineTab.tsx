@@ -741,6 +741,7 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
                 phone={lead.phone}
                 recipientName={lead.name}
                 hasConsent={lead.consent}
+                canEdit={canEdit}
               />
             </TabsContent>
           </Tabs>

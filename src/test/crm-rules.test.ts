@@ -171,8 +171,8 @@ describe("CSV import", () => {
   it("recognises business/contact headers, semicolons, and emails inside contact", () => {
     const r = csvToLeads("Business Name;Contact;Category\nWakefit;9866638401;Furniture\nRao Clinic;rao@clinic.in;Medical");
     expect(r.leads).toEqual([
-      { name: "Wakefit", phone: "9866638401", email: "", interest: "Furniture", value: 0, source: "csv_import" },
-      { name: "Rao Clinic", phone: "", email: "rao@clinic.in", interest: "Medical", value: 0, source: "csv_import" },
+      { name: "Wakefit", phone: "9866638401", email: "", interest: "Furniture", businessCategory: "Furniture", value: 0, source: "csv_import" },
+      { name: "Rao Clinic", phone: "", email: "rao@clinic.in", interest: "Medical", businessCategory: "Medical", value: 0, source: "csv_import" },
     ]);
     expect(r.skipped).toBe(0);
   });
@@ -213,22 +213,84 @@ describe("CSV import", () => {
 
 describe("flexible lead business/entity fields", () => {
   it("reads, merges, normalizes aliases, clears, and preserves unrelated custom keys", () => {
-    expect(readLeadEntityInfo(null)).toEqual({ businessName: "", businessCategory: "" });
+    expect(readLeadEntityInfo(null)).toEqual({
+      entityType: "",
+      businessName: "",
+      businessCategory: "",
+      contactPerson: "",
+    });
     expect(
-      readLeadEntityInfo({ company: "Littlebaby Studioz", business_type: "Baby photography" }),
-    ).toEqual({ businessName: "Littlebaby Studioz", businessCategory: "Baby photography" });
+      readLeadEntityInfo({
+        entity_type: "B2B",
+        company: "Littlebaby Studioz",
+        business_type: "Baby photography",
+        contact_person: "Ananya",
+      }),
+    ).toEqual({
+      entityType: "business",
+      businessName: "Littlebaby Studioz",
+      businessCategory: "Baby photography",
+      contactPerson: "Ananya",
+    });
 
     const merged = mergeLeadEntityCustom(
       { company: "Old Name", category: "Old Cat", referral_note: "VIP friend" },
-      { businessName: "Littlebaby Studioz", businessCategory: "Baby photography" },
+      {
+        entityType: "individual",
+        businessName: "Littlebaby Studioz",
+        businessCategory: "Baby photography",
+        contactPerson: "",
+      },
     );
     expect(merged).toEqual({
       referral_note: "VIP friend",
+      entity_type: "individual",
       business_name: "Littlebaby Studioz",
       business_category: "Baby photography",
     });
 
-    const cleared = mergeLeadEntityCustom(merged, { businessName: "", businessCategory: "" });
+    const cleared = mergeLeadEntityCustom(merged, {
+      entityType: "",
+      businessName: "",
+      businessCategory: "",
+      contactPerson: "",
+    });
     expect(cleared).toEqual({ referral_note: "VIP friend" });
+  });
+
+  it("imports unified CSV columns (type, category, contact person, date, consent, notes, BOM)", () => {
+    const csv = "\uFEFFName,Type,Business Category,Contact Person,Phone,Interested In,Value,Expected Close,Agreed,Notes\n"
+      + "Littlebaby Studioz,Business,Baby photography,Ananya,9959995803,Review Stand,12000,27/12/2026,Yes,Call afternoon\n"
+      + "Priya Sharma,Individual,,,9876543210,Bridal package,8000,2026-12-30,no,Prefers WhatsApp";
+    const parsed = parseLeadsCsv(csv);
+    expect(parsed.skipped).toBe(0);
+    expect(parsed.leads).toEqual([
+      {
+        name: "Littlebaby Studioz",
+        phone: "9959995803",
+        email: "",
+        interest: "Review Stand",
+        value: 12000,
+        source: "csv_import",
+        notes: "Call afternoon",
+        expected_close: "2026-12-27",
+        consent: true,
+        entityType: "business",
+        businessCategory: "Baby photography",
+        contactPerson: "Ananya",
+      },
+      {
+        name: "Priya Sharma",
+        phone: "9876543210",
+        email: "",
+        interest: "Bridal package",
+        value: 8000,
+        source: "csv_import",
+        notes: "Prefers WhatsApp",
+        expected_close: "2026-12-30",
+        consent: false,
+        entityType: "individual",
+      },
+    ]);
   });
 });

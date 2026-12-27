@@ -687,11 +687,52 @@ const BUSINESS_NAME_RE =
   /\b(salon|saloon|spa|parlour|parlor|beauty|clinic|dental|hospital|diagnostic|diagnostics|lab|labs|pharmacy|pharma|medical|optical|therapy|counselling|counseling|physio|hotel|resort|lodge|inn|homestay|cafe|café|coffee|roastery|restaurant|bistro|bakery|kitchen|catering|foods|sweets|dhaba|studio|photo|photography|events|weddings|decor|mart|supermarket|store|stores|shop|boutique|garments|textiles|fashion|jewellers|jewellery|motors|auto|garage|dealership|service|services|enterprises|enterprise|traders|trading|wholesale|distributor|distributors|industries|industrial|manufacturing|factory|logistics|cargo|freight|courier|solutions|technologies|tech|digital|agency|media|printing|packaging|signage|consulting|consultancy|associates|architect|architects|interiors|builders|constructions|realty|properties|travels|tours|visa|school|college|academy|institute|coaching|classes|tuition|preschool|daycare|gym|fitness|yoga|sports|club|centre|center|hub|point|plaza|mall|emporium|advocate|advocates|lawyer|law|legal|notary|chartered|accountant|accountants|tax|finance|insurance|bank|capital|vet|veterinary|pet|pets|nursery|florist|farms|agro|solar|telecom|security|staffing|recruitment|ngo|foundation|trust|charity|pvt\.?|ltd\.?|llp|inc\.?|corp\.?|co\.?)\b/i;
 
 /** Detects whether a CRM record name represents a person, a business name, or both (person + company). */
-export function detectRecipientKind(name: string, company?: string | null): RecipientAnalysis {
+export function detectRecipientKind(
+  name: string,
+  company?: string | null,
+  entityType?: "individual" | "business" | "",
+  contactPerson?: string | null,
+): RecipientAnalysis {
   const cleanName = (name ?? "").trim();
   const cleanCompany = (company ?? "").trim();
+  const cleanContact = (contactPerson ?? "").trim();
   const hasDistinctCompany =
     Boolean(cleanCompany) && cleanCompany.toLowerCase() !== cleanName.toLowerCase();
+  const hasDistinctContact =
+    Boolean(cleanContact) && cleanContact.toLowerCase() !== (cleanCompany || cleanName).toLowerCase();
+
+  // Explicit B2C / End customer override — always treat as an individual buyer.
+  if (entityType === "individual") {
+    const safePerson = quoteInline(cleanName || cleanContact, 120);
+    return {
+      kind: "person",
+      label: "End customer (Individual / B2C)",
+      greetingHint: safePerson
+        ? `This is an END CUSTOMER (B2C individual). Address """${safePerson}""" warmly and personally (never assume gender, never say "Hi team", and NEVER pitch B2B/owner/marketing language unless they explicitly asked for it).`
+        : `This is an END CUSTOMER (B2C individual). Use a warm, personal greeting and focus strictly on their personal need, visit, booking, or purchase.`,
+    };
+  }
+
+  // Explicit B2B / Business or organization override — always treat as a business entity.
+  if (entityType === "business") {
+    const bizLabel = cleanCompany || cleanName;
+    const safeBiz = quoteInline(bizLabel, 160);
+    if (hasDistinctContact) {
+      const safeContact = quoteInline(cleanContact, 120);
+      return {
+        kind: "person_at_business",
+        label: bizLabel ? `Business (B2B · ${safeBiz})` : "Business / Organization (B2B)",
+        greetingHint: `This is a BUSINESS (B2B) lead. Greet """${safeContact}""" politely and naturally reference """${safeBiz}""". Write as a business-to-business message focused on their business/category/customers.`,
+      };
+    }
+    return {
+      kind: "business",
+      label: "Business / Organization (B2B)",
+      greetingHint: safeBiz
+        ? `This is a BUSINESS (B2B) entity ("""${safeBiz}"""). Greet them as "Hi ${safeBiz} team" — NEVER split it into a person's first name. Focus on how our real services help their business, customers, or operations.`
+        : `This is a BUSINESS (B2B) entity. Address them professionally as a business/owner/decision-maker.`,
+    };
+  }
 
   if (hasDistinctCompany) {
     const safeCompany = quoteInline(cleanCompany, 160);
@@ -702,6 +743,16 @@ export function detectRecipientKind(name: string, company?: string | null): Reci
       greetingHint: cleanName
         ? `Greet """${safeName}""" warmly and naturally reference """${safeCompany}""".`
         : `Greet the """${safeCompany}""" team warmly.`,
+    };
+  }
+
+  if (hasDistinctContact) {
+    const safeBiz = quoteInline(cleanName, 160);
+    const safeContact = quoteInline(cleanContact, 120);
+    return {
+      kind: "person_at_business",
+      label: `Business contact (${safeBiz})`,
+      greetingHint: `Greet """${safeContact}""" warmly and naturally reference """${safeBiz}""".`,
     };
   }
 
@@ -779,6 +830,8 @@ export type RecordFacts = {
   kind: "lead" | "customer";
   name: string;
   company?: string;
+  entityType?: "individual" | "business";
+  contactPerson?: string;
   customerCode?: string;
   category?: string;
   address?: string;
@@ -835,12 +888,19 @@ export type RecordFacts = {
 
 /** Builds a deterministic, factual summary of all attributes analysed for display in the AI panel. */
 export function buildRecordAnalysis(f: RecordFacts): RecordAnalysisPayload {
-  const recipient = detectRecipientKind(f.name, f.company);
+  const recipient = detectRecipientKind(f.name, f.company, f.entityType, f.contactPerson);
   const items: RecordAnalysisItem[] = [];
 
   items.push({
     label: "Recipient",
-    value: [f.name || "Unnamed", f.company && f.company.toLowerCase() !== f.name.toLowerCase() ? f.company : "", recipient.label]
+    value: [
+      f.name || "Unnamed",
+      f.contactPerson && f.contactPerson.toLowerCase() !== f.name.toLowerCase()
+        ? `attn: ${f.contactPerson}`
+        : "",
+      f.company && f.company.toLowerCase() !== f.name.toLowerCase() ? f.company : "",
+      recipient.label,
+    ]
       .filter(Boolean)
       .join(" · "),
   });
@@ -1145,9 +1205,15 @@ function formatIntelligenceSection(intel: IntelligenceBrief | undefined): string
 }
 
 function buildRecordFactsBlock(f: RecordFacts): string {
-  const recipient = detectRecipientKind(f.name, f.company);
+  const recipient = detectRecipientKind(f.name, f.company, f.entityType, f.contactPerson);
   const ansEntries = Object.entries(f.formAnswers ?? {});
   const customEntries = Object.entries(f.customAttributes ?? {});
+  const audienceLine =
+    f.entityType === "individual"
+      ? "Audience mode (CRITICAL): END CUSTOMER / INDIVIDUAL (B2C) — tailor strictly to a personal buyer/client, NOT a business owner or team."
+      : f.entityType === "business"
+        ? "Audience mode (CRITICAL): BUSINESS / ORGANIZATION (B2B) — tailor professionally to a business, owner, or decision-maker."
+        : "";
   return [
     f.actor?.name
       ? `Current CRM user preparing this (sender): """${quoteInline(f.actor.name, 120)}""" (${f.actor.isOwner ? "Business owner" : `"""${quoteInline(f.actor.role || "Team member", 80)}"""`})`
@@ -1161,6 +1227,8 @@ function buildRecordFactsBlock(f: RecordFacts): string {
     f.business.phone ? `Our business phone: """${quote(f.business.phone, 40)}"""` : "",
     f.business.email ? `Our business email: """${quote(f.business.email, 120)}"""` : "",
     `${f.kind === "lead" ? "Lead" : "Customer"} record name: """${quote(f.name)}"""`,
+    audienceLine,
+    f.contactPerson ? `Contact person at this business: """${quote(f.contactPerson, 120)}"""` : "",
     `Recipient classification: ${quoteInline(recipient.label, 160)}. ${recipient.greetingHint}`,
     f.company ? `Company / business name: """${quote(f.company, 200)}"""` : "",
     f.customerCode ? `Customer code: """${quote(f.customerCode, 60)}"""` : "",

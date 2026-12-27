@@ -36,9 +36,10 @@ import { formatPhoneForWhatsApp } from "@/lib/world-locale";
 import type { PermissionSet } from "@/lib/people-rules";
 import {
   conversionRate, findDuplicates, formatMoney, LEAD_BUSINESS_CATEGORY_MAX_LEN,
-  LEAD_BUSINESS_NAME_MAX_LEN, LEAD_SOURCES, LEAD_STAGES, leadScore, LOST_REASONS,
-  mergeLeadEntityCustom, parseCsv, pipelineValue, readLeadEntityInfo, scoreBand,
-  sourceLabel, stageLabel, type ImportedLead,
+  LEAD_BUSINESS_NAME_MAX_LEN, LEAD_CONTACT_PERSON_MAX_LEN, LEAD_SOURCES, LEAD_STAGES,
+  leadScore, LOST_REASONS, MAX_CSV_LEAD_ROWS, mergeLeadEntityCustom, parseLeadsCsv,
+  pipelineValue, readLeadEntityInfo, scoreBand, sourceLabel, stageLabel,
+  type ImportedLead, type LeadEntityType,
 } from "@/lib/crm-rules";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/components/people/usePeopleRefs";
@@ -49,8 +50,14 @@ import { downloadSampleCsv } from "@/lib/csv-tools";
 
 type Lead = Tables<"leads">;
 const NONE = "__none__";
-const MAX_IMPORT_ROWS = 2000;
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
+const ENTITY_TYPE_OPTIONS: { value: string; label: string }[] = [
+  { value: NONE, label: "Auto-detect" },
+  { value: "individual", label: "End customer (Individual / B2C)" },
+  { value: "business", label: "Business / Organization (B2B)" },
+];
+const entityBadgeLabel = (t: LeadEntityType) =>
+  t === "business" ? "B2B" : t === "individual" ? "B2C" : "";
 
 function dialDigits(phone: string | null | undefined, country?: string | null): string {
   const raw = (phone ?? "").trim();
@@ -70,105 +77,6 @@ function dialDigits(phone: string | null | undefined, country?: string | null): 
   return formatted.length >= 7 && formatted.length <= 15 ? formatted : "";
 }
 
-function parseLeadMoney(raw: string): number | null {
-  const s = raw.trim();
-  if (!s) return 0;
-  if (/^\(.*\)$/.test(s) || /^[^\d]*-/.test(s)) return null;
-  let cleaned = s.replace(/[^\d.,]/g, "");
-  if (!cleaned) return 0;
-  const lastComma = cleaned.lastIndexOf(",");
-  const lastDot = cleaned.lastIndexOf(".");
-  if (lastComma > -1 && lastDot > -1) {
-    cleaned =
-      lastComma > lastDot
-        ? cleaned.replace(/\./g, "").replace(",", ".")
-        : cleaned.replace(/,/g, "");
-  } else if (lastComma > -1) {
-    const parts = cleaned.split(",");
-    cleaned = parts.length === 2 && parts[1]!.length <= 2 ? `${parts[0]}.${parts[1]}` : cleaned.replace(/,/g, "");
-  } else if (lastDot > -1) {
-    const parts = cleaned.split(".");
-    if (parts.length > 2) cleaned = cleaned.replace(/\./g, "");
-  }
-  const n = Number(cleaned);
-  if (!Number.isFinite(n) || n < 0 || n >= 1e12) return null;
-  return n;
-}
-
-function parseLeadsCsvLocal(text: string): {
-  leads: ImportedLead[];
-  skipped: number;
-  invalidValue: number;
-  truncated: number;
-  headers: string[];
-} {
-  const [head, ...rows] = parseCsv(text);
-  if (!head) return { leads: [], skipped: 0, invalidValue: 0, truncated: 0, headers: [] };
-  const headers = head.map((x) => x.trim());
-  const h = headers.map((x) => x.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " "));
-  const findCol = (exact: string[], partial: string[], exclude: string[] = []) => {
-    const ok = (x: string) => !exclude.some((ex) => x.includes(ex));
-    const ex = h.findIndex((x) => exact.includes(x));
-    if (ex >= 0) return ex;
-    return h.findIndex((x) => ok(x) && partial.some((p) => x.includes(p)));
-  };
-  const ci = {
-    name: findCol(
-      ["name", "full name", "business", "business name", "company", "company name", "shop", "shop name", "store", "store name", "client", "customer", "lead", "contact name", "contact person", "owner", "title", "organization", "org", "party"],
-      ["business name", "company name", "contact name", "contact person", "shop name", "store name", "full name", "name", "business", "company", "client", "customer", "owner", "organization"],
-      ["email", "phone", "mobile", "number", "whatsapp"],
-    ),
-    phone: findCol(
-      ["phone", "phone number", "mobile", "mobile number", "whatsapp", "whatsapp number", "contact", "contact number", "contact no", "number", "phone no", "mob", "ph", "tel", "telephone", "cell"],
-      ["whatsapp", "mobile", "phone", "telephone", "tel ", "cell", "contact number", "contact no", "number", "mob"],
-      ["name", "person", "email", "mail"],
-    ),
-    email: findCol(["email", "e mail", "email address", "mail"], ["email", "e mail", "mail"]),
-    interest: findCol(
-      ["interest", "interested in", "requirement", "service", "category", "industry", "product", "plan"],
-      ["interest", "requirement", "service", "category", "industry", "product"],
-    ),
-    value: findCol(["value", "deal value", "amount", "budget", "price"], ["value", "amount", "budget", "price"]),
-    source: findCol(["source", "lead source", "channel", "origin"], ["source", "channel", "origin"]),
-  };
-
-  const truncated = Math.max(0, rows.length - MAX_IMPORT_ROWS);
-  const leads: ImportedLead[] = [];
-  let skipped = 0;
-  let invalidValue = 0;
-
-  for (const r of rows.slice(0, MAX_IMPORT_ROWS)) {
-    const get = (i: number) => (i >= 0 ? (r[i] ?? "").trim() : "");
-    const name = get(ci.name).slice(0, 120);
-    let phone = get(ci.phone).slice(0, 30);
-    let email = get(ci.email).trim().toLowerCase().slice(0, 255);
-    if (phone.includes("@") && !email) {
-      email = phone.trim().toLowerCase().slice(0, 255);
-      phone = "";
-    }
-    if (email && !EMAIL_RE.test(email)) email = "";
-    if (!name || (!phone && !email)) {
-      skipped++;
-      continue;
-    }
-    const parsedValue = parseLeadMoney(get(ci.value));
-    if (parsedValue === null) {
-      invalidValue++;
-      skipped++;
-      continue;
-    }
-    leads.push({
-      name,
-      phone,
-      email,
-      interest: get(ci.interest).slice(0, 200),
-      value: parsedValue,
-      source: get(ci.source).slice(0, 60) || "csv_import",
-    });
-  }
-  return { leads, skipped, invalidValue, truncated, headers };
-}
-
 function formatAnswerValue(v: unknown): string {
   if (v === null || v === undefined) return "";
   if (typeof v === "string") return v.trim();
@@ -186,7 +94,7 @@ type PendingImport = {
   inCsvDup: number;
   skipped: number;
   invalidValue: number;
-  truncated: number;
+  truncated: boolean;
 };
 
 export function PipelineTab({ businessId, perms }: { businessId: string; perms: PermissionSet }) {
@@ -313,7 +221,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
         (source === "all" || l.source === source) &&
         (who === "all" || (who === NONE ? !l.assigned_staff_id : l.assigned_staff_id === who)) &&
         (!s ||
-          [l.name, ent.businessName, ent.businessCategory, l.phone, l.email, l.interest, l.message, l.notes].some((x) =>
+          [l.name, ent.businessName, ent.businessCategory, ent.contactPerson, ent.entityType, l.phone, l.email, l.interest, l.message, l.notes].some((x) =>
             x.toLowerCase().includes(s),
           ))
       );
@@ -426,7 +334,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
       toast.error(e instanceof Error ? e.message : "Could not read CSV file.");
       return;
     }
-    const { leads: rowsIn, skipped, invalidValue, truncated, headers } = parseLeadsCsvLocal(text);
+    const { leads: rowsIn, skipped, skippedInvalid, truncated, headers } = parseLeadsCsv(text);
     if (!rowsIn.length) {
       const cols = headers.length ? ` Found columns: ${headers.slice(0, 8).join(", ")}.` : "";
       toast.error(`No valid rows with a name/business and a phone, contact, or email were found.${cols}`);
@@ -451,11 +359,11 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     }
     if (fresh.length === 0) {
       toast.info(
-        `No new leads to import (${dup} existing duplicate(s), ${inCsvDup} in-file duplicate(s), ${skipped} skipped${truncated ? `, ${truncated} beyond 2,000-row limit` : ""}).`,
+        `No new leads to import (${dup} existing duplicate(s), ${inCsvDup} in-file duplicate(s), ${skipped} skipped${truncated ? `, truncated at ${MAX_CSV_LEAD_ROWS} rows` : ""}).`,
       );
       return;
     }
-    setPendingImport({ fresh, dup, inCsvDup, skipped, invalidValue, truncated });
+    setPendingImport({ fresh, dup, inCsvDup, skipped, invalidValue: skippedInvalid, truncated });
   }
 
   async function executeImport() {
@@ -466,7 +374,27 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     let failed = false;
     try {
       for (let i = 0; i < fresh.length; i += 200) {
-        const batch = fresh.slice(i, i + 200).map((r) => ({ business_id: businessId, ...r }));
+        // Map strictly to DB columns (never spread client-only fields that PostgREST rejects with PGRST204).
+        const batch = fresh.slice(i, i + 200).map((r) => {
+          const custom = mergeLeadEntityCustom({}, {
+            ...(r.entityType ? { entityType: r.entityType } : {}),
+            ...(r.businessCategory ? { businessCategory: r.businessCategory } : {}),
+            ...(r.contactPerson ? { contactPerson: r.contactPerson } : {}),
+          });
+          return {
+            business_id: businessId,
+            name: r.name.slice(0, 120),
+            phone: r.phone.slice(0, 30),
+            email: r.email.slice(0, 255),
+            interest: r.interest.slice(0, 200),
+            value: r.value,
+            source: r.source.slice(0, 60) || "csv_import",
+            ...(r.notes ? { notes: r.notes.slice(0, 2000) } : {}),
+            ...(r.expected_close ? { expected_close: r.expected_close } : {}),
+            ...(r.consent !== undefined ? { consent: r.consent } : {}),
+            ...(Object.keys(custom).length > 0 ? { custom: custom as NonNullable<Json> } : {}),
+          };
+        });
         const { error } = await supabase.from("leads").insert(batch);
         if (error) {
           failed = true;
@@ -479,7 +407,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
         const notes: string[] = [];
         if (dup) notes.push(`${dup} duplicate skipped`);
         if (inCsvDup) notes.push(`${inCsvDup} in-file duplicate skipped`);
-        if (truncated) notes.push(`${truncated} row(s) past 2,000 limit not imported`);
+        if (truncated) notes.push(`rows past ${MAX_CSV_LEAD_ROWS} not imported`);
         toast.success(`Imported ${inserted} lead(s)${notes.length ? ` (${notes.join(", ")})` : ""}`);
       }
       setPendingImport(null);
@@ -532,10 +460,10 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
             </Button>
           )}
           <Button size="sm" variant="glass" disabled={!rows.length} onClick={() => downloadCsv(`leads_${businessId}.csv`,
-            ["Date", "Name", "Business name", "Business category", "Phone", "Email", "Interest", "Message", "Source", "Page", "Campaign", "Stage", "Value", "Expected close", "Assigned to", "Score", "Lost reason", "Notes"],
+            ["Date", "Name", "Type", "Business category", "Contact person", "Phone", "Email", "Interest", "Message", "Source", "Page", "Campaign", "Stage", "Value", "Expected close", "Assigned to", "Score", "Lost reason", "Notes"],
             rows.map((l) => {
               const ent = readLeadEntityInfo(l.custom);
-              return [l.created_at, l.name, ent.businessName, ent.businessCategory, l.phone, l.email, l.interest, l.message, sourceLabel(l.source), pageName(l.landing_page_id), l.campaign, stageLabel(l.status), l.value, l.expected_close ?? "", teamName(team, l.assigned_staff_id), leadScore(l), l.lost_reason, l.notes];
+              return [l.created_at, l.name, ent.entityType || "auto", ent.businessCategory, ent.contactPerson, l.phone, l.email, l.interest, l.message, sourceLabel(l.source), pageName(l.landing_page_id), l.campaign, stageLabel(l.status), l.value, l.expected_close ?? "", teamName(team, l.assigned_staff_id), leadScore(l), l.lost_reason, l.notes];
             }))}><Download className="size-4" /> CSV</Button>
           {acc.manage && <>
             <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" aria-label="Import leads from CSV" onChange={(e) => { const f = e.target.files?.[0]; if (f) void prepareImportCsv(f); e.target.value = ""; }} />
@@ -746,6 +674,11 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                       >
                         <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
                           <span className="min-w-0 break-words [overflow-wrap:anywhere] font-medium text-foreground">{l.name}</span>
+                          {entityBadgeLabel(readLeadEntityInfo(l.custom).entityType) && (
+                            <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                              {entityBadgeLabel(readLeadEntityInfo(l.custom).entityType)}
+                            </Badge>
+                          )}
                           <span className="min-w-0 truncate text-xs text-muted-foreground">
                             {l.phone || l.email} · {sourceLabel(l.source)} · {teamName(team, l.assigned_staff_id)} · {new Date(l.created_at).toLocaleDateString()}
                           </span>
@@ -911,7 +844,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                   pendingImport.inCsvDup ? `${pendingImport.inCsvDup} duplicate row(s) inside this file skipped.` : "",
                   pendingImport.skipped ? `${pendingImport.skipped} incomplete/invalid row(s) skipped.` : "",
                   pendingImport.invalidValue ? `(${pendingImport.invalidValue} had negative or invalid deal values.)` : "",
-                  pendingImport.truncated ? `Warning: ${pendingImport.truncated} row(s) beyond the 2,000-row limit will NOT be imported.` : "",
+                  pendingImport.truncated ? `Warning: rows beyond the ${MAX_CSV_LEAD_ROWS.toLocaleString()}-row limit will NOT be imported.` : "",
                 ]
                   .filter(Boolean)
                   .join(" ") || "All rows passed duplicate and format checks.",
@@ -964,10 +897,17 @@ function LeadCard({
     >
       <div className="w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-2.5 text-left text-sm transition-colors hover:border-primary/50">
         <button type="button" onClick={onOpen} className="block w-full min-w-0 text-left">
-          <p className="line-clamp-2 break-words [overflow-wrap:anywhere] font-medium leading-snug text-foreground">{l.name}</p>
+          <div className="flex items-start justify-between gap-1.5">
+            <p className="line-clamp-2 min-w-0 flex-1 break-words [overflow-wrap:anywhere] font-medium leading-snug text-foreground">{l.name}</p>
+            {(() => {
+              const tag = entityBadgeLabel(readLeadEntityInfo(l.custom).entityType);
+              return tag ? <Badge variant="outline" className="shrink-0 px-1 py-0 text-[9px]">{tag}</Badge> : null;
+            })()}
+          </div>
           {(() => {
             const ent = readLeadEntityInfo(l.custom);
             const meta = [
+              ent.contactPerson && ent.contactPerson.toLowerCase() !== l.name.toLowerCase() ? ent.contactPerson : "",
               ent.businessName && ent.businessName.toLowerCase() !== l.name.toLowerCase() ? ent.businessName : "",
               ent.businessCategory,
             ].filter(Boolean).join(" · ");
@@ -1003,9 +943,11 @@ function LeadCard({
 }
 
 type LeadFormState = {
+  entity_type: string;
   name: string;
   business_name: string;
   business_category: string;
+  contact_person: string;
   phone: string;
   email: string;
   interest: string;
@@ -1021,9 +963,11 @@ type LeadFormState = {
 function initialLeadForm(lead: Lead | null): LeadFormState {
   const ent = readLeadEntityInfo(lead?.custom);
   return {
+    entity_type: ent.entityType || NONE,
     name: lead?.name ?? "",
     business_name: ent.businessName,
     business_category: ent.businessCategory,
+    contact_person: ent.contactPerson,
     phone: lead?.phone ?? "",
     email: lead?.email ?? "",
     interest: lead?.interest ?? "",
@@ -1101,8 +1045,10 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
       name: f.name.trim(), phone: f.phone.trim(), email: trimmedEmail.toLowerCase(), interest: f.interest.trim(), notes: f.notes.trim(),
       value, expected_close: f.expected_close || null, source: f.source, consent: f.consent,
       custom: mergeLeadEntityCustom(lead?.custom, {
+        entityType: f.entity_type === "individual" || f.entity_type === "business" ? f.entity_type : "",
         businessName: f.business_name,
         businessCategory: f.business_category,
+        contactPerson: f.contact_person,
       }) as NonNullable<Json>,
       ...(acc.manage ? { assigned_staff_id: f.assigned === NONE ? null : f.assigned, branch_id: f.branch === NONE ? null : f.branch } : {}),
     };
@@ -1128,18 +1074,25 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
       const { data: customerId, error } = await supabase.rpc("convert_lead_to_customer", { _lead_id: lead.id });
       if (error) { toast.error(errorText(error)); return; }
       const ent = readLeadEntityInfo(lead.custom);
-      if (customerId && (ent.businessName || ent.businessCategory)) {
+      if (customerId && (ent.businessName || ent.businessCategory || ent.entityType || ent.contactPerson)) {
         const custRes = await supabase
           .from("customers")
-          .select("company, category")
+          .select("name, company, category, custom")
           .eq("id", customerId)
           .eq("business_id", businessId)
           .maybeSingle();
         if (!custRes.error && custRes.data) {
-          const patch: { company?: string; category?: string } = {};
-          if (ent.businessName && !custRes.data.company?.trim()) patch.company = ent.businessName;
-          if (ent.businessCategory && !custRes.data.category?.trim()) patch.category = ent.businessCategory;
-          if (patch.company || patch.category) {
+          const patch: { company?: string; category?: string; custom?: NonNullable<Json> } = {};
+          const nextCompany = ent.businessName || (ent.entityType === "business" ? lead.name : "");
+          if (nextCompany && !custRes.data.company?.trim()) patch.company = nextCompany.slice(0, 120);
+          if (ent.businessCategory && !custRes.data.category?.trim()) patch.category = ent.businessCategory.slice(0, 60);
+          if (ent.entityType || ent.contactPerson) {
+            patch.custom = mergeLeadEntityCustom(custRes.data.custom, {
+              ...(ent.entityType ? { entityType: ent.entityType } : {}),
+              ...(ent.contactPerson ? { contactPerson: ent.contactPerson } : {}),
+            }) as NonNullable<Json>;
+          }
+          if (patch.company || patch.category || patch.custom) {
             await supabase
               .from("customers")
               .update(patch)
@@ -1216,40 +1169,82 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
       ).filter(([, v]) => Boolean(v))
     : [];
 
+  const hasDistinctLegacyBizName =
+    Boolean(f.business_name.trim()) && f.business_name.trim().toLowerCase() !== f.name.trim().toLowerCase();
+  const isBusinessType = f.entity_type === "business";
+  const isIndividualType = f.entity_type === "individual";
+
   const details = (
     <form id="lead-form" onSubmit={save} className="grid gap-3 sm:grid-cols-2">
       <div className="grid gap-1.5">
-        <Label htmlFor="ld-name">Name (person or business) *</Label>
+        <Label htmlFor="ld-name">
+          {isBusinessType ? "Business / entity name *" : isIndividualType ? "Customer name *" : "Name (person or business) *"}
+        </Label>
         <Input id="ld-name" maxLength={120} disabled={!canEdit} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
       </div>
+      <SimpleSelect
+        id="ld-entity-type"
+        label="Lead type (optional)"
+        disabled={!canEdit}
+        value={f.entity_type}
+        onChange={(v) => setF({ ...f, entity_type: v })}
+        options={ENTITY_TYPE_OPTIONS}
+      />
       <div className="grid gap-1.5">
-        <Label htmlFor="ld-phone">Phone</Label>
-        <Input id="ld-phone" maxLength={30} disabled={!canEdit} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor="ld-biz-name">Business / entity name (optional)</Label>
-        <Input
-          id="ld-biz-name"
-          maxLength={LEAD_BUSINESS_NAME_MAX_LEN}
-          disabled={!canEdit}
-          placeholder="e.g. Littlebaby Studioz (leave blank for individuals)"
-          value={f.business_name}
-          onChange={(e) => setF({ ...f, business_name: e.target.value })}
-        />
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor="ld-biz-cat">Business category / type (optional)</Label>
+        <Label htmlFor="ld-biz-cat">
+          {isBusinessType ? "Business category / type (optional)" : isIndividualType ? "Customer segment / note (optional)" : "Category / business type (optional)"}
+        </Label>
         <Input
           id="ld-biz-cat"
           maxLength={LEAD_BUSINESS_CATEGORY_MAX_LEN}
           disabled={!canEdit}
-          placeholder="e.g. Baby photography, Clinic, Salon, Individual"
+          placeholder={isBusinessType ? "e.g. Baby photography, Clinic, Salon" : isIndividualType ? "e.g. Regular, Wedding, VIP" : "e.g. Baby photography, Clinic, Salon"}
           value={f.business_category}
           onChange={(e) => setF({ ...f, business_category: e.target.value })}
         />
       </div>
+      {isBusinessType ? (
+        <div className="grid gap-1.5">
+          <Label htmlFor="ld-contact-person">Contact person (optional)</Label>
+          <Input
+            id="ld-contact-person"
+            maxLength={LEAD_CONTACT_PERSON_MAX_LEN}
+            disabled={!canEdit}
+            placeholder="e.g. Priya / Owner name"
+            value={f.contact_person}
+            onChange={(e) => setF({ ...f, contact_person: e.target.value })}
+          />
+        </div>
+      ) : (
+        <div className="grid gap-1.5">
+          <Label htmlFor="ld-phone">Phone</Label>
+          <Input id="ld-phone" maxLength={30} disabled={!canEdit} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+        </div>
+      )}
+      {isBusinessType && (
+        <div className="grid gap-1.5">
+          <Label htmlFor="ld-phone">Phone</Label>
+          <Input id="ld-phone" maxLength={30} disabled={!canEdit} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+        </div>
+      )}
+      {hasDistinctLegacyBizName && (
+        <div className="grid gap-1.5">
+          <Label htmlFor="ld-biz-name">Separate company / entity name (optional)</Label>
+          <Input
+            id="ld-biz-name"
+            maxLength={LEAD_BUSINESS_NAME_MAX_LEN}
+            disabled={!canEdit}
+            value={f.business_name}
+            onChange={(e) => setF({ ...f, business_name: e.target.value })}
+          />
+        </div>
+      )}
       <p className="-mt-1 text-[11px] text-muted-foreground sm:col-span-2">
-        All business fields are optional — fill them in when a lead represents a business or shop so AI drafts match their entity and industry.
+        {isIndividualType
+          ? "AI assistant will treat this lead as an end customer (B2C) with warm personal messaging."
+          : isBusinessType
+            ? "AI assistant will treat this lead as a business (B2B) tailored to their category and contact person."
+            : "One unified Name field (no duplicate box). Switch Lead type to End customer (B2C) or Business (B2B) for sharper AI drafts."}
       </p>
       {([["email", "Email", 255], ["interest", "Interested in", 200]] as const).map(([k, label, max]) => (
         <div key={k} className="grid gap-1.5"><Label htmlFor={`ld-${k}`}>{label}</Label><Input id={`ld-${k}`} maxLength={max} disabled={!canEdit} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></div>

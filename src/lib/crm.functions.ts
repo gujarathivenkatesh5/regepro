@@ -256,7 +256,7 @@ async function loadRecordFacts(opts: {
         l.customer_id
           ? sb
               .from("customers")
-              .select("code, company, category, address, tags, status, consent_whatsapp, consent_email, consent_sms, notes, phone, email")
+              .select("code, company, category, address, tags, status, consent_whatsapp, consent_email, consent_sms, notes, phone, email, custom")
               .eq("id", l.customer_id)
               .eq("business_id", businessId)
               .maybeSingle()
@@ -332,8 +332,15 @@ async function loadRecordFacts(opts: {
       : undefined;
 
     const leadEntity = readLeadEntityInfo(l.custom);
-    const resolvedCompany = leadEntity.businessName || linkedCust?.company || "";
-    const resolvedCategory = leadEntity.businessCategory || linkedCust?.category || "";
+    const linkedEntity = readLeadEntityInfo(linkedCust?.custom);
+    const entityType = leadEntity.entityType || linkedEntity.entityType || undefined;
+    const resolvedCompany =
+      leadEntity.businessName ||
+      linkedCust?.company ||
+      (entityType === "business" ? l.name : "");
+    const resolvedCategory =
+      leadEntity.businessCategory || linkedCust?.category || linkedEntity.businessCategory || "";
+    const resolvedContactPerson = leadEntity.contactPerson || linkedEntity.contactPerson || "";
     const flattenedCustom = flattenRecordJson(l.custom) ?? {};
     const rawCustomAttrs = Object.fromEntries(
       Object.entries(flattenedCustom).filter(
@@ -347,6 +354,8 @@ async function loadRecordFacts(opts: {
       currency,
       kind: "lead",
       name: l.name,
+      ...(entityType ? { entityType } : {}),
+      ...(resolvedContactPerson ? { contactPerson: resolvedContactPerson } : {}),
       ...(resolvedCompany ? { company: resolvedCompany } : {}),
       ...(linkedCust?.code ? { customerCode: linkedCust.code } : {}),
       ...(resolvedCategory ? { category: resolvedCategory } : {}),
@@ -486,15 +495,28 @@ async function loadRecordFacts(opts: {
       .join(" · ");
   });
 
+  const custEntity = readLeadEntityInfo(c.custom);
+  const custCompany =
+    c.company || custEntity.businessName || (custEntity.entityType === "business" ? c.name : "");
+  const custCategory = c.category || custEntity.businessCategory || "";
+  const flattenedCustCustom = flattenRecordJson(c.custom) ?? {};
+  const cleanedCustCustom = Object.fromEntries(
+    Object.entries(flattenedCustCustom).filter(
+      ([k]) => !LEAD_ENTITY_CUSTOM_KEYS.has(k.toLowerCase()),
+    ),
+  );
+
   return {
     business,
     actor,
     currency,
     kind: "customer",
     name: c.name,
-    ...(c.company ? { company: c.company } : {}),
+    ...(custEntity.entityType ? { entityType: custEntity.entityType } : {}),
+    ...(custEntity.contactPerson ? { contactPerson: custEntity.contactPerson } : {}),
+    ...(custCompany ? { company: custCompany } : {}),
     ...(c.code ? { customerCode: c.code } : {}),
-    ...(c.category ? { category: c.category } : {}),
+    ...(custCategory ? { category: custCategory } : {}),
     ...(c.address ? { address: c.address } : {}),
     ...(c.tags?.length ? { tags: c.tags } : {}),
     status: c.status,
@@ -514,7 +536,7 @@ async function loadRecordFacts(opts: {
     ...(visitsSummary ? { visitsSummary } : {}),
     ...(feedbackSummary ? { feedbackSummary } : {}),
     ...(linkedLeadsSummary.length ? { linkedLeadsSummary } : {}),
-    customAttributes: flattenRecordJson(c.custom),
+    customAttributes: cleanedCustCustom,
     activities: activityList.map((a) => ({
       when: a.created_at.slice(0, 10),
       kind: a.kind,

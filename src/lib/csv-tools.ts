@@ -120,11 +120,11 @@ export function downloadRawCsvFile(filename: string, csvText: string): void {
 export const SAMPLE_CSVS = {
   crmLeads: {
     filename: "sample-crm-leads.csv",
-    header: ["Business Name", "Phone", "Email", "Interested In", "Value", "Source"],
+    header: ["Name", "Type", "Business Category", "Contact Person", "Phone", "Email", "Interested In", "Value", "Source", "Notes"],
     rows: [
-      ["A1", "9876543210", "", "Smart QR", 0, "walk_in"],
-      ["Mallikarjuna Furniture World", "+91 80562 73445", "sales@mallikarjuna.example", "Google Review Stand + NFC", 12500, "referral"],
-      ["Sri Lakshmi Super Speciality Hospital & Diagnostic Centre (Main Branch)", "9000368674", "admin@slsshospital.example", "Multi-branch Reputation & CRM Suite", 85000, "campaign"],
+      ["A1", "Business", "Retail", "Arjun", "9876543210", "", "Smart QR", 0, "walk_in", "Walk-in inquiry"],
+      ["Priya Sharma", "Individual", "", "", "+91 98765 11223", "priya@example.com", "Family Portrait Session", 4500, "referral", "Prefers weekend slot"],
+      ["Sri Lakshmi Super Speciality Hospital & Diagnostic Centre (Main Branch)", "Business", "Hospital & Diagnostics", "Dr. Rao", "9000368674", "admin@slsshospital.example", "Multi-branch Reputation & CRM Suite", 85000, "campaign", ""],
     ],
   },
   bulkQrContacts: {

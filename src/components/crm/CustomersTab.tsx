@@ -13,10 +13,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import { readAllPages } from "@/lib/complete-read";
-import type { Tables } from "@/integrations/supabase/types";
+import type { Json, Tables } from "@/integrations/supabase/types";
 import { countryLocale, formatPhoneForWhatsApp } from "@/lib/world-locale";
 import type { PermissionSet } from "@/lib/people-rules";
-import { CUSTOMER_STATUSES, findDuplicates, formatMoney, LEAD_SOURCES, phoneKey, sourceLabel, stageLabel } from "@/lib/crm-rules";
+import {
+  CUSTOMER_STATUSES, findDuplicates, formatMoney, LEAD_CONTACT_PERSON_MAX_LEN,
+  LEAD_SOURCES, mergeLeadEntityCustom, phoneKey, readLeadEntityInfo, sourceLabel,
+  stageLabel, type LeadEntityType,
+} from "@/lib/crm-rules";
 import { ActivityPanel, type TimelineExtra } from "./ActivityPanel";
 import { AiPanel } from "./AiPanel";
 import { CustomerDeleteDialog } from "./CustomerDeleteDialog";
@@ -25,6 +29,13 @@ import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
 type Customer = Tables<"customers">;
 const NONE = "__none__";
 const STATUS = Object.fromEntries(CUSTOMER_STATUSES.map((s) => [s.value, s.label])) as Record<string, string>;
+const ENTITY_TYPE_OPTIONS: { value: string; label: string }[] = [
+  { value: NONE, label: "Auto-detect" },
+  { value: "individual", label: "End customer (Individual / B2C)" },
+  { value: "business", label: "Business / Organization (B2B)" },
+];
+const entityBadgeLabel = (t: LeadEntityType) =>
+  t === "business" ? "B2B" : t === "individual" ? "B2C" : "";
 
 function dialDigits(phone: string | null | undefined, country?: string | null): string {
   const raw = (phone ?? "").trim();
@@ -119,8 +130,11 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
   const tags = useMemo(() => [...new Set(customers.flatMap((c) => c.tags))].sort(), [customers]);
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return customers.filter((c) => (status === "all" || c.status === status) && (tag === "all" || c.tags.includes(tag))
-      && (!s || [c.name, c.phone, c.email, c.company, c.category, c.code, c.notes, ...c.tags].some((x) => x.toLowerCase().includes(s))));
+    return customers.filter((c) => {
+      const ent = readLeadEntityInfo(c.custom);
+      return (status === "all" || c.status === status) && (tag === "all" || c.tags.includes(tag))
+        && (!s || [c.name, c.phone, c.email, c.company, c.category, ent.contactPerson, ent.entityType, c.code, c.notes, ...c.tags].some((x) => x.toLowerCase().includes(s)));
+    });
   }, [customers, q, status, tag]);
   const team = refs.data?.team ?? [];
   const branches = refs.data?.branches ?? [];
@@ -148,8 +162,11 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
         description={acc.seeAll ? "Your customer database with full history." : "Customers assigned to you."}
         actions={<>
           <Button size="sm" variant="glass" disabled={!rows.length} onClick={() => downloadCsv(`customers_${businessId}.csv`,
-            ["Code", "Name", "Phone", "Email", "Company", "Address", "Category", "Source", "Status", "Tags", "Assigned to", "Branch", "WhatsApp consent", "Email consent", "SMS consent", "Notes", "Added"],
-            rows.map((c) => [c.code, c.name, c.phone, c.email, c.company, c.address, c.category, sourceLabel(c.source), STATUS[c.status] ?? c.status, c.tags.join("; "), teamName(team, c.assigned_staff_id), branchName(c.branch_id), c.consent_whatsapp ? "yes" : "no", c.consent_email ? "yes" : "no", c.consent_sms ? "yes" : "no", c.notes, c.created_at.slice(0, 10)]))}><Download /> CSV</Button>
+            ["Code", "Name", "Type", "Business / Entity", "Contact Person", "Phone", "Email", "Address", "Category", "Source", "Status", "Tags", "Assigned to", "Branch", "WhatsApp consent", "Email consent", "SMS consent", "Notes", "Added"],
+            rows.map((c) => {
+              const ent = readLeadEntityInfo(c.custom);
+              return [c.code, c.name, ent.entityType || "auto", c.company, ent.contactPerson, c.phone, c.email, c.address, c.category, sourceLabel(c.source), STATUS[c.status] ?? c.status, c.tags.join("; "), teamName(team, c.assigned_staff_id), branchName(c.branch_id), c.consent_whatsapp ? "yes" : "no", c.consent_email ? "yes" : "no", c.consent_sms ? "yes" : "no", c.notes, c.created_at.slice(0, 10)];
+            }))}><Download /> CSV</Button>
           {(acc.manage || acc.own) && <Button size="sm" variant="hero" onClick={() => setOpenId("new")}><Plus /> Add customer</Button>}
         </>}
       >
@@ -169,10 +186,15 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
                   <button type="button" onClick={() => setOpenId(c.id)} className="block w-full min-w-0 overflow-hidden rounded-xl border border-border bg-secondary/30 p-3 text-left transition-colors hover:border-primary/50">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                      {entityBadgeLabel(readLeadEntityInfo(c.custom).entityType) && (
+                        <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">
+                          {entityBadgeLabel(readLeadEntityInfo(c.custom).entityType)}
+                        </Badge>
+                      )}
                       <span className="shrink-0 font-mono text-xs text-muted-foreground">{c.code}</span>
                       {c.status !== "active" && <Badge variant={c.status === "vip" ? "default" : "secondary"} className="shrink-0">{STATUS[c.status] ?? c.status}</Badge>}
                     </div>
-                    <p className="truncate text-xs text-muted-foreground">{[c.phone, c.email, c.company, c.category].filter(Boolean).join(" · ")}</p>
+                    <p className="truncate text-xs text-muted-foreground">{[c.phone, c.email, readLeadEntityInfo(c.custom).contactPerson, c.company && c.company.toLowerCase() !== c.name.toLowerCase() ? c.company : "", c.category].filter(Boolean).join(" · ")}</p>
                     <p className="truncate text-xs text-muted-foreground">{teamName(team, c.assigned_staff_id)}{c.tags.length ? ` · ${c.tags.join(", ")}` : ""}</p>
                   </button>
                 </li>
@@ -222,12 +244,17 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
   const team = refs.data?.team ?? [];
   const branches = refs.data?.branches ?? [];
   const currency = refs.data?.currency ?? "";
-  const [f, setF] = useState(() => ({
-    name: customer?.name ?? "", phone: customer?.phone ?? "", email: customer?.email ?? "", company: customer?.company ?? "", address: customer?.address ?? "",
-    category: customer?.category ?? "", source: customer?.source ?? "manual", tags: customer?.tags.join(", ") ?? "", notes: customer?.notes ?? "",
-    status: customer?.status ?? "active", wa: customer?.consent_whatsapp ?? false, em: customer?.consent_email ?? false, sms: customer?.consent_sms ?? false,
-    assigned: customer?.assigned_staff_id ?? NONE, branch: customer?.branch_id ?? NONE,
-  }));
+  const [f, setF] = useState(() => {
+    const ent = readLeadEntityInfo(customer?.custom);
+    return {
+      entity_type: ent.entityType || NONE,
+      contact_person: ent.contactPerson,
+      name: customer?.name ?? "", phone: customer?.phone ?? "", email: customer?.email ?? "", company: customer?.company ?? "", address: customer?.address ?? "",
+      category: customer?.category ?? "", source: customer?.source ?? "manual", tags: customer?.tags.join(", ") ?? "", notes: customer?.notes ?? "",
+      status: customer?.status ?? "active", wa: customer?.consent_whatsapp ?? false, em: customer?.consent_email ?? false, sms: customer?.consent_sms ?? false,
+      assigned: customer?.assigned_staff_id ?? NONE, branch: customer?.branch_id ?? NONE,
+    };
+  });
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const canEdit = !customer || acc.manage || acc.own;
@@ -330,6 +357,10 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
       name: f.name.trim(), phone: f.phone.trim(), email: trimmedEmail.toLowerCase(), company: f.company.trim(), address: f.address.trim(),
       category: f.category.trim(), source: f.source, notes: f.notes.trim(), status: f.status,
       tags: cleanedTags,
+      custom: mergeLeadEntityCustom(customer?.custom, {
+        entityType: f.entity_type === "individual" || f.entity_type === "business" ? f.entity_type : "",
+        contactPerson: f.contact_person,
+      }) as NonNullable<Json>,
       consent_whatsapp: f.wa, consent_email: f.em, consent_sms: f.sms,
       ...(acc.manage ? { assigned_staff_id: f.assigned === NONE ? null : f.assigned, branch_id: f.branch === NONE ? null : f.branch } : {}),
     };
@@ -350,9 +381,71 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
   const dial = customer ? dialDigits(customer.phone, refs.data?.country) : "";
   const isDnc = customer?.status === "do_not_contact";
 
+  const isBusinessType = f.entity_type === "business";
+  const isIndividualType = f.entity_type === "individual";
+  const hasDistinctCompany =
+    Boolean(f.company.trim()) && f.company.trim().toLowerCase() !== f.name.trim().toLowerCase();
+
   const details = (
     <form id="cust-form" onSubmit={save} className="grid gap-3 sm:grid-cols-2">
-      {([["name", "Name (person or business) *", 120], ["phone", "Phone", 30], ["email", "Email", 255], ["company", "Business / entity name (optional)", 120], ["address", "Address", 300], ["category", "Business category / type (optional)", 60], ["tags", "Tags (comma separated)", 400]] as const).map(([k, label, max]) => (
+      <div className="grid gap-1.5">
+        <Label htmlFor="cu-name">
+          {isBusinessType ? "Business / entity name *" : isIndividualType ? "Customer name *" : "Name (person or business) *"}
+        </Label>
+        <Input id="cu-name" maxLength={120} disabled={!canEdit} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+      </div>
+      <SimpleSelect
+        id="cu-entity-type"
+        label="Customer type (optional)"
+        disabled={!canEdit}
+        value={f.entity_type}
+        onChange={(v) => setF({ ...f, entity_type: v })}
+        options={ENTITY_TYPE_OPTIONS}
+      />
+      <div className="grid gap-1.5">
+        <Label htmlFor="cu-category">
+          {isBusinessType ? "Business category / type (optional)" : isIndividualType ? "Customer segment / note (optional)" : "Category / business type (optional)"}
+        </Label>
+        <Input
+          id="cu-category"
+          maxLength={60}
+          disabled={!canEdit}
+          placeholder={isBusinessType ? "e.g. Clinic, Salon, Retail, Wholesale" : "e.g. Regular, VIP, Wholesale"}
+          value={f.category}
+          onChange={(e) => setF({ ...f, category: e.target.value })}
+        />
+      </div>
+      {isBusinessType ? (
+        <div className="grid gap-1.5">
+          <Label htmlFor="cu-contact-person">Contact person (optional)</Label>
+          <Input
+            id="cu-contact-person"
+            maxLength={LEAD_CONTACT_PERSON_MAX_LEN}
+            disabled={!canEdit}
+            placeholder="e.g. Priya / Owner name"
+            value={f.contact_person}
+            onChange={(e) => setF({ ...f, contact_person: e.target.value })}
+          />
+        </div>
+      ) : (
+        <div className="grid gap-1.5">
+          <Label htmlFor="cu-phone">Phone</Label>
+          <Input id="cu-phone" maxLength={30} disabled={!canEdit} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+        </div>
+      )}
+      {isBusinessType && (
+        <div className="grid gap-1.5">
+          <Label htmlFor="cu-phone">Phone</Label>
+          <Input id="cu-phone" maxLength={30} disabled={!canEdit} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+        </div>
+      )}
+      {hasDistinctCompany && (
+        <div className="grid gap-1.5">
+          <Label htmlFor="cu-company">Separate company / entity name (optional)</Label>
+          <Input id="cu-company" maxLength={120} disabled={!canEdit} value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} />
+        </div>
+      )}
+      {([["email", "Email", 255], ["address", "Address", 300], ["tags", "Tags (comma separated)", 400]] as const).map(([k, label, max]) => (
         <div key={k} className="grid gap-1.5">
           <Label htmlFor={`cu-${k}`}>{label}</Label>
           <Input id={`cu-${k}`} maxLength={max} disabled={!canEdit} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />

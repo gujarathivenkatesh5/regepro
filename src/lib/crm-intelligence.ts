@@ -460,7 +460,7 @@ export function extractDraftPlaceholders(text: string): string[] {
 
 /** Computes a complete, deterministic CRM intelligence brief before calling any AI model. */
 export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): IntelligenceBrief {
-  const recipient = detectRecipientKind(f.name, f.company);
+  const recipient = detectRecipientKind(f.name, f.company, f.entityType, f.contactPerson);
   const { vertical, keywords } = detectVertical(f);
   const stageKey = (f.stage ?? "").trim().toLowerCase();
   const isClosed = stageKey === "won" || stageKey === "lost";
@@ -508,7 +508,9 @@ export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): In
       ? [
           { label: "Contact name", ok: Boolean(f.name.trim()) },
           { label: "Phone or email", ok: Boolean(f.contactChannels?.length) },
-          { label: "Company / business name", ok: Boolean(f.company?.trim() || recipient.kind === "business") },
+          ...(f.entityType === "individual"
+            ? []
+            : [{ label: "Company / business name", ok: Boolean(f.company?.trim() || recipient.kind === "business" || recipient.kind === "person_at_business") }]),
           { label: "Interest / need", ok: Boolean(f.interest?.trim() || f.message?.trim()) },
           { label: "Deal value", ok: Boolean(f.value && f.value > 0) },
           { label: "Expected close date", ok: Boolean(f.expectedClose) },
@@ -520,7 +522,9 @@ export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): In
       : [
           { label: "Customer name", ok: Boolean(f.name.trim()) },
           { label: "Phone or email", ok: Boolean(f.contactChannels?.length) },
-          { label: "Company / business name", ok: Boolean(f.company?.trim() || recipient.kind === "business") },
+          ...(f.entityType === "individual"
+            ? []
+            : [{ label: "Company / business name", ok: Boolean(f.company?.trim() || recipient.kind === "business" || recipient.kind === "person_at_business") }]),
           { label: "Category / industry", ok: Boolean(f.category?.trim()) },
           { label: "Address / location", ok: Boolean(f.address?.trim()) },
           { label: "Tags / segmentation", ok: Boolean(f.tags?.length) },

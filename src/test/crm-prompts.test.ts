@@ -597,6 +597,32 @@ describe("crm-prompts", () => {
     expect(pipelinePrompt).toContain("Service 60");
   });
 
+  it("honors explicit entityType (End customer B2C vs Business B2B) and contactPerson", () => {
+    const b2c = detectRecipientKind("Littlebaby Studioz", "Littlebaby Studioz", "individual");
+    expect(b2c.kind).toBe("person");
+    expect(b2c.label).toContain("B2C");
+    expect(b2c.greetingHint).toContain("END CUSTOMER");
+
+    const b2b = detectRecipientKind("Priya", "", "business");
+    expect(b2b.kind).toBe("business");
+    expect(b2b.label).toContain("B2B");
+    expect(b2b.greetingHint).toContain("Hi Priya team");
+
+    const b2bContact = detectRecipientKind("Littlebaby Studioz", "", "business", "Ananya");
+    expect(b2bContact.kind).toBe("person_at_business");
+    expect(b2bContact.greetingHint).toContain("Ananya");
+    expect(b2bContact.greetingHint).toContain("Littlebaby Studioz");
+
+    const b2cIntel = computeIntelligenceBrief(
+      { ...BASE_FACTS, entityType: "individual", company: "" },
+      Date.parse("2026-12-27T12:00:00Z"),
+    );
+    expect(b2cIntel.missingFields).not.toContain("Company / business name");
+
+    const b2cPrompt = buildRecordPrompt("whatsapp_intro", { ...BASE_FACTS, entityType: "individual" }, "English");
+    expect(b2cPrompt).toContain("END CUSTOMER / INDIVIDUAL (B2C)");
+  });
+
   it("removes sequence from WHATSAPP_TASKS while keeping it an outreach task", () => {
     expect(isRecordWhatsappTask("sequence")).toBe(false);
     expect(isRecordOutreachTask("sequence")).toBe(true);

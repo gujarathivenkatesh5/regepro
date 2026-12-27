@@ -310,12 +310,67 @@ function normalizeLeadSource(raw: string): string {
   return cleaned || "csv_import";
 }
 
-export type ImportedLead = { name: string; phone: string; email: string; interest: string; value: number; source: string };
+function parseLeadDate(raw: string): string | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (iso) {
+    const [, y, m, d] = iso;
+    const dt = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+    return dt.getUTCFullYear() === Number(y) && dt.getUTCMonth() === Number(m) - 1 && dt.getUTCDate() === Number(d)
+      ? `${y}-${m}-${d}`
+      : null;
+  }
+  const dmy = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s);
+  if (dmy) {
+    const d = dmy[1]!.padStart(2, "0");
+    const m = dmy[2]!.padStart(2, "0");
+    const y = dmy[3]!;
+    const dt = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+    return dt.getUTCFullYear() === Number(y) && dt.getUTCMonth() === Number(m) - 1 && dt.getUTCDate() === Number(d)
+      ? `${y}-${m}-${d}`
+      : null;
+  }
+  return null;
+}
+
+export type LeadEntityType = "" | "individual" | "business";
+
+function parseEntityType(raw: string): LeadEntityType {
+  const s = raw.trim().toLowerCase().replace(/[\s_-]+/g, " ");
+  if (!s) return "";
+  if (/\b(individual|end customer|consumer|personal|person|b2c|retail customer|patient|student|walk in customer)\b/.test(s)) {
+    return "individual";
+  }
+  if (/\b(business|company|org|organisation|organization|b2b|corporate|enterprise|vendor|agency|clinic|shop|store|studio|firm|salon|restaurant|hotel)\b/.test(s)) {
+    return "business";
+  }
+  return "";
+}
+
+function parseBoolYes(raw: string): boolean {
+  return /^(yes|y|true|1|agreed|opted in|opt in)$/i.test(raw.trim());
+}
+
+export type ImportedLead = {
+  name: string;
+  phone: string;
+  email: string;
+  interest: string;
+  value: number;
+  source: string;
+  notes?: string;
+  expected_close?: string | null;
+  consent?: boolean;
+  entityType?: LeadEntityType;
+  businessCategory?: string;
+  contactPerson?: string;
+};
 export type ParsedLeadsCsv = { leads: ImportedLead[]; skipped: number; skippedInvalid: number; truncated: boolean; headers: string[] };
 
-/** Maps a CSV (first row = headers) to leads with truncation and invalid-row reporting. */
+/** Maps a CSV (first row = headers) to leads with BOM handling, entity support, truncation and invalid-row reporting. */
 export function parseLeadsCsv(text: string): ParsedLeadsCsv {
-  const [head, ...rows] = parseCsv(text);
+  const [head, ...rows] = parseCsv(text.replace(/^\uFEFF/, ""));
   if (!head) return { leads: [], skipped: 0, skippedInvalid: 0, truncated: false, headers: [] };
   const headers = head.map((x) => x.trim());
   const h = headers.map((x) => x.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " "));
@@ -325,24 +380,46 @@ export function parseLeadsCsv(text: string): ParsedLeadsCsv {
     if (ex >= 0) return ex;
     return h.findIndex((x) => ok(x) && partial.some((p) => x.includes(p)));
   };
+  const nameCol = findCol(
+    ["name", "full name", "business", "business name", "company", "company name", "shop", "shop name", "store", "store name", "client", "customer", "lead", "contact name", "contact person", "owner", "title", "organization", "org", "party"],
+    ["business name", "company name", "contact name", "contact person", "shop name", "store name", "full name", "name", "business", "company", "client", "customer", "owner", "organization"],
+    ["email", "phone", "mobile", "number", "whatsapp", "category", "type"],
+  );
+  const categoryCol = findCol(
+    ["business category", "business type", "category", "industry", "vertical", "sector", "segment", "niche"],
+    ["business category", "business type", "category", "industry", "vertical", "sector", "niche"],
+    ["lead type", "entity type", "contact type", "customer type"],
+  );
+  const interestCol = findCol(
+    ["interest", "interested in", "requirement", "service", "product", "plan", "enquiry", "inquiry"],
+    ["interest", "requirement", "service", "product", "enquiry", "inquiry"],
+  );
+  const contactPersonCol = findCol(
+    ["contact person", "owner", "owner name", "decision maker", "primary contact", "attn", "representative"],
+    ["contact person", "owner name", "decision maker", "primary contact", "representative"],
+  );
   const ci = {
-    name: findCol(
-      ["name", "full name", "business", "business name", "company", "company name", "shop", "shop name", "store", "store name", "client", "customer", "lead", "contact name", "contact person", "owner", "title", "organization", "org", "party"],
-      ["business name", "company name", "contact name", "contact person", "shop name", "store name", "full name", "name", "business", "company", "client", "customer", "owner", "organization"],
-      ["email", "phone", "mobile", "number", "whatsapp"],
-    ),
+    name: nameCol,
     phone: findCol(
       ["phone", "phone number", "mobile", "mobile number", "whatsapp", "whatsapp number", "contact", "contact number", "contact no", "number", "phone no", "mob", "ph", "tel", "telephone", "cell"],
       ["whatsapp", "mobile", "phone", "telephone", "tel ", "cell", "contact number", "contact no", "number", "mob"],
       ["name", "person", "email", "mail"],
     ),
     email: findCol(["email", "e mail", "email address", "mail"], ["email", "e mail", "mail"]),
-    interest: findCol(
-      ["interest", "interested in", "requirement", "service", "category", "industry", "product", "plan"],
-      ["interest", "requirement", "service", "category", "industry", "product"],
+    // Keep separate Business Category & Interested In columns distinct; fall back to category only when no interest column exists.
+    interest: interestCol >= 0 ? interestCol : categoryCol,
+    category: categoryCol >= 0 && categoryCol !== interestCol ? categoryCol : -1,
+    contactPerson: contactPersonCol >= 0 && contactPersonCol !== nameCol ? contactPersonCol : -1,
+    entityType: findCol(
+      ["type", "lead type", "entity type", "contact type", "customer type", "segment type", "b2b b2c"],
+      ["lead type", "entity type", "contact type", "customer type", "b2b"],
+      ["business type", "category"],
     ),
     value: findCol(["value", "deal value", "amount", "budget", "price"], ["value", "amount", "budget", "price"]),
     source: findCol(["source", "lead source", "channel", "origin"], ["source", "channel", "origin"]),
+    notes: findCol(["notes", "note", "remarks", "comments", "description"], ["notes", "remark", "comment"]),
+    expectedClose: findCol(["expected close", "close date", "target date", "follow up date"], ["expected close", "close date"]),
+    consent: findCol(["consent", "agreed", "agreed to be contacted", "opt in", "opted in", "permission"], ["consent", "agreed", "opt in", "permission"]),
   };
   const truncated = rows.length > MAX_CSV_LEAD_ROWS;
   const leads: ImportedLead[] = [];
@@ -371,6 +448,12 @@ export function parseLeadsCsv(text: string): ParsedLeadsCsv {
       skippedInvalid++;
       continue;
     }
+    const entityType = parseEntityType(get(ci.entityType));
+    const businessCategory = get(ci.category).slice(0, LEAD_BUSINESS_CATEGORY_MAX_LEN);
+    const contactPerson = get(ci.contactPerson).slice(0, 120);
+    const notes = get(ci.notes).slice(0, 2000);
+    const expectedClose = parseLeadDate(get(ci.expectedClose));
+    const consent = ci.consent >= 0 ? parseBoolYes(get(ci.consent)) : undefined;
     leads.push({
       name,
       phone,
@@ -378,6 +461,12 @@ export function parseLeadsCsv(text: string): ParsedLeadsCsv {
       interest: get(ci.interest).slice(0, 200),
       value: parsedValue,
       source: normalizeLeadSource(get(ci.source)),
+      ...(notes ? { notes } : {}),
+      ...(expectedClose ? { expected_close: expectedClose } : {}),
+      ...(consent !== undefined ? { consent } : {}),
+      ...(entityType ? { entityType } : {}),
+      ...(businessCategory ? { businessCategory } : {}),
+      ...(contactPerson ? { contactPerson } : {}),
     });
   }
   return { leads, skipped, skippedInvalid, truncated, headers };
@@ -391,7 +480,14 @@ export function csvToLeads(text: string): { leads: ImportedLead[]; skipped: numb
 
 export const LEAD_BUSINESS_NAME_MAX_LEN = 120;
 export const LEAD_BUSINESS_CATEGORY_MAX_LEN = 60;
+export const LEAD_CONTACT_PERSON_MAX_LEN = 120;
 export const LEAD_ENTITY_CUSTOM_KEYS = new Set([
+  "entity_type",
+  "entitytype",
+  "recipient_type",
+  "contact_type",
+  "contact_person",
+  "contactperson",
   "business_name",
   "business_category",
   "company",
@@ -410,16 +506,21 @@ function readCustomString(obj: Record<string, unknown>, keys: readonly string[])
   return "";
 }
 
-/** Reads optional flexible business/entity metadata stored in `leads.custom` (works for individual or business leads). */
+/** Reads optional unified entity metadata (`entity_type`, `business_name`, `business_category`, `contact_person`) stored in `custom`. */
 export function readLeadEntityInfo(custom: unknown): {
+  entityType: LeadEntityType;
   businessName: string;
   businessCategory: string;
+  contactPerson: string;
 } {
   if (!custom || typeof custom !== "object" || Array.isArray(custom)) {
-    return { businessName: "", businessCategory: "" };
+    return { entityType: "", businessName: "", businessCategory: "", contactPerson: "" };
   }
   const obj = custom as Record<string, unknown>;
   return {
+    entityType: parseEntityType(
+      readCustomString(obj, ["entity_type", "entityType", "recipient_type", "contact_type"]),
+    ),
     businessName: readCustomString(obj, ["business_name", "company", "businessName"]).slice(
       0,
       LEAD_BUSINESS_NAME_MAX_LEN,
@@ -431,13 +532,22 @@ export function readLeadEntityInfo(custom: unknown): {
       "business_type",
       "businessType",
     ]).slice(0, LEAD_BUSINESS_CATEGORY_MAX_LEN),
+    contactPerson: readCustomString(obj, ["contact_person", "contactPerson"]).slice(
+      0,
+      LEAD_CONTACT_PERSON_MAX_LEN,
+    ),
   };
 }
 
-/** Merges optional `business_name` and `business_category` into `leads.custom` while preserving unrelated keys. */
+/** Merges unified entity metadata into `leads.custom`/`customers.custom` while preserving unrelated keys. */
 export function mergeLeadEntityCustom(
   existing: unknown,
-  info: { businessName: string; businessCategory: string },
+  info: {
+    entityType?: LeadEntityType;
+    businessName?: string;
+    businessCategory?: string;
+    contactPerson?: string;
+  },
 ): Record<string, string | number | boolean | null> {
   const base: Record<string, unknown> =
     existing && typeof existing === "object" && !Array.isArray(existing)
@@ -447,9 +557,13 @@ export function mergeLeadEntityCustom(
   for (const k of Object.keys(base)) {
     if (LEAD_ENTITY_CUSTOM_KEYS.has(k.toLowerCase())) delete base[k];
   }
-  const bn = info.businessName.trim().slice(0, LEAD_BUSINESS_NAME_MAX_LEN);
-  const bc = info.businessCategory.trim().slice(0, LEAD_BUSINESS_CATEGORY_MAX_LEN);
+  const et = info.entityType === "individual" || info.entityType === "business" ? info.entityType : "";
+  const bn = (info.businessName ?? "").trim().slice(0, LEAD_BUSINESS_NAME_MAX_LEN);
+  const bc = (info.businessCategory ?? "").trim().slice(0, LEAD_BUSINESS_CATEGORY_MAX_LEN);
+  const cp = (info.contactPerson ?? "").trim().slice(0, LEAD_CONTACT_PERSON_MAX_LEN);
+  if (et) base["entity_type"] = et;
   if (bn) base["business_name"] = bn;
   if (bc) base["business_category"] = bc;
+  if (cp) base["contact_person"] = cp;
   return base as Record<string, string | number | boolean | null>;
 }

@@ -699,6 +699,7 @@ export type RecordFacts = {
   customAttributes?: Record<string, string>;
   linkedLeadsSummary?: string[];
   linkedCustomerSummary?: string;
+  existingCustomerStatus?: string;
   style?: CrmDraftStyle;
   decorative?: readonly CrmDecorativeOption[];
   length?: CrmDraftLength;
@@ -1074,6 +1075,7 @@ function buildRecordFactsBlock(f: RecordFacts): string {
     f.visitsSummary ? `Customer visits: ${f.visitsSummary}` : "",
     f.feedbackSummary ? `Customer feedback: ${f.feedbackSummary}` : "",
     f.linkedCustomerSummary ? `Linked customer record: """${quote(f.linkedCustomerSummary, 400)}"""` : "",
+    f.existingCustomerStatus ? `Linked existing customer status: ${f.existingCustomerStatus}` : "",
     f.linkedLeadsSummary?.length
       ? `Linked lead history:\n${f.linkedLeadsSummary.slice(0, 10).map((line) => `- """${quote(line, 300)}"""`).join("\n")}`
       : "",
@@ -1162,6 +1164,15 @@ const ANALYSIS_BEFORE_WRITE =
   "(5) all risks/contradictions, missing data gaps, matched services, form answers, custom attributes, notes, consent, and preferred contact method/time. " +
   "Let that logic drive ONE consistent narrative, priority, CTA, and wording.";
 
+function isDoNotContactRecord(f: RecordFacts): boolean {
+  return (
+    f.intelligence?.outreachPhase === "do_not_contact" ||
+    f.status === "do_not_contact" ||
+    f.existingCustomerStatus === "do_not_contact" ||
+    (f.consent ?? "").toLowerCase() === "do not contact"
+  );
+}
+
 export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordFacts, language: string): string {
   const style: CrmDraftStyle = f.style ?? "friendly";
   const decorative: readonly CrmDecorativeOption[] = f.decorative ?? DEFAULT_CRM_DECORATIVE;
@@ -1169,6 +1180,7 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
   const goal: CrmDraftGoal = f.goal ?? "auto";
   const isWhatsapp = WHATSAPP_TASKS.has(task);
   const isOutreach = OUTREACH_DRAFT_TASKS.has(task);
+  const isDnc = isDoNotContactRecord(f);
   const needsConsentNote = isOutreach && f.hasConsent === false;
   const intelBlock = formatIntelligenceSection(f.intelligence);
   const ownerGuidanceBlock = formatOwnerAiGuidance(f.business);
@@ -1181,11 +1193,15 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
       ? "FIRST-TIME outreach (no prior call/message logged). Introduce clearly and NEVER claim you already spoke."
       : "Continuing conversation grounded in the logged activity timeline.");
 
+  const langQuality = languageQualityGuard(language);
+  if (isDnc && isOutreach) {
+    return `You are a careful CRM compliance assistant for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\nOUTREACH PHASE = "Do not contact": Contact opted out / Do Not Contact. Compliance hold is STRICT.\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: This contact is marked Do Not Contact. Do NOT draft any WhatsApp, Email, Call, Proposal, Follow-up, or marketing outreach message — not even a gentle check-in or permission ask. Output ONLY a concise compliance hold note (2–4 crisp bullet points) summarizing their recorded status and reminding the team to pause all outreach until documented consent is restored.\nReturn ready-to-use internal compliance hold text only (no preamble or meta commentary).`;
+  }
+
   const consentGuidance = needsConsentNote
     ? "\nIMPORTANT (contact consent not yet recorded): Write this strictly as a polite, low-pressure first-touch introduction draft that the team will review manually before sending. Briefly explain who we are and how we can help, avoid pushy language, and ALWAYS end with a respectful permission/opt-out line written naturally in the selected output language (avoid forcing asterisks unless Short headings is ON)."
     : "";
 
-  const langQuality = languageQualityGuard(language);
   const frameworkLine = frameworkInstruction(f.framework);
   const outreachExtras = isOutreach
     ? `\n${styleInstruction(style)}\n${decorativeInstruction(decorative, isWhatsapp, f.hasConsent)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}\n${frameworkLine}`
@@ -1311,14 +1327,9 @@ export function buildCombinedRecordPrompt(
       ? "FIRST-TIME outreach (no prior call/message logged). Introduce clearly and NEVER claim you already spoke."
       : "Continuing conversation grounded in the logged activity timeline.");
 
+  const isDnc = isDoNotContactRecord(f);
+  const langQuality = languageQualityGuard(language);
   const strategyPicked = unique.filter((t) => STRATEGY_TASKS.has(t));
-  const waPicked = unique.filter((t) => WHATSAPP_COMBINABLE.has(t));
-  const hasEmail = unique.includes("email");
-  const hasCall = unique.includes("call_script");
-  const hasProposal = unique.includes("proposal");
-  const hasSequence = unique.includes("sequence");
-  const hasMarketing = unique.includes("marketing_angle");
-  const closingPicked = unique.filter((t) => CLOSING_COACHING_TASKS.has(t));
 
   const strategyNames: Record<string, string> = {
     full_analysis: "recipient/vertical/SLA/risk diagnostic",
@@ -1331,6 +1342,30 @@ export function buildCombinedRecordPrompt(
     intent: "intent label & 0–100 qualification estimate citing real signals",
     data_gaps: "missing fields + why they matter + polite questions to ask",
   };
+
+  if (isDnc) {
+    const dncBlueprint: string[] = [
+      `## Compliance Hold\nThis contact is marked Do Not Contact. Do NOT draft ANY WhatsApp message, email, call script, proposal, follow-up cadence, or marketing/offer hook — not even a gentle check-in or permission ask. Output ONLY a concise internal compliance hold note (2–4 crisp bullets) summarizing their recorded status, any relevant history/risks, and why all outreach is paused.`,
+    ];
+    if (strategyPicked.length > 0) {
+      dncBlueprint.push(
+        `## Context & Strategy\nSynthesize into ONE tight, non-repetitive internal brief (never repeat the same attribute across sub-lists). Tag judgments with [Fact], [Assumption], or [Estimate]. Cover: ${strategyPicked.map((t) => strategyNames[t]).join("; ")}.`,
+      );
+    }
+    dncBlueprint.push(
+      `## Send Checklist & Next Action\nKeep this to 2–4 concise bullets confirming the Do Not Contact hold is active, reminding the team NOT to send or schedule outreach, and stating the internal action (keep paused until documented opt-in consent is restored).`,
+    );
+
+    return `You are a Principal Revenue Strategist & CRM Compliance Assistant for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\n${ANALYSIS_BEFORE_WRITE}\n\nCRITICAL SYNTHESIS RULES:\n- OUTREACH PHASE = "Do not contact": Contact opted out / Do Not Contact. Compliance hold is STRICT.\n- Omit all outreach message, email, call script, proposal, cadence, and marketing sections entirely.\n- Format EVERY section using the EXACT "## <Heading>" headers below so the app renders them as structured executive cards. Never output preamble before the first "## " heading or commentary after the last section.${ownerGuidanceBlock ? `\n\n${ownerGuidanceBlock}` : ""}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nProduce this compliance-safe CRM Playbook (handling ${unique.length} checked items under Do Not Contact hold):\n\n${dncBlueprint.join("\n\n")}\n\nReturn the structured "## " sections only.`;
+  }
+
+  const waPicked = unique.filter((t) => WHATSAPP_COMBINABLE.has(t));
+  const hasEmail = unique.includes("email");
+  const hasCall = unique.includes("call_script");
+  const hasProposal = unique.includes("proposal");
+  const hasSequence = unique.includes("sequence");
+  const hasMarketing = unique.includes("marketing_angle");
+  const closingPicked = unique.filter((t) => CLOSING_COACHING_TASKS.has(t));
 
   const waAngles: Record<string, string> = {
     whatsapp_intro: "warm intro tied to their business/vertical & real services",
@@ -1408,10 +1443,13 @@ export function buildCombinedRecordPrompt(
     ? "\nIMPORTANT (contact consent not yet recorded): Every outreach message in this playbook must be polite, low-pressure, and permission-first for manual review — never pushy."
     : "";
 
-  const langQuality = languageQualityGuard(language);
   const frameworkLine = frameworkInstruction(f.framework);
+  const waScopeNote =
+    waPicked.length > 0 && (hasEmail || hasProposal || hasCall)
+      ? "\nApply WhatsApp `*bold*` short headings ONLY inside `## WhatsApp Message`; keep `## Email Draft`, `## Proposal Outline`, and `## Call Opening Script` clean plain text with zero asterisks."
+      : "";
   const outreachExtras = hasOutreach
-    ? `\n${styleInstruction(style)}\n${decorativeInstruction(decorative, waPicked.length > 0 && !hasEmail && !hasProposal, f.hasConsent)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}\n${frameworkLine}`
+    ? `\n${styleInstruction(style)}\n${decorativeInstruction(decorative, waPicked.length > 0, f.hasConsent)}${waScopeNote}\n${lengthInstruction(length)}\n${goalInstruction(goal)}\n${frameworkLine}`
     : `\n${frameworkLine}`;
 
   return `You are a Principal Revenue Strategist & CRM Coach for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\n${ANALYSIS_BEFORE_WRITE}\n\nCRITICAL SYNTHESIS RULES:\n- OUTREACH PHASE = "${phaseLabel}": ${phaseRule}\n- Do NOT produce separate disconnected mini-answers that repeat the same facts, greetings, or boilerplate!\n- Think ONCE, build ONE cohesive story across every section so Strategy drives WhatsApp, Email, Call Script, Proposal, and Closing seamlessly.\n- Format EVERY section using the EXACT "## <Heading>" headers below so the app renders them as structured executive cards. Never output preamble before the first "## " heading or commentary after the last section.${outreachExtras}${consentGuidance}${ownerGuidanceBlock ? `\n\n${ownerGuidanceBlock}` : ""}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nProduce this unified Executive CRM Playbook (synthesizing all ${unique.length} checked items):\n\n${blueprint.join("\n\n")}\n\nReturn the structured "## " sections only.`;
@@ -1456,7 +1494,7 @@ export function buildRefinePrompt(opts: {
   });
 
   const langQuality = languageQualityGuard(opts.language);
-  return `You are a careful sales editor refining a ${opts.isPlaybook ? "multi-section CRM playbook" : "draft message"}.\nLanguage: ${languageInstruction(opts.language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}${structureLine}${consentLine}${decorativeBlock}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nExisting text to refine:\n"""${quote(opts.currentDraft, 4000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 3200)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
+  return `You are a careful sales editor refining a ${opts.isPlaybook ? "multi-section CRM playbook" : "draft message"}.\nLanguage: ${languageInstruction(opts.language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}${structureLine}${consentLine}${decorativeBlock}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nExisting text to refine:\n"""${quote(opts.currentDraft, 8000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 3200)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
 }
 
 export type PipelineFacts = {

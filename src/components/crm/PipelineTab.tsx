@@ -621,7 +621,11 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
   }));
   const [busy, setBusy] = useState(false);
   const [converting, setConverting] = useState(false);
-  const { data: customers = [] } = useQuery({
+  const {
+    data: customers = [],
+    error: dupCheckError,
+    refetch: refetchDupCustomers,
+  } = useQuery({
     queryKey: ["crm-dup-customers", businessId],
     queryFn: async () =>
       readAllPages<{ id: string; name: string; phone: string; email: string }>((from, to) =>
@@ -641,6 +645,7 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
     e.preventDefault();
     if (!f.name.trim()) { toast.error("Enter a name"); return; }
     if (!f.phone.trim() && !f.email.trim()) { toast.error("Enter a phone number or email"); return; }
+    if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) { toast.error("Enter a valid email or leave it empty"); return; }
     const value = Number(f.value || 0);
     if (!(value >= 0)) { toast.error("Value must be a positive number"); return; }
     const values = {
@@ -687,6 +692,25 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
       <label className="flex items-center gap-2 self-end text-sm"><Checkbox checked={f.consent} disabled={!canEdit} onCheckedChange={(c) => setF({ ...f, consent: !!c })} /> Agreed to be contacted</label>
       <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="ld-notes">Notes</Label><Textarea id="ld-notes" rows={3} maxLength={2000} disabled={!canEdit} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
       {dups.length > 0 && <p className="rounded-lg bg-warning/15 p-2 text-sm sm:col-span-2">Possible duplicate: same phone or email as {dups.slice(0, 3).join(", ")}.</p>}
+      {dupCheckError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/45 bg-warning-container/60 px-2.5 py-2 text-xs text-foreground sm:col-span-2"
+        >
+          <span>
+            Couldn&apos;t check existing customers for duplicates: {errorText(dupCheckError)}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-6 px-2 text-xs"
+            onClick={() => void refetchDupCustomers()}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
       {lead && (lead.message || lead.landing_page_id || lead.preferred_contact) && (
         <dl className="grid grid-cols-[130px_1fr] gap-x-3 gap-y-1 rounded-lg bg-secondary/30 p-3 text-sm sm:col-span-2">
           {([["Message", lead.message], ["Page", pageName(lead.landing_page_id)], ["Campaign", lead.campaign], ["Preferred contact", lead.preferred_contact], ["Preferred time", lead.preferred_time], ...Object.entries((lead.answers as Record<string, string>) ?? {})] as [string, string][]).filter(([, v]) => v).map(([k, v]) => (

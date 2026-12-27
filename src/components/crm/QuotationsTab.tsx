@@ -68,10 +68,27 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
             .range(from, to),
         ),
       ]);
-      const invIds = quotes.map((x) => x.invoice_id).filter((x): x is string => !!x);
-      const inv = invIds.length ? await supabase.from("invoices").select("id, total, amount_paid, balance, status").in("id", invIds.slice(0, 500)) : { data: [], error: null };
-      if (inv.error) throw inv.error;
-      return { quotes, customers, leads, invoices: (inv.data ?? []) as { id: string; total: number; amount_paid: number; balance: number; status: string }[] };
+      const invIds = [...new Set(quotes.map((x) => x.invoice_id).filter((x): x is string => !!x))];
+      const invChunks: string[][] = [];
+      for (let i = 0; i < invIds.length; i += 200) {
+        invChunks.push(invIds.slice(i, i + 200));
+      }
+      const invResults = await Promise.all(
+        invChunks.map((ids) =>
+          supabase
+            .from("invoices")
+            .select("id, total, amount_paid, balance, status")
+            .eq("business_id", businessId)
+            .in("id", ids),
+        ),
+      );
+      const invErr = invResults.find((r) => r.error)?.error;
+      if (invErr) throw invErr;
+      const invoices = invResults.flatMap(
+        (r) =>
+          (r.data ?? []) as { id: string; total: number; amount_paid: number; balance: number; status: string }[],
+      );
+      return { quotes, customers, leads, invoices };
     },
   });
   const [q, setQ] = useState("");
@@ -161,12 +178,18 @@ function QuoteEditor({ businessId, quote, customers, leads, currency, canDelete,
     notes: quote?.notes ?? "", terms: quote?.terms ?? "Prices are valid until the date shown. Taxes as applicable.",
   }));
   const [busy, setBusy] = useState(false);
+  const [actionBusy, setActionBusy] = useState<"share" | "convert" | "remove" | "events" | null>(null);
+  const anyBusy = busy || actionBusy !== null;
   const items: SavedItem[] = rows.filter((r) => r.name.trim()).map((r) => ({ name: r.name.trim(), description: r.description.trim(), qty: Number(r.qty) || 0, price: Number(r.price) || 0, tax: Number(r.tax) || 0, unit: r.unit.trim(), product_id: r.product_id }));
   const sub0 = items.reduce((a, i) => a + Math.round(i.qty * i.price * 100) / 100, 0);
   const t = quoteTotals(items, discountAmount(sub0, f.discountType, Number(f.discount) || 0));
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   // The business's own prices (products, menu, booking services, studio packages) so they aren't typed again. No invented prices.
-  const { data: priceList = [] } = useQuery({
+  const {
+    data: priceList = [],
+    error: priceListError,
+    refetch: refetchPriceList,
+  } = useQuery({
     queryKey: ["crm", "price-list", businessId],
     queryFn: async () => {
       const [p, m, s, k] = await Promise.all([
@@ -175,6 +198,8 @@ function QuoteEditor({ businessId, quote, customers, leads, currency, canDelete,
         supabase.from("booking_settings").select("services").eq("business_id", businessId).maybeSingle(),
         supabase.from("studio_packages").select("name, deliverables, price").eq("business_id", businessId).eq("is_active", true).limit(500),
       ]);
+      const firstErr = p.error ?? m.error ?? s.error ?? k.error;
+      if (firstErr) throw firstErr;
       const svc = ((s.data?.services ?? []) as { name?: string; price?: number }[]).filter((x) => x.name && Number(x.price) > 0);
       return buildPriceList([
         (p.data ?? []).map((x): PriceItem => ({ name: x.name, description: x.description ?? "", price: Number(x.price), unit: x.unit ?? "", tax: x.tax_rate == null ? null : Number(x.tax_rate), productId: x.id, source: "product" })),
@@ -201,31 +226,67 @@ function QuoteEditor({ businessId, quote, customers, leads, currency, canDelete,
   };
   const [events, setEvents] = useState<{ event: string; actor: string; created_at: string }[] | null>(null);
   async function loadEvents() {
-    if (!quote) return;
-    const { data } = await supabase.from("quote_events").select("event, actor, created_at").eq("quotation_id", quote.id).order("created_at");
-    setEvents(data ?? []);
+    if (!quote || anyBusy) return;
+    setActionBusy("events");
+    try {
+      const { data, error } = await supabase
+        .from("quote_events")
+        .select("event, actor, created_at")
+        .eq("business_id", businessId)
+        .eq("quotation_id", quote.id)
+        .order("created_at");
+      if (error) { toast.error(error.message); return; }
+      setEvents(data ?? []);
+    } finally {
+      setActionBusy(null);
+    }
   }
   async function share() {
-    if (!quote?.share_token) return;
-    if (quote.status === "draft") {
-      const { error } = await supabase.from("quotations").update({ status: "sent" }).eq("id", quote.id);
-      if (error) { toast.error(error.message); return; }
-      onSaved();
+    if (!quote?.share_token || anyBusy) return;
+    setActionBusy("share");
+    try {
+      const wasDraft = quote.status === "draft";
+      if (wasDraft) {
+        const { error } = await supabase
+          .from("quotations")
+          .update({ status: "sent" })
+          .eq("id", quote.id)
+          .eq("business_id", businessId);
+        if (error) { toast.error(error.message); return; }
+        onSaved();
+      }
+      const url = quoteShareUrl(invitationOrigin(), quote.share_token);
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success(
+          wasDraft
+            ? "Customer link copied. The quote is marked as sent."
+            : "Customer link copied.",
+        );
+      } catch {
+        toast.message(url);
+      }
+    } finally {
+      setActionBusy(null);
     }
-    const url = quoteShareUrl(invitationOrigin(), quote.share_token);
-    try { await navigator.clipboard.writeText(url); toast.success("Customer link copied. The quote is marked as sent."); } catch { toast.message(url); }
   }
   async function convert() {
-    if (!quote) return;
-    const { data, error } = await supabase.rpc("convert_quote_to_invoice", { _quote: quote.id });
-    if (error) { toast.error(error.message); return; }
-    toast.success("Invoice created from this quote");
-    onSaved();
-    window.open(`/invoice/${data}`, "_blank", "noopener,noreferrer");
+    if (!quote || anyBusy) return;
+    setActionBusy("convert");
+    try {
+      const { data, error } = await supabase.rpc("convert_quote_to_invoice", { _quote: quote.id });
+      if (error) { toast.error(error.message); return; }
+      toast.success("Invoice created from this quote");
+      onSaved();
+      window.open(`/invoice/${data}`, "_blank", "noopener,noreferrer");
+    } finally {
+      setActionBusy(null);
+    }
   }
 
   async function save(e: FormEvent, copy = false) {
     e.preventDefault();
+    if (anyBusy) return;
     if (!items.length) { toast.error("Add at least one item with a name"); return; }
     if (items.some((i) => i.qty <= 0)) { toast.error("Quantities must be more than 0"); return; }
     if (t.discountTooHigh) { toast.error("Discount cannot be more than the subtotal"); return; }
@@ -234,17 +295,31 @@ function QuoteEditor({ businessId, quote, customers, leads, currency, canDelete,
       discount: f.discountType === "amount" ? Number(f.discount) || 0 : 0, discount_type: f.discountType, discount_value: Number(f.discount) || 0, status: copy ? "draft" : f.status, valid_until: f.valid_until || null, notes: f.notes.trim(), terms: f.terms.trim(), currency,
     };
     setBusy(true);
-    const res = quote && !copy ? await supabase.from("quotations").update(values).eq("id", quote.id) : await supabase.from("quotations").insert({ ...values, business_id: businessId });
-    setBusy(false);
-    if (res.error) { toast.error(res.error.message); return; }
-    toast.success(copy ? "Copy created as a new draft" : quote ? "Saved" : "Quotation created");
-    onSaved();
-    onClose();
+    try {
+      const res = quote && !copy
+        ? await supabase.from("quotations").update(values).eq("id", quote.id).eq("business_id", businessId)
+        : await supabase.from("quotations").insert({ ...values, business_id: businessId });
+      if (res.error) { toast.error(res.error.message); return; }
+      toast.success(copy ? "Copy created as a new draft" : quote ? "Saved" : "Quotation created");
+      onSaved();
+      onClose();
+    } finally {
+      setBusy(false);
+    }
   }
   async function remove() {
-    if (!quote || !confirm(`Delete ${quote.number}?`)) return;
-    const { error } = await supabase.from("quotations").delete().eq("id", quote.id);
-    if (error) toast.error(error.message); else { onSaved(); onClose(); }
+    if (!quote || anyBusy || !confirm(`Delete ${quote.number}?`)) return;
+    setActionBusy("remove");
+    try {
+      const { error } = await supabase
+        .from("quotations")
+        .delete()
+        .eq("id", quote.id)
+        .eq("business_id", businessId);
+      if (error) toast.error(error.message); else { onSaved(); onClose(); }
+    } finally {
+      setActionBusy(null);
+    }
   }
 
   return (
@@ -257,6 +332,11 @@ function QuoteEditor({ businessId, quote, customers, leads, currency, canDelete,
             <SimpleSelect id="qt-cust" label="Customer" value={f.customer} onChange={(v) => setF({ ...f, customer: v })} options={[{ value: NONE, label: "None" }, ...customers.map((c) => ({ value: c.id, label: `${c.name} (${c.code})` }))]} />
             <SimpleSelect id="qt-lead" label="Or open lead" value={f.lead} onChange={(v) => setF({ ...f, lead: v })} options={[{ value: NONE, label: "None" }, ...leads.map((l) => ({ value: l.id, label: l.name }))]} />
             <SimpleSelect id="qt-st" label="Status" value={f.status} onChange={(v) => setF({ ...f, status: v })} options={QUOTE_STATUSES} />
+            {f.customer !== NONE && f.lead !== NONE && (
+              <p className="text-xs text-muted-foreground sm:col-span-3">
+                Optional: link both only when this customer converted from that lead.
+              </p>
+            )}
           </div>
           <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-border">
             <table className="w-full min-w-[640px] text-sm tabular-nums">
@@ -278,6 +358,19 @@ function QuoteEditor({ businessId, quote, customers, leads, currency, canDelete,
             </table>
           </div>
           <datalist id="qt-price-list">{priceList.map((p) => <option key={p.name} value={p.name}>{formatMoney(p.price, currency)}{p.unit ? ` / ${p.unit}` : ""}</option>)}</datalist>
+          {priceListError && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/45 bg-warning-container/60 px-3 py-2 text-xs text-foreground"
+            >
+              <span>
+                Couldn&apos;t load saved price list: {priceListError instanceof Error ? priceListError.message : "Database error"}. You can still enter items manually.
+              </span>
+              <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void refetchPriceList()}>
+                Retry
+              </Button>
+            </div>
+          )}
           {priceList.length > 0 && <p className="text-xs text-muted-foreground">Start typing an item name to use a price from your products, menu, services or packages ({priceList.length} items).</p>}
           <Button type="button" size="sm" variant="glass" className="justify-self-start" disabled={rows.length >= 100} onClick={() => setRows([...rows, { ...blankRow }])}><Plus /> Add item</Button>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -306,14 +399,14 @@ function QuoteEditor({ businessId, quote, customers, leads, currency, canDelete,
           )}
         </form>
         <DialogFooter className="flex-wrap gap-2">
-          {quote && canDelete && <Button variant="ghost" className="mr-auto text-destructive" onClick={remove}><Trash2 /> Delete</Button>}
-          {quote && <Button variant="ghost" onClick={(e) => save(e as unknown as FormEvent, true)}><Copy /> Duplicate</Button>}
-          {quote && <Button type="button" variant="ghost" onClick={() => void loadEvents()}>History</Button>}
-          {quote && ["draft", "sent"].includes(quote.status) && <Button type="button" variant="glass" onClick={() => void share()}><Link2 /> Copy customer link</Button>}
-          {quote && canConvertToInvoice({ status: quote.status, invoice_id: quote.invoice_id }) && <Button type="button" variant="glass" onClick={() => void convert()}><FileText /> Convert to invoice</Button>}
+          {quote && canDelete && <Button variant="ghost" className="mr-auto text-destructive" disabled={anyBusy} onClick={() => void remove()}>{actionBusy === "remove" ? <Loader2 className="animate-spin" /> : <Trash2 />} Delete</Button>}
+          {quote && <Button variant="ghost" disabled={anyBusy} onClick={(e) => void save(e as unknown as FormEvent, true)}><Copy /> Duplicate</Button>}
+          {quote && <Button type="button" variant="ghost" disabled={anyBusy} onClick={() => void loadEvents()}>{actionBusy === "events" && <Loader2 className="animate-spin" />} History</Button>}
+          {quote && ["draft", "sent"].includes(quote.status) && <Button type="button" variant="glass" disabled={anyBusy} onClick={() => void share()}>{actionBusy === "share" ? <Loader2 className="animate-spin" /> : <Link2 />} Copy customer link</Button>}
+          {quote && canConvertToInvoice({ status: quote.status, invoice_id: quote.invoice_id }) && <Button type="button" variant="glass" disabled={anyBusy} onClick={() => void convert()}>{actionBusy === "convert" ? <Loader2 className="animate-spin" /> : <FileText />} Convert to invoice</Button>}
           {quote?.invoice_id && <Button asChild variant="ghost"><a href={`/invoice/${quote.invoice_id}`} target="_blank" rel="noreferrer"><FileText /> Invoice</a></Button>}
           {quote && <Button asChild variant="glass"><Link to="/quote/$quoteId" params={{ quoteId: quote.id }} target="_blank"><Printer /> Print / PDF</Link></Button>}
-          <Button type="submit" form="quote-form" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Save</Button>
+          <Button type="submit" form="quote-form" variant="hero" disabled={anyBusy}>{busy && <Loader2 className="animate-spin" />} Save</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

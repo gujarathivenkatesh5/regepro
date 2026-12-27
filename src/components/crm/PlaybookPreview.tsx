@@ -11,6 +11,7 @@ import {
   Phone,
   Scale,
   ScanSearch,
+  ShieldAlert,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,11 +32,14 @@ const SECTION_META: Record<PlaybookSectionKind, { Icon: IconComp; tone: string; 
   checklist: { Icon: CheckSquare, tone: "border-primary/25 bg-secondary/25", tag: "Action checklist" },
 };
 
-/** Extracts optional `Subject:` line from an email draft so `mailto:` pre-fills subject and body cleanly. */
+const LOCALIZED_SUBJECT_RE =
+  /^(?:subject|विषय|విషయం|பொருள்|ವಿಷಯ|വിഷയം|বিষয়|বিষয়|વિષય|asunto|objet|betreff|assunto|oggetto)\s*:\s*(.+)$/i;
+
+/** Extracts optional localized `Subject:` line from an email draft so `mailto:` pre-fills subject and body cleanly. */
 export function splitEmailDraft(raw: string): { subject: string; body: string } {
   const lines = raw.trim().split("\n");
   const first = (lines[0] ?? "").trim();
-  const m = /^subject\s*:\s*(.+)$/i.exec(first);
+  const m = LOCALIZED_SUBJECT_RE.exec(first);
   if (!m) return { subject: "", body: raw.trim() };
   const rest = lines.slice(1).join("\n").trim();
   return { subject: (m[1] ?? "").trim(), body: rest || raw.trim() };
@@ -128,10 +132,21 @@ export function PlaybookPreview({
   return (
     <div className="grid gap-3">
       {sections.map((section, idx) => {
-        const meta = SECTION_META[section.kind];
+        const lowerHeading = section.heading.toLowerCase();
+        const isComplianceHold =
+          lowerHeading.includes("compliance") || lowerHeading.includes("do not contact");
+        const meta = isComplianceHold
+          ? {
+              Icon: ShieldAlert,
+              tone: "border-destructive/45 bg-destructive-container/40",
+              tag: "Compliance hold",
+            }
+          : SECTION_META[section.kind];
         const Icon = meta.Icon;
-        const canSendWa = !doNotContact && section.kind === "whatsapp" && Boolean(waDigits);
-        const canSendEmail = !doNotContact && section.kind === "email" && Boolean(recipientEmail?.trim());
+        const canSendWa =
+          !doNotContact && !isComplianceHold && section.kind === "whatsapp" && Boolean(waDigits);
+        const canSendEmail =
+          !doNotContact && !isComplianceHold && section.kind === "email" && Boolean(recipientEmail?.trim());
         const emailParts = canSendEmail ? splitEmailDraft(section.body) : null;
 
         return (
@@ -139,11 +154,34 @@ export function PlaybookPreview({
             key={`${idx}-${section.heading}`}
             className={cn("grid min-w-0 gap-2.5 rounded-xl border p-3.5", meta.tone)}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2">
+            <div
+              className={cn(
+                "flex flex-wrap items-center justify-between gap-2 border-b pb-2",
+                isComplianceHold ? "border-destructive/30" : "border-border/50",
+              )}
+            >
               <div className="flex min-w-0 items-center gap-2">
-                <Icon className="size-4 shrink-0 text-primary" aria-hidden />
-                <h4 className="truncate text-sm font-semibold text-foreground">{section.heading}</h4>
-                <Badge variant="outline" className="hidden bg-background/80 px-1.5 py-0 text-[10px] font-normal sm:inline-flex">
+                <Icon
+                  className={cn("size-4 shrink-0", isComplianceHold ? "text-destructive" : "text-primary")}
+                  aria-hidden
+                />
+                <h4
+                  className={cn(
+                    "truncate text-sm font-semibold",
+                    isComplianceHold ? "text-destructive" : "text-foreground",
+                  )}
+                >
+                  {section.heading}
+                </h4>
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "hidden px-1.5 py-0 text-[10px] font-normal sm:inline-flex",
+                    isComplianceHold
+                      ? "border-destructive/40 bg-destructive/10 text-destructive"
+                      : "bg-background/80",
+                  )}
+                >
                   {meta.tag}
                 </Badge>
               </div>

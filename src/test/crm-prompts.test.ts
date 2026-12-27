@@ -369,4 +369,75 @@ describe("crm-prompts", () => {
     expect(refined).toContain('KEEP EVERY "## <Heading>" section');
     expect(refined).not.toContain("aim for ~40–70 words");
   });
+
+  it("enforces Do Not Contact strictly in buildRecordPrompt and buildCombinedRecordPrompt", () => {
+    const dncFacts: RecordFacts = {
+      ...BASE_FACTS,
+      kind: "lead",
+      existingCustomerStatus: "do_not_contact",
+      linkedCustomerSummary: "CUST-404 · status: do_not_contact",
+      hasConsent: false,
+      consent: "do not contact",
+    };
+    const dncIntel = computeIntelligenceBrief(dncFacts, Date.parse("2026-12-27T12:00:00Z"));
+
+    const singleOutreach = buildRecordPrompt(
+      "whatsapp_intro",
+      { ...dncFacts, intelligence: dncIntel },
+      "English",
+    );
+    expect(singleOutreach).toContain("Linked existing customer status: do_not_contact");
+    expect(singleOutreach).toContain("Do NOT draft any WhatsApp");
+    expect(singleOutreach).toContain("compliance hold note");
+    expect(singleOutreach).not.toContain("Decorative formatting checklist");
+
+    const combined = buildCombinedRecordPrompt(
+      ["full_analysis", "whatsapp_intro", "email", "call_script", "proposal", "sequence", "marketing_angle"],
+      { ...dncFacts, intelligence: dncIntel },
+      "English",
+    );
+    expect(combined).toContain("## Compliance Hold");
+    expect(combined).toContain("## Context & Strategy");
+    expect(combined).toContain("## Send Checklist & Next Action");
+    expect(combined).not.toContain("## WhatsApp Message");
+    expect(combined).not.toContain("## Email Draft");
+    expect(combined).not.toContain("## Call Opening Script");
+    expect(combined).not.toContain("## Proposal Outline");
+    expect(combined).not.toContain("## Follow-Up Cadence");
+    expect(combined).not.toContain("## Marketing & Offer Hooks");
+  });
+
+  it("scopes WhatsApp *bold* headings strictly inside ## WhatsApp Message when combined with Email and Proposal", () => {
+    const intel = computeIntelligenceBrief(BASE_FACTS, Date.parse("2026-12-27T12:00:00Z"));
+    const combined = buildCombinedRecordPrompt(
+      ["whatsapp_intro", "email", "proposal", "call_script"],
+      {
+        ...BASE_FACTS,
+        intelligence: intel,
+        decorative: ["emojis", "headings", "bullets", "opt_out_line"],
+      },
+      "English",
+    );
+    expect(combined).toContain("single-asterisk headings (like *How it works*)");
+    expect(combined).toContain(
+      "Apply WhatsApp `*bold*` short headings ONLY inside `## WhatsApp Message`; keep `## Email Draft`, `## Proposal Outline`, and `## Call Opening Script` clean plain text with zero asterisks.",
+    );
+  });
+
+  it("preserves multi-section playbooks past 4,000 chars up to 8,000 chars in buildRefinePrompt", () => {
+    const filler = "x".repeat(4500);
+    const tailMarker = "TAIL_MARKER_SECTION_7500";
+    const longDraft = `## Context & Strategy\n${filler}\n\n## Send Checklist & Next Action\n${tailMarker}`;
+    expect(longDraft.length).toBeGreaterThan(4000);
+    expect(longDraft.length).toBeLessThan(8000);
+
+    const refined = buildRefinePrompt({
+      currentDraft: longDraft,
+      mode: "shorter",
+      language: "English",
+      hasConsent: true,
+      isPlaybook: true,
+    });
+    expect(refined).toContain(tailMarker);
+  });
 });

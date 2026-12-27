@@ -180,4 +180,51 @@ describe("crm-intelligence", () => {
     );
     expect(dnc.outreachPhase).toBe("do_not_contact");
   });
+
+  it("treats returning existing customers submitting a new lead enquiry warmly, and blocks linked do_not_contact customers", () => {
+    const returningLead = computeIntelligenceBrief(
+      {
+        ...LEAD_BASE,
+        kind: "lead",
+        stage: "New",
+        existingCustomerStatus: "active",
+        linkedCustomerSummary: "CUST-102 · Sri Lakshmi Salon",
+        activities: [],
+      },
+      NOW,
+    );
+    expect(returningLead.outreachPhase).toBe("won_retention");
+    expect(returningLead.outreachPhaseLabel).toBe("Existing customer · new enquiry");
+    expect(returningLead.outreachPhaseRule).toContain("Returning existing customer");
+    expect(returningLead.outreachPhaseRule).toContain("NEVER pitch them like a cold stranger");
+
+    const returningBySummaryOnly = computeIntelligenceBrief(
+      {
+        ...LEAD_BASE,
+        kind: "lead",
+        stage: "Contacted",
+        linkedCustomerSummary: "CUST-102 · Sri Lakshmi Salon",
+        activities: [],
+      },
+      NOW,
+    );
+    expect(returningBySummaryOnly.outreachPhase).toBe("won_retention");
+    expect(returningBySummaryOnly.outreachPhaseLabel).toBe("Existing customer · new enquiry");
+
+    const linkedDnc = computeIntelligenceBrief(
+      {
+        ...LEAD_BASE,
+        kind: "lead",
+        stage: "New",
+        existingCustomerStatus: "do_not_contact",
+        linkedCustomerSummary: "CUST-999 · status: do_not_contact",
+        activities: [],
+      },
+      NOW,
+    );
+    expect(linkedDnc.outreachPhase).toBe("do_not_contact");
+    expect(linkedDnc.priority).toBe("low");
+    expect(linkedDnc.nextBestAction.channel).toBe("None");
+    expect(linkedDnc.risks.some((r) => r.includes("Do Not Contact"))).toBe(true);
+  });
 });

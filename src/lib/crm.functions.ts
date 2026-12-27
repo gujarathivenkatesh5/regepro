@@ -66,6 +66,24 @@ function daysSince(iso: string | null | undefined, nowMs: number): number | unde
   return Math.max(0, Math.floor((nowMs - ms) / DAY_MS));
 }
 
+function summarizeFeedback(
+  rows: { rating: number; phone: string | null; email: string | null }[] | null | undefined,
+  phone: string | null | undefined,
+  email: string | null | undefined,
+): string | undefined {
+  const pk = phoneKey(phone ?? "");
+  const em = (email ?? "").trim().toLowerCase();
+  if (pk.length < 7 && !em) return undefined;
+  const matchedFb = (rows ?? []).filter(
+    (fb) =>
+      (pk.length >= 7 && phoneKey(fb.phone ?? "") === pk) ||
+      (Boolean(em) && (fb.email ?? "").trim().toLowerCase() === em),
+  );
+  if (!matchedFb.length) return undefined;
+  const avg = matchedFb.reduce((sum, x) => sum + Number(x.rating || 0), 0) / matchedFb.length;
+  return `${matchedFb.length} feedback entr${matchedFb.length === 1 ? "y" : "ies"}, avg ${avg.toFixed(1)}/5`;
+}
+
 async function loadRecordFacts(opts: {
   sb: Parameters<typeof asUntypedDb>[0] & { from: (t: string) => unknown };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -177,10 +195,37 @@ async function loadRecordFacts(opts: {
           ? sb.from("landing_pages").select("title").eq("id", l.landing_page_id).eq("business_id", businessId).maybeSingle()
           : Promise.resolve({ data: null }),
         l.customer_id
-          ? sb.from("customers").select("code, company, category, address, tags").eq("id", l.customer_id).eq("business_id", businessId).maybeSingle()
+          ? sb
+              .from("customers")
+              .select("code, company, category, address, tags, status, consent_whatsapp, consent_email, consent_sms, notes, phone, email")
+              .eq("id", l.customer_id)
+              .eq("business_id", businessId)
+              .maybeSingle()
           : Promise.resolve({ data: null }),
         resolveStaffAndBranch(l.assigned_staff_id, l.branch_id),
       ]);
+
+    const leadCustPk = phoneKey(linkedCust?.phone ?? "");
+    const leadCustEm = (linkedCust?.email ?? "").trim().toLowerCase();
+    const leadFbRes =
+      linkedCust && (leadCustPk.length >= 7 || leadCustEm)
+        ? await sb
+            .from("feedback")
+            .select("rating, phone, email, created_at")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .limit(500)
+        : { data: null, error: null };
+    if (leadFbRes.error) {
+      throw new Error(`Couldn't load linked customer feedback: ${leadFbRes.error.message}`);
+    }
+    const leadFeedbackSummary = linkedCust
+      ? summarizeFeedback(
+          (leadFbRes.data ?? []) as { rating: number; phone: string | null; email: string | null }[],
+          linkedCust.phone,
+          linkedCust.email,
+        )
+      : undefined;
 
     const activityList = (acts ?? []) as {
       created_at: string;
@@ -204,11 +249,36 @@ async function loadRecordFacts(opts: {
       created_at: l.created_at,
     });
     const contactChannels = [l.phone?.trim() && "Phone", l.email?.trim() && "Email"].filter(Boolean) as string[];
+    const existingCustomerStatus = linkedCust?.status ? String(linkedCust.status) : undefined;
+    const custDnc = existingCustomerStatus === "do_not_contact";
+    const custConsentChannels = linkedCust
+      ? [linkedCust.consent_whatsapp && "WhatsApp", linkedCust.consent_email && "email", linkedCust.consent_sms && "SMS"]
+          .filter(Boolean)
+          .join(", ")
+      : "";
+    const hasConsent = custDnc ? false : l.consent === true || Boolean(custConsentChannels);
+    const consent = custDnc
+      ? "do not contact"
+      : l.consent === true
+        ? `yes${l.preferred_contact ? ` (prefers ${l.preferred_contact})` : ""}`
+        : custConsentChannels
+          ? `existing customer consent: ${custConsentChannels} (not re-checked on this lead enquiry)`
+          : "not given";
+    const leadNotes = (l.notes ?? "").trim();
+    const custNotes = (linkedCust?.notes ?? "").trim();
+    const mergedNotes = leadNotes
+      ? custNotes && custNotes !== leadNotes
+        ? `${leadNotes}\n\n[Existing customer notes]: ${custNotes.slice(0, 600)}`
+        : leadNotes
+      : custNotes
+        ? `[Existing customer notes]: ${custNotes.slice(0, 600)}`
+        : "";
     const linkedCustomerSummary = linkedCust
       ? [
           linkedCust.code,
           linkedCust.company,
           linkedCust.category,
+          existingCustomerStatus ? `status: ${existingCustomerStatus}` : "",
           linkedCust.tags?.length ? `tags: ${linkedCust.tags.join(", ")}` : "",
         ]
           .filter(Boolean)
@@ -226,6 +296,7 @@ async function loadRecordFacts(opts: {
       ...(linkedCust?.category ? { category: linkedCust.category } : {}),
       ...(linkedCust?.address ? { address: linkedCust.address } : {}),
       ...(linkedCust?.tags?.length ? { tags: linkedCust.tags } : {}),
+      ...(existingCustomerStatus ? { existingCustomerStatus } : {}),
       stage: stageLabel(l.status),
       source: sourceLabel(l.source),
       ...(l.campaign ? { campaign: l.campaign } : {}),
@@ -236,10 +307,10 @@ async function loadRecordFacts(opts: {
       expectedClose: l.expected_close,
       interest: l.interest,
       message: l.message,
-      notes: l.notes,
+      notes: mergedNotes,
       ...(l.lost_reason ? { lostReason: l.lost_reason } : {}),
-      consent: l.consent ? `yes${l.preferred_contact ? ` (prefers ${l.preferred_contact})` : ""}` : "not given",
-      hasConsent: l.consent === true,
+      consent,
+      hasConsent,
       ...(l.preferred_contact ? { preferredContact: l.preferred_contact } : {}),
       ...(l.preferred_time ? { preferredTime: l.preferred_time } : {}),
       contactChannels,
@@ -253,6 +324,7 @@ async function loadRecordFacts(opts: {
       overdueFollowUps,
       openFollowUps,
       lastActivityAt: activityList[0]?.created_at ?? null,
+      ...(leadFeedbackSummary ? { feedbackSummary: leadFeedbackSummary } : {}),
       ...(linkedCustomerSummary ? { linkedCustomerSummary } : {}),
       formAnswers: flattenRecordJson(l.answers),
       customAttributes: flattenRecordJson(l.custom),
@@ -335,17 +407,14 @@ async function loadRecordFacts(opts: {
     ? `${visits.length}${visits.length === 50 ? "+" : ""} visit(s), last ${daysSince(visits[0]?.visited_at, nowMs) ?? 0}d ago`
     : undefined;
 
-  const em = (c.email ?? "").trim().toLowerCase();
-  const matchedFb = ((fbRes.data ?? []) as { rating: number; phone: string; email: string }[]).filter(
-    (fb) =>
-      (pk.length >= 7 && phoneKey(fb.phone ?? "") === pk) ||
-      (Boolean(em) && (fb.email ?? "").trim().toLowerCase() === em),
+  if (fbRes.error) {
+    throw new Error(`Couldn't load customer feedback: ${fbRes.error.message}`);
+  }
+  const feedbackSummary = summarizeFeedback(
+    (fbRes.data ?? []) as { rating: number; phone: string | null; email: string | null }[],
+    c.phone,
+    c.email,
   );
-  const feedbackSummary = matchedFb.length
-    ? `${matchedFb.length} feedback entr${matchedFb.length === 1 ? "y" : "ies"}, avg ${(
-        matchedFb.reduce((sum, x) => sum + Number(x.rating || 0), 0) / matchedFb.length
-      ).toFixed(1)}/5`
-    : undefined;
 
   const consent = [c.consent_whatsapp && "WhatsApp", c.consent_email && "email", c.consent_sms && "SMS"]
     .filter(Boolean)
@@ -360,20 +429,23 @@ async function loadRecordFacts(opts: {
       value: number;
       source: string;
       campaign: string;
+      message?: string | null;
       lost_reason: string;
     }[]
-  ).map((l) =>
-    [
+  ).map((l) => {
+    const msgSnippet = (l.message ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
+    return [
       l.interest || "enquiry",
       stageLabel(l.status),
       Number(l.value) > 0 ? `${l.value} ${currency}` : "",
       l.source ? sourceLabel(l.source) : "",
       l.campaign ? `campaign: ${l.campaign}` : "",
+      msgSnippet ? `msg: ${msgSnippet}` : "",
       l.lost_reason ? `lost: ${l.lost_reason}` : "",
     ]
       .filter(Boolean)
-      .join(" · "),
-  );
+      .join(" · ");
+  });
 
   return {
     business,
@@ -643,7 +715,7 @@ export const crmAssist = createServerFn({ method: "POST" })
         refineMode: z
           .enum(CRM_REFINE_MODES.map((m) => m.id) as [CrmRefineMode, ...CrmRefineMode[]])
           .optional(),
-        currentDraft: z.string().max(4000).optional(),
+        currentDraft: z.string().max(8000).optional(),
       })
       .refine((v) => v.task === "pipeline" || !!v.leadId || !!v.customerId, {
         message: "Pick a lead or customer first.",
@@ -656,25 +728,45 @@ export const crmAssist = createServerFn({ method: "POST" })
       context,
     }): Promise<{ text: string; analysis?: RecordAnalysisPayload; intelligence?: IntelligenceBrief }> => {
       const sb = context.supabase;
-      const { data: ok } = await sb.rpc("allow_crm_ai", { _business_id: data.businessId });
-      if (!ok)
-        throw new Error(
-          "The assistant isn't available right now (no CRM access, or the hourly limit was reached).",
-        );
-      const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
-      const { loadOwnerAiGuidance } = await import("./review-settings.server");
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const [rawTaskSettings, ownerGuidance] = await Promise.all([
-        loadBusinessAiTaskSettings(supabaseAdmin, data.businessId, "crm"),
-        loadOwnerAiGuidance(data.businessId),
-      ]);
-      // Split out merged Call Script settings so non-call prompts never carry call-script metadata.
-      const savedBundle = parseCrmPromptBundle(rawTaskSettings?.instructions ?? "");
-      const taskSettings = rawTaskSettings
-        ? { ...rawTaskSettings, instructions: savedBundle.instructions }
-        : undefined;
+      const loadPromptContext = async () => {
+        const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
+        const { loadOwnerAiGuidance } = await import("./review-settings.server");
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const [rawTaskSettings, ownerGuidance] = await Promise.all([
+          loadBusinessAiTaskSettings(supabaseAdmin, data.businessId, "crm"),
+          loadOwnerAiGuidance(data.businessId),
+        ]);
+        // Split out merged Call Script settings so non-call prompts never carry call-script metadata.
+        const savedBundle = parseCrmPromptBundle(rawTaskSettings?.instructions ?? "");
+        return { rawTaskSettings, ownerGuidance, savedBundle };
+      };
+      const checkRateLimit = async () => {
+        const { data: ok } = await sb.rpc("allow_crm_ai", { _business_id: data.businessId });
+        if (!ok)
+          throw new Error(
+            "The assistant isn't available right now (no CRM access, or the hourly limit was reached).",
+          );
+      };
 
       if (data.task === "pipeline") {
+        const userId = (context as { user?: { id?: string } }).user?.id;
+        const [masterRes, manageBizRes, crmManageRes, crmViewRes, crmOwnRes, crmReportsRes] = await Promise.all([
+          userId ? sb.rpc("has_role", { _user_id: userId, _role: "admin" }) : Promise.resolve({ data: false }),
+          sb.rpc("can_manage_business", { _business_id: data.businessId }),
+          sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.manage" }),
+          sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.view" }),
+          sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.own" }),
+          sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.reports" }),
+        ]);
+        const canRead =
+          masterRes.data === true ||
+          manageBizRes.data === true ||
+          crmManageRes.data === true ||
+          crmViewRes.data === true ||
+          crmOwnRes.data === true ||
+          crmReportsRes.data === true;
+        if (!canRead) throw new Error("You don't have CRM access in this business.");
+
         const [{ data: b }, { data: services }, { data: settings }, leads, acts, customers] = await Promise.all([
           sb
             .from("businesses")
@@ -712,6 +804,16 @@ export const crmAssist = createServerFn({ method: "POST" })
         ]);
         const ls = leads.map((l) => ({ ...l, value: Number(l.value) }));
         if (!ls.length) throw new Error("There are no leads to analyse yet.");
+        await checkRateLimit();
+        const { rawTaskSettings, ownerGuidance, savedBundle } = await loadPromptContext();
+        const pipelineTaskSettings = rawTaskSettings
+          ? {
+              ...rawTaskSettings,
+              instructions: savedBundle.instructions,
+              language: "",
+              output_format: "",
+            }
+          : undefined;
         const now = Date.now();
         const lastAct = new Map<string, number>();
         for (const a of acts) {
@@ -760,7 +862,7 @@ export const crmAssist = createServerFn({ method: "POST" })
               await generateText(prompt, "medium", "default", {
                 businessId: data.businessId,
                 feature: "crm",
-                taskSettings,
+                taskSettings: pipelineTaskSettings,
               }),
               { mode: "plain" },
             ),
@@ -768,6 +870,18 @@ export const crmAssist = createServerFn({ method: "POST" })
           ),
         };
       }
+
+      await checkRateLimit();
+      const { rawTaskSettings, ownerGuidance, savedBundle } = await loadPromptContext();
+      const taskSettings = rawTaskSettings
+        ? {
+            ...rawTaskSettings,
+            instructions: savedBundle.instructions,
+            tone: "",
+            language: "",
+            output_format: "",
+          }
+        : undefined;
 
       const nowMs = Date.now();
       const rawFacts = await loadRecordFacts({

@@ -66,7 +66,9 @@ export function resolveOutreachPhase(f: RecordFacts, nowMs = Date.now()): {
 } {
   const stageKey = (f.stage ?? "").trim().toLowerCase();
   const isDoNotContact =
-    f.status === "do_not_contact" || (f.consent ?? "").toLowerCase() === "do not contact";
+    f.status === "do_not_contact" ||
+    f.existingCustomerStatus === "do_not_contact" ||
+    (f.consent ?? "").toLowerCase() === "do not contact";
   if (isDoNotContact) {
     return {
       phase: "do_not_contact",
@@ -87,6 +89,22 @@ export function resolveOutreachPhase(f: RecordFacts, nowMs = Date.now()): {
       phase: "quote_followup",
       label: "Quote follow-up",
       rule: "An active sent quotation is awaiting decision. Reference the real quotation cleanly and answer questions with zero fake urgency.",
+    };
+  }
+  const hasPriorOutbound = f.activities.some(
+    (a) => a.kind !== "note" && a.kind !== "system" && a.done !== false,
+  );
+  if (
+    f.kind === "lead" &&
+    (f.existingCustomerStatus || f.linkedCustomerSummary) &&
+    stageKey !== "won" &&
+    stageKey !== "lost" &&
+    (f.activities.length === 0 || (stageKey === "new" && !hasPriorOutbound))
+  ) {
+    return {
+      phase: "won_retention",
+      label: "Existing customer · new enquiry",
+      rule: "Returning existing customer submitting a new enquiry. Greet warmly as someone who already knows them — NEVER pitch them like a cold stranger, and never say 'following up on our last chat' about this new enquiry.",
     };
   }
   if (stageKey === "won" || (f.kind === "customer" && f.status !== "inactive")) {
@@ -121,9 +139,6 @@ export function resolveOutreachPhase(f: RecordFacts, nowMs = Date.now()): {
       rule: `Previously closed/inactive${f.lostReason ? ` (${f.lostReason})` : ""}. Keep it light, respectful, and completely pressure-free.`,
     };
   }
-  const hasPriorOutbound = f.activities.some(
-    (a) => a.kind !== "note" && a.kind !== "system" && a.done !== false,
-  );
   if (f.activities.length === 0 || (stageKey === "new" && !hasPriorOutbound)) {
     return {
       phase: "initial",
@@ -366,7 +381,9 @@ export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): In
   const stageKey = (f.stage ?? "").trim().toLowerCase();
   const isClosed = stageKey === "won" || stageKey === "lost";
   const isDoNotContact =
-    f.status === "do_not_contact" || (f.consent ?? "").toLowerCase() === "do not contact";
+    f.status === "do_not_contact" ||
+    f.existingCustomerStatus === "do_not_contact" ||
+    (f.consent ?? "").toLowerCase() === "do not contact";
 
   // 1) Stage SLA status
   const slaLimitDays =

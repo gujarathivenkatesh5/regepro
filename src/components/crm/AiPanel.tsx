@@ -20,6 +20,7 @@ import {
   GraduationCap,
   Handshake,
   HelpCircle,
+  Info,
   Layers,
   Lightbulb,
   ListChecks,
@@ -133,6 +134,38 @@ const WHATSAPP_PRESET: readonly CrmDecorativeOption[] = [
   "numbered_steps",
   "line_spacing",
   "opt_out_line",
+];
+
+const WORKFLOW_PRESETS: readonly {
+  id: string;
+  label: string;
+  tasks: readonly RecordTask[];
+}[] = [
+  {
+    id: "first_contact",
+    label: "First contact",
+    tasks: ["full_analysis", "whatsapp_intro", "whatsapp_how_it_works", "whatsapp_consent", "call_script"],
+  },
+  {
+    id: "single_whatsapp",
+    label: "Single WhatsApp",
+    tasks: ["whatsapp_intro", "whatsapp_how_it_works", "whatsapp_value"],
+  },
+  {
+    id: "quote_close",
+    label: "Quote & close",
+    tasks: ["battlecard", "whatsapp", "email", "objections", "negotiation_closing"],
+  },
+  {
+    id: "revive_quiet",
+    label: "Revive quiet",
+    tasks: ["whatsapp_reengage", "sequence", "persuasion_playbook", "marketing_angle"],
+  },
+  {
+    id: "care_retention",
+    label: "Care & retention",
+    tasks: ["retention_growth", "trust_social_proof", "whatsapp_reengage"],
+  },
 ];
 
 function loadSavedDecorative(businessId: string): CrmDecorativeOption[] {
@@ -332,6 +365,7 @@ export function AiPanel({
     setActiveCategory("outreach");
     setTaskSearch("");
     setShowDiagDetails(false);
+    setResultView("preview");
     setAnalysisOverride(null);
     setIntelOverride(null);
   }, [businessId, leadId, customerId, scope]);
@@ -362,12 +396,17 @@ export function AiPanel({
     updateDecorative(next);
   }
 
-  // Unsaved edits in the merged shared prompt apply cleanly on the next run without touching DB.
-  const unsavedNote = sharedPrompt.dirty
-    ? [sharedPrompt.draft.instructions.trim(), sharedPrompt.draft.businessContext.trim()]
-        .filter(Boolean)
-        .join("\n")
-        .slice(0, 3200)
+  // Only pass unsaved focusNote when instructions or businessContext actually differ from the loaded saved baseline.
+  const savedInstructions = sharedPrompt.query.data?.instructions?.trim() ?? "";
+  const savedContext = sharedPrompt.query.data?.businessContext?.trim() ?? "";
+  const draftInstructions = sharedPrompt.draft.instructions.trim();
+  const draftContext = sharedPrompt.draft.businessContext.trim();
+  const promptTextChanged =
+    sharedPrompt.loaded &&
+    Boolean(sharedPrompt.query.data) &&
+    (draftInstructions !== savedInstructions || draftContext !== savedContext);
+  const unsavedNote = promptTextChanged
+    ? [draftInstructions, draftContext].filter(Boolean).join("\n").slice(0, 3200)
     : "";
 
   const hasRecord = scope === "record" && Boolean(leadId || customerId);
@@ -655,6 +694,46 @@ export function AiPanel({
     CRM_SALES_FRAMEWORKS.find((f) => f.id === framework) ?? CRM_SALES_FRAMEWORKS[0];
   const selectedUsesOutreach = selectedTasks.some((t) => isRecordOutreachTask(t));
   const selectedHasCall = selectedTasks.includes("call_script");
+  const sanityAdvisories = useMemo(() => {
+    if (scope !== "record") return [];
+    const items: { id: string; tone: "info" | "warning" | "destructive"; text: string }[] = [];
+    if (isDoNotContact && selectedUsesOutreach) {
+      items.push({
+        id: "dnc_outreach",
+        tone: "destructive",
+        text: "Do Not Contact is active — outreach drafts will be replaced with a compliance hold brief.",
+      });
+    }
+    if (selectedTasks.includes("whatsapp_consent") && hasConsent === true) {
+      items.push({
+        id: "consent_already_recorded",
+        tone: "info",
+        text: "Consent is already recorded — AI will keep the opt-in note minimal or skip redundancy.",
+      });
+    }
+    if (selectedTasks.includes("closing_nudge") && intel?.outreachPhase === "initial") {
+      items.push({
+        id: "closing_nudge_initial",
+        tone: "info",
+        text: "Initial contact with no active quote yet — closing nudge will stay gentle and intro-first.",
+      });
+    }
+    if (selectedTasks.includes("whatsapp_reengage") && intel?.momentum === "rising") {
+      items.push({
+        id: "reengage_rising",
+        tone: "info",
+        text: "Recent active momentum detected — check-in will acknowledge recent contact instead of silence.",
+      });
+    }
+    if (selectedTasks.includes("retention_growth") && intel?.outreachPhase === "recovery") {
+      items.push({
+        id: "retention_recovery",
+        tone: "warning",
+        text: "Low feedback detected — playbook will lead with calm service recovery first.",
+      });
+    }
+    return items;
+  }, [scope, isDoNotContact, selectedUsesOutreach, selectedTasks, hasConsent, intel]);
   const isComboSelection = selectedTasks.length > 1;
   const isNonEnglish = language !== "English" && language !== "Indian English";
   const selectedHasStandard =
@@ -976,6 +1055,37 @@ export function AiPanel({
       {/* Step 1: Multi-select custom checklist across all 3 tabs (0 AI calls!) */}
       {scope === "record" && (
         <div className="grid gap-2.5">
+          {/* Universal Workflow Presets (0 AI calls — sets checklist only, editable after clicking) */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Presets:
+            </span>
+            {WORKFLOW_PRESETS.map((preset) => {
+              const presetKey = [...preset.tasks].sort().join(",");
+              const active = sortedSelectedKey === presetKey;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={active}
+                  onClick={() => {
+                    setGenError(null);
+                    setSelectedTasks([...preset.tasks]);
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50",
+                    active
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                  )}
+                >
+                  <span>{preset.label}</span>
+                  <span className="text-[10px] tabular-nums opacity-70">({preset.tasks.length})</span>
+                </button>
+              );
+            })}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-border bg-secondary/35 p-1">
               {CRM_TASK_CATEGORIES.map((cat) => {
@@ -1312,6 +1422,34 @@ export function AiPanel({
           defaultOpen={selectedHasCall && scope === "record"}
         />
       </div>
+
+      {/* Compact non-blocking Smart Sanity Advisories (0 AI tokens) */}
+      {sanityAdvisories.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" role="status" aria-live="polite">
+          {sanityAdvisories.map((adv) => (
+            <p
+              key={adv.id}
+              className={cn(
+                "inline-flex items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug",
+                adv.tone === "destructive"
+                  ? "border-destructive/40 bg-destructive-container/60 text-destructive"
+                  : adv.tone === "warning"
+                    ? "border-warning/45 bg-warning-container/60 text-foreground"
+                    : "border-info/35 bg-info-container/40 text-foreground",
+              )}
+            >
+              {adv.tone === "destructive" ? (
+                <ShieldAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              ) : adv.tone === "warning" ? (
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
+              ) : (
+                <Info className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+              )}
+              <span>{adv.text}</span>
+            </p>
+          ))}
+        </div>
+      )}
 
       {/* Step 3: Single Clean On-Demand Generate Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-3">

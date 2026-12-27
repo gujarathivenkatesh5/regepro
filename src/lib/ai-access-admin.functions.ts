@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { ACCESS_MODES, ACCOUNT_LEVELS, effectiveStoredMode, enabledModes, levelsForBusiness, modeBlockMessage, type ModePolicyRow, type StoredMode } from "./ai-access-modes";
+import { platformAiApproved } from "./ai-discovery-rules";
 import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import type { UntypedDbClient } from "./untyped-db";
 
@@ -41,7 +42,7 @@ export const getAiAccessManagement = createServerFn({ method: "POST" }).middlewa
     const ids = businesses.map((b) => b.id);
     const month = new Date().toISOString().slice(0, 7);
     const [acc, keys, counters, links] = ids.length ? await Promise.all([
-      db.from("business_ai_access").select("business_id, ai_enabled, allow_byok, allow_platform, preferred_mode, hybrid_order, monthly_request_quota, platform_approved_by, platform_approval_expires_at").in("business_id", ids),
+      db.from("business_ai_access").select("business_id, ai_enabled, allow_byok, allow_platform, preferred_mode, hybrid_order, monthly_request_quota, platform_approved_by, platform_approved_at, platform_approval_expires_at").in("business_id", ids),
       db.from("ai_provider_keys").select("business_id, active, last_test_ok").eq("scope", "business").in("business_id", ids),
       db.from("ai_business_counters").select("business_id, month, month_requests").in("business_id", ids),
       db.from("business_group_members").select("business_id, group_id").eq("status", "active").in("business_id", ids),
@@ -50,13 +51,13 @@ export const getAiAccessManagement = createServerFn({ method: "POST" }).middlewa
     const groupIds = [...new Set(linkRows.map((l) => l.group_id))];
     const groups = groupIds.length ? (ok(await db.from("business_groups").select("id, kind").in("id", groupIds).eq("status", "active").is("deleted_at", null), "Organizations") ?? []) as { id: string; kind: string }[] : [];
     const kindOf = new Map(groups.map((g) => [g.id, g.kind]));
-    type A = { business_id: string; ai_enabled: boolean; allow_byok: boolean; allow_platform: boolean; preferred_mode: StoredMode | null; hybrid_order: string | null; monthly_request_quota: number | null; platform_approved_by: string | null; platform_approval_expires_at: string | null };
+    type A = { business_id: string; ai_enabled: boolean; allow_byok: boolean; allow_platform: boolean; preferred_mode: StoredMode | null; hybrid_order: string | null; monthly_request_quota: number | null; platform_approved_by: string | null; platform_approved_at: string | null; platform_approval_expires_at: string | null };
     const accMap = new Map(((ok(acc, "AI access") ?? []) as A[]).map((a) => [a.business_id, a]));
     const keyRows = (ok(keys, "AI keys") ?? []) as { business_id: string; active: boolean; last_test_ok: boolean | null }[];
     const ctrMap = new Map(((ok(counters, "AI usage") ?? []) as { business_id: string; month: string; month_requests: number }[]).map((c) => [c.business_id, c]));
     const list: BusinessAccessRow[] = businesses.map((b) => {
       const a = accMap.get(b.id);
-      const approved = !!a?.allow_platform && !!a.platform_approved_by && (!a.platform_approval_expires_at || new Date(a.platform_approval_expires_at) > new Date());
+      const approved = a ? platformAiApproved(a) : false;
       const base = { allow_byok: a?.allow_byok ?? true, allow_platform: approved, preferred_mode: a?.preferred_mode ?? "byok" as StoredMode };
       const parents = linkRows.filter((l) => l.business_id === b.id).map((l) => kindOf.get(l.group_id)).filter((k): k is string => !!k);
       const mode = effectiveStoredMode(base);

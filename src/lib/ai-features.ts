@@ -54,6 +54,8 @@ export const FALLBACK_REASON_LABELS: Record<FallbackReason, string> = {
  */
 export function planTargets(input: {
   businessRoute: FeatureRoute | null; platformRoute: FeatureRoute | null;
+  /** Admin's global backup model (ai_platform_settings.fallback_provider_id / fallback_model). */
+  platformFallback?: { providerId: string; model: string } | null;
   allowByok: boolean; allowPlatform: boolean; isBusiness: boolean; hasBusinessKeys: boolean;
   /** Any own key saved for the business, even one not yet tested or switched off. */
   hasSavedKeys?: boolean;
@@ -70,14 +72,25 @@ export function planTargets(input: {
   const fallbackOn = input.preferredMode === "platform" ? true : input.platformFallbackEnabled ?? true;
   const policy: ByokPolicy = pr?.byok_policy ?? "optional";
   const byok = isBusiness && allowByok && policy !== "off";
+  const dedupePairs = (items: [string, string][]): [string, string][] => {
+    const seen = new Set<string>();
+    const out: [string, string][] = [];
+    for (const [pid, model] of items) {
+      if (!pid || !model) continue;
+      const key = `${pid}:${model}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push([pid, model]);
+    }
+    return out;
+  };
   const pairs = (r: FeatureRoute | null): [string, string][] => {
     if (!r) return [];
     const pool = r.ordered ? [...(r.model_pool ?? [])] : sortPoolFreeFirst(rotateModelPool(r.model_pool ?? [], input.requestId ?? ""));
-    if (pool.length) return pool.map((m) => [m.provider_id, m.model_id]);
-    const out: [string, string][] = [];
+    const out: [string, string][] = pool.map((m) => [m.provider_id, m.model_id]);
     if (r.provider_id && r.model) out.push([r.provider_id, r.model]);
     if (r.backup_provider_id && r.backup_model) out.push([r.backup_provider_id, r.backup_model]);
-    return out;
+    return dedupePairs(out);
   };
   const own: Target[] = byok && hasBusinessKeys ? pairs(br).map(([providerId, model]) => ({ providerId, model, scope: "business" as const })) : [];
   const fallbackReason: FallbackReason | undefined = !isBusiness ? undefined
@@ -86,7 +99,11 @@ export function planTargets(input: {
     return { targets: [], builtin: false, reason: "This feature needs your own AI key. Add one under AI & API configuration.", ...(fallbackReason ? { fallbackReason } : {}) };
   }
   const platformAllowed = !isBusiness || (allowPlatform && fallbackOn);
-  const plat: Target[] = platformAllowed && policy !== "required" ? pairs(pr).map(([providerId, model]) => ({ providerId, model, scope: "platform" as const })) : [];
+  const platPairs = pairs(pr);
+  if (input.platformFallback?.providerId && input.platformFallback.model) {
+    platPairs.push([input.platformFallback.providerId, input.platformFallback.model]);
+  }
+  const plat: Target[] = platformAllowed && policy !== "required" ? dedupePairs(platPairs).map(([providerId, model]) => ({ providerId, model, scope: "platform" as const })) : [];
   const managedFirst = input.hybridOrder === "managed_first" && input.preferredMode !== "byok" && input.preferredMode !== "platform";
   const targets = managedFirst ? [...plat, ...own] : [...own, ...plat];
   const builtin = platformAllowed && policy !== "required" && (pr ? pr.fallback_to_builtin : true);

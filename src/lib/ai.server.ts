@@ -1,4 +1,4 @@
-import { generateResponse, streamResponse, GatewayError } from "./ai-builtin.server";
+import { builtinAiConfigured, generateResponse, streamResponse, GatewayError } from "./ai-builtin.server";
 import { recordModelOutcome } from "./ai-health.server";
 import { capabilityAllowedForBusiness, classifyAiError, DEFAULT_ACCESS, estimateCost, featureAllowed, isCircuitOpen, isIncompleteAiOutput, isTextGenerationModelType, isTransientAiFailure, keyQuotaExceeded, keyUsable, modelAllowedForBusiness, nextCircuitState, providerAllowedForBusiness, redactErrorText, shouldCountProviderFailure, isOwnServerNetworkFailure, slotMessage, todayKey, type BusinessAiAccess } from "./ai-hub-rules";
 import { resolveOwnKeyRoute } from "./ai-own-route.server";
@@ -67,7 +67,7 @@ async function businessGate(db: Db, businessId: string, feature: string): Promis
 
 type ProviderFull = import("./ai-providers.server").ProviderRow & { catalogue_only?: boolean; max_retries?: number; circuit_open_until?: string | null; consecutive_failures?: number | null };
 
-async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: { task: string; feature: string; businessId: string | null; branchId: string | null; keyGroup: string; fallback: boolean; fallbackReason: FallbackReason | null; strategy: string; requestId: string; generation: AiGenerationOverrides; access: BusinessAiAccess | null; onError: (kind: string) => void; onProviderStart: () => void; onProviderRejected: () => void; stream?: AiStreamHooks | undefined; singleAttempt?: boolean }): Promise<string | null> {
+async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: { task: string; feature: string; businessId: string | null; branchId: string | null; keyGroup: string; fallback: boolean; fallbackReason: FallbackReason | null; strategy: string; requestId: string; generation: AiGenerationOverrides; access: BusinessAiAccess | null; onError: (kind: string) => void; onProviderStart: () => void; onProviderRejected: () => void; stream?: AiStreamHooks | undefined; singleAttempt?: boolean; hasMoreTargets?: boolean }): Promise<string | null> {
   if (ctx.stream?.signal?.aborted) throw new AiStop("Stopped.");
   if (ctx.access && (!providerAllowedForBusiness(ctx.access, t.providerId) || !modelAllowedForBusiness(ctx.access, t.model) || !capabilityAllowedForBusiness(ctx.access, "text"))) return null;
   const { data: provider } = await db.from("ai_providers").select("*").eq("id", t.providerId).is("deleted_at", null).maybeSingle() as { data: ProviderFull | null };
@@ -163,7 +163,7 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
         // Our own server couldn't check the address (nothing reached the provider): never pause the provider or key for everyone.
         const localFailure = isOwnServerNetworkFailure(msg);
         if (!localFailure) await recordModelOutcome(k.id, m.id, { ok: false, kind });
-        if (!isTransientAiFailure(kind)) {
+        if (!localFailure && !isTransientAiFailure(kind) && kind !== "invalid_request") {
           await db.from("ai_model_key_tests").update({ test_status: kind === "model" ? "unsupported" : "failed", test_error: msg, tested_at: new Date().toISOString() }).eq("key_id", k.id).eq("model_id", m.id);
         }
         ctx.onError(kind);
@@ -188,6 +188,13 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
         }
         if (ctx.singleAttempt && confirmedReviewRejection(provider.protocol, msg)) {
           throw new AiRequestRejected("The review writer could not accept this request. No review was written. You can choose to try again later.");
+        }
+        // Fail over cleanly to a remaining backup key/target on explicit unbilled HTTP rejections (402/403/429).
+        // Unknown outcomes (timeouts, network drops, generic 5xx, mid-stream cuts) always stop below.
+        const explicitUnbilledRejection = /^Provider error (402|403|429)\b/.test(msg) || kind === "quota" || kind === "blocked" || kind === "rate";
+        if (!ctx.singleAttempt && ctx.hasMoreTargets && explicitUnbilledRejection) {
+          if (kind === "quota" || kind === "rate") break;
+          return null;
         }
         if (/error (402|403)\b/.test(msg)) throw new AiStop(/free tier.*not available|set up billing|paid tier/i.test(msg)
           ? "Google requires paid billing for this project before Gemini can generate text. Enable billing in Google AI Studio, then test your model again."
@@ -299,7 +306,11 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   }
   const hybridOrder = resolveHybridOrder(access?.hybrid_order, settings.hybrid_order);
   const managedFirst = !!access && hybridOrder === "managed_first" && access.preferred_mode !== "byok" && access.preferred_mode !== "platform";
-  const plan = planTargets({ businessRoute, platformRoute, allowByok: !!access?.allow_byok, allowPlatform: access ? access.allow_platform : true, isBusiness: !!access, hasBusinessKeys: ownKeys.some((k) => k.active), hasSavedKeys: ownKeys.length > 0, preferredMode: access?.preferred_mode ?? null, platformFallbackEnabled: settings.platform_fallback_enabled ?? true, requestId, hybridOrder });
+  const platformFallback =
+    settings.fallback_provider_id && settings.fallback_model
+      ? { providerId: settings.fallback_provider_id, model: settings.fallback_model }
+      : null;
+  const plan = planTargets({ businessRoute, platformRoute, platformFallback, allowByok: !!access?.allow_byok, allowPlatform: access ? access.allow_platform : true, isBusiness: !!access, hasBusinessKeys: ownKeys.some((k) => k.active), hasSavedKeys: ownKeys.length > 0, preferredMode: access?.preferred_mode ?? null, platformFallbackEnabled: settings.platform_fallback_enabled ?? true, requestId, hybridOrder });
   if (plan.reason && !plan.targets.length) throw new AiStop(plan.reason);
   const rawGeneration = aiGenerationOverrides(access?.taskRuntime);
   // Apply natural creative sampling for customer-facing reviews and replies when the owner
@@ -316,14 +327,22 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   // A provider that explicitly refused before writing (busy, rate-limited) produced no text and no charge,
   // so the business's next allowed writer may take the request. Timeouts and unclear outcomes never do.
   let rejected: AiRequestRejected | null = null;
+  if (!secret && plan.targets.length > 0) {
+    console.error("AI_KEYS_SECRET is missing — cannot decrypt Master Admin or business provider keys.");
+    if (!plan.builtin || !builtinAiConfigured()) {
+      throw new AiStop("AI provider keys cannot be decrypted because AI_KEYS_SECRET is missing on the server.");
+    }
+  }
   if (secret) {
-    for (const t of plan.targets) {
+    for (let idx = 0; idx < plan.targets.length; idx++) {
+      const t = plan.targets[idx]!;
+      const hasMoreTargets = idx < plan.targets.length - 1 || (plan.builtin && builtinAiConfigured());
       // Own keys are primary unless Hybrid is set to try admin-managed models first.
       const isFallback = !!access && (managedFirst ? t.scope === "business" : t.scope === "platform" && access.preferred_mode !== "platform");
       let text: string | null;
       try {
-      text = await tryTarget(db, secret, t, input, { task, feature, businessId, branchId, keyGroup: branchRoute?.key_group ?? "", fallback: isFallback, fallbackReason: reason, stream: opts.stream, strategy: t.scope === "business" ? resolveBranchStrategy(String((access as (typeof access & { key_strategy?: string }))?.key_strategy ?? "priority"), branchSettings) : settings.strategy ?? "priority", requestId, generation, access, onProviderStart, onProviderRejected, singleAttempt: opts.singleAttempt ?? false,
-        onError: (kind) => { lastErrorKind = kind; lastModel = t.model; if (t.scope === "business") { ownTried = true; reason = reasonFromError(kind); } } });
+      text = await tryTarget(db, secret, t, input, { task, feature, businessId, branchId, keyGroup: branchRoute?.key_group ?? "", fallback: isFallback, fallbackReason: reason, stream: opts.stream, strategy: t.scope === "business" ? resolveBranchStrategy(String((access as (typeof access & { key_strategy?: string }))?.key_strategy ?? "priority"), branchSettings) : settings.strategy ?? "priority", requestId, generation, access, onProviderStart, onProviderRejected, singleAttempt: opts.singleAttempt ?? false, hasMoreTargets,
+        onError: (kind) => { lastErrorKind = kind; lastModel = t.model; if (t.scope === "business") { ownTried = true; reason = reasonFromError(kind); } else if (!reason) { reason = reasonFromError(kind); } } });
       } catch (e) {
         if (!(opts.singleAttempt && e instanceof AiRequestRejected)) throw e;
         rejected = e;

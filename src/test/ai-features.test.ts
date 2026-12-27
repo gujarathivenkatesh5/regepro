@@ -290,4 +290,49 @@ describe("fastest model selection", () => {
     expect(speedCheckDue(new Date(Date.now() - 30 * 60_000).toISOString(), 1)).toBe(false);
     expect(speedCheckDue(new Date(Date.now() - 61 * 60_000).toISOString(), 1)).toBe(true);
   });
+  it("appends Master Admin global fallback even when a feature route or model pool exists, deduplicated", () => {
+    const r = planTargetsSpeed({
+      businessRoute: null,
+      platformRoute: {
+        provider_id: "p1",
+        model: "m-route",
+        backup_provider_id: "p2",
+        backup_model: "m-backup",
+        byok_policy: "optional",
+        fallback_to_builtin: true,
+        ordered: true,
+        model_pool: [{ provider_id: "c", model_id: "quick" }, { provider_id: "p1", model_id: "m-route" }],
+      },
+      platformFallback: { providerId: "pf", model: "m-global-backup" },
+      allowByok: false,
+      allowPlatform: true,
+      isBusiness: false,
+      hasBusinessKeys: false,
+      requestId: "xyz",
+    });
+    expect(r.targets.map((t) => t.model)).toEqual(["quick", "m-route", "m-backup", "m-global-backup"]);
+
+    const byokOnly = planTargetsSpeed({
+      businessRoute: route({ provider_id: "own", model: "m-own", backup_provider_id: null, backup_model: "" }),
+      platformRoute: route(),
+      platformFallback: { providerId: "pf", model: "m-global-backup" },
+      allowByok: true,
+      allowPlatform: true,
+      isBusiness: true,
+      hasBusinessKeys: true,
+      preferredMode: "byok",
+    });
+    expect(byokOnly.targets.map((t) => t.scope)).toEqual(["business"]);
+
+    const requiredByok = planTargetsSpeed({
+      businessRoute: route({ provider_id: "own", model: "m-own", backup_provider_id: null, backup_model: "" }),
+      platformRoute: route({ byok_policy: "required" }),
+      platformFallback: { providerId: "pf", model: "m-global-backup" },
+      allowByok: true,
+      allowPlatform: true,
+      isBusiness: true,
+      hasBusinessKeys: true,
+    });
+    expect(requiredByok.targets.map((t) => t.scope)).toEqual(["business"]);
+  });
 });

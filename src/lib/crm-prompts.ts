@@ -496,7 +496,7 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
     customEntries.length
       ? `Custom attributes:\n${customEntries.map(([k, v]) => `- ${quote(k, 60)}: """${quote(v, 200)}"""`).join("\n")}`
       : "",
-    f.focusNote?.trim() ? `Extra team instruction for this draft: """${quote(f.focusNote.trim(), 300)}"""` : "",
+    f.focusNote?.trim() ? `Extra team instruction for this draft: """${quote(f.focusNote.trim(), 3200)}"""` : "",
     f.quotations.length
       ? `Quotations: ${f.quotations.map((q) => `${q.number} ${q.title ? `"""${quote(q.title)}""" ` : ""}${q.total} ${f.currency} (${q.status})`).join("; ")}`
       : "",
@@ -588,7 +588,7 @@ export function buildRefinePrompt(opts: {
     ...(opts.customInstructions ? { customInstructions: opts.customInstructions } : {}),
   });
 
-  return `You are a careful sales editor refining a draft message.\nLanguage: ${languageInstruction(opts.language)}\n${RULES}${consentLine}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nExisting draft to refine:\n"""${quote(opts.currentDraft, 4000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 300)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
+  return `You are a careful sales editor refining a draft message.\nLanguage: ${languageInstruction(opts.language)}\n${RULES}${consentLine}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nExisting draft to refine:\n"""${quote(opts.currentDraft, 4000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 3200)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
 }
 
 export type PipelineFacts = {
@@ -610,11 +610,12 @@ export type PipelineFacts = {
   stale: number;
   overdueFollowUps: number;
   inactiveCustomers: number;
+  focusNote?: string;
 };
 
 export function buildPipelinePrompt(f: PipelineFacts, language: string): string {
   const guidanceBlock = formatOwnerAiGuidance(f.business);
-  return `You are a careful, analytical sales strategist for a small business.\nLanguage: ${languageInstruction(language)}\n${RULES}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nFacts (counts calculated by the app):
+  return `You are a careful, analytical sales strategist for a small business.\nLanguage: ${languageInstruction(language)}\n${RULES}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}${f.focusNote?.trim() ? `\n\nExtra CRM instruction: """${quote(f.focusNote.trim(), 3200)}"""` : ""}\n\nFacts (counts calculated by the app):
 Business: ${f.business.name} (${f.business.category})${f.business.description?.trim() ? `\nAbout our business: """${quote(f.business.description, 1000)}"""` : ""}${f.business.services?.length ? `\nServices / features offered: """${quote(f.business.services.slice(0, 40).join(", "))}"""` : ""}
 Leads per stage: ${Object.entries(f.stageCounts).map(([k, v]) => `${k} ${v}`).join(", ")}
 Open pipeline: ${f.openValue} ${f.currency}; weighted forecast: ${f.weighted} ${f.currency}

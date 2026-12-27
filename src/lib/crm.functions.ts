@@ -5,6 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readAllPages } from "@/lib/complete-read";
+import { requirePermission } from "@/lib/perm.server";
 import { asUntypedDb } from "@/lib/untyped-db";
 import { generateText } from "./ai.server";
 import { cleanAiOutput } from "./ai-text-cleaner";
@@ -398,6 +399,86 @@ async function loadRecordFacts(opts: {
   };
 }
 
+/** Returns the shared CRM Custom Prompt stored in business_ai_task_settings (feature = "crm"). */
+export const getCrmCustomPrompt = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
+  .handler(async ({ data, context }): Promise<{ businessContext: string; instructions: string; canEdit: boolean }> => {
+    const sb = context.supabase;
+    const userId = (context as { user?: { id?: string } }).user?.id;
+    const [masterRes, manageBizRes, crmManageRes, crmViewRes, crmOwnRes, crmReportsRes] = await Promise.all([
+      userId ? sb.rpc("has_role", { _user_id: userId, _role: "admin" }) : Promise.resolve({ data: false }),
+      sb.rpc("can_manage_business", { _business_id: data.businessId }),
+      sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.manage" }),
+      sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.view" }),
+      sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.own" }),
+      sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.reports" }),
+    ]);
+    const canEdit = masterRes.data === true || manageBizRes.data === true || crmManageRes.data === true;
+    const canRead = canEdit || crmViewRes.data === true || crmOwnRes.data === true || crmReportsRes.data === true;
+    if (!canRead) throw new Error("You don't have CRM access in this business.");
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: row, error } = await supabaseAdmin
+      .from("business_ai_task_settings")
+      .select("business_context, instructions")
+      .eq("business_id", data.businessId)
+      .eq("feature", "crm")
+      .maybeSingle();
+    if (error) throw new Error("Couldn't load the shared CRM custom prompt.");
+    return {
+      businessContext: row?.business_context ?? "",
+      instructions: row?.instructions ?? "",
+      canEdit,
+    };
+  });
+
+/** Saves the shared CRM Custom Prompt applied to all leads, customers, drafts, and pipeline insights. */
+export const saveCrmCustomPrompt = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        businessContext: z.string().max(1200).default(""),
+        instructions: z.string().max(2000).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<{ businessContext: string; instructions: string }> => {
+    const userId = (context as { user?: { id?: string } }).user?.id;
+    await requirePermission(context.supabase, data.businessId, "crm.manage", userId);
+    const businessContext = data.businessContext.trim().slice(0, 1200);
+    const instructions = data.instructions.trim().slice(0, 2000);
+    const nowIso = new Date().toISOString();
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: existing, error: readErr } = await supabaseAdmin
+      .from("business_ai_task_settings")
+      .select("id")
+      .eq("business_id", data.businessId)
+      .eq("feature", "crm")
+      .maybeSingle();
+    if (readErr) throw new Error("Couldn't check existing CRM AI settings.");
+
+    const writeRes = existing
+      ? await supabaseAdmin
+          .from("business_ai_task_settings")
+          .update({ business_context: businessContext, instructions, updated_at: nowIso })
+          .eq("business_id", data.businessId)
+          .eq("feature", "crm")
+      : await supabaseAdmin.from("business_ai_task_settings").insert({
+          business_id: data.businessId,
+          feature: "crm",
+          enabled: true,
+          business_context: businessContext,
+          instructions,
+          updated_at: nowIso,
+        });
+    if (writeRes.error) throw new Error(`Couldn't save CRM custom prompt: ${writeRes.error.message}`);
+    return { businessContext, instructions };
+  });
+
 /** Fast, zero-token deterministic CRM analysis shown immediately when opening the AI assistant tab. */
 export const analyzeCrmRecord = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -443,7 +524,7 @@ export const crmAssist = createServerFn({ method: "POST" })
         goal: z
           .enum(["auto", "book_demo", "get_reply", "ask_permission", "close_deal", "re_engage"])
           .default("auto"),
-        focusNote: z.string().max(300).optional(),
+        focusNote: z.string().max(3200).optional(),
         refineMode: z
           .enum(CRM_REFINE_MODES.map((m) => m.id) as [CrmRefineMode, ...CrmRefineMode[]])
           .optional(),
@@ -467,8 +548,9 @@ export const crmAssist = createServerFn({ method: "POST" })
         );
       const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
       const { loadOwnerAiGuidance } = await import("./review-settings.server");
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const [taskSettings, ownerGuidance] = await Promise.all([
-        loadBusinessAiTaskSettings(sb, data.businessId, "crm"),
+        loadBusinessAiTaskSettings(supabaseAdmin, data.businessId, "crm"),
         loadOwnerAiGuidance(data.businessId),
       ]);
 
@@ -546,6 +628,7 @@ export const crmAssist = createServerFn({ method: "POST" })
             inactiveCustomers: customers.filter(
               (c) => now - (lastAct.get(c.id) ?? Date.parse(c.created_at)) > 90 * DAY_MS,
             ).length,
+            ...(data.focusNote?.trim() ? { focusNote: data.focusNote.trim() } : {}),
           },
           data.language,
         );

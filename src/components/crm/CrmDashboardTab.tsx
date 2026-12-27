@@ -14,6 +14,7 @@ import { readAllPages } from "@/lib/complete-read";
 import type { PermissionSet } from "@/lib/people-rules";
 import { activityLabel, followUpBucket, formatMoney, isOpen, pipelineValue, stageLabel, targetProgress } from "@/lib/crm-rules";
 import { CustomerDeletePolicySetting } from "./CustomerDeletePolicySetting";
+import { CrmCustomPromptCard } from "./CrmCustomPromptCard";
 import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
 
 const CURRENCIES = ["INR", "USD", "AED", "EUR", "GBP", "SGD", "AUD", "NPR", "BDT", "LKR"];
@@ -210,6 +211,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
           </ul>
         </SectionCard>
       )}
+      <CrmCustomPromptCard businessId={businessId} />
       {acc.manage && (
         <SectionCard title="Sales settings">
           <div className="grid gap-4 sm:grid-cols-2">

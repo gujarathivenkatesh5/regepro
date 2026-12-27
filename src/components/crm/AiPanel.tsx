@@ -33,10 +33,9 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { SimpleSelect } from "@/components/manage/shared";
+import { CrmCustomPromptInline, useCrmCustomPrompt } from "./CrmCustomPromptCard";
 import { analyzeCrmRecord, crmAssist } from "@/lib/crm.functions";
 import { cleanAiOutput } from "@/lib/ai-text-cleaner";
 import {
@@ -145,10 +144,20 @@ export function AiPanel({
   const [style, setStyle] = useState<CrmDraftStyle>("decorative");
   const [length, setLength] = useState<CrmDraftLength>("balanced");
   const [goal, setGoal] = useState<CrmDraftGoal>("auto");
-  const [focusNote, setFocusNote] = useState("");
+  const sharedPrompt = useCrmCustomPrompt(businessId);
   const [out, setOut] = useState("");
   const [analysisOverride, setAnalysisOverride] = useState<RecordAnalysisPayload | null>(null);
   const [intelOverride, setIntelOverride] = useState<IntelligenceBrief | null>(null);
+
+  // If the manager has unsaved edits in the shared CRM prompt editor, send them as this request's extra note
+  // so their draft reflects what they see immediately even before hitting "Save for all CRM".
+  const unsavedNote =
+    sharedPrompt.dirty
+      ? [sharedPrompt.draft.instructions.trim(), sharedPrompt.draft.businessContext.trim()]
+          .filter(Boolean)
+          .join("\n")
+          .slice(0, 3200)
+      : "";
 
   const hasRecord = scope === "record" && Boolean(leadId || customerId);
   const diagQ = useQuery({
@@ -180,7 +189,7 @@ export function AiPanel({
           style,
           length,
           goal,
-          ...(focusNote.trim() ? { focusNote: focusNote.trim() } : {}),
+          ...(unsavedNote ? { focusNote: unsavedNote } : {}),
           ...(leadId ? { leadId } : {}),
           ...(customerId ? { customerId } : {}),
         },
@@ -209,7 +218,7 @@ export function AiPanel({
           goal,
           refineMode: mode,
           currentDraft: out,
-          ...(focusNote.trim() ? { focusNote: focusNote.trim() } : {}),
+          ...(unsavedNote ? { focusNote: unsavedNote } : {}),
           ...(leadId ? { leadId } : {}),
           ...(customerId ? { customerId } : {}),
         },
@@ -411,20 +420,11 @@ export function AiPanel({
               onChange={(v) => setGoal(v as CrmDraftGoal)}
               options={CRM_GOALS.map((g) => ({ value: g.id, label: g.label }))}
             />
-            <div className="grid min-w-0 content-start gap-1.5 sm:col-span-2 lg:col-span-4">
-              <Label htmlFor={`${uid}-focus`}>Extra context / instruction (optional)</Label>
-              <Input
-                id={`${uid}-focus`}
-                maxLength={300}
-                placeholder="e.g. Mention AI assistant, QR review cards, free 5-min demo..."
-                value={focusNote}
-                onChange={(e) => setFocusNote(e.target.value)}
-                className="h-9"
-              />
-            </div>
           </>
         )}
       </div>
+
+      <CrmCustomPromptInline state={sharedPrompt} />
 
       {insightTasks.length > 0 && (
         <div className="grid gap-1.5">

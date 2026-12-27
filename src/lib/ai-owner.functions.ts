@@ -125,7 +125,18 @@ export const myBusinessAi = createServerFn({ method: "POST" }).middleware([requi
     const can = (permission: AiHubPermission) => master || aiHubPermissionAllowed(a.hub_permissions, permission);
     const [c, k, p, own, r, l, br] = await Promise.all([
       can("usage") ? db.from("ai_business_counters").select("month, month_requests, day, day_requests, month_cost").eq("business_id", data.businessId).maybeSingle() : Promise.resolve({ data: null }),
-      can("keys") ? db.from("ai_provider_keys").select("id, provider_id, label, last4, active, priority, role, weight, key_group, branch_ids, cooldown_until, last_test_ok, last_test_at, last_success_at, last_error, rotated_at").eq("business_id", data.businessId).order("priority") : Promise.resolve({ data: [] }),
+      can("keys")
+        ? readAllPages<Record<string, unknown>>((from, to) =>
+            db
+              .from<Record<string, unknown>>("ai_provider_keys")
+              .select("id, provider_id, label, last4, active, priority, role, weight, key_group, branch_ids, cooldown_until, last_test_ok, last_test_at, last_success_at, last_error, rotated_at")
+              .eq("business_id", data.businessId)
+              .eq("scope", "business")
+              .order("priority")
+              .order("id")
+              .range(from, to),
+          ).then((data) => ({ data, error: null }))
+        : Promise.resolve({ data: [] }),
       can("providers") || can("keys") || can("models") || can("routes") ? db.from("ai_providers").select("id, slug, name, categories, protocol, auth_header, catalogue_only, is_custom, business_owned, active, verification, base_url, notes, docs_url, region, api_version").eq("business_owned", false).is("deleted_at", null).order("position") : Promise.resolve({ data: [] }),
       can("providers") || can("routes") ? db.from("ai_providers").select("id, name, protocol, base_url, active, verification, auth_header, timeout_ms, max_retries, default_model").eq("business_id", data.businessId).eq("business_owned", true).is("deleted_at", null) : Promise.resolve({ data: [] }),
       can("routes") ? db.from("ai_feature_routes").select("feature, provider_id, model, backup_provider_id, backup_model").eq("business_id", data.businessId) : Promise.resolve({ data: [] }),
@@ -592,15 +603,17 @@ export const processMyAiKeyImportChunk = createServerFn({ method: "POST" }).midd
           .order("created_at", { ascending: true }).range(page * 500, page * 500 + 499);
         if (error) throw new Error("Existing keys couldn't be checked; the import was paused safely.");
         const rows = (existing ?? []) as { id: string; ciphertext: string; iv: string; fingerprint: string | null }[];
-        for (const existingKey of rows) {
-          let fingerprint = existingKey.fingerprint;
-          if (!fingerprint) {
-            try { fingerprint = await fingerprintAiKey(await decryptSecret(existingKey.ciphertext, existingKey.iv, encryptionSecret), encryptionSecret); }
-            catch { throw new Error("Existing keys couldn't be checked with the current encryption secret; no imported keys were changed."); }
-            const { error: updateError } = await db.from("ai_provider_keys").update({ fingerprint }).eq("id", existingKey.id);
-            if (updateError && updateError.code !== "23505") throw new Error("Existing key fingerprints couldn't be saved; the import was paused safely.");
-          }
-          fingerprints.add(fingerprint);
+        for (let i = 0; i < rows.length; i += 10) {
+          await Promise.all(rows.slice(i, i + 10).map(async (existingKey) => {
+            let fingerprint = existingKey.fingerprint;
+            if (!fingerprint) {
+              try { fingerprint = await fingerprintAiKey(await decryptSecret(existingKey.ciphertext, existingKey.iv, encryptionSecret), encryptionSecret); }
+              catch { throw new Error("Existing keys couldn't be checked with the current encryption secret; no imported keys were changed."); }
+              const { error: updateError } = await db.from("ai_provider_keys").update({ fingerprint }).eq("id", existingKey.id);
+              if (updateError && updateError.code !== "23505") throw new Error("Existing key fingerprints couldn't be saved; the import was paused safely.");
+            }
+            fingerprints.add(fingerprint);
+          }));
         }
         if (rows.length < 500) break;
         page += 1;
@@ -623,6 +636,8 @@ export const processMyAiKeyImportChunk = createServerFn({ method: "POST" }).midd
 
     let imported = 0; let duplicates = 0; let failed = 0;
     const addedErrors: string[] = [];
+    // Compute HMAC fingerprints first so duplicate detection stays exact even with parallel encryption/inserts.
+    const prepared: Array<{ index: number; item: { label: string; key: string }; fingerprint: string }> = [];
     for (let index = 0; index < data.items.length; index += 1) {
       const item = data.items[index];
       if (!item) continue;
@@ -630,19 +645,29 @@ export const processMyAiKeyImportChunk = createServerFn({ method: "POST" }).midd
         const fingerprint = await fingerprintAiKey(item.key, encryptionSecret);
         if (fingerprints.has(fingerprint)) { duplicates += 1; continue; }
         fingerprints.add(fingerprint);
-        const encrypted = await encryptSecret(item.key, encryptionSecret);
-        const { error } = await db.from("ai_provider_keys").insert({
-          provider_id: job["provider_id"], business_id: data.businessId, scope: "business",
-          label: item.label || `Imported key ${data.offset + index + 1}`, priority: 0, role: "primary",
-          active: false, last_test_ok: false, ...encrypted, fingerprint,
-        });
-        if (error?.code === "23505") duplicates += 1;
-        else if (error) { failed += 1; if (addedErrors.length < 20) addedErrors.push(`Row ${data.offset + index + 1}: the key couldn't be saved.`); }
-        else imported += 1;
+        prepared.push({ index, item, fingerprint });
       } catch {
         failed += 1;
         if (addedErrors.length < 20) addedErrors.push(`Row ${data.offset + index + 1}: the key couldn't be processed.`);
       }
+    }
+    for (let i = 0; i < prepared.length; i += 10) {
+      await Promise.all(prepared.slice(i, i + 10).map(async ({ index, item, fingerprint }) => {
+        try {
+          const encrypted = await encryptSecret(item.key, encryptionSecret);
+          const { error } = await db.from("ai_provider_keys").insert({
+            provider_id: job["provider_id"], business_id: data.businessId, scope: "business",
+            label: item.label || `Imported key ${data.offset + index + 1}`, priority: 0, role: "primary",
+            active: false, last_test_ok: false, ...encrypted, fingerprint,
+          });
+          if (error?.code === "23505") duplicates += 1;
+          else if (error) { failed += 1; if (addedErrors.length < 20) addedErrors.push(`Row ${data.offset + index + 1}: the key couldn't be saved.`); }
+          else imported += 1;
+        } catch {
+          failed += 1;
+          if (addedErrors.length < 20) addedErrors.push(`Row ${data.offset + index + 1}: the key couldn't be processed.`);
+        }
+      }));
     }
 
     const offset = data.offset + data.items.length;

@@ -52,7 +52,15 @@ export const listAiSetup = createServerFn({ method: "POST" }).middleware([requir
   const db = await admin(context);
   const [p, k, m, r, l, fr, st] = await Promise.all([
     db.from("ai_providers").select("*").is("deleted_at", null).eq("catalogue_only", false).order("position"),
-    db.from("ai_provider_keys").select("id, provider_id, label, last4, priority, active, monthly_limit, used_month, used_count, last_test_ok, last_test_at, last_error, created_at, role, last_success_at, last_used_at, rotated_at, daily_limit").eq("scope", "platform").order("priority"),
+    readAllPages<AdminRec>((from, to) =>
+      db
+        .from<AdminRec>("ai_provider_keys")
+        .select("id, provider_id, label, last4, priority, active, monthly_limit, used_month, used_count, last_test_ok, last_test_at, last_error, created_at, role, last_success_at, last_used_at, rotated_at, daily_limit")
+        .eq("scope", "platform")
+        .order("priority")
+        .order("id")
+        .range(from, to),
+    ).then((data) => ({ data, error: null })),
     readAllPages<AdminRec>((from, to) => db.from<AdminRec>("ai_models").select("*").order("model_id").order("id").range(from, to)).then((data) => ({ data, error: null })),
     db.from("ai_routes").select("*"),
     db.from("ai_call_logs").select("id, task, provider, model, ms, ok, error_kind, created_at").order("created_at", { ascending: false }).limit(50),
@@ -94,8 +102,8 @@ export const saveAiProvider = createServerFn({ method: "POST" }).middleware([req
       configChanged = !!existing && providerConnectionChanged(existing, comparedValues);
       if (data.active && configChanged) throw new Error("Save the changed address while disabled, then test a key before enabling this provider.");
       if (data.active) {
-        const keys = check(await db.from("ai_provider_keys").select("active, last_test_ok").eq("provider_id", data.id).eq("scope", "platform")) as { active: boolean; last_test_ok: boolean | null }[];
-        if (!hasVerifiedActiveKey(keys)) throw new Error("Test at least one platform key before enabling this provider.");
+        const verified = check(await db.from("ai_provider_keys").select("id").eq("provider_id", data.id).eq("scope", "platform").eq("active", true).eq("last_test_ok", true).limit(1)) as { id: string }[];
+        if (!verified.length) throw new Error("Test at least one platform key before enabling this provider.");
       }
     } else if (data.active) {
       throw new Error("Save this provider while disabled, add a key, and test it before enabling.");

@@ -8,9 +8,15 @@ import type { UntypedDbClient } from "./untyped-db";
 type Db = UntypedDbClient;
 
 export async function loadOwnKeys(db: Db, businessId: string): Promise<OwnKeyRef[]> {
-  const { data, error } = await db.from("ai_provider_keys").select("provider_id, priority, active, last_test_ok").eq("business_id", businessId).eq("scope", "business");
-  if (error) throw new Error("AI keys could not be loaded.");
-  return (data ?? []) as OwnKeyRef[];
+  return readAllPages<OwnKeyRef>((from, to) =>
+    db
+      .from<OwnKeyRef>("ai_provider_keys")
+      .select("provider_id, priority, active, last_test_ok")
+      .eq("business_id", businessId)
+      .eq("scope", "business")
+      .order("id")
+      .range(from, to),
+  );
 }
 
 export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pick<BusinessAiAccess, "allowed_provider_ids" | "allowed_model_ids"> | null, keys?: OwnKeyRef[]): Promise<OwnRoute | null> {

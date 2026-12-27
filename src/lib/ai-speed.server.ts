@@ -3,6 +3,7 @@
 import { nextLatency, type ModelPoolEntry } from "./ai-features";
 import { rankModels, type RankRow } from "./ai-health";
 import { isTextGenerationModelType, modelAllowedForBusiness, providerAllowedForBusiness, type BusinessAiAccess } from "./ai-hub-rules";
+import { readAllPages } from "./complete-read";
 import type { UntypedDbClient } from "./untyped-db";
 
 type Db = UntypedDbClient;
@@ -22,11 +23,17 @@ function usable(r: TestRow): boolean {
 export async function fastestModelPool(db: Db, scope: "platform" | "business", businessId: string | null,
   access?: Pick<BusinessAiAccess, "allowed_provider_ids" | "allowed_model_ids"> | null,
   rank: { selection: "fastest" | "balanced"; minSuccessRate: number } = { selection: "fastest", minSuccessRate: 80 }): Promise<ModelPoolEntry[]> {
-  let q = db.from("ai_model_key_tests").select(SELECT).eq("scope", scope).eq("test_status", "ok").limit(500);
-  q = scope === "business" ? q.eq("business_id", businessId) : q.is("business_id", null);
-  const { data, error } = await q;
-  if (error) return [];
-  const rows: RankRow[] = ((data ?? []) as TestRow[]).filter(usable)
+  let data: TestRow[];
+  try {
+    data = await readAllPages<TestRow>((from, to) => {
+      let q = db.from<TestRow>("ai_model_key_tests").select(SELECT).eq("scope", scope).eq("test_status", "ok");
+      q = scope === "business" ? q.eq("business_id", businessId) : q.is("business_id", null);
+      return q.order("key_id").order("model_id").range(from, to);
+    });
+  } catch {
+    return [];
+  }
+  const rows: RankRow[] = data.filter(usable)
     .filter((r) => scope === "platform" || (providerAllowedForBusiness(access ?? null, r.ai_models!.provider_id) && modelAllowedForBusiness(access ?? null, r.ai_models!.model_id)))
     .map((r) => {
       const pin = r.ai_models!.price_in_per_m; const pout = r.ai_models!.price_out_per_m;
@@ -39,11 +46,12 @@ export type SpeedCheckSummary = { checked: number; ok: number; failed: number };
 
 /** Times a tiny real reply from each working model/key pair (oldest check first, bounded per run). */
 export async function runSpeedChecks(db: Db, opts: { limit?: number; businessId?: string | null } = {}): Promise<SpeedCheckSummary> {
-  let q = db.from("ai_model_key_tests").select(SELECT).eq("test_status", "ok").order("speed_checked_at", { ascending: true, nullsFirst: true }).limit(200);
+  const batchLimit = Math.max(1, Math.min(200, opts.limit ?? 20));
+  let q = db.from("ai_model_key_tests").select(SELECT).eq("test_status", "ok").order("speed_checked_at", { ascending: true, nullsFirst: true }).order("key_id").order("model_id").limit(Math.max(50, batchLimit * 2));
   if (opts.businessId) q = q.eq("business_id", opts.businessId);
   const { data, error } = await q;
   if (error) throw new Error("Speed check list could not be loaded.");
-  const rows = ((data ?? []) as TestRow[]).filter(usable).slice(0, opts.limit ?? 20);
+  const rows = ((data ?? []) as TestRow[]).filter(usable).slice(0, batchLimit);
   const { runModelTest } = await import("./ai-model-test.server");
   const out: SpeedCheckSummary = { checked: 0, ok: 0, failed: 0 };
   for (const r of rows) {

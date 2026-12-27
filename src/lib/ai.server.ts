@@ -12,6 +12,7 @@ import { loadModePolicy } from "./ai-access-policy.server";
 import { confirmedReviewRejection, safeReviewRetryDelay } from "./review-job";
 import { needsPlaceProtection, repairPlaceSpellings, withPlaceProtection } from "./place-names";
 import { loadProtectedPlaces } from "./place-names.server";
+import { readAllPages } from "./complete-read";
 import type { UntypedDbClient } from "./untyped-db";
 
 export const TEXT_MODEL = "openai/gpt-6-astra" as const;
@@ -70,9 +71,7 @@ type ProviderFull = import("./ai-providers.server").ProviderRow & { catalogue_on
 async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: { task: string; feature: string; businessId: string | null; branchId: string | null; keyGroup: string; fallback: boolean; fallbackReason: FallbackReason | null; strategy: string; requestId: string; generation: AiGenerationOverrides; access: BusinessAiAccess | null; onError: (kind: string) => void; onProviderStart: () => void; onProviderRejected: () => void; stream?: AiStreamHooks | undefined; singleAttempt?: boolean; hasMoreTargets?: boolean }): Promise<string | null> {
   if (ctx.stream?.signal?.aborted) throw new AiStop("Stopped.");
   if (ctx.access && (!providerAllowedForBusiness(ctx.access, t.providerId) || !modelAllowedForBusiness(ctx.access, t.model) || !capabilityAllowedForBusiness(ctx.access, "text"))) return null;
-  let q = db.from("ai_provider_keys").select("*").eq("provider_id", t.providerId).eq("scope", t.scope);
-  q = t.scope === "business" ? q.eq("business_id", ctx.businessId) : q.is("business_id", null);
-  const [provRes, modelRes, keysRes] = await Promise.all([
+  const [provRes, modelRes, keyRows] = await Promise.all([
     db.from("ai_providers").select("*").eq("id", t.providerId).is("deleted_at", null).maybeSingle() as PromiseLike<{ data: ProviderFull | null }>,
     db.from<{
       id: string;
@@ -83,7 +82,11 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
       price_in_per_m: number | null;
       price_out_per_m: number | null;
     }>("ai_models").select("id, status, test_status, tested_key_id, model_type, price_in_per_m, price_out_per_m").eq("provider_id", t.providerId).eq("model_id", t.model).maybeSingle(),
-    q,
+    readAllPages<KeyRow>((from, to) => {
+      let q = db.from<KeyRow>("ai_provider_keys").select("*").eq("provider_id", t.providerId).eq("scope", t.scope);
+      q = t.scope === "business" ? q.eq("business_id", ctx.businessId) : q.is("business_id", null);
+      return q.order("id").range(from, to);
+    }).catch(() => { throw new AiStop("AI key status could not be checked. Please try again later."); }),
   ]);
   const provider = provRes.data;
   // Platform keys need the admin's (test-gated) activation; a business's own tested keys may use any connectable
@@ -96,17 +99,15 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
   const { decryptSecret, monthKey } = await import("./ai-crypto");
   const { providerGenerateFull, providerStreamFull, ProviderResponseFailure } = await import("./ai-providers.server");
   const month = monthKey(); const day = todayKey();
-  const { data: keyRows, error: keyError } = keysRes;
-  if (keyError) throw new AiStop("AI key status could not be checked. Please try again later.");
-  let testsQuery = db.from("ai_model_key_tests").select("key_id,test_status,excluded_until").eq("model_id", m.id).eq("scope", t.scope);
-  testsQuery = t.scope === "business" ? testsQuery.eq("business_id", ctx.businessId) : testsQuery.is("business_id", null);
-  const tests = await testsQuery;
-  if (tests.error) throw new AiStop("AI model verification could not be checked. Please try again later.");
+  const testRows = await readAllPages<{ key_id: string; test_status: string; excluded_until: string | null }>((from, to) => {
+    let testsQuery = db.from<{ key_id: string; test_status: string; excluded_until: string | null }>("ai_model_key_tests").select("key_id,test_status,excluded_until").eq("model_id", m.id).eq("scope", t.scope);
+    testsQuery = t.scope === "business" ? testsQuery.eq("business_id", ctx.businessId) : testsQuery.is("business_id", null);
+    return testsQuery.order("key_id").range(from, to);
+  }).catch(() => { throw new AiStop("AI model verification could not be checked. Please try again later."); });
   // A key+model that keeps failing (or is rate-limited) is paused briefly; the pause ends on its own or on the next success.
-  const testRows = (tests.data ?? []) as { key_id: string; test_status: string; excluded_until: string | null }[];
   const verified = new Set(testRows.filter((r) => r.test_status === "ok").map((r) => r.key_id));
   const paused = new Set(testRows.filter((r) => r.excluded_until && new Date(r.excluded_until).getTime() > Date.now()).map((r) => r.key_id));
-  const scopedKeys = ((keyRows ?? []) as KeyRow[]).filter((k) => k.active && k.last_test_ok !== false && keyMatchesScope(k, t.scope === "business" ? ctx.businessId : null, ctx.branchId, t.scope === "business" ? ctx.keyGroup : "") && (!k.allowed_models.length || k.allowed_models.includes(t.model)));
+  const scopedKeys = keyRows.filter((k) => k.active && k.last_test_ok !== false && keyMatchesScope(k, t.scope === "business" ? ctx.businessId : null, ctx.branchId, t.scope === "business" ? ctx.keyGroup : "") && (!k.allowed_models.length || k.allowed_models.includes(t.model)));
   const quotaBlocked = scopedKeys.some((k) => keyQuotaExceeded(k, day, month) !== null);
   const eligibleKeys = scopedKeys.filter((k) => keyUsable(k, t.model, day));
   const verifiedKeys = eligibleKeys.filter((k) => verified.has(k.id));
@@ -272,7 +273,17 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
     db.from("ai_feature_routes").select("*").in("feature", aiRouteFeatureCandidates(feature)),
     db.from("ai_routes").select("*").in("task", [task, "default"]),
     db.from("ai_platform_settings").select("strategy, platform_fallback_enabled, fallback_provider_id, fallback_model, hybrid_order, model_selection, min_success_rate").eq("id", 1).maybeSingle(),
-    businessId ? db.from("ai_provider_keys").select("provider_id, priority, active, last_test_ok").eq("business_id", businessId).eq("scope", "business") : Promise.resolve({ data: [] }),
+    businessId
+      ? readAllPages<OwnKeyRef>((from, to) =>
+          db
+            .from<OwnKeyRef>("ai_provider_keys")
+            .select("provider_id, priority, active, last_test_ok")
+            .eq("business_id", businessId)
+            .eq("scope", "business")
+            .order("id")
+            .range(from, to),
+        ).then((data) => ({ data }))
+      : Promise.resolve({ data: [] as OwnKeyRef[] }),
   ]);
   const rows = (fr.data ?? []) as FRow[];
   let platformRoute: FeatureRoute | null = rows.find((r) => r.feature === feature && r.business_id === null) ?? rows.find((r) => r.feature !== feature && r.business_id === null) ?? null;

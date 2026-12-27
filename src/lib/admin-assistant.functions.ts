@@ -38,13 +38,14 @@ export const askAdminAssistant = createServerFn({ method: "POST" })
       if (ok.data === true) businessId = data.businessId;
     }
     if (businessId) {
-      const [{ data: biz }, eff, { data: pid }, { data: ai }, { data: reqs }, { data: cat }] = await Promise.all([
-        sa.from("businesses").select("name, account_status").eq("id", businessId).maybeSingle(),
+      const [{ data: biz }, eff, { data: pid }, { data: ai }, { data: reqs }, { data: cat }, { count: activePrograms }] = await Promise.all([
+        sa.from("businesses").select("name, account_status, subscription_status, paid_until").eq("id", businessId).maybeSingle(),
         db.rpc("business_permissions", { _business_id: businessId }),
         sa.rpc("business_plan_id", { _business_id: businessId }),
         sa.from("business_ai_access").select("allow_byok, allow_platform, hub_permissions, monthly_request_quota").eq("business_id", businessId).maybeSingle(),
         sa.from("permission_requests").select("permission_key, status").eq("business_id", businessId).eq("status", "pending"),
         sa.from("access_permissions").select("key, label"),
+        sa.from("loyalty_programs").select("id", { count: "exact", head: true }).eq("business_id", businessId).eq("active", true).is("archived_at", null),
       ]);
       const { data: plan } = await sa.from("plans").select("name, features").eq("id", String(pid ?? "trial")).maybeSingle();
       const labels = new Map((cat ?? []).map((c) => [c.key, c.label]));
@@ -52,8 +53,9 @@ export const askAdminAssistant = createServerFn({ method: "POST" })
       const blocked = Object.entries(map).filter(([, v]) => !v).map(([k]) => labels.get(k) ?? k);
       const hub = (ai?.hub_permissions as string[] | undefined) ?? [];
       facts.push(
-        `Business: ${biz?.name ?? businessId} (status ${biz?.account_status ?? "active"}). The user manages it.`,
+        `Business: ${biz?.name ?? businessId} (account status: ${biz?.account_status ?? "active"}, subscription: ${biz?.subscription_status ?? "unknown"}${biz?.paid_until ? `, paid until ${String(biz.paid_until).slice(0, 10)}` : ""}). The user manages it.`,
         `Current plan: ${plan?.name ?? "Trial"}. Plan features: ${((plan?.features as string[] | null) ?? ["all"]).join(", ")}.`,
+        `Active loyalty programs: ${activePrograms ?? 0}.`,
         `Features currently blocked for this business: ${blocked.length ? blocked.join(", ") : "none"}.`,
         `Own AI API keys: ${ai?.allow_byok && hub.includes("keys") ? "allowed" : ai?.allow_byok ? "own keys on, but API key management not granted" : "not allowed by the administrator"}. Platform AI: ${ai?.allow_platform === false ? "off" : "on"}. Monthly AI request quota: ${ai?.monthly_request_quota ?? "plan default"}.`,
         `Pending access requests: ${(reqs ?? []).map((r) => r.permission_key).join(", ") || "none"}.`,

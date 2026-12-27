@@ -3,7 +3,41 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { copyText } from "@/components/review/copy-text";
-import { Copy, Download, KeyRound, Loader2, Plus, Save, Send, Trash2, Webhook, X } from "lucide-react";
+import {
+  Award,
+  BadgePercent,
+  BarChart3,
+  Boxes,
+  Briefcase,
+  CalendarClock,
+  ClipboardCheck,
+  Copy,
+  Download,
+  FileSearch,
+  FileText,
+  Globe,
+  Headset,
+  KeyRound,
+  Languages,
+  Loader2,
+  Megaphone,
+  MessageCircle,
+  MessageSquare,
+  Plus,
+  Rocket,
+  Save,
+  Search,
+  Send,
+  Sparkles,
+  Stamp,
+  Target,
+  Trash2,
+  UserPlus,
+  Users,
+  Wallet,
+  Webhook,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,7 +50,8 @@ import { opts, type Row } from "@/components/module/RecordTable";
 import { has, StatusBadge, useCurrency, useStaffOptions, useStaffNames, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
 import { askStudio, runStudioTool } from "@/lib/studio.functions";
-import { STUDIO_ASSISTANTS, STUDIO_TOOLS, type StudioAssistant, type StudioTool } from "@/lib/studio-prompts";
+import { STUDIO_ASSISTANTS, STUDIO_STARTER_PROMPTS, STUDIO_TOOLS, type StudioAssistant, type StudioTool } from "@/lib/studio-prompts";
+import { REVIEW_LANGUAGES } from "@/lib/review-rules";
 import { attendanceInsights, type AttRow } from "@/lib/attendance-insights";
 import { createApiKey, createWebhookEndpoint, deleteWebhookEndpoint, listBusinessWebhooks, testWebhook, updateWebhookEndpoint } from "@/lib/integrations.functions";
 import { localDateIn } from "@/lib/people-rules";
@@ -27,6 +62,36 @@ import { INTEGRATION_CATEGORIES, integrationStatus, searchIntegrations } from "@
 import { WEBHOOK_EVENT_IDS, type WebhookEventId } from "@/lib/webhook-rules";
 import { publicOrigin } from "@/lib/public-origin";
 import { OwnerConnections } from "@/components/social/OwnerConnections";
+
+const ASSISTANT_ICONS = {
+  business: Briefcase,
+  sales: Target,
+  support: Headset,
+  workforce: Users,
+  marketing: Megaphone,
+  seo: Search,
+  bi: BarChart3,
+  loyalty: Stamp,
+  bookings: CalendarClock,
+  inventory: Boxes,
+  finance: Wallet,
+  appreciation: Award,
+} as const;
+
+const TOOL_ICONS = {
+  profile_optimizer: Sparkles,
+  sms_writer: MessageSquare,
+  whatsapp_broadcast: MessageCircle,
+  promo_offer_builder: BadgePercent,
+  competitor_research: Search,
+  sop_writer: ClipboardCheck,
+  job_description: UserPlus,
+  faq_generator: FileText,
+  executive_action_plan: Rocket,
+  translator: Languages,
+  doc_summary: FileText,
+  doc_extract: FileSearch,
+} as const;
 
 export function AiStudioScreen({ businessId, perms }: ModuleProps) {
   const ask = useServerFn(askStudio);
@@ -42,6 +107,7 @@ export function AiStudioScreen({ businessId, perms }: ModuleProps) {
   const [toolOutput, setToolOutput] = useState<string | null>(null);
   const cur = STUDIO_ASSISTANTS.find((x) => x.id === a)!;
   const curTool = STUDIO_TOOLS.find((x) => x.id === tool)!;
+  const starters = STUDIO_STARTER_PROMPTS[a] ?? [];
   if (!has(perms, "ai.use")) return <p className="glass rounded-2xl p-6 text-sm text-muted-foreground">AI Studio needs the “Use the AI Studio assistants” permission.</p>;
   async function send() {
     setBusy(true);
@@ -55,22 +121,73 @@ export function AiStudioScreen({ businessId, perms }: ModuleProps) {
     catch (e) { toast.error(errorMessage(e)); }
     setToolBusy(false);
   }
+  const toolWords = toolOutput?.trim() ? toolOutput.trim().split(/\s+/).length : 0;
   return (
-    <div className="grid gap-4">
-      <SectionCard title="AI Studio" description="Each assistant reads only the records you are allowed to see, and says when it doesn't know. 40 questions per person per hour; counts toward the plan's AI credits.">
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {STUDIO_ASSISTANTS.map((s) => <button key={s.id} type="button" onClick={() => setA(s.id)} className={`rounded-xl border p-3 text-left text-sm ${a === s.id ? "border-primary bg-primary/10" : "border-border"}`}><p className="font-medium">{s.label}</p><p className="text-xs text-muted-foreground">{s.hint}</p></button>)}
+    <div className="grid min-w-0 gap-4">
+      <SectionCard title="AI Studio — Module Copilots" description="12 specialized assistants reading live records you are allowed to see — CRM, loyalty, bookings, inventory, finance, support, reviews, SEO, workforce, and recognition. 40 requests/person/hour.">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {STUDIO_ASSISTANTS.map((s) => {
+            const Icon = ASSISTANT_ICONS[s.id];
+            const active = a === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setA(s.id)}
+                className={`flex min-w-0 items-start gap-2.5 rounded-xl border p-3 text-left text-sm transition-colors ${active ? "border-primary bg-primary/10" : "border-border hover:border-primary/40"}`}
+              >
+                <span className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg ${active ? "bg-primary/15 text-primary" : "bg-surface-alt text-muted-foreground"}`}>
+                  <Icon className="size-4" aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-medium text-foreground">{s.label}</span>
+                  <span className="block text-xs text-muted-foreground">{s.hint}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
+        {starters.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Try:</span>
+            {starters.map((prompt) => (
+              <Button key={prompt} type="button" size="sm" variant="outline" className="h-auto min-h-7 py-1 text-left text-xs" onClick={() => setQ(prompt)}>
+                {prompt}
+              </Button>
+            ))}
+          </div>
+        )}
         <div className="mt-4 grid gap-2">
           <Label htmlFor="st-q">Ask the {cur.label.toLowerCase()}</Label>
           <Textarea id="st-q" rows={3} maxLength={2000} value={q} onChange={(e) => setQ(e.target.value)} placeholder={cur.hint} />
-          <div className="flex flex-wrap items-center gap-2"><SimpleSelect id="st-lang" value={lang} onChange={setLang} options={["English", "Hindi", "Telugu", "Tamil", "Kannada", "Marathi", "Bengali", "Gujarati", "Malayalam"].map((l) => ({ value: l, label: l }))} />
-            <Button variant="hero" disabled={busy || q.trim().length < 3} onClick={send}>{busy ? <Loader2 className="animate-spin" /> : <Send />} Ask</Button></div>
+          <div className="flex flex-wrap items-center gap-2">
+            <SimpleSelect id="st-lang" value={lang} onChange={setLang} className="w-48" options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))} />
+            <Button variant="hero" disabled={busy || q.trim().length < 3} onClick={send}>{busy ? <Loader2 className="animate-spin" /> : <Send />} Ask {cur.label}</Button>
+          </div>
         </div>
       </SectionCard>
-      <SectionCard title="Writing & document tools" description="Quick router-backed tools for profiles, SMS, competitor notes, translation, and documents. Image, video, voice, and speech-to-text require a configured media provider.">
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {STUDIO_TOOLS.map((t) => <button key={t.id} type="button" onClick={() => { setTool(t.id); setToolOutput(null); }} className={`rounded-xl border p-3 text-left text-sm ${tool === t.id ? "border-primary bg-primary/10" : "border-border"}`}><p className="font-medium">{t.label}</p><p className="text-xs text-muted-foreground">{t.hint}</p></button>)}
+      <SectionCard title="Writing, campaign & operations tools" description="12 router-backed tools for WhatsApp campaigns, promo strategy, SOPs, hiring kits, FAQs, 30-60-90 plans, profiles, SMS, competitor notes, translation, and documents.">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {STUDIO_TOOLS.map((t) => {
+            const Icon = TOOL_ICONS[t.id];
+            const active = tool === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => { setTool(t.id); setToolOutput(null); }}
+                className={`flex min-w-0 items-start gap-2.5 rounded-xl border p-3 text-left text-sm transition-colors ${active ? "border-primary bg-primary/10" : "border-border hover:border-primary/40"}`}
+              >
+                <span className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg ${active ? "bg-primary/15 text-primary" : "bg-surface-alt text-muted-foreground"}`}>
+                  <Icon className="size-4" aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-medium text-foreground">{t.label}</span>
+                  <span className="block text-xs text-muted-foreground">{t.hint}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
         <div className="mt-4 grid gap-2">
           <Label htmlFor="st-tool-in">{curTool.label}</Label>
@@ -79,10 +196,29 @@ export function AiStudioScreen({ businessId, perms }: ModuleProps) {
             <Button variant="hero" disabled={toolBusy || toolInput.trim().length < 3} onClick={sendTool}>{toolBusy ? <Loader2 className="animate-spin" /> : <Send />} Run {curTool.label.toLowerCase()}</Button>
           </div>
         </div>
-        {toolOutput && (
-          <div className="mt-4 rounded-xl border border-border p-4">
-            <p className="whitespace-pre-wrap text-sm">{toolOutput}</p>
-            <Button size="sm" variant="ghost" className="mt-2" onClick={async () => { if (await copyText(toolOutput)) toast.success("Copied"); else toast.error("Could not copy"); }}><Copy /> Copy</Button>
+        {toolOutput !== null && (
+          <div className="mt-4 grid gap-2.5 rounded-xl border border-border bg-background p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span className="font-medium text-foreground">{curTool.label} — editable output</span>
+              <span className="tabular-nums">{toolWords} word{toolWords === 1 ? "" : "s"} · {toolOutput.length} chars</span>
+            </div>
+            <Textarea
+              aria-label="Editable AI Studio tool output"
+              rows={Math.min(18, Math.max(6, toolOutput.split("\n").length + 1))}
+              value={toolOutput}
+              onChange={(e) => setToolOutput(e.target.value)}
+              className="resize-y bg-secondary/20 text-sm leading-relaxed"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={async () => { if (await copyText(toolOutput)) toast.success("Copied"); else toast.error("Could not copy"); }}><Copy className="size-3.5" /> Copy</Button>
+              {(tool === "whatsapp_broadcast" || tool === "sms_writer") && (
+                <Button asChild size="sm" variant="outline">
+                  <a href={`https://wa.me/?text=${encodeURIComponent(toolOutput)}`} target="_blank" rel="noopener noreferrer">
+                    <Globe className="size-3.5" /> Share in WhatsApp
+                  </a>
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </SectionCard>

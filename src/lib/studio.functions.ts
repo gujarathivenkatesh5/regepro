@@ -39,32 +39,74 @@ async function facts(sb: Sb, id: string, a: StudioAssistant, currency = ""): Pro
   const money = (v: number) => (currency ? `${currency} ${v.toFixed(0)}` : v.toFixed(0));
   const d30 = since(30);
   const tryq = async (fn: () => Promise<void>) => { try { await fn(); } catch { /* person may not see this data */ } };
-  if (a === "business" || a === "bi") {
+
+  if (["business", "bi", "finance"].includes(a)) {
     await tryq(async () => {
       const { data: inv } = await sb.from("invoices").select("total, balance, status, kind, issue_date").eq("business_id", id).gte("issue_date", d30.slice(0, 10)).neq("status", "void");
       const rows = (inv ?? []) as Record<string, unknown>[];
-      if (rows.length) f.push(`Last 30 days: ${rows.filter((r) => r["kind"] === "invoice").length} invoices worth ${money(sum(rows.filter((r) => r["kind"] === "invoice"), "total"))}, ${money(sum(rows, "balance"))} still unpaid`);
+      const invoiced = rows.filter((r) => r["kind"] === "invoice");
+      const totalInv = sum(invoiced, "total");
+      const totalUnpaid = sum(rows, "balance");
+      if (rows.length) {
+        f.push(`Last 30 days: ${invoiced.length} invoices worth ${money(totalInv)}, ${money(totalUnpaid)} still unpaid`);
+      }
       const { data: ex } = await sb.from("expenses").select("amount, category, status").eq("business_id", id).gte("expense_date", d30.slice(0, 10)).in("status", ["approved", "reimbursed"]);
       const exr = (ex ?? []) as Record<string, unknown>[];
+      const totalEx = sum(exr, "amount");
       if (exr.length) {
-        const byCat = new Map<string, number>(); for (const e of exr) byCat.set(String(e["category"]), (byCat.get(String(e["category"])) ?? 0) + Number(e["amount"]));
-        f.push(`Last 30 days expenses ${money(sum(exr, "amount"))}: ${[...byCat].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([c, v]) => `${c} ${money(v)}`).join(", ")}`);
+        const byCat = new Map<string, number>();
+        for (const e of exr) byCat.set(String(e["category"]), (byCat.get(String(e["category"])) ?? 0) + Number(e["amount"]));
+        f.push(`Last 30 days expenses ${money(totalEx)}: ${[...byCat].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([c, v]) => `${c} ${money(v)}`).join(", ")}`);
       }
-      const { data: low } = await sb.from("products").select("name, stock_qty, reorder_level").eq("business_id", id).eq("track_stock", true);
-      const lows = ((low ?? []) as Record<string, unknown>[]).filter((p) => Number(p["stock_qty"]) < Number(p["reorder_level"]));
-      if (lows.length) f.push(`Low stock: ${lows.slice(0, 8).map((p) => `${p["name"]} (${p["stock_qty"]})`).join(", ")}`);
+      if (invoiced.length || exr.length) {
+        f.push(`30-day invoiced minus approved expenses: ${money(totalInv - totalEx)}`);
+      }
     });
   }
+
+  if (["business", "bi", "inventory"].includes(a)) {
+    await tryq(async () => {
+      const { data: low } = await sb.from("products").select("name, stock_qty, reorder_level").eq("business_id", id).eq("track_stock", true);
+      const tracked = (low ?? []) as Record<string, unknown>[];
+      const out = tracked.filter((p) => Number(p["stock_qty"]) <= 0);
+      const lows = tracked.filter((p) => Number(p["stock_qty"]) > 0 && Number(p["stock_qty"]) < Number(p["reorder_level"]));
+      if (tracked.length) f.push(`Tracked inventory SKUs: ${tracked.length} (${out.length} out of stock, ${lows.length} below reorder level)`);
+      if (out.length) f.push(`Out of stock: ${out.slice(0, 8).map((p) => String(p["name"])).join(", ")}`);
+      if (lows.length) f.push(`Low stock: ${lows.slice(0, 8).map((p) => `${p["name"]} (${p["stock_qty"]}/${p["reorder_level"]})`).join(", ")}`);
+      if (a === "inventory") {
+        const { data: pos } = await sb.from("purchase_orders").select("status, total").eq("business_id", id).limit(200);
+        const poRows = (pos ?? []) as Record<string, unknown>[];
+        const openPos = poRows.filter((p) => !["received", "cancelled", "closed"].includes(String(p["status"] ?? "").toLowerCase()));
+        if (openPos.length) f.push(`Open purchase orders: ${openPos.length} worth ${money(sum(openPos, "total"))}`);
+      }
+    });
+  }
+
   if (["business", "sales", "bi", "marketing"].includes(a)) {
     await tryq(async () => {
       const { data: leads } = await sb.from("leads").select("status, source, value").eq("business_id", id).gte("created_at", d30);
       const rows = (leads ?? []) as Record<string, unknown>[];
       if (rows.length) {
-        const by = (k: string) => { const m = new Map<string, number>(); for (const r of rows) m.set(String(r[k] || "unknown"), (m.get(String(r[k] || "unknown")) ?? 0) + 1); return [...m].map(([x, n]) => `${x} ${n}`).join(", "); };
-        f.push(`Last 30 days: ${rows.length} leads. By stage: ${by("status")}. By source: ${by("source")}`);
+        const by = (k: string) => {
+          const m = new Map<string, number>();
+          for (const r of rows) m.set(String(r[k] || "unknown"), (m.get(String(r[k] || "unknown")) ?? 0) + 1);
+          return [...m].map(([x, n]) => `${x} ${n}`).join(", ");
+        };
+        f.push(`Last 30 days: ${rows.length} leads (value ${money(sum(rows, "value"))}). By stage: ${by("status")}. By source: ${by("source")}`);
+      }
+      if (a === "sales" || a === "business" || a === "bi") {
+        const [{ data: acts }, { data: quotes }] = await Promise.all([
+          sb.from("crm_activities").select("due_at, done_at").eq("business_id", id).is("done_at", null).not("due_at", "is", null).limit(500),
+          sb.from("quotations").select("status, total").eq("business_id", id).eq("status", "sent").limit(200),
+        ]);
+        const overdue = ((acts ?? []) as { due_at: string }[]).filter((x) => Date.parse(x.due_at) < Date.now()).length;
+        if (overdue || (acts ?? []).length) f.push(`Open scheduled follow-ups: ${(acts ?? []).length} (${overdue} overdue)`);
+        const qr = (quotes ?? []) as Record<string, unknown>[];
+        if (qr.length) f.push(`Quotations awaiting decision: ${qr.length} worth ${money(sum(qr, "total"))}`);
       }
     });
   }
+
   if (["business", "marketing", "seo", "bi", "support"].includes(a)) {
     await tryq(async () => {
       const { data: rv } = await sb.from("review_inbox").select("rating, source, reply_status").eq("business_id", id).gte("created_at", since(90));
@@ -72,14 +114,60 @@ async function facts(sb: Sb, id: string, a: StudioAssistant, currency = ""): Pro
       if (rows.length) f.push(`Last 90 days: ${rows.length} reviews, average ${(sum(rows, "rating") / rows.length).toFixed(1)}★, ${rows.filter((r) => r["reply_status"] !== "posted").length} without a posted reply`);
     });
   }
+
+  if (["marketing", "loyalty", "business", "bi"].includes(a)) {
+    await tryq(async () => {
+      const { data: proms } = await sb.from("promotion_offers").select("code, status, claimed_count").eq("business_id", id).eq("status", "active").is("deleted_at", null).limit(50);
+      const pr = (proms ?? []) as Record<string, unknown>[];
+      if (pr.length) f.push(`Active offers/vouchers: ${pr.length} (${sum(pr, "claimed_count")} claimed total)`);
+    });
+  }
+
+  if (["loyalty", "marketing", "business", "bi"].includes(a)) {
+    await tryq(async () => {
+      const [{ data: progs }, { data: cards }] = await Promise.all([
+        sb.from("loyalty_programs").select("name, active").eq("business_id", id).eq("active", true).is("archived_at", null).limit(50),
+        sb.from("loyalty_cards").select("stamps, rewards_available, rewards_redeemed, frozen_at").eq("business_id", id).limit(1000),
+      ]);
+      const activeCards = ((cards ?? []) as Record<string, unknown>[]).filter((c) => !c["frozen_at"]);
+      if ((progs ?? []).length || activeCards.length) {
+        f.push(
+          `Loyalty: ${(progs ?? []).length} active program(s), ${activeCards.length} active wallet card(s), ${sum(activeCards, "rewards_available")} rewards ready to redeem, ${sum(activeCards, "rewards_redeemed")} redeemed`,
+        );
+      }
+    });
+  }
+
+  if (["bookings", "business", "bi"].includes(a)) {
+    await tryq(async () => {
+      const { data: appts } = await sb.from("appointments").select("status, starts_at").eq("business_id", id).gte("starts_at", d30).limit(500);
+      const rows = (appts ?? []) as Record<string, unknown>[];
+      if (rows.length) {
+        const byStatus = new Map<string, number>();
+        for (const r of rows) {
+          const st = String(r["status"] || "unknown");
+          byStatus.set(st, (byStatus.get(st) ?? 0) + 1);
+        }
+        f.push(`Last 30 days appointments: ${rows.length} (${[...byStatus].map(([k, v]) => `${k} ${v}`).join(", ")})`);
+      }
+    });
+  }
+
   if (a === "support" || a === "bi") {
     await tryq(async () => {
       const { data: t } = await sb.from("support_tickets").select("status, priority, due_at, csat").eq("business_id", id).gte("created_at", d30);
       const rows = (t ?? []) as Record<string, unknown>[];
-      if (rows.length) f.push(`Last 30 days: ${rows.length} tickets, ${rows.filter((r) => ["open", "pending"].includes(String(r["status"]))).length} still open, ${rows.filter((r) => r["due_at"] && Date.parse(String(r["due_at"])) < Date.now() && ["open", "pending"].includes(String(r["status"]))).length} overdue`);
+      if (rows.length) {
+        const openCount = rows.filter((r) => ["open", "pending"].includes(String(r["status"]))).length;
+        const overdueCount = rows.filter((r) => r["due_at"] && Date.parse(String(r["due_at"])) < Date.now() && ["open", "pending"].includes(String(r["status"]))).length;
+        const rated = rows.filter((r) => Number(r["csat"]) > 0);
+        const csatPart = rated.length ? `, avg CSAT ${(sum(rated, "csat") / rated.length).toFixed(1)}/5` : "";
+        f.push(`Last 30 days: ${rows.length} tickets, ${openCount} open, ${overdueCount} overdue${csatPart}`);
+      }
     });
   }
-  if (a === "workforce") {
+
+  if (a === "workforce" || a === "bi") {
     await tryq(async () => {
       const { data: att } = await sb.from("attendance_records").select("staff_id, flags, check_out_at, work_date").eq("business_id", id).gte("work_date", d30.slice(0, 10));
       const rows = (att ?? []) as Record<string, unknown>[];
@@ -88,6 +176,17 @@ async function facts(sb: Sb, id: string, a: StudioAssistant, currency = ""): Pro
       if ((lv ?? []).length) f.push(`Leave requests last 30 days: ${(lv ?? []).length}`);
     });
   }
+
+  if (a === "appreciation" || a === "workforce" || a === "business") {
+    await tryq(async () => {
+      const { data: app } = await sb.from("staff_appreciations").select("rating, created_at").eq("business_id", id).gte("created_at", since(90)).limit(500);
+      const rows = (app ?? []) as Record<string, unknown>[];
+      if (rows.length) {
+        f.push(`Last 90 days staff appreciations: ${rows.length}, average ${(sum(rows, "rating") / rows.length).toFixed(1)}★`);
+      }
+    });
+  }
+
   if (a === "seo") {
     await tryq(async () => {
       const { data: au } = await sb.from("seo_audits").select("url, score, summary").eq("business_id", id).eq("status", "done").order("created_at", { ascending: false }).limit(1);
@@ -99,6 +198,7 @@ async function facts(sb: Sb, id: string, a: StudioAssistant, currency = ""): Pro
       if ((ls ?? []).length) f.push(`Listings: ${((ls ?? []) as Record<string, unknown>[]).map((l) => `${l["platform"]} ${l["status"]}`).join(", ")}`);
     });
   }
+
   return f;
 }
 
@@ -180,6 +280,15 @@ export const explainAudit = createServerFn({ method: "POST" })
     return text;
   });
 
+const MEDIUM_TOOLS = new Set<StudioTool>([
+  "whatsapp_broadcast",
+  "promo_offer_builder",
+  "sop_writer",
+  "job_description",
+  "faq_generator",
+  "executive_action_plan",
+]);
+
 export const runStudioTool = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({
@@ -198,7 +307,7 @@ export const runStudioTool = createServerFn({ method: "POST" })
     const output = assertSafeContent(
       await generateText(
         buildStudioToolPrompt({ tool: data.tool, businessName: b.name, category: b.category, location: b.location, input: data.input, language: data.language }),
-        "low",
+        MEDIUM_TOOLS.has(data.tool) ? "medium" : "low",
         "studio",
         // Translations (often reviews and replies) keep place and business names as proper nouns.
         { businessId: data.businessId, feature: "studio", taskSettings, ...(data.tool === "translator" ? { protectPlaces: true } : {}) },

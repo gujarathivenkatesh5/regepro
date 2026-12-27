@@ -147,7 +147,7 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
     }
     const baseJourney = parseJourney(latestJourney?.config);
     const currentDesign = parsePageDesign(baseJourney.pageDesign);
-    if (currentDesign.custom.allowCustomerLanguageChoice !== nextAllowLang) {
+    if (designQuery.data?.pageDesign && !designQuery.error && currentDesign.custom.allowCustomerLanguageChoice !== nextAllowLang) {
       const merged = {
         ...baseJourney,
         pageDesign: {

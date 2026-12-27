@@ -1732,15 +1732,15 @@ export const recordPosPayment = createServerFn({ method: "POST" })
       const invoiceItems = (ord.items ?? []).map((i) => ({
         name: i.name,
         qty: i.qty,
-        rate: i.price,
-        tax_rate: i.taxRate ?? defaultTaxRate,
+        price: i.price,
+        tax: i.taxRate ?? defaultTaxRate,
       }));
       if (serviceChargeAmt > 0) {
         invoiceItems.push({
           name: "Service charge",
           qty: 1,
-          rate: serviceChargeAmt,
-          tax_rate: 0,
+          price: serviceChargeAmt,
+          tax: 0,
         });
       }
       const { data: inv, error: invErr } = await db
@@ -1820,8 +1820,8 @@ export const recordPosPayment = createServerFn({ method: "POST" })
               : rec.paymentStatus === "paid"
                 ? "paid"
                 : rec.paymentStatus === "partial"
-                  ? "partial"
-                  : "sent",
+                  ? "partially_paid"
+                  : "issued",
         })
         .eq("id", invoiceId)
         .eq("business_id", data.businessId);
@@ -2221,6 +2221,7 @@ export const closeCashShift = createServerFn({ method: "POST" })
       .maybeSingle();
     if (shiftErr) throw new Error(shiftErr.message);
     if (!shift) throw new Error("Shift not found.");
+    if (shift.status === "closed") throw new Error("This cash shift is already closed.");
     let shiftBranchId: string | null = null;
     if (shift.terminal_id) {
       const { data: term, error: termErr } = await db

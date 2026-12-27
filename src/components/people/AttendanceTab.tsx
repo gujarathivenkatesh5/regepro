@@ -111,7 +111,12 @@ function AttendanceRecords({
   const refresh = () => qc.invalidateQueries({ queryKey: ["attendance", businessId] });
 
   async function review(id: string, ok: boolean) {
-    const note = ok ? "" : (prompt("Reason (optional)") ?? "");
+    let note = "";
+    if (!ok) {
+      const entered = prompt("Reason (optional)");
+      if (entered === null) return;
+      note = entered.trim();
+    }
     const { error } = await supabase.rpc("review_attendance", {
       _id: id,
       _approve: ok,
@@ -124,7 +129,12 @@ function AttendanceRecords({
     }
   }
   async function decide(id: string, ok: boolean) {
-    const note = ok ? "" : (prompt("Reason (optional)") ?? "");
+    let note = "";
+    if (!ok) {
+      const entered = prompt("Reason (optional)");
+      if (entered === null) return;
+      note = entered.trim();
+    }
     const { error } = await supabase.rpc("decide_attendance_correction", {
       _id: id,
       _approve: ok,

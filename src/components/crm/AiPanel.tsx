@@ -50,6 +50,7 @@ import {
   type SlaStatus,
 } from "@/lib/crm-intelligence";
 import {
+  CALL_SCRIPT_QUESTION_MODES,
   CRM_DECORATIVE_ITEMS,
   CRM_DRAFT_STYLES,
   CRM_GOALS,
@@ -57,6 +58,7 @@ import {
   CRM_REFINE_MODES,
   CRM_TASKS,
   DEFAULT_CRM_DECORATIVE,
+  type CallScriptQuestionMode,
   type CrmDecorativeOption,
   type CrmDraftGoal,
   type CrmDraftLength,
@@ -130,6 +132,9 @@ type SavedAiPrefs = {
   style: CrmDraftStyle;
   length: CrmDraftLength;
   goal: CrmDraftGoal;
+  callQuestionMode: CallScriptQuestionMode;
+  callQuestionCount: number;
+  callCustomQuestions: string;
 };
 
 const DEFAULT_AI_PREFS: SavedAiPrefs = {
@@ -137,12 +142,16 @@ const DEFAULT_AI_PREFS: SavedAiPrefs = {
   style: "friendly",
   length: "balanced",
   goal: "auto",
+  callQuestionMode: "auto",
+  callQuestionCount: 2,
+  callCustomQuestions: "",
 };
 
 const VALID_LANGS = new Set<string>(REVIEW_LANGUAGES);
 const VALID_STYLES = new Set<string>(CRM_DRAFT_STYLES.map((s) => s.id));
 const VALID_LENGTHS = new Set<string>(CRM_LENGTHS.map((l) => l.id));
 const VALID_GOALS = new Set<string>(CRM_GOALS.map((g) => g.id));
+const VALID_CALL_MODES = new Set<string>(CALL_SCRIPT_QUESTION_MODES.map((m) => m.id));
 
 function loadSavedAiPrefs(businessId: string): SavedAiPrefs {
   if (typeof window === "undefined") return DEFAULT_AI_PREFS;
@@ -150,11 +159,18 @@ function loadSavedAiPrefs(businessId: string): SavedAiPrefs {
     const raw = window.localStorage.getItem(`rgp.crm.aiPrefs.${businessId}`);
     if (!raw) return DEFAULT_AI_PREFS;
     const p = JSON.parse(raw) as Partial<SavedAiPrefs>;
+    const count = Number(p.callQuestionCount);
     return {
       language: typeof p.language === "string" && VALID_LANGS.has(p.language) ? (p.language as SavedAiPrefs["language"]) : "English",
       style: typeof p.style === "string" && VALID_STYLES.has(p.style) ? (p.style as CrmDraftStyle) : "friendly",
       length: typeof p.length === "string" && VALID_LENGTHS.has(p.length) ? (p.length as CrmDraftLength) : "balanced",
       goal: typeof p.goal === "string" && VALID_GOALS.has(p.goal) ? (p.goal as CrmDraftGoal) : "auto",
+      callQuestionMode:
+        typeof p.callQuestionMode === "string" && VALID_CALL_MODES.has(p.callQuestionMode)
+          ? (p.callQuestionMode as CallScriptQuestionMode)
+          : "auto",
+      callQuestionCount: Number.isInteger(count) && count >= 0 && count <= 5 ? count : 2,
+      callCustomQuestions: typeof p.callCustomQuestions === "string" ? p.callCustomQuestions.slice(0, 800) : "",
     };
   } catch {
     return DEFAULT_AI_PREFS;
@@ -217,12 +233,13 @@ export function AiPanel({
   const analyzeFn = useServerFn(analyzeCrmRecord);
   const run = useServerFn(crmAssist);
   const resultRef = useRef<HTMLDivElement | null>(null);
+  const reqIdRef = useRef(0);
 
   const [busy, setBusy] = useState<string | null>(null);
   const [lastTask, setLastTask] = useState<CrmTask | null>(null);
   const [genError, setGenError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<SavedAiPrefs>(() => loadSavedAiPrefs(businessId));
-  const { language, style, length, goal } = prefs;
+  const { language, style, length, goal, callQuestionMode, callQuestionCount, callCustomQuestions } = prefs;
   const [decorative, setDecorative] = useState<CrmDecorativeOption[]>(() => loadSavedDecorative(businessId));
   const sharedPrompt = useCrmCustomPrompt(businessId);
   const [out, setOut] = useState("");
@@ -239,6 +256,8 @@ export function AiPanel({
 
   // Reset generated output & overrides when switching leads/customers/businesses so stale drafts never leak across records.
   useEffect(() => {
+    reqIdRef.current += 1;
+    setBusy(null);
     setOut("");
     setLastTask(null);
     setGenError(null);
@@ -298,6 +317,7 @@ export function AiPanel({
   const analysis = analysisOverride ?? diagQ.data?.analysis ?? null;
 
   async function go(task: CrmTask) {
+    const reqId = ++reqIdRef.current;
     setBusy(task);
     setLastTask(task);
     setGenError(null);
@@ -311,11 +331,15 @@ export function AiPanel({
           decorative: effectiveDecorative,
           length,
           goal,
+          callQuestionMode,
+          callQuestionCount,
+          ...(callCustomQuestions.trim() ? { callCustomQuestions: callCustomQuestions.trim() } : {}),
           ...(unsavedNote ? { focusNote: unsavedNote } : {}),
           ...(leadId ? { leadId } : {}),
           ...(customerId ? { customerId } : {}),
         },
       });
+      if (reqId !== reqIdRef.current) return;
       setOut(r.text);
       if (r.analysis) setAnalysisOverride(r.analysis);
       if (r.intelligence) setIntelOverride(r.intelligence);
@@ -323,16 +347,18 @@ export function AiPanel({
         resultRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
       );
     } catch (e) {
+      if (reqId !== reqIdRef.current) return;
       const msg = errorText(e);
       setGenError(msg);
       toast.error(msg);
     } finally {
-      setBusy(null);
+      if (reqId === reqIdRef.current) setBusy(null);
     }
   }
 
   async function refine(mode: CrmRefineMode) {
     if (!out.trim() || !lastTask) return;
+    const reqId = ++reqIdRef.current;
     setBusy(`refine:${mode}`);
     setGenError(null);
     try {
@@ -352,15 +378,17 @@ export function AiPanel({
           ...(customerId ? { customerId } : {}),
         },
       });
+      if (reqId !== reqIdRef.current) return;
       setOut(r.text);
       if (r.analysis) setAnalysisOverride(r.analysis);
       if (r.intelligence) setIntelOverride(r.intelligence);
     } catch (e) {
+      if (reqId !== reqIdRef.current) return;
       const msg = errorText(e);
       setGenError(msg);
       toast.error(msg);
     } finally {
-      setBusy(null);
+      if (reqId === reqIdRef.current) setBusy(null);
     }
   }
 
@@ -741,6 +769,87 @@ export function AiPanel({
         )}
 
         <CrmCustomPromptInline state={sharedPrompt} />
+
+        {/* Customizable Call Script Questions */}
+        {scope === "record" && (
+          <details
+            open={lastTask === "call_script" || Boolean(callCustomQuestions.trim()) || callQuestionMode !== "auto"}
+            className="group overflow-hidden rounded-lg border border-border bg-secondary/20"
+          >
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <Phone className="size-3.5 shrink-0 text-primary" aria-hidden />
+                <span className="truncate">Call script questions (customisable)</span>
+                <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
+                  {callQuestionMode === "none"
+                    ? "No questions"
+                    : callQuestionMode === "custom_only"
+                      ? "Custom only"
+                      : `Up to ${callQuestionCount}`}
+                </Badge>
+              </span>
+              <ChevronDown
+                className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0"
+                aria-hidden
+              />
+            </summary>
+            <div className="grid gap-2.5 border-t border-border/70 p-3 text-xs">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_140px]">
+                <SimpleSelect
+                  id={`${uid}-call-mode`}
+                  label="Question focus"
+                  value={callQuestionMode}
+                  onChange={(v) => updatePrefs({ callQuestionMode: v as CallScriptQuestionMode })}
+                  options={CALL_SCRIPT_QUESTION_MODES.map((m) => ({ value: m.id, label: m.label }))}
+                />
+                <SimpleSelect
+                  id={`${uid}-call-count`}
+                  label="Max questions"
+                  value={String(callQuestionCount)}
+                  onChange={(v) => updatePrefs({ callQuestionCount: Number(v) })}
+                  options={["0", "1", "2", "3", "4", "5"].map((n) => ({
+                    value: n,
+                    label: n === "0" ? "0 (none)" : n,
+                  }))}
+                />
+              </div>
+              {callQuestionMode !== "none" && (
+                <div className="grid gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor={`${uid}-call-qs`} className="font-medium text-foreground">
+                      Your custom questions (optional, one per line)
+                    </label>
+                    <span className="text-[10px] text-muted-foreground tabular-nums">
+                      {callCustomQuestions.length}/800
+                    </span>
+                  </div>
+                  <Textarea
+                    id={`${uid}-call-qs`}
+                    rows={3}
+                    maxLength={800}
+                    placeholder="Write only the questions that actually fit your business (one per line). Leave blank for relevant questions based on your description & services."
+                    value={callCustomQuestions}
+                    onChange={(e) => updatePrefs({ callCustomQuestions: e.target.value })}
+                    className="bg-background text-xs"
+                  />
+                  {callCustomQuestions.trim() && (
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[11px] text-muted-foreground"
+                        onClick={() => updatePrefs({ callCustomQuestions: "" })}
+                      >
+                        Clear custom questions
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </details>
+        )}
       </div>
 
       {/* Action Buttons */}

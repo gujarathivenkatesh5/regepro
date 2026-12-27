@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -356,6 +356,11 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
   } | null>(null);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setEdit(null);
+    setChecked(false);
+    setBusy(false);
+  }, [businessId]);
   if (prof.isLoading) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   if (prof.error)
     return (

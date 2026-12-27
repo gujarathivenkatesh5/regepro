@@ -90,15 +90,15 @@ export const requestLoginOtp = createServerFn({ method: "POST" })
     const parsed = normalizeIdentifier(data.identifier);
     const channel: OtpChannel = data.channel;
 
-    // Honest provider availability checks before generating/consuming a challenge
+    // Honest provider availability checks before generating/consuming a challenge (no internal env var names leaked)
     if (channel === "email" && !emailConfigured()) {
-      throw new Error("Email OTP is not configured yet (set SMTP_HOST + SMTP_FROM or RESEND_API_KEY).");
+      throw new Error("Email OTP is temporarily unavailable. Please sign in with your password.");
     }
     if (channel === "sms" && !smsConfigured()) {
-      throw new Error("SMS OTP gateway is not configured yet (set SMS_PROVIDER_WEBHOOK_URL).");
+      throw new Error("SMS OTP is temporarily unavailable. Please choose another sign-in method.");
     }
     if (channel === "whatsapp" && !whatsappConfigured()) {
-      throw new Error("WhatsApp OTP gateway is not configured yet (set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID).");
+      throw new Error("WhatsApp OTP is temporarily unavailable. Please choose another sign-in method.");
     }
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -165,8 +165,9 @@ export const requestLoginOtp = createServerFn({ method: "POST" })
     const messageText = `Your ${BRAND.name} sign-in OTP is ${otp}. It expires in 10 minutes. Never share this code with anyone.`;
 
     if (channel === "email") {
+      // Return generic success for mobile-only accounts so attackers cannot enumerate account types.
       if (isMobileLoginEmail(loginEmail)) {
-        throw new Error("This mobile-only account has no email address linked. Choose SMS or WhatsApp OTP instead.");
+        return { ok: true, channel, maskedTarget, expiresInSeconds: issued.expires_in ?? 600 };
       }
       await sendEmail({
         to: loginEmail,
@@ -192,7 +193,7 @@ export const requestLoginOtp = createServerFn({ method: "POST" })
         deliveryMobile = normalizeMobile(ownerRow?.mobile || staffRow?.login_mobile || "");
       }
       if (!deliveryMobile) {
-        throw new Error("No mobile number is linked to this account yet. Use Email OTP or sign in with password.");
+        return { ok: true, channel, maskedTarget, expiresInSeconds: issued.expires_in ?? 600 };
       }
       if (channel === "sms") {
         await sendSmsMessage({ to: `+${deliveryMobile}`, text: messageText, purpose: "login_otp" });

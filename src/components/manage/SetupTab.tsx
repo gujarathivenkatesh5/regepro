@@ -593,7 +593,7 @@ export function SetupTab({
           service_category: normalizeServiceCategory(s.serviceCategory),
           sub_services: s.subServices.map((x) => x.trim()).filter(Boolean),
         }));
-      setServices(nextServices);
+      if (nextServices.length > 0) setServices(nextServices);
       const subItemCount = nextServices.reduce((n, s) => n + s.sub_services.length, 0);
       summary.push(
         subItemCount > 0
@@ -786,7 +786,7 @@ export function SetupTab({
       });
       // Save succeeded in DB — invalidate setup caches even if custom links update throws below.
       await invalidateBusinessConfig(qc, b.id, ["setup"]);
-      if (linksLoaded || customLinks.length > 0) {
+      if (linksLoaded && !customLinksQuery.error) {
         const { error: delErr } = await supabase
           .from("business_custom_links")
           .delete()

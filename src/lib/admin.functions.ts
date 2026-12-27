@@ -567,6 +567,19 @@ export const setPlatformAdminPassword = createServerFn({ method: "POST" })
     const existing = users.find((u) => (u.email ?? "").toLowerCase() === data.email);
     let created = false;
     if (existing) {
+      if (existing.id === context.userId) {
+        throw new Error("Change your own password from Account settings instead.");
+      }
+      if ((existing.email ?? "").toLowerCase() === PRIMARY_ROOT_ADMIN_EMAIL.toLowerCase()) {
+        throw new Error("The primary root Master Admin password cannot be overwritten here.");
+      }
+      const [{ data: roleRow }, { data: adminAssign }] = await Promise.all([
+        admin.from("user_roles").select("role").eq("user_id", existing.id).eq("role", "admin").maybeSingle(),
+        admin.from("platform_admins").select("user_id").eq("user_id", existing.id).maybeSingle(),
+      ]);
+      if (!roleRow && !adminAssign) {
+        throw new Error("That account is not a platform admin. Use the owner/staff password reset tools instead.");
+      }
       const { error } = await admin.auth.admin.updateUserById(existing.id, {
         password,
       });
@@ -652,6 +665,13 @@ export const invitePlatformAdmin = createServerFn({ method: "POST" })
 
     const users = await listAllAuthUsers(admin);
     const existing = users.find((u) => (u.email ?? "").toLowerCase() === data.email);
+    if (
+      existing &&
+      data.resetPassword &&
+      (existing.email ?? "").toLowerCase() === PRIMARY_ROOT_ADMIN_EMAIL.toLowerCase()
+    ) {
+      throw new Error("The primary root Master Admin password cannot be reset from Invite.");
+    }
     let targetUserId = existing?.id ?? "";
     let created = false;
     let password: string | null = null;

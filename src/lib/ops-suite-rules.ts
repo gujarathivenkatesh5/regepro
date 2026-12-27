@@ -113,7 +113,7 @@ export function calculateGstBill(
   tableServiceChargePct?: number,
 ): BillBreakdown {
   const gross = r2(
-    lines.reduce((s, l) => s + Math.max(0, l.price) * Math.max(0, Math.floor(l.qty)), 0),
+    lines.reduce((s, l) => s + Math.max(0, l.price) * Math.max(0, Number(l.qty) || 0), 0),
   );
   const discount = r2(Math.min(gross, Math.max(0, discountInput)));
   const netRatio = gross > 0 ? (gross - discount) / gross : 0;
@@ -122,7 +122,7 @@ export function calculateGstBill(
   let taxTotal = 0;
 
   for (const line of lines) {
-    const qty = Math.max(0, Math.floor(line.qty));
+    const qty = Math.max(0, Number(line.qty) || 0);
     const lineGross = Math.max(0, line.price) * qty * netRatio;
     const rate = Math.max(0, Math.min(40, line.taxRate ?? cfg.defaultTaxRate));
     if (cfg.pricesIncludeTax && rate > 0) {
@@ -139,7 +139,7 @@ export function calculateGstBill(
   taxTotal = r2(taxTotal);
 
   const scPct = cfg.serviceChargeEnabled
-    ? Math.max(0, Math.min(25, tableServiceChargePct || cfg.serviceChargePct))
+    ? Math.max(0, Math.min(25, tableServiceChargePct ?? cfg.serviceChargePct))
     : 0;
   const serviceCharge = r2((taxableTotal * scPct) / 100);
 

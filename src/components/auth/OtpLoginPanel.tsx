@@ -174,15 +174,15 @@ export function OtpLoginPanel({
             {avail && !selectedReady && (
               <p className="text-xs text-warning">
                 {channel === "email"
-                  ? "Email gateway is not configured yet (add SMTP_HOST + SMTP_FROM or RESEND_API_KEY)."
+                  ? "Email OTP is not currently available. Try another channel or sign in with password."
                   : channel === "sms"
-                    ? "SMS gateway is not configured yet (add SMS_PROVIDER_WEBHOOK_URL)."
-                    : "WhatsApp Cloud API is not configured yet (add WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID)."}
+                    ? "SMS OTP is not currently available. Try another channel or sign in with password."
+                    : "WhatsApp OTP is not currently available. Try another channel or sign in with password."}
               </p>
             )}
             {avail && !anyAvailable && (
               <p className="text-xs text-muted-foreground">
-                No OTP delivery channel is configured on this server yet — use Password sign-in or connect SMTP/Resend/SMS/WhatsApp in environment settings.
+                One-time code sign-in is not available right now — please use Password sign-in.
               </p>
             )}
           </div>

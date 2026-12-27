@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -106,21 +106,45 @@ export function AiStudioScreen({ businessId, perms }: ModuleProps) {
   const [toolInput, setToolInput] = useState("");
   const [toolBusy, setToolBusy] = useState(false);
   const [toolOutput, setToolOutput] = useState<string | null>(null);
+  const bizRef = useRef(businessId);
+  useEffect(() => {
+    if (bizRef.current !== businessId) {
+      bizRef.current = businessId;
+      setLog([]);
+      setToolOutput(null);
+      setQ("");
+      setToolInput("");
+      setHideLog(false);
+      setBusy(false);
+      setToolBusy(false);
+    }
+  }, [businessId]);
   const cur = STUDIO_ASSISTANTS.find((x) => x.id === a)!;
   const curTool = STUDIO_TOOLS.find((x) => x.id === tool)!;
   const starters = STUDIO_STARTER_PROMPTS[a] ?? [];
   if (!has(perms, "ai.use")) return <p className="glass rounded-2xl p-6 text-sm text-muted-foreground">AI Studio needs the “Use the AI Studio assistants” permission.</p>;
   async function send() {
+    const targetBiz = businessId;
     setBusy(true);
-    try { const r = await ask({ data: { businessId, assistant: a, question: q, language: lang } }); setLog((l) => [{ a, q, answer: r.answer, facts: r.factsUsed }, ...l]); setQ(""); }
-    catch (e) { toast.error(errorMessage(e)); }
-    setBusy(false);
+    try {
+      const r = await ask({ data: { businessId: targetBiz, assistant: a, question: q, language: lang } });
+      if (bizRef.current !== targetBiz) return;
+      setLog((l) => [{ a, q, answer: r.answer, facts: r.factsUsed }, ...l]);
+      setQ("");
+    }
+    catch (e) { if (bizRef.current === targetBiz) toast.error(errorMessage(e)); }
+    if (bizRef.current === targetBiz) setBusy(false);
   }
   async function sendTool() {
+    const targetBiz = businessId;
     setToolBusy(true);
-    try { const r = await runTool({ data: { businessId, tool, input: toolInput, language: lang } }); setToolOutput(r.output); }
-    catch (e) { toast.error(errorMessage(e)); }
-    setToolBusy(false);
+    try {
+      const r = await runTool({ data: { businessId: targetBiz, tool, input: toolInput, language: lang } });
+      if (bizRef.current !== targetBiz) return;
+      setToolOutput(r.output);
+    }
+    catch (e) { if (bizRef.current === targetBiz) toast.error(errorMessage(e)); }
+    if (bizRef.current === targetBiz) setToolBusy(false);
   }
   const toolWords = toolOutput?.trim() ? toolOutput.trim().split(/\s+/).length : 0;
   return (

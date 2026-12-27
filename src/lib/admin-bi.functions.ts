@@ -460,9 +460,17 @@ export const saveAdminLayout = createServerFn({ method: "POST" })
 
 export const decidePendingBusiness = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { businessId: string; decision: "approve" | "reject"; reason?: string }) => d)
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().min(1).max(64),
+        decision: z.enum(["approve", "reject"]),
+        reason: z.string().max(500).optional(),
+      })
+      .parse(d),
+  )
   .handler(async ({ data, context }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertAdminWrite(context.supabase, context.userId);
     if (data.decision === "approve") {
       const { error } = await context.supabase.rpc("admin_approve_business", { _business_id: data.businessId });
       if (error) throw new Error(error.message);

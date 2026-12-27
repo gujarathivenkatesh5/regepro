@@ -22,7 +22,7 @@ export function ActivityPanel({ businessId, leadId, customerId, leadIds = [], te
 }) {
   const qc = useQueryClient();
   const key = ["crm-activities", businessId, leadId ?? null, customerId ?? null, leadIds.join(",")];
-  const { data: acts = [] } = useQuery({
+  const { data: acts = [], isLoading, error, refetch } = useQuery({
     queryKey: key,
     queryFn: async () =>
       readAllPages((from, to) => {
@@ -125,7 +125,14 @@ export function ActivityPanel({ businessId, leadId, customerId, leadIds = [], te
           <Button type="submit" variant="hero" size="sm" disabled={busy} className="self-end justify-self-start">{busy && <Loader2 className="animate-spin" />} {f.due ? "Schedule follow-up" : "Add to history"}</Button>
         </form>
       )}
-      {items.length === 0 ? <p className="text-sm text-muted-foreground">No history yet.</p> : (
+      {error ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          <span>Couldn&apos;t load activity history: {error instanceof Error ? error.message : "Unknown error"}</span>
+          <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      ) : isLoading ? (
+        <div className="h-16 animate-pulse rounded-lg bg-muted/40" />
+      ) : items.length === 0 ? <p className="text-sm text-muted-foreground">No history yet.</p> : (
         <ol className="grid gap-2">
           {items.map((it) => it.kind === "extra" ? (
             <li key={`x-${it.x.id}`} className="rounded-lg border border-border/60 px-3 py-2 text-sm">

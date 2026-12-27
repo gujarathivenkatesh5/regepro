@@ -273,7 +273,8 @@ export const submitPrivateFeedback = createServerFn({ method: "POST" })
     const qr = await resolveScannedStaff(data.businessId, data.staffCode, data.source);
     const sb = createPublicClient();
     const locNote = data.locationLabel ? `\n\nLocation: ${data.locationLabel}` : "";
-    const finalComments = (data.comments + locNote).slice(0, 3000);
+    const maxCommentLen = Math.max(0, 3000 - locNote.length);
+    const finalComments = `${data.comments.slice(0, maxCommentLen)}${locNote}`;
     const { error } = await sb.from("feedback").insert({
       business_id: data.businessId,
       kind: "private",

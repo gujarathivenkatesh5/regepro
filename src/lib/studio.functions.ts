@@ -60,7 +60,7 @@ async function facts(sb: Sb, id: string, a: StudioAssistant, currency = ""): Pro
       const rows = (inv ?? []) as Record<string, unknown>[];
       const invoiced = rows.filter((r) => r["kind"] === "invoice");
       const totalInv = sum(invoiced, "total");
-      const totalUnpaid = sum(rows, "balance");
+      const totalUnpaid = sum(invoiced, "balance");
       if (rows.length) {
         f.push(`Last 30 days: ${invoiced.length} invoices worth ${money(totalInv)}, ${money(totalUnpaid)} still unpaid`);
       }
@@ -154,7 +154,7 @@ async function facts(sb: Sb, id: string, a: StudioAssistant, currency = ""): Pro
 
   if (["bookings", "business", "bi"].includes(a)) {
     await tryq(async () => {
-      const { data: appts } = await sb.from("appointments").select("status, starts_at").eq("business_id", id).gte("starts_at", d30).limit(500);
+      const { data: appts } = await sb.from("appointments").select("status, starts_at").eq("business_id", id).gte("starts_at", d30).lte("starts_at", new Date().toISOString()).limit(500);
       const rows = (appts ?? []) as Record<string, unknown>[];
       if (rows.length) {
         const byStatus = new Map<string, number>();
@@ -290,7 +290,8 @@ export const explainAudit = createServerFn({ method: "POST" })
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
     const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "seo");
     const text = cleanAiOutput(await generateText(buildAuditExplainPrompt({ url: String(a.url), score: Number(a.score ?? 0), findings: (a.findings ?? []) as { title: string; severity: string; detail: string }[] }), "low", "studio", { businessId: data.businessId, feature: "seo", taskSettings }), { mode: "plain" });
-    await sb.from("seo_audits").update({ summary: text }).eq("id", data.auditId);
+    const { error: updErr } = await sb.from("seo_audits").update({ summary: text }).eq("id", data.auditId).eq("business_id", data.businessId);
+    if (updErr) throw new Error(`Audit explanation generated but couldn't be saved: ${updErr.message}`);
     return text;
   });
 
@@ -369,17 +370,19 @@ async function loadConversation(sb: Sb, businessId: string, conversationId: stri
 /** Sends a message. Creates the conversation when conversationId is missing. */
 export const sendChatMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ businessId, conversationId: z.string().uuid().optional(), assistant: assistantId.default("business"), language: chatLanguage.default("English"), message: z.string().trim().min(1).max(4000) }).parse(d))
+  .inputValidator((d: unknown) => z.object({ businessId, conversationId: z.string().uuid().optional(), assistant: assistantId.default("business"), language: chatLanguage.optional(), message: z.string().trim().min(1).max(4000) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as unknown as Sb;
     const { chatTitleFrom } = await import("./studio-prompts");
     let conversationId = data.conversationId;
     let history: { role: "user" | "assistant"; content: string }[] = [];
-    let assistant = data.assistant; let language = data.language;
+    let assistant = data.assistant; let language = data.language ?? "English";
     if (conversationId) {
       const { conv, msgs } = await loadConversation(sb, data.businessId, conversationId);
-      history = msgs; assistant = conv.assistant; language = data.language || conv.language;
-      if (language !== conv.language) await sb.from("ai_chat_conversations").update({ language }).eq("id", conversationId);
+      history = msgs; assistant = conv.assistant; language = data.language ?? conv.language;
+      if (data.language && data.language !== conv.language) {
+        await sb.from("ai_chat_conversations").update({ language }).eq("id", conversationId).eq("business_id", data.businessId);
+      }
     } else {
       const { data: conv, error } = await sb.from("ai_chat_conversations").insert({ business_id: data.businessId, title: chatTitleFrom(data.message), assistant, language }).select("id").single();
       if (error || !conv) throw new Error("You can't start an AI chat in this business.");
@@ -409,9 +412,16 @@ export const regenerateChatReply = createServerFn({ method: "POST" })
     const target = msgs[idx]!;
     const text = data.editMessageId && data.newText ? data.newText : target.content;
     const later = msgs.slice(idx + 1).map((m) => m.id);
-    if (later.length) { const { error } = await sb.from("ai_chat_messages").delete().in("id", later); if (error) throw new Error("Couldn't replace the old answer. Please try again."); }
-    if (text !== target.content) { const { error } = await sb.from("ai_chat_messages").update({ content: text }).eq("id", target.id); if (error) throw new Error("Couldn't save the edited message."); }
     const language = data.language ?? conv.language;
+    // Generate the replacement reply BEFORE removing later messages so AI/quota errors never wipe chat history.
     const reply = await answerChat(sb, data.businessId, conv.id, text, msgs.slice(0, idx), conv.assistant, language, context.supabase);
+    if (later.length) {
+      const { error } = await sb.from("ai_chat_messages").delete().in("id", later).eq("business_id", data.businessId);
+      if (error) throw new Error("A new reply was generated, but the older replies couldn't be replaced.");
+    }
+    if (text !== target.content) {
+      const { error } = await sb.from("ai_chat_messages").update({ content: text }).eq("id", target.id).eq("business_id", data.businessId);
+      if (error) throw new Error("Couldn't save the edited message.");
+    }
     return { removed: later, editedId: target.id, editedText: text, reply };
   });

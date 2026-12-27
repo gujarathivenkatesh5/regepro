@@ -86,7 +86,20 @@ function InvitePage() {
             {info.status !== "pending" ? <p className="text-sm">This invitation has already been used or cancelled.</p>
               : info.expired ? <p className="text-sm">This invitation has expired. Ask for a new one.</p>
               : !email ? <Button asChild variant="hero"><Link to="/auth" search={{ redirect: back }}>Sign in or create an account</Link></Button>
-              : email.toLowerCase() !== info.email.toLowerCase() ? <p className="text-sm">You're signed in as {email}. Sign out and sign in with {info.email} to accept.</p>
+              : email.toLowerCase() !== info.email.toLowerCase() ? (
+                <div className="grid gap-2">
+                  <p className="text-sm">You&apos;re signed in as {email}. Sign out and sign in with {info.email} to accept.</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      void supabase.auth.signOut().then(() => setEmail(null));
+                    }}
+                  >
+                    Sign out
+                  </Button>
+                </div>
+              )
               : <Button variant="hero" disabled={busy} onClick={accept}>{busy && <Loader2 className="animate-spin" />} Accept invitation</Button>}
           </div>
         )}

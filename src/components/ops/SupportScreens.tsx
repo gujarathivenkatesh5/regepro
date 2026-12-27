@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowLeft, ExternalLink, Loader2, Send, Sparkles } from "lucide-react";
@@ -76,6 +76,9 @@ function SupportSettings({ businessId, owner }: { businessId: string; owner: boo
     },
   });
   const [s, setS] = useState<(SlaSettings & { portal_enabled: boolean }) | null>(null);
+  useEffect(() => {
+    setS(null);
+  }, [businessId]);
   const v = s ?? data;
   if (error) return <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-destructive"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (!v) return null;

@@ -20,12 +20,14 @@ import {
   buildRecordAnalysis,
   buildRecordPrompt,
   buildRefinePrompt,
+  CALL_SCRIPT_QUESTION_MODES,
   CRM_DECORATIVE_ITEMS,
   CRM_DRAFT_STYLES,
   CRM_REFINE_MODES,
   CRM_TASKS,
   DEFAULT_CRM_DECORATIVE,
   flattenRecordJson,
+  type CallScriptQuestionMode,
   type CrmDecorativeOption,
   type CrmDraftStyle,
   type CrmRefineMode,
@@ -540,6 +542,16 @@ export const crmAssist = createServerFn({ method: "POST" })
           .enum(["auto", "book_demo", "get_reply", "ask_permission", "close_deal", "re_engage"])
           .default("auto"),
         focusNote: z.string().max(3200).optional(),
+        callQuestionMode: z
+          .enum(
+            CALL_SCRIPT_QUESTION_MODES.map((m) => m.id) as [
+              CallScriptQuestionMode,
+              ...CallScriptQuestionMode[],
+            ],
+          )
+          .default("auto"),
+        callQuestionCount: z.number().int().min(0).max(5).default(2),
+        callCustomQuestions: z.string().max(800).optional(),
         refineMode: z
           .enum(CRM_REFINE_MODES.map((m) => m.id) as [CrmRefineMode, ...CrmRefineMode[]])
           .optional(),
@@ -687,6 +699,9 @@ export const crmAssist = createServerFn({ method: "POST" })
         length: data.length,
         goal: data.goal,
         focusNote: data.focusNote ?? "",
+        callQuestionMode: data.callQuestionMode,
+        callQuestionCount: data.callQuestionCount,
+        ...(data.callCustomQuestions?.trim() ? { callCustomQuestions: data.callCustomQuestions.trim() } : {}),
       };
       const analysis = buildRecordAnalysis(facts);
 

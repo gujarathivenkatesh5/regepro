@@ -418,22 +418,23 @@ export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): In
     reasoning = "Customer has gone quiet — a helpful check-in reopens the relationship.";
   }
 
-  // 9) Smart discovery questions tied directly to missing info
+  // 9) Business-agnostic discovery questions grounded only in our real services & timing (no SaaS assumptions)
   const discoveryQuestions: string[] = [];
-  if (!f.company?.trim() && recipient.kind === "person") {
-    discoveryQuestions.push("Are you exploring this for your own business or a specific branch/company?");
-  }
   if (!f.interest?.trim() && !f.message?.trim()) {
-    discoveryQuestions.push("Which area would help you most right now (e.g. more reviews, repeat visits, or easier follow-ups)?");
-  }
-  if (f.kind === "lead" && !(f.value && f.value > 0)) {
-    discoveryQuestions.push("How many locations or team members would use this so we can suggest the right plan?");
+    discoveryQuestions.push(
+      f.business.services.length
+        ? "Which of our services or offerings are you most interested in right now?"
+        : "What are you hoping we can help you with right now?",
+    );
   }
   if (f.kind === "lead" && !f.expectedClose) {
-    discoveryQuestions.push("What timeline are you aiming for to get started?");
+    discoveryQuestions.push("Do you have a preferred date or timeframe in mind?");
   }
   if (!f.preferredTime) {
-    discoveryQuestions.push("What is the best time and channel (WhatsApp/call/email) to reach you?");
+    discoveryQuestions.push("When is the most convenient time and way to stay in touch?");
+  }
+  if (!f.notes?.trim() && !f.message?.trim()) {
+    discoveryQuestions.push("Is there anything specific you'd like us to keep in mind before we share options?");
   }
 
   return {

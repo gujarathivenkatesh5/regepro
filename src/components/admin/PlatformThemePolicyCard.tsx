@@ -23,9 +23,10 @@ export function PlatformThemePolicyCard() {
   const catalogQ = useQuery({
     queryKey: ["platform-theme-catalog"],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("platform_theme_catalog_settings" as never)
         .select("theme_id, enabled, min_plan");
+      if (error) throw error;
       return new Map<string, { enabled: boolean; min_plan: string }>(
         ((data ?? []) as { theme_id: string; enabled: boolean; min_plan: string | null }[]).map(
           (r) => [r.theme_id, { enabled: !!r.enabled, min_plan: String(r.min_plan ?? "trial") }],

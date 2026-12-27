@@ -14,9 +14,7 @@ function telHref(raw: string): string | null {
   const cleaned = raw.trim().replace(/[^\d+]/g, "");
   if (!cleaned || cleaned.replace(/\D/g, "").length < 6) return null;
   if (cleaned.startsWith("+")) return `tel:${cleaned}`;
-  const digits = cleaned.replace(/\D/g, "");
-  if (digits.length === 10) return `tel:+91${digits}`;
-  return `tel:+${digits}`;
+  return `tel:${cleaned.replace(/\D/g, "")}`;
 }
 function safeHttpHref(raw: string | null | undefined): string | null {
   const v = (raw ?? "").trim();

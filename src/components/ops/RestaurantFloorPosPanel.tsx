@@ -455,8 +455,10 @@ export function RestaurantFloorPosPanel({
                           className="h-7 text-xs"
                           onClick={() => {
                             const full = `${publicOrigin()}${qrUrl}`;
-                            void navigator.clipboard.writeText(full);
-                            toast.success(`QR URL copied for ${t.label}`);
+                            void navigator.clipboard.writeText(full).then(
+                              () => toast.success(`QR URL copied for ${t.label}`),
+                              () => toast.error("Could not copy QR URL"),
+                            );
                           }}
                         >
                           <QrCode className="size-3" /> QR Link
@@ -497,11 +499,11 @@ export function RestaurantFloorPosPanel({
                           `Counted closing cash (${bizLocale.symbol}):`,
                           String(openShift.opening_cash),
                         );
-                        if (c !== null && !Number.isNaN(Number(c))) {
+                        if (c !== null && c.trim() !== "" && Number.isFinite(Number(c)) && Number(c) >= 0) {
                           void run(
                             () =>
                               closeShiftFn({
-                                data: { businessId, shiftId: openShift.id, countedCash: Number(c) },
+                                data: { businessId, shiftId: openShift.id, countedCash: Number(c.trim()) },
                               }),
                             "Cash drawer closed & reconciled",
                           );

@@ -62,9 +62,19 @@ export function SalesReportsTab({ businessId, perms }: { businessId: string; per
     if (!(amount >= 0)) { toast.error("Enter an amount"); return; }
     const existing = data!.targets.find((t) => t.staff_id === staffId && t.month === thisMonth);
     const res = existing
-      ? await supabase.from("sales_targets").update({ amount }).eq("id", existing.id)
+      ? await supabase.from("sales_targets").update({ amount }).eq("id", existing.id).eq("business_id", businessId)
       : await supabase.from("sales_targets").insert({ business_id: businessId, staff_id: staffId, month: thisMonth, amount });
-    if (res.error) toast.error(res.error.message); else { toast.success("Target saved"); qc.invalidateQueries({ queryKey: ["sales-report", businessId] }); qc.invalidateQueries({ queryKey: ["crm-followups", businessId] }); }
+    if (res.error) toast.error(res.error.message);
+    else {
+      toast.success("Target saved");
+      setEdit((prev) => {
+        const next = { ...prev };
+        delete next[k];
+        return next;
+      });
+      void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+    }
   }
 
   const table = (title: string, rows: GroupRow[], label: (k: string) => string) => (

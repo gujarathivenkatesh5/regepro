@@ -1141,9 +1141,8 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
               {
                 name: plan.title,
                 qty: 1,
-                rate: subtotal,
-                tax_rate: taxRate,
-                amount: subtotal,
+                price: subtotal,
+                tax: taxRate,
               },
             ],
             notes: marker,

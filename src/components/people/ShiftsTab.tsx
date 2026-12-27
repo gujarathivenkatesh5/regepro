@@ -21,7 +21,7 @@ const blank = { name: "", branch_id: WHOLE, start_time: "09:00", end_time: "18:0
 
 export function ShiftsTab({ businessId, perms, timezone, myBranchId = null }: { businessId: string; perms: PermissionSet; timezone: string; myBranchId?: string | null }) {
   const qc = useQueryClient();
-  const { data, isLoading } = usePeopleRefs(businessId);
+  const { data, isLoading, error, refetch } = usePeopleRefs(businessId);
   const [form, setForm] = useState<typeof blank | null>(null);
   const [editing, setEditing] = useState<Shift | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,6 +59,14 @@ export function ShiftsTab({ businessId, perms, timezone, myBranchId = null }: { 
     if (error) toast.error(error.message); else { toast.success("Time zone saved"); void invalidateBusinessConfig(qc, businessId, ["settings"]); }
   }
 
+  if (error) {
+    return (
+      <div role="alert" className="glass flex flex-wrap items-center justify-between gap-2 rounded-2xl p-4 text-sm text-destructive">
+        <span>Couldn&apos;t load shifts: {error instanceof Error ? error.message : "Unknown error"}</span>
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+      </div>
+    );
+  }
   if (isLoading || !data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const branchOptions = [{ value: WHOLE, label: "All branches" }, ...data.branches.filter((b) => perms.all || !myBranchId || b.id === myBranchId).map((b) => ({ value: b.id, label: b.name }))];
 

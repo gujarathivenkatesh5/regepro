@@ -27,6 +27,16 @@ export const Route = createFileRoute("/approve/$token")({
   component: ApprovePage,
 });
 
+function safeExternalUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function ApprovePage() {
   const { token } = Route.useParams();
   const item = Route.useLoaderData();
@@ -38,14 +48,15 @@ function ApprovePage() {
     setBusy(false);
   }
   const status = done ?? item?.status;
+  const safeLink = safeExternalUrl(item?.link);
   return (
     <main className="mx-auto min-h-screen max-w-2xl p-6">
       {!item ? <p className="glass rounded-2xl p-6">This link isn't valid.</p> : (
         <div className="glass grid gap-4 rounded-2xl p-6">
-          <p className="text-sm font-medium" style={item.brand_color ? { color: item.brand_color } : undefined}>{item.business}</p>
+          <p className="text-sm font-medium" style={item.brand_color && /^#[0-9a-f]{3,8}$/i.test(item.brand_color) ? { color: item.brand_color } : undefined}>{item.business}</p>
           <h1 className="font-display text-2xl">{item.title}</h1>
           {item.content && <p className="whitespace-pre-wrap rounded-xl bg-secondary/40 p-4 text-sm">{item.content}</p>}
-          {item.link && <a className="break-all text-sm underline" href={item.link} target="_blank" rel="noreferrer noopener">Open preview</a>}
+          {safeLink && <a className="break-all text-sm underline" href={safeLink} target="_blank" rel="noreferrer noopener">Open preview</a>}
           {status !== "pending" ? <p className="text-sm">Thank you — this was {status === "approved" ? "approved" : "sent back with your changes"}.</p> : (
             <div className="grid gap-3">
               <div className="grid gap-1.5"><Label htmlFor="ca-name">Your name</Label><Input id="ca-name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></div>

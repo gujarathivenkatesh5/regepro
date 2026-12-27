@@ -54,6 +54,17 @@ export const CRM_GOALS = [
 ] as const;
 export type CrmDraftGoal = (typeof CRM_GOALS)[number]["id"];
 
+export const CALL_SCRIPT_QUESTION_MODES = [
+  { id: "auto", label: "Relevant to our business", hint: "Natural questions tied strictly to our description, services & their need" },
+  { id: "needs", label: "Needs & preferences", hint: "Focus on what they're looking for and preferences" },
+  { id: "timing", label: "Timing & scheduling", hint: "Focus on preferred date, time, and availability" },
+  { id: "scope", label: "Requirements & budget", hint: "Politely clarify scope, requirements, and expectations" },
+  { id: "next_step", label: "Confirm next step only", hint: "Quick check-in focused on agreeing the next step" },
+  { id: "custom_only", label: "Only my custom questions", hint: "Ask strictly the questions you type below" },
+  { id: "none", label: "No questions (intro only)", hint: "Warm intro and wrap-up without discovery questions" },
+] as const;
+export type CallScriptQuestionMode = (typeof CALL_SCRIPT_QUESTION_MODES)[number]["id"];
+
 export const CRM_REFINE_MODES = [
   { id: "shorter", label: "Shorter" },
   { id: "detailed", label: "More detailed" },
@@ -268,6 +279,9 @@ export type RecordFacts = {
   length?: CrmDraftLength;
   goal?: CrmDraftGoal;
   focusNote?: string;
+  callQuestionMode?: CallScriptQuestionMode;
+  callQuestionCount?: number;
+  callCustomQuestions?: string;
   intelligence?: IntelligenceBrief;
   activities: { when: string; kind: string; summary: string; outcome: string; due?: string | null; done?: boolean }[];
   quotations: { number: string; total: number; status: string; title: string }[];
@@ -486,6 +500,47 @@ function goalInstruction(goal: CrmDraftGoal): string {
   }
 }
 
+function callScriptQuestionInstructions(f: RecordFacts): string {
+  const mode: CallScriptQuestionMode = f.callQuestionMode ?? "auto";
+  const count = Math.min(5, Math.max(0, Math.round(f.callQuestionCount ?? 2)));
+  const customLines = (f.callCustomQuestions ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.trim().replace(/^[-•*\d.)]+\s*/, ""))
+    .filter(Boolean)
+    .slice(0, 6);
+
+  if (mode === "none" || (count === 0 && mode !== "custom_only")) {
+    return "Do NOT include any discovery or qualifying questions — stick to a warm opening, 1-sentence intro tied to our real services, and a polite wrap-up.";
+  }
+
+  const guard =
+    "STRICT RULE: Only ask natural, respectful, customer-appropriate questions directly relevant to OUR business description, listed services, and this contact's stated enquiry. NEVER ask irrelevant CRM-field trivia (like asking for their company name, team size, number of locations, expected close date, or software/SaaS questions unrelated to our actual business).";
+
+  if (mode === "custom_only") {
+    if (!customLines.length) {
+      return "Do NOT invent discovery questions (custom-only mode selected with no questions provided). Keep the script to a warm opening, brief intro, and polite wrap-up.";
+    }
+    return `Ask ONLY these exact custom questions (translate naturally if the output language is not English; do NOT add extra questions):\n${customLines.map((q) => `- """${quote(q, 200)}"""`).join("\n")}`;
+  }
+
+  const focusMap: Record<Exclude<CallScriptQuestionMode, "none" | "custom_only">, string> = {
+    auto: "Keep questions strictly tailored to our business description, real services, and their stated interest.",
+    needs: "Focus questions on what they are looking for and their preferences.",
+    timing: "Focus questions on convenient timing, dates, or scheduling.",
+    scope: "Politely clarify requirements, expectations, or approximate budget/scope (no pressure).",
+    next_step: "Focus questions solely on confirming whether and how they'd like to proceed next.",
+  };
+
+  const customBlock = customLines.length
+    ? `Include these custom questions first (translate naturally if output language is not English):\n${customLines.map((q) => `- """${quote(q, 200)}"""`).join("\n")}\n`
+    : "";
+  const extraCount = Math.max(0, count - customLines.length);
+  if (customLines.length && extraCount === 0) {
+    return `${customBlock}Do NOT add any extra discovery questions beyond the list above.`;
+  }
+  return `${customBlock}Include ${customLines.length ? `up to ${extraCount} additional` : `up to ${count}`} short, polite question(s). ${focusMap[mode]} ${guard}`;
+}
+
 function formatOwnerAiGuidance(business: { brandVoice?: string; customInstructions?: string }): string {
   const voice = business.brandVoice?.trim();
   const instructions = business.customInstructions?.trim();
@@ -644,7 +699,7 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
     proposal:
       "After analysing all attributes silently, draft a crisp, structured proposal outline tailored to this recipient's company/vertical/interest/custom fields/stage/quotes: Greeting, Understanding of their need, How we help their business (only from real matched services/description), How it works (3 steps), Suggested services list, Next steps, and clear \"[add price]\" placeholders wherever pricing is not provided.",
     call_script:
-      "After analysing all attributes silently, write a concise, practical phone call script tailored to this sender, recipient (person vs business name), stage, preferred time, detected risks, and missing data gaps: Opening greeting + check if it's a good time, 1-sentence intro of our business and how it helps their specific vertical/need, 3 smart discovery questions targeting missing attributes, brief handling line for the likeliest objection, and a polite wrap-up.",
+      `After analysing all attributes silently, write a concise, practical phone call opening script tailored to this sender, recipient (person vs business name), stage, preferred time, and our real business/services: (1) polite opening greeting + check if it's a good time, (2) 1-sentence intro of our business tied strictly to what we actually offer, (3) ${callScriptQuestionInstructions(f)} (4) one brief, calm line for a realistic hesitation (optional — skip if not needed), and (5) a warm, zero-pressure wrap-up.`,
   };
 
   const outreachExtras = isOutreach

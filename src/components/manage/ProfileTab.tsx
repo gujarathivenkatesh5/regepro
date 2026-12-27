@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
+import { asUntypedDb } from "@/lib/untyped-db";
 import type { Tables } from "@/integrations/supabase/types";
 import { EMAIL_RE } from "@/lib/review-rules";
 import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
@@ -91,6 +92,11 @@ export function ProfileTab({ business }: { business: Business }) {
         toast.error(bizErr.message);
         return;
       }
+      const { data: existingGlobal } = await asUntypedDb(supabase)
+        .from<{ tax_id_value?: string | null; default_language?: string | null }>("business_global_settings")
+        .select("tax_id_value, default_language")
+        .eq("business_id", business.id)
+        .maybeSingle();
       await saveGlobalFn({
         data: {
           businessId: business.id,
@@ -101,9 +107,9 @@ export function ProfileTab({ business }: { business: Business }) {
           tax_rate: detectedTax.standardRate,
           tax_inclusive: detectedTax.defaultInclusive,
           tax_id_label: detectedTax.taxIdLabel,
-          tax_id_value: "",
+          tax_id_value: existingGlobal?.tax_id_value ?? "",
           invoice_title: detectedTax.invoiceTitle,
-          default_language: "en",
+          default_language: existingGlobal?.default_language || "en",
           rtl_enabled: Boolean(detectedTax.rtl),
         },
       });

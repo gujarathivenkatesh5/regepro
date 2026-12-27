@@ -499,12 +499,12 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="glass" onClick={() => update("draft")}><Save /> Save draft</Button>
-          <Button variant="glass" onClick={() => update("approved")}><Check /> Approve</Button>
+          <Button variant="glass" disabled={Boolean(busy) || publishing} onClick={() => update("draft")}><Save /> Save draft</Button>
+          <Button variant="glass" disabled={Boolean(busy) || publishing} onClick={() => update("approved")}><Check /> Approve</Button>
           <Button variant="glass" disabled={!text.trim()} onClick={async () => (await copyText(text.trim())) ? toast.success("Copied") : toast.error("Couldn't copy")}><Copy /> Copy</Button>
           <Button asChild variant="glass"><a href="https://business.google.com/reviews" target="_blank" rel="noreferrer"><ExternalLink /> Open Google reviews</a></Button>
-          {canPublishOnGoogle && <Button variant="hero" disabled={publishing} onClick={publishNow}>{publishing ? <Loader2 className="animate-spin" /> : <ExternalLink />} Publish on Google</Button>}
-          <Button variant={canPublishOnGoogle ? "glass" : "hero"} onClick={() => update("posted")}><Check /> I posted it</Button>
+          {canPublishOnGoogle && <Button variant="hero" disabled={publishing || Boolean(busy)} onClick={publishNow}>{publishing ? <Loader2 className="animate-spin" /> : <ExternalLink />} Publish on Google</Button>}
+          <Button variant={canPublishOnGoogle ? "glass" : "hero"} disabled={Boolean(busy) || publishing} onClick={() => update("posted")}><Check /> I posted it</Button>
           <Button variant="ghost" className="ml-auto text-destructive" onClick={remove}><Trash2 /> Delete</Button>
         </div>
         {review.publish_error && <p className="rounded-lg bg-destructive/15 p-2 text-xs text-destructive">Last publish attempt failed: {review.publish_error}</p>}

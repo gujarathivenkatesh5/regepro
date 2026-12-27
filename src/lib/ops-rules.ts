@@ -22,7 +22,7 @@ export type InvoiceTotals = { subtotal: number; discount: number; taxable: numbe
 export function invoiceTotals(items: LineItem[], discount: number, interstate: boolean): InvoiceTotals {
   const { subtotal, tax: rawTax } = lineTotals(items);
   const d = Math.max(0, discount || 0);
-  const taxable = r2(subtotal - d);
+  const taxable = r2(Math.max(0, subtotal - d));
   const tax = subtotal > 0 ? r2((rawTax * taxable) / subtotal) : 0;
   const cgst = interstate ? 0 : r2(tax / 2);
   return {

@@ -140,15 +140,21 @@ export function buildQrSvg(design: QrDesign): string {
   const shape: LogoShape = design.logoShape ?? "rounded";
   const preserve = design.logoFit === "cover" ? "xMidYMid slice" : "xMidYMid meet";
   const frameR = shape === "circle" ? (box + 2) / 2 : shape === "rounded" ? (box + 2) * 0.2 : 0;
+  const imgR = shape === "circle" ? box / 2 : shape === "rounded" ? box * 0.2 : 0;
+  const defs =
+    design.showLogo && design.logoUrl && shape !== "square"
+      ? `<defs><clipPath id="qr-logo-clip"><rect x="${cx - box / 2}" y="${cy - box / 2}" width="${box}" height="${box}" rx="${imgR}"/></clipPath></defs>`
+      : "";
   const logo =
     design.showLogo && design.logoUrl
       ? `<rect x="${cx - box / 2 - 1}" y="${cy - box / 2 - 1}" width="${box + 2}" height="${box + 2}" rx="${frameR}" fill="#ffffff"/>` +
-        `<image href="${escapeXml(design.logoUrl)}" x="${cx - box / 2}" y="${cy - box / 2}" width="${box}" height="${box}" preserveAspectRatio="${preserve}"/>`
+        `<image href="${escapeXml(design.logoUrl)}" x="${cx - box / 2}" y="${cy - box / 2}" width="${box}" height="${box}" preserveAspectRatio="${preserve}"${shape !== "square" ? ` clip-path="url(#qr-logo-clip)"` : ""}/>`
       : "";
   const footTop = L.header + L.qrUnits;
   const colour = escapeXml(design.colour);
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L.width} ${L.height}" width="${L.width * 20}" height="${L.height * 20}" shape-rendering="crispEdges">`,
+    defs,
     `<rect width="100%" height="100%" fill="#ffffff"/>`,
     `<text x="${cx}" y="3.4" font-family="system-ui, sans-serif" font-weight="700" font-size="2.6" fill="${textColour(design, "title", colour)}" text-anchor="middle" dominant-baseline="middle">${escapeXml(design.businessName.slice(0, 40) || "Scan to review")}</text>`,
     `<path d="${path}" fill="${colour}"/>`,

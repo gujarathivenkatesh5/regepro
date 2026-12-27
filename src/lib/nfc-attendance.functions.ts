@@ -226,6 +226,27 @@ export const getSmartNfcWorkspace = createServerFn({ method: "POST" })
     };
   });
 
+async function assertBranchInBusiness(db: Awaited<ReturnType<typeof dbAdmin>>, businessId: string, branchId: string) {
+  const { data: branch, error } = await db
+    .from<{ id: string }>("branches")
+    .select("id")
+    .eq("id", branchId)
+    .eq("business_id", businessId)
+    .maybeSingle();
+  if (error || !branch) throw new Error("Selected branch does not belong to this business.");
+}
+
+async function assertStaffInBusiness(db: Awaited<ReturnType<typeof dbAdmin>>, businessId: string, staffId: string) {
+  const { data: staff, error } = await db
+    .from<{ id: string }>("staff_members")
+    .select("id")
+    .eq("id", staffId)
+    .eq("business_id", businessId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (error || !staff) throw new Error("Selected employee does not belong to this business.");
+}
+
 export const saveAttendanceLocationRule = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -245,6 +266,7 @@ export const saveAttendanceLocationRule = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
+    await assertBranchInBusiness(db, data.businessId, data.branchId);
     const { error } = await db.from("attendance_location_rules").upsert({
       branch_id: data.branchId,
       business_id: data.businessId,
@@ -277,6 +299,7 @@ export const registerNfcAttendanceTag = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const userId = await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
+    await assertBranchInBusiness(db, data.businessId, data.branchId);
     const secret = `rgpnfc_${crypto.randomBytes(18).toString("hex")}`;
     const expiresAt = new Date(Date.now() + data.rotationDays * 86_400_000).toISOString();
     const { data: row, error } = await db
@@ -343,6 +366,10 @@ export const assignEmployeeBranch = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
+    await Promise.all([
+      assertStaffInBusiness(db, data.businessId, data.staffId),
+      assertBranchInBusiness(db, data.businessId, data.branchId),
+    ]);
     const { error } = await db.from("employee_location_assignments").upsert(
       {
         business_id: data.businessId,
@@ -373,6 +400,8 @@ export const issueAttendanceChallenge = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
+    await assertBranchInBusiness(db, data.businessId, data.branchId);
+    if (data.staffId) await assertStaffInBusiness(db, data.businessId, data.staffId);
     const nonce = crypto.randomBytes(24).toString("base64url");
     const expiresAt = new Date(Date.now() + data.ttlSeconds * 1000).toISOString();
     const { data: row, error } = await db
@@ -570,16 +599,24 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
 
     // Atomically consume valid challenge token & touch NFC tag last_used_at
     if (tok && result.decision !== "rejected") {
-      await db
-        .from("attendance_tokens")
+      const consumed = await db
+        .from<{ id: string }>("attendance_tokens")
         .update({ status: "consumed", consumed_at: nowIso })
-        .eq("id", tok.id);
+        .eq("id", tok.id)
+        .eq("business_id", data.businessId)
+        .eq("status", "issued")
+        .select("id")
+        .maybeSingle();
+      if (!consumed.data) {
+        throw new Error("This challenge token was already used. Please tap again.");
+      }
     }
     if (tag && result.nfcVerified) {
       await db
         .from("attendance_nfc_tags")
         .update({ last_used_at: nowIso })
-        .eq("id", tag.id);
+        .eq("id", tag.id)
+        .eq("business_id", data.businessId);
     }
 
     await db.from("attendance_verification_events").insert({

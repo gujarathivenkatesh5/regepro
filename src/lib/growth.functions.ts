@@ -132,10 +132,13 @@ export const analyzeReviews = createServerFn({ method: "POST" })
     const sb = ctx.db;
     const since = new Date(Date.now() - 180 * 86_400_000).toISOString();
     const [inbox, feedback, drafts] = await Promise.all([
-      sb.from("review_inbox").select("rating, review_text, staff_mentioned, service_mentioned").eq("business_id", data.businessId).gte("created_at", since).limit(100),
-      sb.from("feedback").select("rating, comments, service").eq("business_id", data.businessId).gte("created_at", since).limit(60),
-      sb.from("review_drafts").select("rating, experience, final_text, services, staff_name").eq("business_id", data.businessId).eq("approved", true).gte("created_at", since).limit(60),
+      sb.from("review_inbox").select("rating, review_text, staff_mentioned, service_mentioned").eq("business_id", data.businessId).gte("created_at", since).order("created_at", { ascending: false }).limit(100),
+      sb.from("feedback").select("rating, comments, service").eq("business_id", data.businessId).gte("created_at", since).order("created_at", { ascending: false }).limit(60),
+      sb.from("review_drafts").select("rating, experience, final_text, services, staff_name").eq("business_id", data.businessId).eq("approved", true).gte("created_at", since).order("created_at", { ascending: false }).limit(60),
     ]);
+    if (inbox.error) throw new Error(`Couldn't load reviews: ${inbox.error.message}`);
+    if (feedback.error) throw new Error(`Couldn't load feedback: ${feedback.error.message}`);
+    if (drafts.error) throw new Error(`Couldn't load approved review drafts: ${drafts.error.message}`);
     const reviews = [
       ...(inbox.data ?? []).map((r) => ({ rating: r.rating, text: r.review_text ?? "", staff: r.staff_mentioned ?? "", service: r.service_mentioned ?? "" })),
       ...(feedback.data ?? []).map((r) => ({ rating: r.rating, text: r.comments ?? "", staff: "", service: r.service ?? "" })),

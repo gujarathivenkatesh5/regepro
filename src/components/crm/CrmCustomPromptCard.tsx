@@ -88,26 +88,29 @@ export function useCrmCustomPrompt(businessId: string) {
   );
 
   async function save(next: { businessContext: string; instructions: string } = draft) {
+    const targetBusinessId = businessId;
     setSaving(true);
     try {
       const saved = await saveFn({
         data: {
-          businessId,
+          businessId: targetBusinessId,
           businessContext: next.businessContext.trim().slice(0, 1200),
           instructions: next.instructions.trim().slice(0, 2000),
         },
       });
-      setDraft(saved);
-      setBaseline(JSON.stringify(saved));
+      if (bizRef.current === targetBusinessId) {
+        setDraft(saved);
+        setBaseline(JSON.stringify(saved));
+      }
       await Promise.all([
-        qc.invalidateQueries({ queryKey: ["crm-custom-prompt", businessId] }),
-        qc.invalidateQueries({ queryKey: ["business-ai-task-settings", businessId] }),
+        qc.invalidateQueries({ queryKey: ["crm-custom-prompt", targetBusinessId] }),
+        qc.invalidateQueries({ queryKey: ["business-ai-task-settings", targetBusinessId] }),
       ]);
       toast.success("Shared CRM custom prompt saved for all leads, customers & reports");
     } catch (e) {
       toast.error(errorText(e));
     } finally {
-      setSaving(false);
+      if (bizRef.current === targetBusinessId) setSaving(false);
     }
   }
 

@@ -193,4 +193,31 @@ describe("crm-prompts", () => {
     expect(bizContext?.value).toContain("custom AI guidance active");
     expect(bizContext?.value).not.toContain("free walkthrough");
   });
+
+  it("respects customisable call script question modes and avoids unsuitable SaaS defaults", () => {
+    const nonePrompt = buildRecordPrompt(
+      "call_script",
+      { ...BASE_FACTS, callQuestionMode: "none", callQuestionCount: 0 },
+      "English",
+    );
+    expect(nonePrompt).toContain("Do NOT include any discovery or qualifying questions");
+
+    const customPrompt = buildRecordPrompt(
+      "call_script",
+      {
+        ...BASE_FACTS,
+        callQuestionMode: "custom_only",
+        callCustomQuestions: 'Which service date suits you?\nDo you prefer """morning""" slots?',
+      },
+      "English",
+    );
+    expect(customPrompt).toContain("Ask ONLY these exact custom questions");
+    expect(customPrompt).toContain("Which service date suits you?");
+    expect(customPrompt).toContain("'''morning'''");
+    expect(customPrompt).not.toContain('"""morning"""');
+
+    const intel = computeIntelligenceBrief(BASE_FACTS, Date.parse("2026-12-27T12:00:00Z"));
+    expect(intel.discoveryQuestions.join(" ")).not.toContain("locations or team members");
+    expect(intel.discoveryQuestions.join(" ")).not.toContain("more reviews, repeat visits");
+  });
 });

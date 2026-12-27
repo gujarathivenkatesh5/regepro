@@ -138,6 +138,14 @@ export const saveCustomThemeDraft = createServerFn({ method: "POST" })
     const userId = await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
     if (data.id) {
+      const { data: existingRow } = await db
+        .from<{ status: string; is_active: boolean }>("business_custom_themes")
+        .select("status, is_active")
+        .eq("id", data.id)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      // Preserve live published status on the currently active theme so editing it never drops customer pages offline.
+      const keepPublished = existingRow?.status === "published" && existingRow?.is_active === true;
       const { data: row, error } = await db
         .from<CustomThemeRow>("business_custom_themes")
         .update({
@@ -147,7 +155,7 @@ export const saveCustomThemeDraft = createServerFn({ method: "POST" })
           mode: data.mode,
           tokens: data.tokens,
           branding: data.branding,
-          status: "draft",
+          status: keepPublished ? "published" : "draft",
           updated_by: userId,
           updated_at: new Date().toISOString(),
         })
@@ -192,11 +200,12 @@ export const publishCustomTheme = createServerFn({ method: "POST" })
       .maybeSingle();
     if (!t) throw new Error("Theme not found.");
     const nextVersion = Number(t.version ?? 0) + 1;
-    await db
+    const deactRes = await db
       .from("business_custom_themes")
       .update({ is_active: false })
       .eq("business_id", data.businessId);
-    await db
+    if (deactRes.error) throw new Error(deactRes.error.message);
+    const pubRes = await db
       .from("business_custom_themes")
       .update({
         status: "published",
@@ -207,7 +216,8 @@ export const publishCustomTheme = createServerFn({ method: "POST" })
       })
       .eq("id", t.id)
       .eq("business_id", data.businessId);
-    await db.from("theme_versions").insert({
+    if (pubRes.error) throw new Error(pubRes.error.message);
+    const verRes = await db.from("theme_versions").insert({
       business_id: data.businessId,
       theme_id: t.id,
       version: nextVersion,
@@ -217,9 +227,10 @@ export const publishCustomTheme = createServerFn({ method: "POST" })
       branding: t.branding ?? {},
       published_by: userId,
     });
+    if (verRes.error) throw new Error(verRes.error.message);
     const modeForBiz = t.mode === "light" ? "light" : "dark";
     const matchedPalette = matchingCatalogThemeId(t.tokens.colors) ?? "default";
-    await db.from("business_themes").upsert(
+    const btRes = await db.from("business_themes").upsert(
       {
         business_id: data.businessId,
         palette: matchedPalette,
@@ -229,6 +240,7 @@ export const publishCustomTheme = createServerFn({ method: "POST" })
       },
       { onConflict: "business_id" },
     );
+    if (btRes.error) throw new Error(btRes.error.message);
     return { ok: true, version: nextVersion };
   });
 
@@ -245,10 +257,11 @@ export const restoreThemeVersion = createServerFn({ method: "POST" })
       .eq("business_id", data.businessId)
       .maybeSingle();
     if (!v) throw new Error("Version snapshot not found.");
-    await db
+    const deactV = await db
       .from("business_custom_themes")
       .update({ is_active: false })
       .eq("business_id", data.businessId);
+    if (deactV.error) throw new Error(deactV.error.message);
     const { error } = await db
       .from("business_custom_themes")
       .update({
@@ -266,7 +279,7 @@ export const restoreThemeVersion = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     const modeForBiz = v.mode === "light" ? "light" : "dark";
     const matchedPalette = matchingCatalogThemeId(v.tokens.colors) ?? "default";
-    await db.from("business_themes").upsert(
+    const btV = await db.from("business_themes").upsert(
       {
         business_id: data.businessId,
         palette: matchedPalette,
@@ -276,6 +289,7 @@ export const restoreThemeVersion = createServerFn({ method: "POST" })
       },
       { onConflict: "business_id" },
     );
+    if (btV.error) throw new Error(btV.error.message);
     return { ok: true };
   });
 

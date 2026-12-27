@@ -427,7 +427,7 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
                     value={late ? "overdue" : i.status}
                     label={late ? "Overdue" : undefined}
                   />
-                  {write && ["issued", "partially_paid"].includes(i.status) && (
+                  {write && i.kind !== "credit_note" && ["issued", "partially_paid"].includes(i.status) && (
                     <Button size="sm" variant="glass" onClick={() => setPay(i)}>
                       <IndianRupee /> Payment
                     </Button>

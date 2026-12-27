@@ -230,10 +230,10 @@ function AgencyStorefrontPage() {
       <footer className="border-t border-border py-6 text-center text-xs text-muted-foreground">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-4 px-4">
           <span>© {new Date().getFullYear()} {agency.displayName}</span>
-          {agency.termsUrl && (
+          {agency.termsUrl && /^https?:\/\//i.test(agency.termsUrl) && (
             <a href={agency.termsUrl} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">Terms</a>
           )}
-          {agency.privacyUrl && (
+          {agency.privacyUrl && /^https?:\/\//i.test(agency.privacyUrl) && (
             <a href={agency.privacyUrl} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">Privacy</a>
           )}
           {!agency.hidePoweredBy && (

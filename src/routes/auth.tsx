@@ -135,6 +135,7 @@ function AuthPage() {
         return;
       }
       if (e === "SIGNED_IN" && s && !recoveringRef.current) {
+        if (initialMode === "verify" && initialType === "email_change") return;
         void navigate({ to: safeRedirect(redirect), replace: true });
       }
     });

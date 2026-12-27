@@ -143,9 +143,9 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     [expandAllCols, stageFilter, stageCounts, colLimits],
   );
 
-  async function setStage(l: Lead, status: string, lost_reason = "") {
-    if (status === l.status || busyLeadIds.has(l.id)) return;
-    if (status === "lost" && !lost_reason) { setLostFor(l); return; }
+  async function setStage(l: Lead, status: string, lost_reason = ""): Promise<boolean> {
+    if (status === l.status || busyLeadIds.has(l.id)) return false;
+    if (status === "lost" && !lost_reason) { setLostFor(l); return false; }
     setBusyLeadIds((prev) => {
       const next = new Set(prev);
       next.add(l.id);
@@ -157,11 +157,13 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
         .update({ status, ...(status === "lost" ? { lost_reason } : {}) })
         .eq("id", l.id)
         .eq("business_id", businessId);
-      if (error) toast.error(error.message);
-      else {
-        toast.success(`${l.name} moved to ${stageLabel(status)}`);
-        refresh();
+      if (error) {
+        toast.error(error.message);
+        return false;
       }
+      toast.success(`${l.name} moved to ${stageLabel(status)}`);
+      refresh();
+      return true;
     } finally {
       setBusyLeadIds((prev) => {
         const next = new Set(prev);
@@ -210,11 +212,21 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     const fresh = rowsIn.filter((r) => findDuplicates(r, leads).length === 0);
     const dup = rowsIn.length - fresh.length;
     if (!confirm(`Import ${fresh.length} lead(s)? ${dup} duplicate(s) and ${skipped} incomplete row(s) will be skipped.`)) return;
+    let inserted = 0;
+    let failed = false;
     for (let i = 0; i < fresh.length; i += 200) {
-      const { error } = await supabase.from("leads").insert(fresh.slice(i, i + 200).map((r) => ({ business_id: businessId, ...r })));
-      if (error) { toast.error(error.message); break; }
+      const batch = fresh.slice(i, i + 200).map((r) => ({ business_id: businessId, ...r }));
+      const { error } = await supabase.from("leads").insert(batch);
+      if (error) {
+        failed = true;
+        toast.error(`Import stopped after ${inserted} lead(s): ${error.message}`);
+        break;
+      }
+      inserted += batch.length;
     }
-    toast.success("Import finished");
+    if (!failed) {
+      toast.success(`Imported ${inserted} lead(s)${dup ? ` (${dup} duplicate skipped)` : ""}`);
+    }
     refresh();
   }
 
@@ -597,7 +609,7 @@ function LeadCard({
 
 function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, onStage }: {
   businessId: string; lead: Lead | null; leads: Lead[]; acc: ReturnType<typeof crmAccess>; pageName: (id: string | null) => string;
-  onClose: () => void; onSaved: () => void; onStage: (l: Lead, s: string) => Promise<void>;
+  onClose: () => void; onSaved: () => void; onStage: (l: Lead, s: string) => Promise<boolean>;
 }) {
   const refs = useCrmRefs(businessId);
   const team = refs.data?.team ?? [];
@@ -694,7 +706,21 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
         </DialogHeader>
         {lead && (
           <div className="flex flex-wrap items-center gap-2">
-            <SimpleSelect id="ld-stage" value={lead.status} onChange={(v) => void onStage(lead, v).then(onClose)} className="w-44" options={LEAD_STAGES.map((s) => ({ value: s.value, label: s.label }))} />
+            <SimpleSelect
+              id="ld-stage"
+              value={lead.status}
+              onChange={(v) => {
+                if (v === "lost") {
+                  void onStage(lead, v);
+                  return;
+                }
+                void onStage(lead, v).then((ok) => {
+                  if (ok !== false) onClose();
+                });
+              }}
+              className="w-44"
+              options={LEAD_STAGES.map((s) => ({ value: s.value, label: s.label }))}
+            />
             {lead.status === "lost" && lead.lost_reason && <Badge variant="outline">Lost: {lead.lost_reason}</Badge>}
             {phoneDigits(lead.phone) && <Button asChild variant="glass" size="sm"><a href={`tel:+${phoneDigits(lead.phone)}`}><Phone /> Call</a></Button>}
             {phoneDigits(lead.phone) && <Button asChild variant="glass" size="sm"><a href={`https://wa.me/${formatPhoneForWhatsApp(lead.phone, refs.data?.country)}`} target="_blank" rel="noreferrer"><MessageCircle /> WhatsApp</a></Button>}

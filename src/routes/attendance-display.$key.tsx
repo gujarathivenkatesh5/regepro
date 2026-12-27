@@ -23,6 +23,7 @@ function DisplayPage() {
   const [qr, setQr] = useState("");
   const busy = useRef(false);
   const failedAt = useRef(0);
+  const lastInactivePollMin = useRef(-1);
 
   const fetchCodes = useCallback(async () => {
     if (busy.current) return;
@@ -55,7 +56,14 @@ function DisplayPage() {
   useEffect(() => {
     if (now === 0 || state.status === "loading" || state.status === "gone") return;
     if (failedAt.current && now - failedAt.current < 5000) return;
-    if (state.info && !state.info.active) { if (Math.floor(now / 1000) % 60 === 0) void fetchCodes(); return; }
+    if (state.info && !state.info.active) {
+      const min = Math.floor(now / 60_000);
+      if (min !== lastInactivePollMin.current) {
+        lastInactivePollMin.current = min;
+        void fetchCodes();
+      }
+      return;
+    }
     if (needsMoreCodes(state.codes, serverNow)) void fetchCodes();
   }, [now, serverNow, state, fetchCodes]);
 

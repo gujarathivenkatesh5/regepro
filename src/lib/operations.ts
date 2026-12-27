@@ -1,3 +1,5 @@
+import { formatPhoneForWhatsApp } from "./world-locale";
+
 // Pure rules for the industry tools: menu orders, bookings, rooms and photo shoots.
 // The database re-checks prices, capacity and availability (customer_orders_guard, request_booking,
 // room_reservations_guard). Covered by src/test/operations.test.ts.
@@ -181,11 +183,10 @@ export function bookingIcs(o: { uid: string; title: string; start: string; end: 
 }
 
 /** WhatsApp link with a reminder the owner sends themselves (nothing is sent automatically). */
-export function whatsappReminder(phone: string, text: string): string | null {
-  let d = phone.replace(/\D/g, "");
-  if (d.length === 10) d = `91${d}`;
-  if (d.length < 11 || d.length > 15) return null;
-  return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
+export function whatsappReminder(phone: string, text: string, country?: string | null): string | null {
+  const digits = formatPhoneForWhatsApp(phone, country);
+  if (digits.length < 7 || digits.length > 15) return null;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }
 
 // ---------- Rooms ----------

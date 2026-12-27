@@ -997,7 +997,7 @@ function PoEditor({
                 Cancel order
               </Button>
             )}
-          {canWrite && (!po || !["received", "cancelled"].includes(po.status)) && (
+          {canWrite && (!po || po.status !== "cancelled") && (
             <Button variant="glass" disabled={busy} onClick={() => save()}>
               Save
             </Button>

@@ -170,7 +170,7 @@ export function BusinessThemeSettings({ businessId }: { businessId: string }) {
   const save = useMutation({
     mutationFn: async (c: ThemeChoice) => {
       // Deactivate any previously published custom Studio theme so the newly chosen palette takes effect on customer pages.
-      await deactivateFn({ data: { businessId } }).catch(() => undefined);
+      await deactivateFn({ data: { businessId } });
       const { error } = await supabase
         .from("business_themes")
         .upsert(
@@ -183,7 +183,7 @@ export function BusinessThemeSettings({ businessId }: { businessId: string }) {
       toast.success("Theme saved. Your customer & review pages now use it.");
       void qc.invalidateQueries({ queryKey: ["business-theme-settings", businessId] });
       void qc.invalidateQueries({ queryKey: ["theme-studio", businessId] });
-      void qc.invalidateQueries({ queryKey: ["business-theme"] });
+      void qc.invalidateQueries({ queryKey: ["business-theme", businessId] });
     },
     onError: (e) =>
       toast.error(friendlyDbError(e as { message?: string }, "Couldn't save the theme.")),

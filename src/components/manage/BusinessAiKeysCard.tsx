@@ -277,14 +277,17 @@ function TaskSettingRow({ businessId, feature, label, setting }: { businessId: s
       updated_at: new Date().toISOString(),
     };
     setBusy(true);
-    const result = setting
-      ? await supabase.from("business_ai_task_settings").update(values).eq("business_id", businessId).eq("feature", feature)
-      : await supabase.from("business_ai_task_settings").insert(values);
+    const result = await supabase
+      .from("business_ai_task_settings")
+      .upsert(values, { onConflict: "business_id,feature" });
     setBusy(false);
     if (result.error) { toast.error(errorMessage(result.error)); return; }
     markSaved(draft);
     toast.success(`${label} settings saved`);
-    void qc.invalidateQueries({ queryKey: ["business-ai-task-settings", businessId] });
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["business-ai-task-settings", businessId] }),
+      ...(feature === "crm" ? [qc.invalidateQueries({ queryKey: ["crm-custom-prompt", businessId] })] : []),
+    ]);
   }
 
   const ownerOnlyFields = feature !== "review";

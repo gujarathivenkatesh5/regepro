@@ -53,13 +53,25 @@ export function AiChatScreen({ businessId, perms }: ModuleProps) {
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const bizRef = useRef(businessId);
+  useEffect(() => {
+    if (bizRef.current !== businessId) {
+      bizRef.current = businessId;
+      setActiveId(null);
+      setSearch("");
+      setShowArchived(false);
+      setDraft("");
+      setEditing(null);
+      setRenaming(null);
+    }
+  }, [businessId]);
 
   const convKey = ["ai-chat-convs", businessId];
   const convs = useQuery({ queryKey: convKey, queryFn: async () => {
     const { data, error } = await db.from("ai_chat_conversations").select("id, title, assistant, language, pinned, archived, updated_at").eq("business_id", businessId).order("updated_at", { ascending: false }).limit(300);
     if (error) throw error; return (data ?? []) as ChatConversation[];
   } });
-  const msgKey = ["ai-chat-msgs", activeId];
+  const msgKey = ["ai-chat-msgs", businessId, activeId];
   const msgs = useQuery({ queryKey: msgKey, enabled: !!activeId, queryFn: async () => {
     if (!activeId) return [];
     const { data, error } = await db.from("ai_chat_messages").select("id, role, content, created_at").eq("conversation_id", activeId).order("created_at").limit(500);
@@ -75,22 +87,24 @@ export function AiChatScreen({ businessId, perms }: ModuleProps) {
   const refreshConvs = () => qc.invalidateQueries({ queryKey: convKey });
   async function submit(text: string) {
     const message = text.trim(); if (!message || busy) return;
+    const reqBiz = businessId;
+    const reqConv = activeId;
     setBusy(true);
     const pendingId = `pending-${Date.now()}`;
-    if (activeId) qc.setQueryData<ChatMessage[]>(msgKey, (old) => [...(old ?? []), { id: pendingId, role: "user", content: message, created_at: new Date().toISOString() }]);
+    if (reqConv) qc.setQueryData<ChatMessage[]>(["ai-chat-msgs", reqBiz, reqConv], (old) => [...(old ?? []), { id: pendingId, role: "user", content: message, created_at: new Date().toISOString() }]);
     setDraft("");
     try {
-      const r = await send({ data: { businessId, ...(activeId ? { conversationId: activeId } : {}), assistant, language, message } });
-      qc.setQueryData<ChatMessage[]>(["ai-chat-msgs", r.conversationId], (old) => [...(old ?? []).filter((m) => m.id !== pendingId), r.userMessage, ...(r.reply ? [r.reply] : [])]);
+      const r = await send({ data: { businessId: reqBiz, ...(reqConv ? { conversationId: reqConv } : {}), assistant, language, message } });
+      qc.setQueryData<ChatMessage[]>(["ai-chat-msgs", reqBiz, r.conversationId], (old) => [...(old ?? []).filter((m) => m.id !== pendingId), r.userMessage, ...(r.reply ? [r.reply] : [])]);
       if (r.error) toast.error(`${r.error} Your message is saved — press Regenerate to try again.`);
-      if (!activeId) setActiveId(r.conversationId);
+      if (!reqConv && bizRef.current === reqBiz) setActiveId(r.conversationId);
       void refreshConvs();
     } catch (e) {
       toast.error(errorMessage(e));
-      if (activeId) void qc.invalidateQueries({ queryKey: msgKey }); else setDraft(message);
+      if (reqConv) void qc.invalidateQueries({ queryKey: ["ai-chat-msgs", reqBiz, reqConv] }); else if (bizRef.current === reqBiz) setDraft(message);
       void refreshConvs();
     }
-    setBusy(false);
+    if (bizRef.current === reqBiz) setBusy(false);
   }
   async function regenerate(edit?: { id: string; text: string }) {
     if (!activeId || busy) return;

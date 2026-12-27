@@ -187,8 +187,17 @@ function QuoteEditor({ businessId, quote, customers, leads, currency, canDelete,
   const setName = (i: number, name: string) => {
     const hit = findPrice(priceList, name);
     const r = rows[i];
-    if (hit && r) set(i, { name, price: r.price || String(hit.price), description: r.description || hit.description, unit: r.unit || hit.unit, tax: hit.tax == null ? r.tax : String(hit.tax), product_id: hit.productId });
-    else set(i, { name, product_id: null });
+    if (hit && r) {
+      const switchedProduct = r.product_id !== hit.productId || r.name.trim().toLowerCase() !== hit.name.trim().toLowerCase();
+      set(i, {
+        name,
+        price: switchedProduct || !r.price ? String(hit.price) : r.price,
+        description: switchedProduct || !r.description ? hit.description : r.description,
+        unit: switchedProduct || !r.unit ? hit.unit : r.unit,
+        tax: hit.tax == null ? r.tax : String(hit.tax),
+        product_id: hit.productId,
+      });
+    } else set(i, { name, product_id: null });
   };
   const [events, setEvents] = useState<{ event: string; actor: string; created_at: string }[] | null>(null);
   async function loadEvents() {
@@ -212,7 +221,7 @@ function QuoteEditor({ businessId, quote, customers, leads, currency, canDelete,
     if (error) { toast.error(error.message); return; }
     toast.success("Invoice created from this quote");
     onSaved();
-    window.open(`/invoice/${data}`, "_blank");
+    window.open(`/invoice/${data}`, "_blank", "noopener,noreferrer");
   }
 
   async function save(e: FormEvent, copy = false) {

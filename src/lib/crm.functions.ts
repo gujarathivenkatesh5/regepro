@@ -17,6 +17,7 @@ import {
 } from "./crm-intelligence";
 import { REVIEW_LANGUAGES } from "./review-rules";
 import {
+  buildCombinedRecordPrompt,
   buildPipelinePrompt,
   buildRecordAnalysis,
   buildRecordPrompt,
@@ -31,6 +32,8 @@ import {
   DEFAULT_CRM_DECORATIVE,
   flattenRecordJson,
   formatCrmPromptBundle,
+  isRecordWhatsappTask,
+  MAX_COMBINED_TASKS,
   parseCrmPromptBundle,
   type CallScriptQuestionMode,
   type CrmDecorativeOption,
@@ -591,6 +594,18 @@ export const crmAssist = createServerFn({ method: "POST" })
       .object({
         businessId: z.string().regex(BUSINESS_ID_RE),
         task: z.enum(CRM_TASKS.map((t) => t.id) as [CrmTask, ...CrmTask[]]),
+        selectedTasks: z
+          .array(
+            z.enum(
+              CRM_TASKS.filter((t) => t.scope === "record").map((t) => t.id) as [
+                Exclude<CrmTask, "pipeline">,
+                ...Exclude<CrmTask, "pipeline">[],
+              ],
+            ),
+          )
+          .min(1)
+          .max(MAX_COMBINED_TASKS)
+          .optional(),
         leadId: z.string().uuid().optional(),
         customerId: z.string().uuid().optional(),
         language: z.enum(REVIEW_LANGUAGES).default("English"),
@@ -795,6 +810,11 @@ export const crmAssist = createServerFn({ method: "POST" })
       const { applyScript } = await import("./language-script");
 
       const isRefinement = Boolean(data.refineMode && data.currentDraft?.trim());
+      const comboTasks =
+        !isRefinement && data.selectedTasks?.length
+          ? [...new Set(data.selectedTasks)].slice(0, MAX_COMBINED_TASKS)
+          : null;
+      const isCombo = Boolean(comboTasks && comboTasks.length > 1);
       const prompt = isRefinement
         ? buildRefinePrompt({
             currentDraft: data.currentDraft!,
@@ -806,12 +826,15 @@ export const crmAssist = createServerFn({ method: "POST" })
             ...(ownerGuidance.brandVoice ? { brandVoice: ownerGuidance.brandVoice } : {}),
             ...(ownerGuidance.customInstructions ? { customInstructions: ownerGuidance.customInstructions } : {}),
           })
-        : buildRecordPrompt(data.task, facts, data.language);
+        : isCombo && comboTasks
+          ? buildCombinedRecordPrompt(comboTasks, facts, data.language)
+          : buildRecordPrompt(comboTasks?.[0] ?? data.task, facts, data.language);
 
       const isNonEnglish = data.language !== "English" && data.language !== "Indian English";
-      const taskMeta = CRM_TASKS.find((t) => t.id === data.task);
-      // Always use medium effort for non-English/native scripts to eliminate vowel-mark, conjunct, and spelling errors.
-      const effort = isNonEnglish || taskMeta?.tier === "standard" ? "medium" : "low";
+      const effectiveTask = comboTasks?.[0] ?? data.task;
+      const taskMeta = CRM_TASKS.find((t) => t.id === effectiveTask);
+      // Always use medium effort for combined packs, non-English/native scripts, or standard-tier tasks.
+      const effort = isCombo || isNonEnglish || taskMeta?.tier === "standard" ? "medium" : "low";
 
       const hasWhatsappDecor =
         data.refineMode !== "no_emojis" &&
@@ -820,6 +843,7 @@ export const crmAssist = createServerFn({ method: "POST" })
           data.decorative.includes("numbered_steps") ||
           data.refineMode === "more_emojis");
 
+      const allWhatsapp = isCombo && comboTasks ? comboTasks.every((t) => isRecordWhatsappTask(t)) : isRecordWhatsappTask(effectiveTask);
       const out = cleanAiOutput(
         applyScript(
           await generateText(prompt, effort, "default", {
@@ -831,27 +855,24 @@ export const crmAssist = createServerFn({ method: "POST" })
         ),
         {
           mode:
-            data.task === "email"
+            !isCombo && effectiveTask === "email"
               ? "email"
-              : hasWhatsappDecor &&
-                  (data.task === "whatsapp" ||
-                    data.task === "whatsapp_intro" ||
-                    data.task === "whatsapp_how_it_works" ||
-                    data.task === "whatsapp_value" ||
-                    data.task === "whatsapp_consent" ||
-                    data.task === "whatsapp_reengage" ||
-                    data.task === "trust_social_proof" ||
-                    data.task === "closing_nudge" ||
-                    data.task === "sequence" ||
-                    data.refineMode === "more_emojis")
+              : hasWhatsappDecor && (allWhatsapp || data.refineMode === "more_emojis")
                 ? "whatsapp"
                 : "plain",
-          maxBoldSpans: data.task === "sequence" ? 8 : 3,
+          maxBoldSpans: isCombo && comboTasks ? Math.min(20, comboTasks.length * 3) : effectiveTask === "sequence" ? 8 : 3,
         },
       );
 
       return {
-        text: assertSafeContent(out, isRefinement ? `crm_refine_${data.refineMode}` : `crm_${data.task}`),
+        text: assertSafeContent(
+          out,
+          isRefinement
+            ? `crm_refine_${data.refineMode}`
+            : isCombo && comboTasks
+              ? `crm_combo_${comboTasks.length}`
+              : `crm_${effectiveTask}`,
+        ),
         analysis,
         intelligence,
       };

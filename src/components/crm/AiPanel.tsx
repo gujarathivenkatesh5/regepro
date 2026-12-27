@@ -73,6 +73,9 @@ import {
   CRM_TASK_CATEGORIES,
   CRM_TASKS,
   DEFAULT_CRM_DECORATIVE,
+  isRecordOutreachTask,
+  isRecordWhatsappTask,
+  MAX_COMBINED_TASKS,
   type CrmDecorativeOption,
   type CrmDraftGoal,
   type CrmDraftLength,
@@ -88,6 +91,7 @@ import { errorText } from "@/components/people/usePeopleRefs";
 import { cn } from "@/lib/utils";
 
 type IconComp = ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+type RecordTask = Exclude<CrmTask, "pipeline">;
 
 const TASK_ICONS: Record<CrmTask, IconComp> = {
   full_analysis: ScanSearch,
@@ -118,18 +122,6 @@ const TASK_ICONS: Record<CrmTask, IconComp> = {
   call_script: Phone,
   pipeline: Target,
 };
-
-const WHATSAPP_TASK_IDS = new Set<CrmTask>([
-  "whatsapp_intro",
-  "whatsapp_how_it_works",
-  "whatsapp_value",
-  "whatsapp_consent",
-  "whatsapp",
-  "whatsapp_reengage",
-  "trust_social_proof",
-  "closing_nudge",
-  "sequence",
-]);
 
 const VALID_DECOR_IDS = new Set<string>(CRM_DECORATIVE_ITEMS.map((d) => d.id));
 const WHATSAPP_PRESET: readonly CrmDecorativeOption[] = [
@@ -244,20 +236,23 @@ function slaLabel(s: SlaStatus): string {
   return "On track";
 }
 
+function taskLabel(id: CrmTask): string {
+  return CRM_TASKS.find((t) => t.id === id)?.label ?? id;
+}
+
 type CachedResult = {
   text: string;
-  task: CrmTask;
+  tasks: CrmTask[];
   analysis?: RecordAnalysisPayload;
   intelligence?: IntelligenceBrief;
 };
 
 /**
- * Redesigned Smart CRM AI Assistant for all industries:
- * - Strict on-demand generation: zero AI calls on mount, selection, filtering, or option changes.
- * - Clean categorized task picker (Outreach, Strategy, Closing & Docs) with live search.
- * - Unified Shared Prompt + Industry Starter Pack + Call Script Questions synced across all devices & team.
- * - Task-scoped preview cache + in-flight deduplication maximize credit savings.
- * - Edit, clean, copy, open in WhatsApp, or save any draft to CRM notes with 0 extra AI credits.
+ * Smart CRM AI Assistant with full cross-tab custom checklist mode:
+ * - Check 1 item OR combine up to 10 items across Outreach & WhatsApp, Strategy & Analysis, and Closing, Docs & Calls.
+ * - One Generate click runs ONE combined AI request (saving credits & latency).
+ * - Strict on-demand only: zero AI calls on mount, checking, filtering, or setting changes.
+ * - Task-scoped preview cache + in-flight deduplication prevent duplicate credit burn.
  */
 export function AiPanel({
   businessId,
@@ -288,15 +283,16 @@ export function AiPanel({
   const inFlightKeyRef = useRef<string | null>(null);
   const cacheRef = useRef<Map<string, CachedResult>>(new Map());
 
-  const defaultTask: CrmTask = scope === "business" ? "pipeline" : "whatsapp_intro";
-  const [selectedTask, setSelectedTask] = useState<CrmTask>(defaultTask);
+  const defaultSelected: CrmTask[] = scope === "business" ? ["pipeline"] : ["whatsapp_intro"];
+  const [selectedTasks, setSelectedTasks] = useState<CrmTask[]>(defaultSelected);
   const [activeCategory, setActiveCategory] = useState<CrmTaskCategory>("outreach");
   const [taskSearch, setTaskSearch] = useState("");
   const [showDiagDetails, setShowDiagDetails] = useState(false);
   const [showFormatting, setShowFormatting] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [busyRefine, setBusyRefine] = useState<CrmRefineMode | null>(null);
   const [savingNote, setSavingNote] = useState(false);
-  const [lastTask, setLastTask] = useState<CrmTask | null>(null);
+  const [lastTasks, setLastTasks] = useState<CrmTask[]>([]);
   const [fromCache, setFromCache] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<SavedAiPrefs>(() => loadSavedAiPrefs(businessId));
@@ -321,12 +317,13 @@ export function AiPanel({
   useEffect(() => {
     reqIdRef.current += 1;
     inFlightKeyRef.current = null;
-    setBusy(null);
+    setBusy(false);
+    setBusyRefine(null);
     setOut("");
-    setLastTask(null);
+    setLastTasks([]);
     setFromCache(false);
     setGenError(null);
-    setSelectedTask(scope === "business" ? "pipeline" : "whatsapp_intro");
+    setSelectedTasks(scope === "business" ? ["pipeline"] : ["whatsapp_intro"]);
     setActiveCategory("outreach");
     setTaskSearch("");
     setShowDiagDetails(false);
@@ -387,16 +384,18 @@ export function AiPanel({
   const intel = intelOverride ?? diagQ.data?.intelligence ?? null;
   const analysis = analysisOverride ?? diagQ.data?.analysis ?? null;
 
+  const sortedSelectedKey = [...selectedTasks].sort().join(",");
+  const sortedLastKey = [...lastTasks].sort().join(",");
+
   // Task-scoped cache key so irrelevant option changes never throw away cached drafts.
-  function buildCacheKey(task: CrmTask): string {
-    const taskMeta = CRM_TASKS.find((t) => t.id === task);
-    const usesOutreach = taskMeta?.group === "drafts" || task === "sequence";
-    const usesCall = task === "call_script";
+  function buildCacheKey(tasks: readonly CrmTask[]): string {
+    const usesOutreach = tasks.some((t) => isRecordOutreachTask(t));
+    const usesCall = tasks.includes("call_script");
     return JSON.stringify([
       businessId,
       leadId ?? "",
       customerId ?? "",
-      task,
+      [...tasks].sort().join(","),
       language,
       framework,
       usesOutreach ? style : "",
@@ -411,26 +410,58 @@ export function AiPanel({
     ]);
   }
 
-  function selectTask(task: CrmTask) {
-    setSelectedTask(task);
+  function toggleTask(task: CrmTask) {
+    if (scope === "business") return;
     setGenError(null);
-    const cached = cacheRef.current.get(buildCacheKey(task));
-    if (cached) {
-      setOut(cached.text);
-      setLastTask(cached.task);
-      setFromCache(true);
-      if (cached.analysis) setAnalysisOverride(cached.analysis);
-      if (cached.intelligence) setIntelOverride(cached.intelligence);
-    }
+    setSelectedTasks((prev) => {
+      const exists = prev.includes(task);
+      if (exists) return prev.filter((t) => t !== task);
+      if (prev.length >= MAX_COMBINED_TASKS) {
+        toast.warning(`You can combine up to ${MAX_COMBINED_TASKS} checked items in one run.`);
+        return prev;
+      }
+      const next = [...prev, task];
+      // If an exact cached result exists for this combo, note it without auto-calling AI.
+      return next;
+    });
   }
 
-  async function go(task: CrmTask, forceRegenerate = false) {
-    const cacheKey = buildCacheKey(task);
+  function selectAllVisible(ids: readonly CrmTask[]) {
+    if (scope === "business" || !ids.length) return;
+    setGenError(null);
+    setSelectedTasks((prev) => {
+      const next = [...prev];
+      let hitCap = false;
+      for (const id of ids) {
+        if (next.includes(id)) continue;
+        if (next.length >= MAX_COMBINED_TASKS) {
+          hitCap = true;
+          break;
+        }
+        next.push(id);
+      }
+      if (hitCap) {
+        toast.warning(`Selected up to the ${MAX_COMBINED_TASKS}-item combined limit.`);
+      }
+      return next;
+    });
+  }
+
+  function clearVisible(ids: readonly CrmTask[]) {
+    const drop = new Set<CrmTask>(ids);
+    setSelectedTasks((prev) => prev.filter((t) => !drop.has(t)));
+  }
+
+  async function go(tasksToRun: readonly CrmTask[], forceRegenerate = false) {
+    if (!tasksToRun.length) {
+      toast.error("Check at least one item from Outreach, Strategy, or Closing & Calls.");
+      return;
+    }
+    const cacheKey = buildCacheKey(tasksToRun);
     if (!forceRegenerate) {
       const cached = cacheRef.current.get(cacheKey);
       if (cached) {
-        setSelectedTask(task);
-        setLastTask(cached.task);
+        setLastTasks([...cached.tasks]);
         setOut(cached.text);
         setFromCache(true);
         setGenError(null);
@@ -444,16 +475,21 @@ export function AiPanel({
     inFlightKeyRef.current = cacheKey;
 
     const reqId = ++reqIdRef.current;
-    setSelectedTask(task);
-    setBusy(task);
-    setLastTask(task);
+    setBusy(true);
+    setLastTasks([...tasksToRun]);
     setFromCache(false);
     setGenError(null);
+    const primaryTask = tasksToRun[0]!;
+    const recordList =
+      scope === "record"
+        ? (tasksToRun.filter((t): t is RecordTask => t !== "pipeline") as RecordTask[])
+        : undefined;
     try {
       const r = await run({
         data: {
           businessId,
-          task,
+          task: primaryTask,
+          ...(recordList && recordList.length > 0 ? { selectedTasks: recordList } : {}),
           language,
           style,
           decorative: effectiveDecorative,
@@ -474,7 +510,7 @@ export function AiPanel({
       if (r.intelligence) setIntelOverride(r.intelligence);
       cacheRef.current.set(cacheKey, {
         text: r.text,
-        task,
+        tasks: [...tasksToRun],
         ...(r.analysis ? { analysis: r.analysis } : {}),
         ...(r.intelligence ? { intelligence: r.intelligence } : {}),
       });
@@ -488,25 +524,26 @@ export function AiPanel({
       toast.error(msg);
     } finally {
       if (inFlightKeyRef.current === cacheKey) inFlightKeyRef.current = null;
-      if (reqId === reqIdRef.current) setBusy(null);
+      if (reqId === reqIdRef.current) setBusy(false);
     }
   }
 
   async function refine(mode: CrmRefineMode) {
-    if (!out.trim() || !lastTask) return;
-    const dedupeKey = `refine:${lastTask}:${mode}:${out.length}:${out.slice(0, 64)}`;
+    if (!out.trim() || !lastTasks.length) return;
+    const dedupeKey = `refine:${sortedLastKey}:${mode}:${out.length}:${out.slice(0, 64)}`;
     if (inFlightKeyRef.current === dedupeKey) return;
     inFlightKeyRef.current = dedupeKey;
 
     const reqId = ++reqIdRef.current;
-    setBusy(`refine:${mode}`);
+    setBusy(true);
+    setBusyRefine(mode);
     setFromCache(false);
     setGenError(null);
     try {
       const r = await run({
         data: {
           businessId,
-          task: lastTask,
+          task: lastTasks[0]!,
           language,
           style,
           decorative: effectiveDecorative,
@@ -531,7 +568,10 @@ export function AiPanel({
       toast.error(msg);
     } finally {
       if (inFlightKeyRef.current === dedupeKey) inFlightKeyRef.current = null;
-      if (reqId === reqIdRef.current) setBusy(null);
+      if (reqId === reqIdRef.current) {
+        setBusy(false);
+        setBusyRefine(null);
+      }
     }
   }
 
@@ -539,8 +579,11 @@ export function AiPanel({
     if (!out.trim() || (!leadId && !customerId) || savingNote) return;
     setSavingNote(true);
     try {
-      const label = CRM_TASKS.find((t) => t.id === lastTask)?.label ?? "AI Draft";
-      const summary = `[AI Draft · ${label} · ${language}]\n${out.trim()}`.slice(0, 2000);
+      const title =
+        lastTasks.length > 1
+          ? `Custom Pack (${lastTasks.length}): ${lastTasks.map((t) => taskLabel(t)).join(", ")}`
+          : taskLabel(lastTasks[0] ?? "whatsapp_intro");
+      const summary = `[AI Draft · ${title} · ${language}]\n${out.trim()}`.slice(0, 2000);
       const { error } = await supabase.from("crm_activities").insert({
         business_id: businessId,
         lead_id: leadId ?? null,
@@ -574,8 +617,13 @@ export function AiPanel({
     return scopedTasks.filter((t) => t.category === activeCategory);
   }, [scope, scopedTasks, taskSearch, activeCategory]);
 
+  const visibleIds = useMemo(() => visibleTasks.map((t) => t.id), [visibleTasks]);
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleIds.every((id) => selectedTasks.includes(id));
+  const someVisibleSelected = visibleIds.some((id) => selectedTasks.includes(id));
+
   const waDigits = phone ? formatPhoneForWhatsApp(phone, refs.data?.country) : "";
-  const isWhatsappDraft = lastTask !== null && WHATSAPP_TASK_IDS.has(lastTask);
+  const allLastWhatsapp = lastTasks.length > 0 && lastTasks.every((t) => isRecordWhatsappTask(t));
   const hasVisualDecor =
     effectiveDecorative.includes("emojis") ||
     effectiveDecorative.includes("headings") ||
@@ -584,14 +632,30 @@ export function AiPanel({
   const currentStyleMeta = CRM_DRAFT_STYLES.find((s) => s.id === style) ?? CRM_DRAFT_STYLES[0];
   const currentFrameworkMeta =
     CRM_SALES_FRAMEWORKS.find((f) => f.id === framework) ?? CRM_SALES_FRAMEWORKS[0];
-  const selectedTaskMeta = CRM_TASKS.find((t) => t.id === selectedTask) ?? scopedTasks[0]!;
-  const selectedUsesOutreach =
-    selectedTaskMeta.group === "drafts" || selectedTaskMeta.id === "sequence";
-  const activeTaskLabel = CRM_TASKS.find((t) => t.id === lastTask)?.label ?? selectedTaskMeta.label;
+  const selectedUsesOutreach = selectedTasks.some((t) => isRecordOutreachTask(t));
+  const selectedHasCall = selectedTasks.includes("call_script");
+  const isComboSelection = selectedTasks.length > 1;
   const isNonEnglish = language !== "English" && language !== "Indian English";
-  const selectedCacheKey = buildCacheKey(selectedTask);
-  const selectedHasCached = cacheRef.current.has(selectedCacheKey);
-  const isShowingSelectedCached = selectedHasCached && lastTask === selectedTask && Boolean(out);
+  const selectedHasStandard =
+    isComboSelection ||
+    isNonEnglish ||
+    selectedTasks.some((id) => CRM_TASKS.find((t) => t.id === id)?.tier === "standard");
+  const selectedCacheKey = selectedTasks.length ? buildCacheKey(selectedTasks) : "";
+  const selectedHasCached = Boolean(selectedCacheKey && cacheRef.current.has(selectedCacheKey));
+  const isShowingSelectedCached =
+    selectedHasCached && sortedSelectedKey === sortedLastKey && Boolean(out);
+
+  const activeTitle =
+    lastTasks.length > 1
+      ? `Custom Pack (${lastTasks.length} items)`
+      : lastTasks.length === 1
+        ? taskLabel(lastTasks[0]!)
+        : selectedTasks.length > 1
+          ? `Custom Pack (${selectedTasks.length} items)`
+          : selectedTasks.length === 1
+            ? taskLabel(selectedTasks[0]!)
+            : "AI Assistant";
+
   const words = out.trim() ? out.trim().split(/\s+/).length : 0;
   const placeholders = useMemo(() => (out ? extractDraftPlaceholders(out) : []), [out]);
   const diagDetailCount =
@@ -624,7 +688,9 @@ export function AiPanel({
               )}
             </div>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              On-demand only — AI runs solely when you click <strong>Generate</strong>.
+              {scope === "business"
+                ? "On-demand only — AI runs solely when you click Generate."
+                : "Custom checklist across all tabs — check 1 item or combine up to 10 in one click. Strictly on-demand."}
             </p>
           </div>
         </div>
@@ -862,17 +928,18 @@ export function AiPanel({
 
       {showConsentWarning && (
         <p className="rounded-lg border border-warning/35 bg-warning-container px-3 py-2 text-xs leading-relaxed text-foreground/90">
-          No consent recorded yet — drafts default to a polite permission-seeking intro with an opt-out line locked on. Always verify permission before sending.
+          No consent recorded yet — outreach drafts default to polite permission-seeking messages with an opt-out line locked on. Verify permission before sending.
         </p>
       )}
 
-      {/* Step 1: Categorized Task Selector (0 AI calls on click) */}
+      {/* Step 1: Multi-select custom checklist across all 3 tabs (0 AI calls!) */}
       {scope === "record" && (
         <div className="grid gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-border bg-secondary/35 p-1">
               {CRM_TASK_CATEGORIES.map((cat) => {
-                const count = scopedTasks.filter((t) => t.category === cat.id).length;
+                const catTasks = scopedTasks.filter((t) => t.category === cat.id);
+                const checkedInCat = catTasks.filter((t) => selectedTasks.includes(t.id)).length;
                 const active = !taskSearch.trim() && activeCategory === cat.id;
                 return (
                   <button
@@ -891,21 +958,58 @@ export function AiPanel({
                     )}
                   >
                     {cat.label}
-                    <span className="ml-1 text-[10px] tabular-nums opacity-70">{count}</span>
+                    <span
+                      className={cn(
+                        "ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] tabular-nums",
+                        checkedInCat > 0
+                          ? "bg-primary/15 font-semibold text-primary"
+                          : "opacity-70",
+                      )}
+                    >
+                      {checkedInCat > 0 ? `${checkedInCat}/${catTasks.length}` : catTasks.length}
+                    </span>
                   </button>
                 );
               })}
             </div>
-            <div className="relative w-full sm:w-52">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="search"
-                value={taskSearch}
-                onChange={(e) => setTaskSearch(e.target.value)}
-                placeholder="Find a task…"
-                aria-label="Filter AI tasks"
-                className="h-8 bg-background pl-8 text-xs"
-              />
+            <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
+              <div className="relative min-w-0 flex-1 sm:w-44 sm:flex-none">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="search"
+                  value={taskSearch}
+                  onChange={(e) => setTaskSearch(e.target.value)}
+                  placeholder="Find a task…"
+                  aria-label="Filter AI tasks"
+                  className="h-8 bg-background pl-8 text-xs"
+                />
+              </div>
+              {visibleIds.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  className="h-8 px-2.5 text-[11px]"
+                  onClick={() =>
+                    allVisibleSelected ? clearVisible(visibleIds) : selectAllVisible(visibleIds)
+                  }
+                >
+                  {allVisibleSelected ? "Uncheck tab" : "Check tab"}
+                </Button>
+              )}
+              {(someVisibleSelected || selectedTasks.length > 0) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy || selectedTasks.length === 0}
+                  className="h-8 px-2 text-[11px] text-muted-foreground"
+                  onClick={() => setSelectedTasks([])}
+                >
+                  Clear all
+                </Button>
+              )}
             </div>
           </div>
 
@@ -917,8 +1021,7 @@ export function AiPanel({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {visibleTasks.map((t) => {
                 const Icon = TASK_ICONS[t.id];
-                const isSelected = selectedTask === t.id;
-                const cached = cacheRef.current.has(buildCacheKey(t.id));
+                const checked = selectedTasks.includes(t.id);
                 const isConsentPick =
                   showConsentWarning &&
                   (t.id === "whatsapp_intro" || t.id === "whatsapp_consent");
@@ -926,46 +1029,48 @@ export function AiPanel({
                   <button
                     key={t.id}
                     type="button"
-                    disabled={!!busy}
-                    aria-pressed={isSelected}
-                    onClick={() => selectTask(t.id)}
+                    role="checkbox"
+                    aria-checked={checked}
+                    disabled={busy}
+                    onClick={() => toggleTask(t.id)}
                     className={cn(
                       "group flex min-w-0 flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all disabled:opacity-60",
-                      isSelected
+                      checked
                         ? "border-primary bg-primary/10 ring-1 ring-primary/30"
                         : "border-border bg-background hover:border-primary/40 hover:bg-primary/5",
                     )}
                   >
                     <div className="flex w-full items-center justify-between gap-2">
                       <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
+                            checked
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-muted-foreground/40 bg-background",
+                          )}
+                        >
+                          {checked && <Check className="size-3" />}
+                        </span>
                         <Icon
                           className={cn(
                             "size-3.5 shrink-0",
-                            isSelected ? "text-primary" : "text-muted-foreground group-hover:text-primary",
+                            checked ? "text-primary" : "text-muted-foreground group-hover:text-primary",
                           )}
                           aria-hidden
                         />
                         <span className="truncate">{t.label}</span>
                       </span>
-                      <div className="flex shrink-0 items-center gap-1">
-                        {cached && (
-                          <span
-                            title="Cached preview ready (0 extra credits)"
-                            className="inline-flex size-4 items-center justify-center rounded-full bg-success/15 text-success"
-                          >
-                            <Check className="size-2.5" aria-hidden />
-                          </span>
-                        )}
-                        <span className="rounded bg-secondary px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-muted-foreground">
-                          {isNonEnglish || t.tier === "standard" ? "Std" : "Light"}
-                        </span>
-                      </div>
+                      <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-muted-foreground">
+                        {isNonEnglish || t.tier === "standard" ? "Std" : "Light"}
+                      </span>
                     </div>
-                    <p className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+                    <p className="line-clamp-2 pl-5.5 text-[11px] leading-snug text-muted-foreground">
                       {t.hint}
                     </p>
-                    {isConsentPick && !isSelected && (
-                      <span className="text-[10px] font-medium text-primary">
+                    {isConsentPick && !checked && (
+                      <span className="pl-5.5 text-[10px] font-medium text-primary">
                         Recommended for first contact
                       </span>
                     )}
@@ -974,6 +1079,32 @@ export function AiPanel({
               })}
             </div>
           )}
+
+          {/* Cross-tab checked summary strip */}
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-dashed border-border bg-secondary/20 px-3 py-2 text-[11px]">
+            <span className="mr-0.5 flex items-center gap-1 font-semibold text-foreground tabular-nums">
+              <CheckSquare className="size-3.5 shrink-0 text-primary" aria-hidden />
+              Selected ({selectedTasks.length}/{MAX_COMBINED_TASKS}):
+            </span>
+            {selectedTasks.length === 0 ? (
+              <span className="text-muted-foreground">
+                Check any item(s) across Outreach, Strategy, or Closing &amp; Calls to build your custom pack.
+              </span>
+            ) : (
+              selectedTasks.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => toggleTask(id)}
+                  className="inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 font-medium text-primary transition-colors hover:bg-primary/20 disabled:opacity-50"
+                >
+                  <span>{taskLabel(id)}</span>
+                  <X className="size-3 shrink-0" aria-hidden />
+                </button>
+              ))
+            )}
+          </div>
         </div>
       )}
 
@@ -1042,7 +1173,7 @@ export function AiPanel({
           )}
         </div>
 
-        {/* Collapsible Decorative Formatting (draft tasks only) */}
+        {/* Collapsible Decorative Formatting (when any outreach/draft task is checked) */}
         {scope === "record" && selectedUsesOutreach && (
           <details
             open={showFormatting}
@@ -1066,7 +1197,7 @@ export function AiPanel({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <CheckSquare className="size-3.5 shrink-0 text-primary" aria-hidden />
-                  Pick exact structure rules applied to this draft.
+                  Applies to every checked outreach/message section.
                 </span>
                 <div className="flex items-center gap-1">
                   <Button
@@ -1134,28 +1265,46 @@ export function AiPanel({
           </details>
         )}
 
-        {/* Unified Shared CRM Custom Prompt + Industry Pack + Call Script Questions */}
+        {/* Unified Shared CRM Custom Prompt + Call Script Questions */}
         <CrmCustomPromptInline
           state={sharedPrompt}
-          defaultOpen={selectedTask === "call_script" && scope === "record"}
+          defaultOpen={selectedHasCall && scope === "record"}
         />
       </div>
 
-      {/* Step 3: Single Clean On-Demand Generate Bar (zero duplicate Regenerate buttons) */}
+      {/* Step 3: Single Clean On-Demand Generate Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-foreground">
-            <span>{selectedTaskMeta.label}</span>
-            <Badge variant="outline" className="bg-background px-1.5 py-0 text-[10px] font-normal">
-              {isNonEnglish || selectedTaskMeta.tier === "standard" ? "Standard quality" : "Light credits"}
-            </Badge>
+            <span>
+              {selectedTasks.length === 0
+                ? "No items checked yet"
+                : selectedTasks.length === 1
+                  ? taskLabel(selectedTasks[0]!)
+                  : `Custom pack (${selectedTasks.length} checked items)`}
+            </span>
+            {selectedTasks.length > 0 && (
+              <Badge variant="outline" className="bg-background px-1.5 py-0 text-[10px] font-normal">
+                {selectedTasks.length > 1
+                  ? "1 combined call · Standard"
+                  : selectedHasStandard
+                    ? "Standard quality"
+                    : "Light credits"}
+              </Badge>
+            )}
             {selectedHasCached && (
               <Badge variant="outline" className="border-success/40 bg-success/10 px-1.5 py-0 text-[10px] font-normal text-success">
                 Cached · 0 credits
               </Badge>
             )}
           </div>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">{selectedTaskMeta.hint}</p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {selectedTasks.length === 0
+              ? "Check 1 item or mix Outreach, Strategy, and Closing & Calls together."
+              : selectedTasks.length === 1
+                ? CRM_TASKS.find((t) => t.id === selectedTasks[0])?.hint
+                : "Generates all checked sections cleanly in one AI call to save credits and time."}
+          </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {selectedHasCached && !isShowingSelectedCached && (
@@ -1163,8 +1312,8 @@ export function AiPanel({
               type="button"
               size="sm"
               variant="outline"
-              disabled={!!busy}
-              onClick={() => void go(selectedTask, false)}
+              disabled={busy || selectedTasks.length === 0}
+              onClick={() => void go(selectedTasks, false)}
               className="h-9 gap-1.5 text-xs"
             >
               View cached
@@ -1174,22 +1323,26 @@ export function AiPanel({
             type="button"
             size="sm"
             variant="hero"
-            disabled={!!busy}
-            onClick={() => void go(selectedTask, selectedHasCached)}
+            disabled={busy || selectedTasks.length === 0}
+            onClick={() => void go(selectedTasks, selectedHasCached)}
             className="h-9 gap-1.5 px-4 text-xs"
           >
-            {busy === selectedTask ? (
+            {busy && !busyRefine ? (
               <Loader2 className="size-3.5 animate-spin" />
             ) : selectedHasCached ? (
               <RefreshCw className="size-3.5" />
             ) : (
               <Sparkles className="size-3.5" />
             )}
-            {busy === selectedTask
+            {busy && !busyRefine
               ? "Generating…"
-              : selectedHasCached
-                ? "Regenerate"
-                : `Generate ${selectedTaskMeta.label}`}
+              : selectedTasks.length === 0
+                ? "Select items"
+                : selectedHasCached
+                  ? "Regenerate"
+                  : selectedTasks.length > 1
+                    ? `Generate custom pack (${selectedTasks.length})`
+                    : `Generate ${taskLabel(selectedTasks[0]!)}`}
           </Button>
         </div>
       </div>
@@ -1201,7 +1354,7 @@ export function AiPanel({
           className="flex items-center gap-2.5 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-4 text-sm text-foreground"
         >
           <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-          <span>Writing {activeTaskLabel.toLowerCase()}…</span>
+          <span>Writing {activeTitle.toLowerCase()}…</span>
         </div>
       )}
 
@@ -1212,7 +1365,14 @@ export function AiPanel({
           className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3.5 py-2.5 text-xs"
         >
           <span className="text-destructive">{genError}</span>
-          <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void go(selectedTask, true)}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            disabled={selectedTasks.length === 0}
+            onClick={() => void go(selectedTasks, true)}
+          >
             <RefreshCw className="size-3" /> Try again
           </Button>
         </div>
@@ -1229,13 +1389,13 @@ export function AiPanel({
         >
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-semibold text-foreground">{activeTaskLabel}</span>
+              <span className="font-semibold text-foreground">{activeTitle}</span>
               {scope === "record" && (
                 <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
                   {currentFrameworkMeta.label}
                 </Badge>
               )}
-              {scope === "record" && selectedUsesOutreach && (
+              {scope === "record" && lastTasks.some((t) => isRecordOutreachTask(t)) && (
                 <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
                   {currentStyleMeta.label}
                 </Badge>
@@ -1266,7 +1426,7 @@ export function AiPanel({
 
           <Textarea
             aria-label="Editable AI draft"
-            rows={Math.min(20, Math.max(6, out.split("\n").length + 1))}
+            rows={Math.min(24, Math.max(6, out.split("\n").length + 1))}
             value={out}
             onChange={(e) => {
               setOut(e.target.value);
@@ -1286,11 +1446,11 @@ export function AiPanel({
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={!!busy}
+                  disabled={busy}
                   className="h-7 rounded-pill px-2.5 text-[11px]"
                   onClick={() => void refine(m.id)}
                 >
-                  {busy === `refine:${m.id}` && <Loader2 className="mr-1 size-3 animate-spin" />}
+                  {busyRefine === m.id && <Loader2 className="mr-1 size-3 animate-spin" />}
                   {m.label}
                 </Button>
               ))}
@@ -1336,8 +1496,8 @@ export function AiPanel({
               className="h-8 text-xs"
               onClick={() => {
                 const cleaned = cleanAiOutput(out, {
-                  mode: isWhatsappDraft && hasVisualDecor ? "whatsapp" : "plain",
-                  maxBoldSpans: lastTask === "sequence" ? 8 : 3,
+                  mode: allLastWhatsapp && hasVisualDecor ? "whatsapp" : "plain",
+                  maxBoldSpans: lastTasks.length > 1 ? Math.min(20, lastTasks.length * 3) : lastTasks[0] === "sequence" ? 8 : 3,
                 });
                 setOut(cleaned);
                 toast.success("Cleaned extra stars & filler");
@@ -1349,7 +1509,7 @@ export function AiPanel({
               <Button
                 asChild
                 size="sm"
-                variant={isWhatsappDraft ? "hero" : "outline"}
+                variant={allLastWhatsapp ? "hero" : "outline"}
                 className="h-8 text-xs"
               >
                 <a
@@ -1365,12 +1525,12 @@ export function AiPanel({
               type="button"
               size="sm"
               variant="ghost"
-              disabled={!!busy}
+              disabled={busy}
               className="ml-auto h-8 text-xs text-muted-foreground hover:text-destructive"
               onClick={() => {
                 setOut("");
                 setGenError(null);
-                setLastTask(null);
+                setLastTasks([]);
                 setFromCache(false);
               }}
             >

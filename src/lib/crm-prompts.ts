@@ -527,6 +527,16 @@ const WHATSAPP_TASKS = new Set<CrmTask>([
   "sequence",
 ]);
 
+export const MAX_COMBINED_TASKS = 10;
+
+export function isRecordOutreachTask(task: CrmTask): boolean {
+  return OUTREACH_DRAFT_TASKS.has(task);
+}
+
+export function isRecordWhatsappTask(task: CrmTask): boolean {
+  return WHATSAPP_TASKS.has(task);
+}
+
 const RULES = `Rules you must follow:
 - Use ONLY the facts given below. Never invent prices, discounts, percentages, ROI claims, customer counts, reviews, testimonials, deadlines, stock limits, competitor prices/ratings, offers, results, or promises.
 - Clearly distinguish fact from judgment in analysis/strategy tasks using [Fact], [Assumption], or [Estimate] tags where helpful.
@@ -1012,22 +1022,11 @@ function formatIntelligenceSection(intel: IntelligenceBrief | undefined): string
     .join("\n");
 }
 
-export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordFacts, language: string): string {
-  const style: CrmDraftStyle = f.style ?? "friendly";
-  const decorative: readonly CrmDecorativeOption[] = f.decorative ?? DEFAULT_CRM_DECORATIVE;
-  const length: CrmDraftLength = f.length ?? "balanced";
-  const goal: CrmDraftGoal = f.goal ?? "auto";
-  const isWhatsapp = WHATSAPP_TASKS.has(task);
-  const isOutreach = OUTREACH_DRAFT_TASKS.has(task);
-  const needsConsentNote = isOutreach && f.hasConsent === false;
+function buildRecordFactsBlock(f: RecordFacts): string {
   const recipient = detectRecipientKind(f.name, f.company);
-
   const ansEntries = Object.entries(f.formAnswers ?? {});
   const customEntries = Object.entries(f.customAttributes ?? {});
-  const intelBlock = formatIntelligenceSection(f.intelligence);
-  const ownerGuidanceBlock = formatOwnerAiGuidance(f.business);
-
-  const facts = [
+  return [
     f.actor?.name
       ? `Current CRM user preparing this (sender): """${quote(f.actor.name, 120)}""" (${f.actor.isOwner ? "Business owner" : f.actor.role || "Team member"})`
       : "",
@@ -1094,21 +1093,10 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
       ? `Activity timeline (newest first):\n${f.activities.slice(0, 30).map((a) => `- ${a.when} ${a.kind}${a.due ? ` due ${a.due}${a.done ? " (done)" : ""}` : ""}: """${quote(a.summary)}"""${a.outcome ? ` → """${quote(a.outcome)}"""` : ""}`).join("\n")}`
       : "Activity timeline: none yet",
   ].filter(Boolean).join("\n");
+}
 
-  const analysisBeforeWrite =
-    "MANDATORY PROCESS (apply before writing): Carefully analyse ALL attributes and the pre-computed CRM diagnostics first — " +
-    "(1) who the current CRM user/sender is and who is assigned, " +
-    "(2) whether the record name is an individual person or a business/company name (and their detected vertical/location/tags), " +
-    "(3) exact pipeline stage, SLA status, momentum, lead score, age, overdue follow-ups, visits, feedback, and quotes, " +
-    "(4) all risks/contradictions, missing data gaps, matched services, form answers, custom attributes, and notes, and " +
-    "(5) consent status and preferred contact method/time. " +
-    "Let that logic drive your exact wording, priority, risks flagged, services highlighted, and call to action.";
-
-  const consentGuidance = needsConsentNote
-    ? "\nIMPORTANT (contact consent not yet recorded): Write this strictly as a polite, low-pressure first-touch introduction draft that the team will review manually before sending. Briefly explain who we are and how we can help, avoid pushy language, and ALWAYS end with a respectful permission/opt-out line written naturally in the selected output language (avoid forcing asterisks unless Short headings is ON)."
-    : "";
-
-  const ask: Record<Exclude<CrmTask, "pipeline">, string> = {
+function buildRecordAskMap(f: RecordFacts): Record<Exclude<CrmTask, "pipeline">, string> {
+  return {
     full_analysis:
       "Write a crisp, executive diagnostic report grounded in ALL attributes and Pre-computed CRM Diagnostics. Tag statements with [Fact], [Assumption], or [Estimate]:\n1. Recipient & Vertical (person vs business name, company, industry vertical, location, tags, custom fields/answers)\n2. Pipeline Health & Logic Checks (stage, SLA status, momentum, score/band, days in stage, age, source/campaign/page, detected risks & contradictions)\n3. Sender & Ownership (who is preparing this vs assigned rep/branch)\n4. Needs, Relationship & Consent (interest, message, quotes, visits, feedback, consent & preferred contact/time, missing data %)\n5. Next Best Action & Talking Points (exact channel/timing/stage move + 3 value points tied ONLY to matched real services above).",
     battlecard:
@@ -1162,6 +1150,33 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
     call_script:
       `After analysing all attributes silently, write a concise, practical phone call opening script tailored to this sender, recipient (person vs business name), stage, preferred time, and our real business/services: (1) polite opening greeting + check if it's a good time, (2) 1-sentence intro of our business tied strictly to what we actually offer, (3) ${callScriptQuestionInstructions(f)} (4) one brief, calm line for a realistic hesitation (optional — skip if not needed), and (5) a warm, zero-pressure wrap-up.`,
   };
+}
+
+const ANALYSIS_BEFORE_WRITE =
+  "MANDATORY PROCESS (apply before writing): Carefully analyse ALL attributes and the pre-computed CRM diagnostics first — " +
+  "(1) who the current CRM user/sender is and who is assigned, " +
+  "(2) whether the record name is an individual person or a business/company name (and their detected vertical/location/tags), " +
+  "(3) exact pipeline stage, SLA status, momentum, lead score, age, overdue follow-ups, visits, feedback, and quotes, " +
+  "(4) all risks/contradictions, missing data gaps, matched services, form answers, custom attributes, and notes, and " +
+  "(5) consent status and preferred contact method/time. " +
+  "Let that logic drive your exact wording, priority, risks flagged, services highlighted, and call to action.";
+
+export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordFacts, language: string): string {
+  const style: CrmDraftStyle = f.style ?? "friendly";
+  const decorative: readonly CrmDecorativeOption[] = f.decorative ?? DEFAULT_CRM_DECORATIVE;
+  const length: CrmDraftLength = f.length ?? "balanced";
+  const goal: CrmDraftGoal = f.goal ?? "auto";
+  const isWhatsapp = WHATSAPP_TASKS.has(task);
+  const isOutreach = OUTREACH_DRAFT_TASKS.has(task);
+  const needsConsentNote = isOutreach && f.hasConsent === false;
+  const intelBlock = formatIntelligenceSection(f.intelligence);
+  const ownerGuidanceBlock = formatOwnerAiGuidance(f.business);
+  const facts = buildRecordFactsBlock(f);
+  const ask = buildRecordAskMap(f);
+
+  const consentGuidance = needsConsentNote
+    ? "\nIMPORTANT (contact consent not yet recorded): Write this strictly as a polite, low-pressure first-touch introduction draft that the team will review manually before sending. Briefly explain who we are and how we can help, avoid pushy language, and ALWAYS end with a respectful permission/opt-out line written naturally in the selected output language (avoid forcing asterisks unless Short headings is ON)."
+    : "";
 
   const langQuality = languageQualityGuard(language);
   const frameworkLine = frameworkInstruction(f.framework);
@@ -1169,7 +1184,49 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
     ? `\n${styleInstruction(style)}\n${decorativeInstruction(decorative, isWhatsapp, f.hasConsent)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}\n${frameworkLine}`
     : `\n${frameworkLine}`;
 
-  return `You are an expert, deeply logical sales, marketing, coaching & business strategist for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\n${analysisBeforeWrite}${outreachExtras}${consentGuidance}${ownerGuidanceBlock ? `\n\n${ownerGuidanceBlock}` : ""}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: ${ask[task]}\nReturn ready-to-use text only (no preamble or meta commentary).`;
+  return `You are an expert, deeply logical sales, marketing, coaching & business strategist for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\n${ANALYSIS_BEFORE_WRITE}${outreachExtras}${consentGuidance}${ownerGuidanceBlock ? `\n\n${ownerGuidanceBlock}` : ""}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: ${ask[task]}\nReturn ready-to-use text only (no preamble or meta commentary).`;
+}
+
+/** Builds ONE unified custom CRM prompt combining ANY checked subset of outreach, strategy, closing, docs & call tasks. */
+export function buildCombinedRecordPrompt(
+  tasks: readonly Exclude<CrmTask, "pipeline">[],
+  f: RecordFacts,
+  language: string,
+): string {
+  const unique = [...new Set(tasks)].slice(0, MAX_COMBINED_TASKS);
+  if (unique.length <= 1) {
+    return buildRecordPrompt(unique[0] ?? "whatsapp_intro", f, language);
+  }
+  const style: CrmDraftStyle = f.style ?? "friendly";
+  const decorative: readonly CrmDecorativeOption[] = f.decorative ?? DEFAULT_CRM_DECORATIVE;
+  const length: CrmDraftLength = f.length ?? "balanced";
+  const goal: CrmDraftGoal = f.goal ?? "auto";
+  const hasOutreach = unique.some((t) => OUTREACH_DRAFT_TASKS.has(t));
+  const allWhatsapp = unique.every((t) => WHATSAPP_TASKS.has(t));
+  const needsConsentNote = hasOutreach && f.hasConsent === false;
+  const intelBlock = formatIntelligenceSection(f.intelligence);
+  const ownerGuidanceBlock = formatOwnerAiGuidance(f.business);
+  const facts = buildRecordFactsBlock(f);
+  const ask = buildRecordAskMap(f);
+
+  const consentGuidance = needsConsentNote
+    ? "\nIMPORTANT (contact consent not yet recorded): For any outreach/message sections, write them strictly as polite, low-pressure first-touch drafts for manual review with a respectful permission/opt-out line in the selected language."
+    : "";
+
+  const langQuality = languageQualityGuard(language);
+  const frameworkLine = frameworkInstruction(f.framework);
+  const outreachExtras = hasOutreach
+    ? `\n${styleInstruction(style)}\n${decorativeInstruction(decorative, allWhatsapp, f.hasConsent)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}\n${frameworkLine}`
+    : `\n${frameworkLine}`;
+
+  const sections = unique
+    .map((taskId, i) => {
+      const label = CRM_TASKS.find((t) => t.id === taskId)?.label ?? taskId;
+      return `Section ${i + 1} — ${label}:\n${ask[taskId]}`;
+    })
+    .join("\n\n");
+
+  return `You are an expert, deeply logical sales, marketing, coaching & business strategist for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\n${ANALYSIS_BEFORE_WRITE}${outreachExtras}${consentGuidance}${ownerGuidanceBlock ? `\n\n${ownerGuidanceBlock}` : ""}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nCustom Multi-Section Request (${unique.length} checked items — produce EVERY section clearly in order, separated by a blank line and starting each section with its exact plain heading "=== N. <Title> ===" — no preamble or closing commentary):\n\n${sections}\n\nReturn ready-to-use sections only.`;
 }
 
 /** Rewrites an existing draft cleanly using a logical refinement action, keeping all factual rules intact. */

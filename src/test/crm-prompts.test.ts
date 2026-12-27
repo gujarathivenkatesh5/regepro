@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeIntelligenceBrief } from "@/lib/crm-intelligence";
 import {
+  buildCombinedRecordPrompt,
   buildRecordAnalysis,
   buildRecordPrompt,
   buildRefinePrompt,
@@ -16,6 +17,7 @@ import {
   detectRecipientKind,
   flattenRecordJson,
   formatCrmPromptBundle,
+  MAX_COMBINED_TASKS,
   parseCrmPromptBundle,
   type RecordFacts,
 } from "@/lib/crm-prompts";
@@ -315,5 +317,30 @@ describe("crm-prompts", () => {
     expect(detectRecipientKind("Sharma & Co Advocates").kind).toBe("business");
     expect(detectRecipientKind("Apex Logistics Cargo").kind).toBe("business");
     expect(detectRecipientKind("Veda Veterinary Care").kind).toBe("business");
+  });
+
+  it("builds a combined custom multi-section prompt across Outreach, Strategy & Closing tabs", () => {
+    expect(MAX_COMBINED_TASKS).toBeGreaterThanOrEqual(9);
+    const combined = buildCombinedRecordPrompt(
+      ["whatsapp_intro", "full_analysis", "call_script", "whatsapp_intro"],
+      {
+        ...BASE_FACTS,
+        callQuestionMode: "custom_only",
+        callCustomQuestions: "When is a good time to visit?",
+        decorative: ["emojis", "bullets", "opt_out_line"],
+      },
+      "English",
+    );
+    expect(combined).toContain("Custom Multi-Section Request (3 checked items");
+    expect(combined).toContain("Section 1 — Introduction (WhatsApp)");
+    expect(combined).toContain("Section 2 — Full attribute analysis");
+    expect(combined).toContain("Section 3 — Call opening script");
+    expect(combined).toContain("When is a good time to visit?");
+    expect(combined).toContain("Decorative formatting checklist");
+    expect(combined).toContain("contact consent not yet recorded");
+    expect(combined).toContain("[Fact]");
+    // Single item falls back directly to buildRecordPrompt without multi-section wrapper.
+    const single = buildCombinedRecordPrompt(["summary"], BASE_FACTS, "English");
+    expect(single).not.toContain("Custom Multi-Section Request");
   });
 });

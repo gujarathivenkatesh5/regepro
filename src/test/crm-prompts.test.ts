@@ -77,6 +77,7 @@ describe("crm-prompts", () => {
     expect(ids).toContain("whatsapp_reengage");
     expect(ids).toContain("objections");
     expect(ids).toContain("call_script");
+    expect(ids).toContain("call_conversation_script");
     expect(CRM_DRAFT_STYLES.map((s) => s.id)).not.toContain("decorative");
     expect(CRM_DRAFT_STYLES.length).toBeGreaterThanOrEqual(8);
     expect(CRM_DRAFT_STYLES.map((s) => s.id)).toEqual(
@@ -231,6 +232,31 @@ describe("crm-prompts", () => {
     const intel = computeIntelligenceBrief(BASE_FACTS, Date.parse("2026-12-27T12:00:00Z"));
     expect(intel.discoveryQuestions.join(" ")).not.toContain("locations or team members");
     expect(intel.discoveryQuestions.join(" ")).not.toContain("more reviews, repeat visits");
+
+    // Full voice call conversation script respects custom call questions and combines cleanly with opening script.
+    const convPrompt = buildRecordPrompt(
+      "call_conversation_script",
+      {
+        ...BASE_FACTS,
+        callQuestionMode: "custom_only",
+        callCustomQuestions: "Which service slot suits you?",
+      },
+      "English",
+    );
+    expect(convPrompt).toContain("live voice-call conversation script");
+    expect(convPrompt).toContain("If they say…");
+    expect(convPrompt).toContain("Voicemail");
+    expect(convPrompt).toContain("Which service slot suits you?");
+
+    const combinedCalls = buildCombinedRecordPrompt(
+      ["whatsapp_intro", "call_script", "call_conversation_script"],
+      { ...BASE_FACTS, intelligence: intel },
+      "English",
+    );
+    expect(combinedCalls).toContain("## Call Conversation Script");
+    expect(combinedCalls).not.toContain("## Call Opening Script");
+    expect(combinedCalls).toContain("covers the Call Opening Script too");
+    expect(parsePlaybookSections("## Call Conversation Script\n1. Opening")[0]?.kind).toBe("call");
   });
 
   it("includes new industry-aware sales, competitor, persuasion, ROI, coaching & closing playbooks with non-English spelling guards", () => {

@@ -592,6 +592,7 @@ export const CRM_TASKS = [
   { id: "email", label: "Write email", scope: "record", group: "drafts", category: "closing", tier: "light", hint: "Subject line + tailored email body + sender sign-off." },
   { id: "proposal", label: "Draft proposal", scope: "record", group: "drafts", category: "closing", tier: "standard", hint: "Structured proposal outline with [add price] placeholders." },
   { id: "call_script", label: "Call opening script", scope: "record", group: "drafts", category: "closing", tier: "light", hint: "Opening, 1-line intro, customisable questions, and wrap-up." },
+  { id: "call_conversation_script", label: "Call conversation script", scope: "record", group: "drafts", category: "closing", tier: "standard", hint: "Full voice call talk-track: opening, discovery dialogue, objection branches, closing, and voicemail." },
   // Business scope
   { id: "pipeline", label: "Pipeline insights", scope: "business", group: "insights", category: "strategy", tier: "standard", hint: "Bottlenecks, lead-source conversion, lost causes, and weekly plan." },
 ] as const;
@@ -610,6 +611,7 @@ const OUTREACH_DRAFT_TASKS = new Set<CrmTask>([
   "email",
   "proposal",
   "call_script",
+  "call_conversation_script",
   "sequence",
 ]);
 
@@ -1250,6 +1252,8 @@ function buildRecordAskMap(f: RecordFacts): Record<Exclude<CrmTask, "pipeline">,
       "After analysing all attributes silently, draft a crisp, structured proposal outline tailored to this recipient's company/vertical/interest/custom fields/stage/quotes: Greeting, Understanding of their need, How we help their business (only from real matched services/description), How it works (3 steps), Suggested services list, Next steps, and clear \"[add price]\" placeholders wherever pricing is not provided.",
     call_script:
       `After analysing all attributes silently, write a concise, practical phone call opening script tailored to this sender, recipient (person vs business name), stage, preferred time, and our real business/services: (1) polite opening greeting + check if it's a good time, (2) 1-sentence intro of our business tied strictly to what we actually offer, (3) ${callScriptQuestionInstructions(f)} (4) one brief, calm line for a realistic hesitation (optional — skip if not needed), and (5) a warm, zero-pressure wrap-up.`,
+    call_conversation_script:
+      `After analysing all attributes silently, write a complete, natural live voice-call conversation script (ready for a human caller to speak aloud) tailored to this sender, recipient (person vs business name), outreach phase, stage, preferred time, and our real business/services. Speak in short, natural spoken sentences (never robotic corporate jargon or invented stats/prices). Structure clearly with clean plain-text stage labels (no markdown asterisks):\n1. Opening & permission — warm greeting, confirm it's a good time, quick 1-line intro tied strictly to what we really offer (plus an instant polite exit if they're busy).\n2. Discovery dialogue — ${callScriptQuestionInstructions(f)} Include natural active-listening bridge phrases ("Got it…", "Makes sense…") between turns.\n3. Value explanation — short conversational summary connecting their likely need directly to our real listed services/description (use "[add price/slot]" placeholders wherever missing).\n4. If they say… (objection branches) — 3–4 realistic buyer replies (e.g. "Send details on WhatsApp", "Busy right now", "How much does it cost?", "Already using someone / need to think") paired with calm, empathetic spoken responses.\n5. Next step & closing — clear, low-pressure ask matching the Primary goal (confirming booking/visit/quote/WhatsApp send), exact recap line, and warm goodbye.\n6. Voicemail / missed-call fallback — crisp 15-second spoken message if they don't answer.`,
   };
 }
 
@@ -1459,7 +1463,8 @@ export function buildCombinedRecordPrompt(
 
   const waPicked = unique.filter((t) => WHATSAPP_COMBINABLE.has(t));
   const hasEmail = unique.includes("email");
-  const hasCall = unique.includes("call_script");
+  const hasCallOpening = unique.includes("call_script");
+  const hasCallConversation = unique.includes("call_conversation_script");
   const hasProposal = unique.includes("proposal");
   const hasSequence = unique.includes("sequence");
   const hasMarketing = unique.includes("marketing_angle");
@@ -1503,7 +1508,11 @@ export function buildCombinedRecordPrompt(
     );
   }
 
-  if (hasCall) {
+  if (hasCallConversation) {
+    blueprint.push(
+      `## Call Conversation Script\nWrite ONE full, natural voice-call conversation script aligned to the EXACT same "${phaseLabel}" phase & angle above (combining opening + dialogue so nothing is duplicated${hasCallOpening ? " — covers the Call Opening Script too" : ""}): (1) Opening & permission check, (2) Discovery dialogue using ${callScriptQuestionInstructions(f)}, (3) Short conversational value pitch tied to our real services, (4) 3–4 "If they say…" objection response branches, (5) Low-pressure closing/next step + warm goodbye, and (6) 15-second voicemail fallback.`,
+    );
+  } else if (hasCallOpening) {
     blueprint.push(
       `## Call Opening Script\nWrite ONE practical phone call script aligned to the EXACT same "${phaseLabel}" phase & angle above: (1) polite opening + check if it's a good time, (2) 1-sentence intro tied to our real services, (3) ${callScriptQuestionInstructions(f)} (4) one calm line if they hesitate, and (5) warm zero-pressure wrap-up.`,
     );
@@ -1543,8 +1552,10 @@ export function buildCombinedRecordPrompt(
 
   const frameworkLine = frameworkInstruction(f.framework);
   const waScopeNote =
-    waPicked.length > 0 && (hasEmail || hasProposal || hasCall)
-      ? "\nApply WhatsApp `*bold*` short headings ONLY inside `## WhatsApp Message`; keep `## Email Draft`, `## Proposal Outline`, and `## Call Opening Script` clean plain text with zero asterisks."
+    waPicked.length > 0 && (hasEmail || hasProposal || hasCallOpening || hasCallConversation)
+      ? hasCallConversation
+        ? "\nApply WhatsApp `*bold*` short headings ONLY inside `## WhatsApp Message`; keep `## Email Draft`, `## Proposal Outline`, and `## Call Conversation Script` clean plain text with zero asterisks."
+        : "\nApply WhatsApp `*bold*` short headings ONLY inside `## WhatsApp Message`; keep `## Email Draft`, `## Proposal Outline`, and `## Call Opening Script` clean plain text with zero asterisks."
       : "";
   const outreachExtras = hasOutreach
     ? `\n${styleInstruction(style)}\n${decorativeInstruction(decorative, waPicked.length > 0, f.hasConsent)}${waScopeNote}\n${lengthInstruction(length)}\n${goalInstruction(goal)}\n${frameworkLine}`

@@ -26,6 +26,7 @@ import {
   Megaphone,
   MessageCircle,
   Phone,
+  PhoneCall,
   RefreshCw,
   Repeat,
   Rocket,
@@ -111,6 +112,7 @@ const TASK_ICONS: Record<CrmTask, IconComp> = {
   email: Mail,
   proposal: FileText,
   call_script: Phone,
+  call_conversation_script: PhoneCall,
   pipeline: Target,
 };
 
@@ -367,7 +369,7 @@ export function AiPanel({
 
   function buildCacheKey(tasks: readonly CrmTask[]): string {
     const usesOutreach = tasks.some((t) => isRecordOutreachTask(t));
-    const usesCall = tasks.includes("call_script");
+    const usesCall = tasks.includes("call_script") || tasks.includes("call_conversation_script");
     return JSON.stringify([
       businessId,
       leadId ?? "",
@@ -588,7 +590,6 @@ export function AiPanel({
   const singleEmailMode = !isStructuredPlaybook && lastTasks.length === 1 && lastTasks[0] === "email";
   const allLastWhatsapp = lastTasks.length > 0 && lastTasks.every((t) => isRecordWhatsappTask(t));
   const selectedUsesOutreach = selectedTasks.some((t) => isRecordOutreachTask(t));
-  const selectedHasCall = selectedTasks.includes("call_script");
   const isNonEnglish = language !== "English" && language !== "Indian English";
 
   const selectedCacheKey = selectedTasks.length ? buildCacheKey(selectedTasks) : "";

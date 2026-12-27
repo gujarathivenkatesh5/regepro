@@ -20,6 +20,8 @@ export const crmAssist = createServerFn({ method: "POST" })
         leadId: z.string().uuid().optional(),
         customerId: z.string().uuid().optional(),
         language: z.enum(REVIEW_LANGUAGES).default("English"),
+        style: z.enum(["decorative", "friendly", "clean"]).default("decorative"),
+        focusNote: z.string().max(300).optional(),
       })
       .refine((v) => v.task === "pipeline" || !!v.leadId || !!v.customerId, { message: "Pick a lead or customer first." })
       .parse(d),
@@ -32,7 +34,11 @@ export const crmAssist = createServerFn({ method: "POST" })
     const taskSettings = await loadBusinessAiTaskSettings(sb, data.businessId, "crm");
 
     const [{ data: b }, { data: services }, { data: settings }] = await Promise.all([
-      sb.from("businesses").select("name, location, business_type, custom_business_type_name").eq("id", data.businessId).maybeSingle(),
+      sb
+        .from("businesses")
+        .select("name, location, business_type, custom_business_type_name, description, phone, business_email")
+        .eq("id", data.businessId)
+        .maybeSingle(),
       sb.from("business_services").select("name").eq("business_id", data.businessId).order("position"),
       sb.from("crm_settings").select("currency").eq("business_id", data.businessId).maybeSingle(),
     ]);
@@ -40,6 +46,9 @@ export const crmAssist = createServerFn({ method: "POST" })
       name: b?.name || "the business",
       category: b?.custom_business_type_name || getBusinessType(b?.business_type ?? "").label,
       location: b?.location ?? "",
+      description: b?.description ?? "",
+      phone: b?.phone ?? "",
+      email: b?.business_email ?? "",
       services: (services ?? []).map((s) => s.name),
     };
     const currency = settings?.currency?.trim() || "USD";
@@ -105,6 +114,9 @@ export const crmAssist = createServerFn({ method: "POST" })
         business, currency, kind: "lead" as const, name: l.name, stage: stageLabel(l.status), source: sourceLabel(l.source), value: Number(l.value),
         interest: l.interest, message: l.message, notes: l.notes, expectedClose: l.expected_close,
         consent: l.consent ? `yes${l.preferred_contact ? ` (prefers ${l.preferred_contact})` : ""}` : "not given",
+        hasConsent: l.consent === true,
+        style: data.style,
+        focusNote: data.focusNote ?? "",
         activities: (acts ?? []).map((a) => ({ when: a.created_at.slice(0, 10), kind: a.kind, summary: a.summary, outcome: a.outcome, due: a.due_at?.slice(0, 16) ?? null, done: !!a.done_at })),
         quotations: (quotes ?? []).map((q) => ({ ...q, total: Number(q.total) })),
       };
@@ -117,16 +129,28 @@ export const crmAssist = createServerFn({ method: "POST" })
         sb.from("leads").select("status, interest, value").eq("customer_id", c.id).limit(10),
       ]);
       const consent = [c.consent_whatsapp && "WhatsApp", c.consent_email && "email", c.consent_sms && "SMS"].filter(Boolean).join(", ");
+      const hasConsent = c.status !== "do_not_contact" && Boolean(c.consent_whatsapp || c.consent_email || c.consent_sms);
       facts = {
         business, currency, kind: "customer" as const, name: c.name, status: c.status, source: sourceLabel(c.source), notes: c.notes,
         interest: (leads ?? []).map((l) => `${l.interest || "enquiry"} (${stageLabel(l.status)}${Number(l.value) ? `, ${l.value}` : ""})`).join("; "),
         consent: consent || "no marketing consent",
+        hasConsent,
+        style: data.style,
+        focusNote: data.focusNote ?? "",
         activities: (acts ?? []).map((a) => ({ when: a.created_at.slice(0, 10), kind: a.kind, summary: a.summary, outcome: a.outcome, due: a.due_at?.slice(0, 16) ?? null, done: !!a.done_at })),
         quotations: (quotes ?? []).map((q) => ({ ...q, total: Number(q.total) })),
       };
     }
     const { assertSafeContent } = await import("./review-safety");
     const { applyScript } = await import("./language-script");
-    const out = applyScript(await generateText(buildRecordPrompt(data.task, facts, data.language), "low", "default", { businessId: data.businessId, feature: "crm", taskSettings }), data.language);
+    const effort =
+      data.task === "proposal" ||
+      data.task === "whatsapp_intro" ||
+      data.task === "whatsapp_how_it_works" ||
+      data.task === "whatsapp_value" ||
+      data.task === "objections"
+        ? "medium"
+        : "low";
+    const out = applyScript(await generateText(buildRecordPrompt(data.task, facts, data.language), effort, "default", { businessId: data.businessId, feature: "crm", taskSettings }), data.language);
     return { text: assertSafeContent(out, `crm_${data.task}`) };
   });

@@ -706,7 +706,16 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
             <TabsList><TabsTrigger value="details">Details</TabsTrigger><TabsTrigger value="history">History & follow-ups</TabsTrigger><TabsTrigger value="ai">AI assistant</TabsTrigger></TabsList>
             <TabsContent value="details" forceMount className="mt-3 data-[state=inactive]:hidden">{details}</TabsContent>
             <TabsContent value="history" className="mt-3"><ActivityPanel businessId={businessId} leadId={lead.id} team={team} canEdit={canEdit} /></TabsContent>
-            <TabsContent value="ai" className="mt-3"><AiPanel businessId={businessId} leadId={lead.id} scope="record" /></TabsContent>
+            <TabsContent value="ai" className="mt-3">
+              <AiPanel
+                businessId={businessId}
+                leadId={lead.id}
+                scope="record"
+                phone={lead.phone}
+                recipientName={lead.name}
+                hasConsent={lead.consent}
+              />
+            </TabsContent>
           </Tabs>
         ) : details}
         <DialogFooter className="gap-2">

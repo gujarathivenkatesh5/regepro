@@ -239,7 +239,19 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
               <ActivityPanel businessId={businessId} customerId={customer.id} leadIds={related?.leads.map((l) => l.id) ?? []} team={team} canEdit={canEdit} extras={extras} />
             </TabsContent>
             <TabsContent value="details" forceMount className="mt-3 data-[state=inactive]:hidden">{details}</TabsContent>
-            <TabsContent value="ai" className="mt-3"><AiPanel businessId={businessId} customerId={customer.id} scope="record" /></TabsContent>
+            <TabsContent value="ai" className="mt-3">
+              <AiPanel
+                businessId={businessId}
+                customerId={customer.id}
+                scope="record"
+                phone={customer.status === "do_not_contact" ? null : customer.phone}
+                recipientName={customer.name}
+                hasConsent={
+                  customer.status !== "do_not_contact" &&
+                  Boolean(customer.consent_whatsapp || customer.consent_email || customer.consent_sms)
+                }
+              />
+            </TabsContent>
           </Tabs>
         ) : details}
         <DialogFooter className="gap-2">

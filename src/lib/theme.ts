@@ -21,22 +21,53 @@ export interface Appearance {
 }
 
 export const PALETTES = [
+  // Core & Blues
   { id: "default", label: "ReviewGeniePro", swatch: ["#26D9E8", "#5574FF", "#101827"] },
   { id: "blue", label: "Blue", swatch: ["#3b82f6", "#0f172a", "#93c5fd"] },
+  { id: "cobalt", label: "Royal Cobalt", swatch: ["#1d4ed8", "#0b1636", "#bfdbfe"] },
+  { id: "navy", label: "Midnight Navy", swatch: ["#1e3a8a", "#091326", "#93c5fd"] },
   { id: "indigo", label: "Indigo", swatch: ["#6366f1", "#121530", "#c7d2fe"] },
   { id: "sky", label: "Sky", swatch: ["#0ea5e9", "#0c1b2a", "#bae6fd"] },
+  { id: "cyan", label: "Electric Cyan", swatch: ["#06b6d4", "#081c24", "#a5f3fc"] },
+  { id: "ocean", label: "Deep Ocean", swatch: ["#0284c7", "#091926", "#7dd3fc"] },
+  { id: "arctic", label: "Arctic Ice", swatch: ["#38bdf8", "#0c1a24", "#e0f2fe"] },
+  // Purples, Pinks & Berries
   { id: "purple", label: "Purple", swatch: ["#a855f7", "#1a1028", "#e9d5ff"] },
   { id: "violet", label: "Violet", swatch: ["#7c5cff", "#15122b", "#c4b5fd"] },
+  { id: "lavender", label: "Soft Lavender", swatch: ["#8b5cf6", "#181329", "#ddd6fe"] },
+  { id: "plum", label: "Imperial Plum", swatch: ["#9333ea", "#1d0f29", "#e9d5ff"] },
+  { id: "fuchsia", label: "Vivid Fuchsia", swatch: ["#d946ef", "#210e26", "#f5d0fe"] },
+  { id: "magenta", label: "Magenta Pop", swatch: ["#db2777", "#220d1a", "#fbcfe8"] },
+  { id: "pink", label: "Blush Pink", swatch: ["#ec4899", "#22101a", "#fce7f3"] },
+  { id: "berry", label: "Velvet Berry", swatch: ["#9d174d", "#1f0b14", "#f9a8d4"] },
+  // Greens, Teal & Botanical
   { id: "green", label: "Green", swatch: ["#22c55e", "#0f1d15", "#bbf7d0"] },
   { id: "emerald", label: "Emerald", swatch: ["#10b981", "#0d1d19", "#a7f3d0"] },
+  { id: "jade", label: "Jade Stone", swatch: ["#059669", "#0b1d17", "#a7f3d0"] },
   { id: "forest", label: "Forest", swatch: ["#15803d", "#0c1a12", "#86efac"] },
+  { id: "sage", label: "Botanical Sage", swatch: ["#4d7c5c", "#101914", "#cfe0d3"] },
   { id: "teal", label: "Teal", swatch: ["#14b8a6", "#0e1c1d", "#99f6e4"] },
+  { id: "mint", label: "Fresh Mint", swatch: ["#2dd4bf", "#0b1c1a", "#ccfbf1"] },
+  { id: "olive", label: "Olive Grove", swatch: ["#65a30d", "#161b0c", "#d9f99d"] },
+  { id: "lime", label: "Citrus Lime", swatch: ["#84cc16", "#151b0b", "#ecfccb"] },
+  // Golds, Warm Earth & Luxury
+  { id: "gold", label: "Champagne Gold", swatch: ["#ca8a04", "#1d1709", "#fef08a"] },
   { id: "amber", label: "Amber Gold", swatch: ["#f59e0b", "#1e170a", "#fde68a"] },
+  { id: "bronze", label: "Warm Bronze", swatch: ["#b45309", "#1f140b", "#fde68a"] },
+  { id: "copper", label: "Burnished Copper", swatch: ["#c2410c", "#21120c", "#fed7aa"] },
   { id: "orange", label: "Orange", swatch: ["#f97316", "#1f140d", "#fed7aa"] },
+  { id: "terracotta", label: "Terracotta", swatch: ["#d95d39", "#22120d", "#fdba74"] },
+  { id: "espresso", label: "Espresso Cafe", swatch: ["#7c4a2d", "#1b120d", "#e7d3c3"] },
+  // Reds & Corals
+  { id: "coral", label: "Sunset Coral", swatch: ["#fb7185", "#221114", "#ffe4e6"] },
   { id: "rose", label: "Rose", swatch: ["#f43f5e", "#1f1015", "#fecdd3"] },
   { id: "red", label: "Red", swatch: ["#ef4444", "#1f1111", "#fecaca"] },
   { id: "crimson", label: "Crimson", swatch: ["#dc2626", "#1c0e11", "#fca5a5"] },
+  // Neutrals & Minimal
   { id: "slate", label: "Slate", swatch: ["#64748b", "#0f172a", "#cbd5e1"] },
+  { id: "stone", label: "Warm Stone", swatch: ["#78716c", "#171514", "#e7e5e4"] },
+  { id: "sand", label: "Desert Sand", swatch: ["#a88b68", "#1a1611", "#efe4d4"] },
+  { id: "charcoal", label: "Charcoal Ink", swatch: ["#3f3f46", "#111113", "#d4d4d8"] },
   { id: "monochrome", label: "Monochrome", swatch: ["#e5e5e5", "#171717", "#737373"] },
 ] as const;
 export type PaletteId = (typeof PALETTES)[number]["id"];

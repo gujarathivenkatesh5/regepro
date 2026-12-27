@@ -8,12 +8,23 @@ describe("appearance rules", () => {
     expect(DEFAULT_APPEARANCE.palette).toBe("default");
   });
 
-  it("offers all 17 colour palettes including the extended set", () => {
-    expect(PALETTES.map((p) => p.id)).toEqual([
-      "default", "blue", "indigo", "sky", "purple", "violet",
-      "green", "emerald", "forest", "teal", "amber", "orange",
-      "rose", "red", "crimson", "slate", "monochrome",
-    ]);
+  it("offers all 42 classic colour palettes with DB-valid lowercase IDs and no duplicates", () => {
+    const ids = PALETTES.map((p) => p.id);
+    expect(ids.length).toBe(42);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) {
+      expect(id).toMatch(/^[a-z]{2,20}$/);
+    }
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "default", "blue", "cobalt", "navy", "indigo", "sky", "cyan", "ocean", "arctic",
+        "purple", "violet", "lavender", "plum", "fuchsia", "magenta", "pink", "berry",
+        "green", "emerald", "jade", "forest", "sage", "teal", "mint", "olive", "lime",
+        "gold", "amber", "bronze", "copper", "orange", "terracotta", "espresso",
+        "coral", "rose", "red", "crimson",
+        "slate", "stone", "sand", "charcoal", "monochrome",
+      ]),
+    );
   });
 
   it("system mode follows the device, light/dark ignore it", () => {
@@ -25,7 +36,7 @@ describe("appearance rules", () => {
 
   it("falls back to defaults for broken or unknown saved values", () => {
     expect(parseAppearance(null)).toEqual(DEFAULT_APPEARANCE);
-    const a = parseAppearance({ mode: "neon", palette: "gold", density: "compact", custom: { primary: "#FF0000", text: "#000000", background: "red" } });
+    const a = parseAppearance({ mode: "neon", palette: "neonpink", density: "compact", custom: { primary: "#FF0000", text: "#000000", background: "red" } });
     expect(a.mode).toBe("dark");
     expect(a.palette).toBe("default");
     expect(a.density).toBe("compact");

@@ -304,20 +304,62 @@
 
 /* Colour palettes: brand hue/strength and the tint of greys. */
 :root[data-palette="blue"] { --brand-h: 255; --brand-c: 0.17; --neutral-h: 260; }
+:root[data-palette="cobalt"] { --brand-h: 264; --brand-c: 0.21; --neutral-h: 260; }
+:root[data-palette="navy"] { --brand-h: 265; --brand-c: 0.14; --neutral-h: 258; --tint: 0.9; }
 :root[data-palette="indigo"] { --brand-h: 268; --brand-c: 0.18; --neutral-h: 265; }
 :root[data-palette="sky"] { --brand-h: 222; --brand-c: 0.15; --neutral-h: 225; }
+:root[data-palette="cyan"] { --brand-h: 205; --brand-c: 0.15; --neutral-h: 210; }
+:root[data-palette="ocean"] { --brand-h: 235; --brand-c: 0.16; --neutral-h: 230; --tint: 0.85; }
+:root[data-palette="arctic"] { --brand-h: 218; --brand-c: 0.13; --neutral-h: 222; --tint: 0.55; }
 :root[data-palette="purple"] { --brand-h: 305; --brand-c: 0.19; --neutral-h: 300; }
 :root[data-palette="violet"] { --brand-h: 285; --brand-c: 0.19; --neutral-h: 285; }
+:root[data-palette="lavender"] { --brand-h: 292; --brand-c: 0.14; --neutral-h: 290; --tint: 0.65; }
+:root[data-palette="plum"] { --brand-h: 312; --brand-c: 0.18; --neutral-h: 310; --tint: 0.75; }
+:root[data-palette="fuchsia"] { --brand-h: 328; --brand-c: 0.21; --neutral-h: 322; }
+:root[data-palette="magenta"] { --brand-h: 348; --brand-c: 0.2; --neutral-h: 345; --tint: 0.7; }
+:root[data-palette="pink"] { --brand-h: 356; --brand-c: 0.17; --neutral-h: 352; --tint: 0.55; }
+:root[data-palette="berry"] { --brand-h: 358; --brand-c: 0.18; --neutral-h: 355; --tint: 0.75; }
 :root[data-palette="green"] { --brand-h: 148; --brand-c: 0.17; --neutral-h: 160; }
 :root[data-palette="emerald"] { --brand-h: 163; --brand-c: 0.15; --neutral-h: 170; }
+:root[data-palette="jade"] { --brand-h: 158; --brand-c: 0.14; --neutral-h: 162; --tint: 0.75; }
 :root[data-palette="forest"] { --brand-h: 145; --brand-c: 0.14; --neutral-h: 150; --tint: 0.7; }
+:root[data-palette="sage"] { --brand-h: 152; --brand-c: 0.08; --neutral-h: 150; --tint: 0.55; }
 :root[data-palette="teal"] { --brand-h: 183; --brand-c: 0.12; --neutral-h: 200; }
+:root[data-palette="mint"] { --brand-h: 175; --brand-c: 0.13; --neutral-h: 180; --tint: 0.55; }
+:root[data-palette="olive"] { --brand-h: 125; --brand-c: 0.14; --neutral-h: 120; --tint: 0.6; }
+:root[data-palette="lime"] { --brand-h: 130; --brand-c: 0.18; --neutral-h: 128; --tint: 0.45; }
+:root[data-palette="gold"] { --brand-h: 88; --brand-c: 0.16; --neutral-h: 82; --tint: 0.55; }
 :root[data-palette="amber"] { --brand-h: 75; --brand-c: 0.16; --neutral-h: 70; --tint: 0.5; }
+:root[data-palette="bronze"] { --brand-h: 62; --brand-c: 0.15; --neutral-h: 60; --tint: 0.65; }
+:root[data-palette="copper"] { --brand-h: 42; --brand-c: 0.17; --neutral-h: 40; --tint: 0.7; }
 :root[data-palette="orange"] { --brand-h: 50; --brand-c: 0.17; --neutral-h: 50; --tint: 0.6; }
+:root[data-palette="terracotta"] { --brand-h: 36; --brand-c: 0.16; --neutral-h: 35; --tint: 0.6; }
+:root[data-palette="espresso"] { --brand-h: 48; --brand-c: 0.09; --neutral-h: 48; --tint: 0.7; }
+:root[data-palette="coral"] { --brand-h: 18; --brand-c: 0.17; --neutral-h: 20; --tint: 0.55; }
 :root[data-palette="rose"] { --brand-h: 12; --brand-c: 0.19; --neutral-h: 10; --tint: 0.6; }
 :root[data-palette="red"] { --brand-h: 27; --brand-c: 0.2; --neutral-h: 25; --tint: 0.6; }
 :root[data-palette="crimson"] { --brand-h: 18; --brand-c: 0.19; --neutral-h: 18; --tint: 0.6; }
 :root[data-palette="slate"] { --brand-h: 250; --brand-c: 0.05; --neutral-h: 255; --tint: 0.6; }
+:root[data-palette="stone"] { --brand-h: 60; --brand-c: 0.03; --neutral-h: 55; --tint: 0.45; }
+:root[data-palette="sand"] { --brand-h: 72; --brand-c: 0.06; --neutral-h: 70; --tint: 0.5; }
+:root[data-palette="charcoal"] { --brand-h: 260; --brand-c: 0.015; --neutral-h: 260; --tint: 0.2; }
+:root.dark[data-palette="charcoal"] {
+  --primary: oklch(0.86 0.01 260);
+  --primary-foreground: oklch(0.16 0.01 260);
+  --brand-2: oklch(0.76 0.01 260);
+  --ring: oklch(0.86 0.01 260);
+  --sidebar-primary: oklch(0.86 0.01 260);
+  --sidebar-primary-foreground: oklch(0.16 0.01 260);
+}
+:root.light[data-palette="charcoal"],
+:root:not(.dark)[data-palette="charcoal"] {
+  --primary: oklch(0.28 0.012 260);
+  --primary-foreground: oklch(0.99 0 0);
+  --brand-2: oklch(0.38 0.012 260);
+  --ring: oklch(0.28 0.012 260);
+  --sidebar-primary: oklch(0.28 0.012 260);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+}
 :root[data-palette="monochrome"] { --brand-h: 260; --brand-c: 0; --tint: 0; }
 :root.dark[data-palette="monochrome"] {
   --primary: oklch(0.92 0 0);

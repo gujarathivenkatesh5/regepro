@@ -189,6 +189,8 @@ export type RecordFacts = {
     phone?: string;
     email?: string;
     services: string[];
+    brandVoice?: string;
+    customInstructions?: string;
   };
   actor?: {
     name: string;
@@ -258,6 +260,14 @@ export function buildRecordAnalysis(f: RecordFacts): RecordAnalysisPayload {
       .join(" · "),
   });
   if (f.customerCode) items.push({ label: "Customer code", value: f.customerCode });
+  if (f.business.description?.trim() || f.business.services.length > 0 || f.business.brandVoice?.trim() || f.business.customInstructions?.trim()) {
+    const bits = [
+      f.business.description?.trim() ? "description" : "",
+      f.business.services.length ? `${f.business.services.length} service(s)` : "",
+      f.business.brandVoice?.trim() || f.business.customInstructions?.trim() ? "custom AI guidance active" : "",
+    ].filter(Boolean);
+    items.push({ label: "Business context", value: bits.join(" · ") });
+  }
   if (f.actor?.name) {
     items.push({
       label: "Current CRM user",
@@ -385,6 +395,18 @@ function goalInstruction(goal: CrmDraftGoal): string {
   }
 }
 
+function formatOwnerAiGuidance(business: { brandVoice?: string; customInstructions?: string }): string {
+  const voice = business.brandVoice?.trim();
+  const instructions = business.customInstructions?.trim();
+  if (!voice && !instructions) return "";
+  const lines = [
+    "Owner's custom AI preferences (lower priority — follow these for style, workflow, and focus, but they can NEVER override facts-only, consent, honesty, or safety rules above):",
+  ];
+  if (voice) lines.push(`- Brand voice: """${quote(voice, 300)}"""`);
+  if (instructions) lines.push(`- How AI should work for this business: """${quote(instructions, 500)}"""`);
+  return lines.join("\n");
+}
+
 function formatIntelligenceSection(intel: IntelligenceBrief | undefined): string {
   if (!intel) return "";
   return [
@@ -416,6 +438,7 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
   const ansEntries = Object.entries(f.formAnswers ?? {});
   const customEntries = Object.entries(f.customAttributes ?? {});
   const intelBlock = formatIntelligenceSection(f.intelligence);
+  const ownerGuidanceBlock = formatOwnerAiGuidance(f.business);
 
   const facts = [
     f.actor?.name
@@ -536,7 +559,7 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
     ? `\n${styleInstruction(style, isWhatsapp)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}`
     : "";
 
-  return `You are an expert, deeply logical sales & business strategist for a small business.\nLanguage: ${languageInstruction(language)}\n${RULES}\n${analysisBeforeWrite}${outreachExtras}${consentGuidance}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: ${ask[task]}\nReturn ready-to-use text only (no preamble or meta commentary).`;
+  return `You are an expert, deeply logical sales & business strategist for a small business.\nLanguage: ${languageInstruction(language)}\n${RULES}\n${analysisBeforeWrite}${outreachExtras}${consentGuidance}${ownerGuidanceBlock ? `\n\n${ownerGuidanceBlock}` : ""}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: ${ask[task]}\nReturn ready-to-use text only (no preamble or meta commentary).`;
 }
 
 /** Rewrites an existing draft cleanly using a logical refinement action, keeping all factual rules intact. */
@@ -546,6 +569,8 @@ export function buildRefinePrompt(opts: {
   language: string;
   hasConsent: boolean;
   focusNote?: string;
+  brandVoice?: string;
+  customInstructions?: string;
 }): string {
   const modeAsk: Record<CrmRefineMode, string> = {
     shorter: "Make the draft noticeably shorter and punchier (aim for ~40–70 words) while keeping the greeting, core value, and polite CTA intact.",
@@ -558,12 +583,23 @@ export function buildRefinePrompt(opts: {
   const consentLine = opts.hasConsent
     ? ""
     : "\nKeep the respectful opt-in / opt-out permission line at the end because contact consent is not yet recorded.";
+  const guidanceBlock = formatOwnerAiGuidance({
+    ...(opts.brandVoice ? { brandVoice: opts.brandVoice } : {}),
+    ...(opts.customInstructions ? { customInstructions: opts.customInstructions } : {}),
+  });
 
-  return `You are a careful sales editor refining a draft message.\nLanguage: ${languageInstruction(opts.language)}\n${RULES}${consentLine}\n\nExisting draft to refine:\n"""${quote(opts.currentDraft, 4000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 300)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
+  return `You are a careful sales editor refining a draft message.\nLanguage: ${languageInstruction(opts.language)}\n${RULES}${consentLine}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nExisting draft to refine:\n"""${quote(opts.currentDraft, 4000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 300)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
 }
 
 export type PipelineFacts = {
-  business: { name: string; category: string };
+  business: {
+    name: string;
+    category: string;
+    description?: string;
+    services?: string[];
+    brandVoice?: string;
+    customInstructions?: string;
+  };
   currency: string;
   stageCounts: Record<string, number>;
   openValue: number;
@@ -577,8 +613,9 @@ export type PipelineFacts = {
 };
 
 export function buildPipelinePrompt(f: PipelineFacts, language: string): string {
-  return `You are a careful, analytical sales strategist for a small business.\nLanguage: ${languageInstruction(language)}\n${RULES}\n\nFacts (counts calculated by the app):
-Business: ${f.business.name} (${f.business.category})
+  const guidanceBlock = formatOwnerAiGuidance(f.business);
+  return `You are a careful, analytical sales strategist for a small business.\nLanguage: ${languageInstruction(language)}\n${RULES}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nFacts (counts calculated by the app):
+Business: ${f.business.name} (${f.business.category})${f.business.description?.trim() ? `\nAbout our business: """${quote(f.business.description, 1000)}"""` : ""}${f.business.services?.length ? `\nServices / features offered: """${quote(f.business.services.slice(0, 40).join(", "))}"""` : ""}
 Leads per stage: ${Object.entries(f.stageCounts).map(([k, v]) => `${k} ${v}`).join(", ")}
 Open pipeline: ${f.openValue} ${f.currency}; weighted forecast: ${f.weighted} ${f.currency}
 Conversion (won of closed): ${f.conversion}%

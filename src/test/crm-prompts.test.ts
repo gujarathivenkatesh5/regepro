@@ -139,4 +139,25 @@ describe("crm-prompts", () => {
     expect(prompt).toContain("Do NOT use any emojis");
     expect(prompt).not.toContain("contact consent not yet recorded");
   });
+
+  it("includes fenced owner AI guidance without exposing raw instructions in analysis summary", () => {
+    const facts: RecordFacts = {
+      ...BASE_FACTS,
+      business: {
+        ...BASE_FACTS.business,
+        brandVoice: "Consultative and warm",
+        customInstructions: 'Always mention """free walkthrough""" and never offer discounts.',
+      },
+    };
+    const prompt = buildRecordPrompt("whatsapp_intro", facts, "English");
+    expect(prompt).toContain("Consultative and warm");
+    expect(prompt).toContain("'''free walkthrough'''");
+    expect(prompt).not.toContain('"""free walkthrough"""');
+    expect(prompt).toContain("lower priority");
+
+    const analysis = buildRecordAnalysis(facts);
+    const bizContext = analysis.items.find((i) => i.label === "Business context");
+    expect(bizContext?.value).toContain("custom AI guidance active");
+    expect(bizContext?.value).not.toContain("free walkthrough");
+  });
 });

@@ -18,12 +18,25 @@ async function gate(sb: Sb, id: string) {
   if (quota === false) throw new Error("This business has used its AI credits for this month. Upgrade the plan or wait for next month.");
 }
 async function biz(sb: Sb, id: string) {
-  const [{ data }, { data: crm }] = await Promise.all([
-    sb.from("businesses").select("name, business_type, custom_business_type_name, location, city").eq("id", id).maybeSingle(),
+  const { loadOwnerAiGuidance } = await import("./review-settings.server");
+  const [{ data }, { data: crm }, { data: svcRows }, guidance] = await Promise.all([
+    sb.from("businesses").select("name, business_type, custom_business_type_name, location, city, description").eq("id", id).maybeSingle(),
     sb.from("crm_settings").select("currency").eq("business_id", id).maybeSingle(),
+    sb.from("business_services").select("name").eq("business_id", id).order("position").limit(50),
+    loadOwnerAiGuidance(id),
   ]);
   const currency = typeof crm?.currency === "string" && crm.currency.trim() ? crm.currency.trim() : "";
-  return { name: String(data?.name ?? "the business"), category: String(data?.custom_business_type_name || data?.business_type || ""), location: String(data?.city || data?.location || ""), currency };
+  const services = ((svcRows ?? []) as { name?: string }[]).map((s) => String(s.name ?? "").trim()).filter(Boolean);
+  return {
+    name: String(data?.name ?? "the business"),
+    category: String(data?.custom_business_type_name || data?.business_type || ""),
+    location: String(data?.city || data?.location || ""),
+    description: String(data?.description ?? "").trim(),
+    services,
+    currency,
+    brandVoice: guidance.brandVoice,
+    customInstructions: guidance.customInstructions,
+  };
 }
 const since = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 const sum = (rows: Record<string, unknown>[] | null, k: string) => (rows ?? []).reduce((a, r) => a + Number(r[k] ?? 0), 0);
@@ -214,7 +227,7 @@ export const askStudio = createServerFn({ method: "POST" })
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
     const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "studio");
     const { assertSafeContent } = await import("./review-safety");
-    const answer = assertSafeContent(cleanAiOutput(await generateText(buildStudioPrompt({ assistant: data.assistant, businessName: b.name, category: b.category, location: b.location, facts: f, question: data.question, language: data.language }), "medium", "studio", { businessId: data.businessId, feature: "studio", taskSettings }), { mode: "plain" }), "studio_ask");
+    const answer = assertSafeContent(cleanAiOutput(await generateText(buildStudioPrompt({ assistant: data.assistant, businessName: b.name, category: b.category, location: b.location, description: b.description, services: b.services, brandVoice: b.brandVoice, customInstructions: b.customInstructions, facts: f, question: data.question, language: data.language }), "medium", "studio", { businessId: data.businessId, feature: "studio", taskSettings }), { mode: "plain" }), "studio_ask");
     return { answer, factsUsed: f };
   });
 
@@ -228,7 +241,7 @@ export const suggestKeywords = createServerFn({ method: "POST" })
     const { data: sv } = await sb.from("business_services").select("name").eq("business_id", data.businessId).limit(40);
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
     const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "seo");
-    const raw = await generateText(buildKeywordPrompt({ businessName: b.name, category: b.category, location: b.location, services: ((sv ?? []) as { name: string }[]).map((s) => s.name), language: data.language }), "low", "studio", { businessId: data.businessId, feature: "seo", taskSettings });
+    const raw = await generateText(buildKeywordPrompt({ businessName: b.name, category: b.category, location: b.location, description: b.description, services: ((sv ?? []) as { name: string }[]).map((s) => s.name), brandVoice: b.brandVoice, customInstructions: b.customInstructions, language: data.language }), "low", "studio", { businessId: data.businessId, feature: "seo", taskSettings });
     return parseStructuredAiOutput(raw, keywordSchema).keywords;
   });
 
@@ -249,7 +262,7 @@ export const draftTicketReply = createServerFn({ method: "POST" })
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
     const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "support");
     const { assertSafeContent } = await import("./review-safety");
-    return assertSafeContent(cleanAiOutput(await generateText(buildTicketReplyPrompt({ businessName: b.name, subject: String(t.subject), thread, kb: (kb ?? []) as { title: string; body: string }[] }), "low", "studio", { businessId: data.businessId, feature: "support", taskSettings }), { mode: "plain" }), "ticket_reply");
+    return assertSafeContent(cleanAiOutput(await generateText(buildTicketReplyPrompt({ businessName: b.name, description: b.description, services: b.services, brandVoice: b.brandVoice, customInstructions: b.customInstructions, subject: String(t.subject), thread, kb: (kb ?? []) as { title: string; body: string }[] }), "low", "studio", { businessId: data.businessId, feature: "support", taskSettings }), { mode: "plain" }), "ticket_reply");
   });
 
 export const writeCaptions = createServerFn({ method: "POST" })
@@ -262,7 +275,7 @@ export const writeCaptions = createServerFn({ method: "POST" })
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
     const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "growth");
     const { assertSafeContent } = await import("./review-safety");
-    const raw = await generateText(buildCaptionPrompt({ businessName: b.name, category: b.category, location: b.location, topic: data.topic, channel: data.channel, language: data.language }), "low", "studio", { businessId: data.businessId, feature: "growth", taskSettings });
+    const raw = await generateText(buildCaptionPrompt({ businessName: b.name, category: b.category, location: b.location, description: b.description, services: b.services, brandVoice: b.brandVoice, customInstructions: b.customInstructions, topic: data.topic, channel: data.channel, language: data.language }), "low", "studio", { businessId: data.businessId, feature: "growth", taskSettings });
     return parseStructuredAiOutput(raw, captionsSchema).options.map((c) => assertSafeContent(cleanAiOutput(c, { mode: "plain" }), "studio_captions"));
   });
 
@@ -308,7 +321,7 @@ export const runStudioTool = createServerFn({ method: "POST" })
     const output = assertSafeContent(
       cleanAiOutput(
         await generateText(
-          buildStudioToolPrompt({ tool: data.tool, businessName: b.name, category: b.category, location: b.location, input: data.input, language: data.language }),
+          buildStudioToolPrompt({ tool: data.tool, businessName: b.name, category: b.category, location: b.location, description: b.description, services: b.services, brandVoice: b.brandVoice, customInstructions: b.customInstructions, input: data.input, language: data.language }),
           MEDIUM_TOOLS.has(data.tool) ? "medium" : "low",
           "studio",
           // Translations (often reviews and replies) keep place and business names as proper nouns.
@@ -339,7 +352,7 @@ async function answerChat(sb: Sb, businessId: string, conversationId: string, me
   const { buildChatPrompt } = await import("./studio-prompts");
   const taskSettings = await loadBusinessAiTaskSettings(supabase as never, businessId, "studio");
   const { assertSafeContent } = await import("./review-safety");
-  const answer = assertSafeContent(cleanAiOutput(await generateText(buildChatPrompt({ assistant, businessName: b.name, category: b.category, location: b.location, facts: f, history, message, language }), "medium", "studio", { businessId, feature: "studio", taskSettings }), { mode: "markdown" }), "studio_chat");
+  const answer = assertSafeContent(cleanAiOutput(await generateText(buildChatPrompt({ assistant, businessName: b.name, category: b.category, location: b.location, description: b.description, services: b.services, brandVoice: b.brandVoice, customInstructions: b.customInstructions, facts: f, history, message, language }), "medium", "studio", { businessId, feature: "studio", taskSettings }), { mode: "markdown" }), "studio_chat");
   const { data: saved, error } = await sb.from("ai_chat_messages").insert({ conversation_id: conversationId, business_id: businessId, role: "assistant", content: answer }).select("id, role, content, created_at").single();
   if (error) throw new Error("The answer was written but couldn't be saved. Please try again.");
   return saved as { id: string; role: "assistant"; content: string; created_at: string };

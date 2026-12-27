@@ -466,15 +466,20 @@ export const crmAssist = createServerFn({ method: "POST" })
           "The assistant isn't available right now (no CRM access, or the hourly limit was reached).",
         );
       const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
-      const taskSettings = await loadBusinessAiTaskSettings(sb, data.businessId, "crm");
+      const { loadOwnerAiGuidance } = await import("./review-settings.server");
+      const [taskSettings, ownerGuidance] = await Promise.all([
+        loadBusinessAiTaskSettings(sb, data.businessId, "crm"),
+        loadOwnerAiGuidance(data.businessId),
+      ]);
 
       if (data.task === "pipeline") {
-        const [{ data: b }, { data: settings }, leads, acts, customers] = await Promise.all([
+        const [{ data: b }, { data: services }, { data: settings }, leads, acts, customers] = await Promise.all([
           sb
             .from("businesses")
-            .select("name, business_type, custom_business_type_name")
+            .select("name, business_type, custom_business_type_name, description")
             .eq("id", data.businessId)
             .maybeSingle(),
+          sb.from("business_services").select("name").eq("business_id", data.businessId).order("position"),
           sb.from("crm_settings").select("currency").eq("business_id", data.businessId).maybeSingle(),
           readAllPages((from, to) =>
             sb
@@ -524,6 +529,10 @@ export const crmAssist = createServerFn({ method: "POST" })
             business: {
               name: b?.name || "the business",
               category: b?.custom_business_type_name || getBusinessType(b?.business_type ?? "").label,
+              ...(b?.description ? { description: b.description } : {}),
+              services: ((services ?? []) as { name: string }[]).map((s) => s.name),
+              ...(ownerGuidance.brandVoice ? { brandVoice: ownerGuidance.brandVoice } : {}),
+              ...(ownerGuidance.customInstructions ? { customInstructions: ownerGuidance.customInstructions } : {}),
             },
             currency: settings?.currency?.trim() || "USD",
             stageCounts,
@@ -569,6 +578,11 @@ export const crmAssist = createServerFn({ method: "POST" })
       const intelligence = computeIntelligenceBrief(rawFacts, nowMs);
       const facts: RecordFacts = {
         ...rawFacts,
+        business: {
+          ...rawFacts.business,
+          ...(ownerGuidance.brandVoice ? { brandVoice: ownerGuidance.brandVoice } : {}),
+          ...(ownerGuidance.customInstructions ? { customInstructions: ownerGuidance.customInstructions } : {}),
+        },
         intelligence,
         style: data.style,
         length: data.length,
@@ -588,6 +602,8 @@ export const crmAssist = createServerFn({ method: "POST" })
             language: data.language,
             hasConsent: facts.hasConsent === true,
             focusNote: data.focusNote ?? "",
+            ...(ownerGuidance.brandVoice ? { brandVoice: ownerGuidance.brandVoice } : {}),
+            ...(ownerGuidance.customInstructions ? { customInstructions: ownerGuidance.customInstructions } : {}),
           })
         : buildRecordPrompt(data.task, facts, data.language);
 

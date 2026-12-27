@@ -194,7 +194,11 @@ export const generateLandingContent = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<LandingContent> => {
     const ctx = await loadContext(context.supabase, data.businessId, context.userId);
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
-    const taskSettings = await loadBusinessAiTaskSettings(ctx.db, data.businessId, "growth");
+    const { loadOwnerAiGuidance } = await import("./review-settings.server");
+    const [taskSettings, ownerGuidance] = await Promise.all([
+      loadBusinessAiTaskSettings(ctx.db, data.businessId, "growth"),
+      loadOwnerAiGuidance(data.businessId),
+    ]);
     const { assertSafeContent } = await import("./review-safety");
     const out = parseStructuredAiOutput(
         await generateText(
@@ -204,6 +208,8 @@ export const generateLandingContent = createServerFn({ method: "POST" })
             location: ctx.business.location,
             description: ctx.business.description,
             services: ctx.services,
+            brandVoice: ownerGuidance.brandVoice,
+            customInstructions: ownerGuidance.customInstructions,
             ...data,
           }),
           "medium", "default", { businessId: data.businessId, feature: "growth", taskSettings }),
@@ -242,7 +248,11 @@ export const generateContent = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const ctx = await loadContext(context.supabase, data.businessId, context.userId);
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
-    const taskSettings = await loadBusinessAiTaskSettings(ctx.db, data.businessId, "growth");
+    const { loadOwnerAiGuidance } = await import("./review-settings.server");
+    const [taskSettings, ownerGuidance] = await Promise.all([
+      loadBusinessAiTaskSettings(ctx.db, data.businessId, "growth"),
+      loadOwnerAiGuidance(data.businessId),
+    ]);
     const { assertSafeContent } = await import("./review-safety");
     const parsed = parseStructuredAiOutput(
         await generateText(
@@ -253,6 +263,8 @@ export const generateContent = createServerFn({ method: "POST" })
             location: ctx.business.location,
             description: ctx.business.description,
             services: ctx.services,
+            brandVoice: ownerGuidance.brandVoice,
+            customInstructions: ownerGuidance.customInstructions,
           }), "low", "default", { businessId: data.businessId, feature: "growth", taskSettings }),
       z.object({ options: draftAiTextList(data.count, data.count, 5000) }),
     );

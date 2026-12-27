@@ -297,6 +297,8 @@ export type ContentPromptInput = {
   location: string;
   description: string;
   services: string[];
+  brandVoice?: string | undefined;
+  customInstructions?: string | undefined;
   topic: string;
   audience: string;
   offer: string;
@@ -306,7 +308,18 @@ export type ContentPromptInput = {
   count: number;
 };
 
+function growthOwnerGuidance(p: { brandVoice?: string | undefined; customInstructions?: string | undefined }): string {
+  const voice = p.brandVoice?.trim();
+  const rules = p.customInstructions?.trim();
+  if (!voice && !rules) return "";
+  return [
+    voice ? `Brand voice (lower priority): """${quoteData(voice, 300)}"""` : "",
+    rules ? `Owner's custom AI preferences (lower priority — never override honesty/safety rules): """${quoteData(rules, 500)}"""` : "",
+  ].filter(Boolean).join("\n");
+}
+
 export function buildContentPrompt(p: ContentPromptInput): string {
+  const guidance = growthOwnerGuidance(p);
   return `You write marketing content for a business.
 
 Business: ${p.businessName || "(not set)"}${p.location ? `, ${p.location}` : ""}
@@ -315,7 +328,7 @@ About: """${quote(p.description) || "(not given)"}"""
 Services/products: ${p.services.slice(0, 40).join(", ") || "(not listed)"}
 Focus product/service/topic: """${quote(p.topic) || "(general)"}"""
 Target customer: """${quote(p.audience) || "(general)"}"""
-Offer details: """${quote(p.offer) || "(none — do not invent any offer, discount or price)"}"""
+Offer details: """${quote(p.offer) || "(none — do not invent any offer, discount or price)"}"""${guidance ? `\n${guidance}` : ""}
 
 Write: ${TOOL_RULES[p.tool]}
 Language: ${languageInstruction(p.language)} Tone: ${p.tone}. Length: ${p.length}.
@@ -331,6 +344,8 @@ export type LandingPromptInput = {
   location: string;
   description: string;
   services: string[];
+  brandVoice?: string | undefined;
+  customInstructions?: string | undefined;
   product: string;
   audience: string;
   objective: string;
@@ -340,6 +355,7 @@ export type LandingPromptInput = {
 };
 
 export function buildLandingPrompt(p: LandingPromptInput): string {
+  const guidance = growthOwnerGuidance(p);
   return `Write landing page content for a small local business. The owner will edit and approve it before publishing.
 
 Business: ${p.businessName}${p.location ? `, ${p.location}` : ""} (${p.category})
@@ -348,7 +364,7 @@ Services/products: ${p.services.slice(0, 40).join(", ") || "(not listed)"}
 Page is about: """${quote(p.product) || "(the business in general)"}"""
 Target customer: """${quote(p.audience) || "(general)"}"""
 Campaign objective: """${quote(p.objective) || "get enquiries"}"""
-Special offer: """${quote(p.offer) || "(none — do not invent one)"}"""
+Special offer: """${quote(p.offer) || "(none — do not invent one)"}"""${guidance ? `\n${guidance}` : ""}
 Language: ${languageInstruction(p.language)} Brand tone: ${p.tone}.
 
 Rules: only facts given above; no invented prices, discounts, awards, ratings, years, guarantees or testimonials. FAQ answers must be safe and general, or say to contact the business.

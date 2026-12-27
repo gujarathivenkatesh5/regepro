@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  Brain,
   Building2,
   CheckCircle2,
   Globe,
@@ -168,12 +169,24 @@ const SETUP_NAV = [
   { id: "setup-logo", label: "Logo" },
   { id: "setup-team", label: "Team" },
   { id: "setup-services", label: "Services" },
+  { id: "setup-ai-rules", label: "AI Guidance" },
   { id: "setup-contact", label: "Contact & Social" },
   { id: "setup-review", label: "Review Page" },
   { id: "setup-locations", label: "Locations" },
   { id: "setup-theme", label: "Theme" },
   { id: "setup-danger", label: "Danger Zone" },
 ] as const;
+
+const AI_GUIDANCE_CHIPS = [
+  "Keep replies warm and consultative.",
+  "Keep WhatsApp drafts short and mobile-ready.",
+  "Never offer discounts or invented pricing.",
+  "Invite interested leads to book a quick call.",
+  "Highlight our local trust and service quality.",
+] as const;
+
+type AiGuidanceDraft = { brand_voice: string; custom_instructions: string };
+const EMPTY_AI_GUIDANCE: AiGuidanceDraft = { brand_voice: "", custom_instructions: "" };
 
 function SubServicesInput({
   items,
@@ -274,12 +287,16 @@ export function SetupTab({
     services: JSON.stringify(initialServices),
     ownerRole: ownerRoleFor(business, initialTeam),
   }));
-  const [description, setDescription] = useState("");
+  const [aiSetupPrompt, setAiSetupPrompt] = useState("");
+  const [showPhone2, setShowPhone2] = useState(() => Boolean(business.phone2?.trim()));
+  const [showPhone3, setShowPhone3] = useState(() => Boolean(business.phone3?.trim()));
+  const [aiGuidance, setAiGuidance] = useState<AiGuidanceDraft>(EMPTY_AI_GUIDANCE);
+  const [aiGuidanceBaseline, setAiGuidanceBaseline] = useState<string>(JSON.stringify(EMPTY_AI_GUIDANCE));
+  const [aiGuidanceLoaded, setAiGuidanceLoaded] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiFilled, setAiFilled] = useState(false);
   const [aiSummary, setAiSummary] = useState<string[]>([]);
   const [profileDraft, setProfileDraft] = useState<{
-    description?: string;
     website?: string;
     business_email?: string;
     address?: string;
@@ -351,6 +368,34 @@ export function SetupTab({
     }
   }, [customLinksQuery.data, linksLoaded]);
 
+  const aiGuidanceQuery = useQuery({
+    queryKey: ["setup-ai-guidance", business.id],
+    queryFn: async (): Promise<AiGuidanceDraft> => {
+      const { data, error } = await supabase
+        .from("business_review_settings")
+        .select("brand_voice, custom_instructions")
+        .eq("business_id", business.id)
+        .maybeSingle();
+      if (error) throw error;
+      return {
+        brand_voice: data?.brand_voice ?? "",
+        custom_instructions: data?.custom_instructions ?? "",
+      };
+    },
+  });
+
+  useEffect(() => {
+    if (!aiGuidanceQuery.data) return;
+    const snap = JSON.stringify(aiGuidanceQuery.data);
+    if (!aiGuidanceLoaded || JSON.stringify(aiGuidance) === aiGuidanceBaseline) {
+      setAiGuidance(aiGuidanceQuery.data);
+      setAiGuidanceBaseline(snap);
+      setAiGuidanceLoaded(true);
+    }
+  }, [aiGuidanceQuery.data, aiGuidanceLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const aiGuidanceDirty = aiGuidanceLoaded && JSON.stringify(aiGuidance) !== aiGuidanceBaseline;
+
   useEffect(() => {
     const nextB = { ...business, whatsapp: whatsappFieldValue(business.whatsapp) };
     const nextBSnap = JSON.stringify(nextB);
@@ -364,6 +409,11 @@ export function SetupTab({
       setTeam(initialTeam);
       setServices(initialServices);
       setOwnerRole(nextOwnerRole);
+      setShowPhone2(Boolean(business.phone2?.trim()));
+      setShowPhone3(Boolean(business.phone3?.trim()));
+      setAiGuidance(EMPTY_AI_GUIDANCE);
+      setAiGuidanceBaseline(JSON.stringify(EMPTY_AI_GUIDANCE));
+      setAiGuidanceLoaded(false);
       setBaselines({
         b: nextBSnap,
         team: nextTeamSnap,
@@ -383,6 +433,8 @@ export function SetupTab({
       const next = { ...prev };
       if (JSON.stringify(b) === prev.b && prev.b !== nextBSnap) {
         setB(nextB);
+        if (nextB.phone2?.trim()) setShowPhone2(true);
+        if (nextB.phone3?.trim()) setShowPhone3(true);
         next.b = nextBSnap;
         changed = true;
       }
@@ -410,7 +462,7 @@ export function SetupTab({
   const typeInfo = getBusinessType(b.business_type);
 
   async function runAi() {
-    if (description.trim().length < 50) {
+    if (aiSetupPrompt.trim().length < 50) {
       toast.error("Please describe your business in at least 50 characters");
       return;
     }
@@ -423,7 +475,7 @@ export function SetupTab({
       return;
     setAiBusy(true);
     try {
-      const c = await aiGenerate({ data: { businessId: b.id, description } });
+      const c = await aiGenerate({ data: { businessId: b.id, description: aiSetupPrompt } });
       const summary: string[] = ["Business Info"];
       setB((x) => {
         const nextCategory = c.industryCategory || x.industry_category;
@@ -432,6 +484,7 @@ export function SetupTab({
         return {
           ...x,
           name: c.businessName || x.name,
+          description: c.description || x.description,
           location: c.location || x.location,
           business_type: nextType,
           custom_business_type_name:
@@ -459,6 +512,9 @@ export function SetupTab({
           maps_direction_link: c.mapsDirectionLink || x.maps_direction_link,
         };
       });
+      if (c.phone2?.trim()) setShowPhone2(true);
+      if (c.phone3?.trim()) setShowPhone3(true);
+      if (c.description) summary.push("Business Description");
       if (c.industryCategory || c.businessModels.length || c.operatingStructures.length) {
         summary.push("Industry & Model");
       }
@@ -470,7 +526,6 @@ export function SetupTab({
       if (contactCount > 0) summary.push(`${contactCount} Contact/Social`);
 
       const nextProfile: NonNullable<typeof profileDraft> = {};
-      if (c.description) nextProfile.description = c.description;
       if (c.website) nextProfile.website = c.website;
       if (c.businessEmail) nextProfile.business_email = c.businessEmail;
       if (c.address) nextProfile.address = c.address;
@@ -480,7 +535,7 @@ export function SetupTab({
       if (c.country) nextProfile.country = c.country;
       if (Object.keys(nextProfile).length > 0) {
         setProfileDraft((prev) => ({ ...(prev ?? {}), ...nextProfile }));
-        summary.push("Profile & Address");
+        summary.push("Address & Contact");
       }
 
       if (c.customLinks.length > 0) {
@@ -634,8 +689,8 @@ export function SetupTab({
     }
     for (const [value, label] of [
       [b.phone, "Primary business phone"],
-      [b.phone2, "Phone 2"],
-      [b.phone3, "Phone 3"],
+      [b.phone2, "Additional phone 1"],
+      [b.phone3, "Additional phone 2"],
     ] as const) {
       if (value.trim() && !cleanPhone(value)) {
         toast.error(`${label} must be a valid number (8–15 digits, + and country code allowed)`);
@@ -699,7 +754,10 @@ export function SetupTab({
             linkedin: b.linkedin.trim(),
             maps_direction_link: b.maps_direction_link.trim(),
           },
-          ...(profileDraft ? { profile: profileDraft } : {}),
+          profile: {
+            ...(profileDraft ?? {}),
+            description: (b.description ?? "").trim().slice(0, 1000),
+          },
           ...(draftLocations.length
             ? {
                 newLocations: draftLocations.map((l) => ({
@@ -752,6 +810,31 @@ export function SetupTab({
         }
         setCustomLinks(checkedLinks.cleaned);
         await qc.invalidateQueries({ queryKey: ["business-custom-links", b.id] });
+      }
+      if (aiGuidanceLoaded && aiGuidanceDirty) {
+        const cleanGuidance: AiGuidanceDraft = {
+          brand_voice: aiGuidance.brand_voice.trim().slice(0, 300),
+          custom_instructions: aiGuidance.custom_instructions.trim().slice(0, 500),
+        };
+        const { error: guideErr } = await supabase
+          .from("business_review_settings")
+          .upsert(
+            {
+              business_id: b.id,
+              brand_voice: cleanGuidance.brand_voice,
+              custom_instructions: cleanGuidance.custom_instructions,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "business_id" },
+          );
+        if (guideErr) throw new Error(`Couldn't save custom AI instructions: ${guideErr.message}`);
+        setAiGuidance(cleanGuidance);
+        setAiGuidanceBaseline(JSON.stringify(cleanGuidance));
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["setup-ai-guidance", b.id] }),
+          qc.invalidateQueries({ queryKey: ["reply-settings", b.id] }),
+          invalidateBusinessConfig(qc, b.id, ["ai_settings"]),
+        ]);
       }
       setBaselines({
         b: JSON.stringify(b),
@@ -942,15 +1025,15 @@ export function SetupTab({
           rows={5}
           maxLength={5000}
           placeholder="e.g. Describe your business name, industry, main services or products with their items/variants, team members with their actual roles (Founder, Manager, Specialist, etc.), branches or service areas, street address & country, phones, WhatsApp, website, email, social links, and Google review link…"
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
+          value={aiSetupPrompt}
+          onChange={(e) => setAiSetupPrompt(e.target.value)}
         />
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-muted-foreground">
-            {description.trim().length}/50 characters minimum · Existing links &amp; fields not mentioned are kept
+            {aiSetupPrompt.trim().length}/50 characters minimum · Existing links &amp; fields not mentioned are kept
           </span>
           <div className="flex flex-wrap gap-2">
-            <VoiceInput onText={(t) => setDescription((d) => (d ? `${d} ${t}` : t))} />
+            <VoiceInput onText={(t) => setAiSetupPrompt((d) => (d ? `${d} ${t}` : t))} />
             <Button variant="hero" onClick={runAi} disabled={aiBusy}>
               {aiBusy ? <Loader2 className="animate-spin" /> : <Sparkles />}{" "}
               {aiBusy ? "Drafting…" : "Draft my setup"}
@@ -981,16 +1064,6 @@ export function SetupTab({
                 Skip these
               </Button>
             </div>
-            {profileDraft.description !== undefined && (
-              <Field label="Business description" className="sm:col-span-2">
-                <Textarea
-                  rows={2}
-                  maxLength={1000}
-                  value={profileDraft.description}
-                  onChange={(e) => setProfileDraft({ ...profileDraft, description: e.target.value })}
-                />
-              </Field>
-            )}
             {profileDraft.website !== undefined && (
               <Field label="Website">
                 <Input
@@ -1160,6 +1233,22 @@ export function SetupTab({
                   <option key={r} value={r} />
                 ))}
               </datalist>
+            </Field>
+            <Field
+              label="Complete business description"
+              hint={`${(b.description ?? "").length}/1000 · Used automatically alongside your services by CRM AI Assistant, AI Studio, AI Chat, Content Studio, and reviews.`}
+              className="sm:col-span-2"
+            >
+              <Textarea
+                rows={4}
+                maxLength={1000}
+                value={b.description ?? ""}
+                placeholder="Summarize everything your business offers, who you serve, your specialty, service areas, hours, and what makes your team stand out…"
+                onChange={(e) => set("description", e.target.value)}
+              />
+              <div className="mt-1 flex justify-end">
+                <VoiceInput onText={(t) => set("description", ((b.description ? `${b.description} ${t}` : t)).slice(0, 1000))} />
+              </div>
             </Field>
           </div>
 
@@ -1736,6 +1825,85 @@ export function SetupTab({
         </div>
       </Section>
 
+      {/* Custom AI Behavior */}
+      <Section
+        id="setup-ai-rules"
+        icon={Brain}
+        title="How AI should work for your business"
+        description="Set your brand voice and custom rules once. CRM AI Assistant, AI Studio, AI Chat, Content Studio, and review tools all use this alongside your business description and services."
+        right={
+          onOpenTab ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => onOpenTab("ai")}>
+              Review AI settings
+            </Button>
+          ) : undefined
+        }
+      >
+        {aiGuidanceQuery.error ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm">
+            <p className="text-destructive">Custom AI instructions couldn&apos;t be loaded.</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => void aiGuidanceQuery.refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : !aiGuidanceLoaded ? (
+          <div className="h-28 animate-pulse rounded-xl bg-surface-alt/60" />
+        ) : (
+          <div className="space-y-4">
+            <Field
+              label="Brand voice (optional)"
+              hint={`${aiGuidance.brand_voice.length}/300 · Describe how your business sounds — e.g. warm, consultative, family-run, concise, or formal.`}
+            >
+              <Input
+                maxLength={300}
+                value={aiGuidance.brand_voice}
+                placeholder="e.g. Warm, consultative, trustworthy, simple English"
+                onChange={(e) => setAiGuidance((x) => ({ ...x, brand_voice: e.target.value }))}
+              />
+            </Field>
+            <Field
+              label="Custom AI instructions (optional)"
+              hint={`${aiGuidance.custom_instructions.length}/500 · Private to your business — customers never see this. Guides tone, workflow, and focus across AI modules without overriding honesty, facts-only, or consent rules.`}
+            >
+              <Textarea
+                rows={4}
+                maxLength={500}
+                value={aiGuidance.custom_instructions}
+                placeholder="e.g. Always keep WhatsApp drafts short and polite. Highlight our doorstep service and verified staff. Never offer discounts or invent pricing. Invite leads to book a quick call."
+                onChange={(e) => setAiGuidance((x) => ({ ...x, custom_instructions: e.target.value }))}
+              />
+            </Field>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-xs text-muted-foreground">Quick ideas:</span>
+              {AI_GUIDANCE_CHIPS.map((chipText) => {
+                const active = aiGuidance.custom_instructions.toLowerCase().includes(chipText.toLowerCase());
+                return (
+                  <button
+                    key={chipText}
+                    type="button"
+                    disabled={active}
+                    onClick={() =>
+                      setAiGuidance((x) => {
+                        const base = x.custom_instructions.trim();
+                        const next = base ? `${base} ${chipText}` : chipText;
+                        return { ...x, custom_instructions: next.slice(0, 500) };
+                      })
+                    }
+                    className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                      active
+                        ? "border-primary/40 bg-primary/10 text-primary"
+                        : "border-border bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground"
+                    }`}
+                  >
+                    + {chipText}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </Section>
+
       {/* Contact & Social */}
       <Section
         id="setup-contact"
@@ -1744,7 +1912,7 @@ export function SetupTab({
         description="Phone numbers, WhatsApp, social profiles, and custom links shown to customers."
       >
         <div className="space-y-6">
-          <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid items-start gap-4 sm:grid-cols-2">
             <Field label="Primary phone" hint="Shown with Call &amp; Copy buttons.">
               <Input
                 type="tel"
@@ -1752,22 +1920,6 @@ export function SetupTab({
                 value={b.phone}
                 placeholder="+1 555 010 1234"
                 onChange={(e) => set("phone", e.target.value)}
-              />
-            </Field>
-            <Field label="Phone 2">
-              <Input
-                type="tel"
-                maxLength={20}
-                value={b.phone2}
-                onChange={(e) => set("phone2", e.target.value)}
-              />
-            </Field>
-            <Field label="Phone 3">
-              <Input
-                type="tel"
-                maxLength={20}
-                value={b.phone3}
-                onChange={(e) => set("phone3", e.target.value)}
               />
             </Field>
             <Field label="WhatsApp number" hint="Include country code (e.g. +1, +44, +91).">
@@ -1787,6 +1939,89 @@ export function SetupTab({
                 </p>
               )}
             </Field>
+          </div>
+
+          <div className="space-y-3">
+            {(showPhone2 || showPhone3) && (
+              <div className="grid items-start gap-3 sm:grid-cols-2">
+                {showPhone2 && (
+                  <Field label="Additional phone 1">
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="tel"
+                        maxLength={20}
+                        value={b.phone2}
+                        placeholder="+1 555 010 5678"
+                        onChange={(e) => set("phone2", e.target.value)}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="shrink-0 text-muted-foreground hover:text-destructive"
+                        aria-label="Remove additional phone 1"
+                        onClick={() => {
+                          if (showPhone3) {
+                            setB((x) => ({ ...x, phone2: x.phone3, phone3: "" }));
+                            setShowPhone3(false);
+                          } else {
+                            setB((x) => ({ ...x, phone2: "" }));
+                            setShowPhone2(false);
+                          }
+                        }}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  </Field>
+                )}
+                {showPhone3 && (
+                  <Field label="Additional phone 2">
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="tel"
+                        maxLength={20}
+                        value={b.phone3}
+                        placeholder="+1 555 010 9012"
+                        onChange={(e) => set("phone3", e.target.value)}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="shrink-0 text-muted-foreground hover:text-destructive"
+                        aria-label="Remove additional phone 2"
+                        onClick={() => {
+                          setB((x) => ({ ...x, phone3: "" }));
+                          setShowPhone3(false);
+                        }}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  </Field>
+                )}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {(!showPhone2 || !showPhone3) ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (!showPhone2) setShowPhone2(true);
+                    else setShowPhone3(true);
+                  }}
+                >
+                  <Plus className="size-4" /> Add additional phone number
+                </Button>
+              ) : (
+                <span className="text-xs text-muted-foreground">
+                  Maximum 2 additional phone numbers added (3 total).
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="space-y-3 border-t border-border/60 pt-5">
@@ -1892,6 +2127,8 @@ export function SetupTab({
                   phone2: "",
                   phone3: "",
                 }));
+                setShowPhone2(false);
+                setShowPhone3(false);
               }
             }}
           >

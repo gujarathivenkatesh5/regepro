@@ -47,7 +47,7 @@ export async function buildReplyPromptFromDb(
       .maybeSingle(),
     sb.from("business_services").select("name, sub_services").eq("business_id", businessId).order("position"),
     sb.from("business_team").select("name, role, gender").eq("business_id", businessId).order("position"),
-    sb.from("business_review_settings").select("response_instructions, brand_voice, response_signature").eq("business_id", businessId).maybeSingle(),
+    sb.from("business_review_settings").select("response_instructions, custom_instructions, brand_voice, response_signature").eq("business_id", businessId).maybeSingle(),
     sb.from("review_inbox").select("reply_text").eq("business_id", businessId).in("reply_status", ["approved", "posted"]).neq("id", review.id).order("updated_at", { ascending: false }).limit(8),
   ]);
   if (b.error) throw b.error;
@@ -104,7 +104,7 @@ export async function buildReplyPromptFromDb(
     length: opts.length,
     language: opts.language,
     brandVoice: settings.data?.brand_voice ?? "",
-    instructions: settings.data?.response_instructions ?? "",
+    instructions: settings.data?.response_instructions?.trim() || settings.data?.custom_instructions?.trim() || "",
     signature: settings.data?.response_signature ?? "",
     examples: recentReplies.slice(0, 3),
     avoidOpenings: extractOpeningPhrases(recentReplies, 8),

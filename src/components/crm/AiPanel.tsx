@@ -1,8 +1,9 @@
-import { useState, type ComponentType } from "react";
+import { useId, useState, type ComponentType } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
   BrainCircuit,
+  ChevronDown,
   Compass,
   Copy,
   FileText,
@@ -15,6 +16,7 @@ import {
   Phone,
   RefreshCw,
   Rocket,
+  ScanSearch,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -33,6 +35,7 @@ import {
   CRM_TASKS,
   type CrmDraftStyle,
   type CrmTask,
+  type RecordAnalysisPayload,
 } from "@/lib/crm-prompts";
 import { phoneDigits } from "@/lib/growth-rules";
 import { REVIEW_LANGUAGES } from "@/lib/review-rules";
@@ -42,6 +45,7 @@ import { cn } from "@/lib/utils";
 type IconComp = ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
 
 const TASK_ICONS: Record<CrmTask, IconComp> = {
+  full_analysis: ScanSearch,
   summary: ListChecks,
   next_step: Compass,
   intent: Target,
@@ -73,7 +77,7 @@ const WHATSAPP_TASK_IDS = new Set<CrmTask>([
   "whatsapp_reengage",
 ]);
 
-/** AI helper for one lead/customer, or the whole pipeline. Output is a draft for a person to review and edit. */
+/** AI helper for one lead/customer, or the whole pipeline. Analyses all record attributes first, then drafts. */
 export function AiPanel({
   businessId,
   leadId,
@@ -91,6 +95,7 @@ export function AiPanel({
   recipientName?: string | null;
   hasConsent?: boolean;
 }) {
+  const uid = useId();
   const run = useServerFn(crmAssist);
   const [busy, setBusy] = useState<CrmTask | null>(null);
   const [lastTask, setLastTask] = useState<CrmTask | null>(null);
@@ -98,6 +103,7 @@ export function AiPanel({
   const [style, setStyle] = useState<CrmDraftStyle>("decorative");
   const [focusNote, setFocusNote] = useState("");
   const [out, setOut] = useState("");
+  const [analysis, setAnalysis] = useState<RecordAnalysisPayload | null>(null);
 
   async function go(task: CrmTask) {
     setBusy(task);
@@ -115,6 +121,7 @@ export function AiPanel({
         },
       });
       setOut(r.text);
+      setAnalysis(r.analysis ?? null);
     } catch (e) {
       toast.error(errorText(e));
     } finally {
@@ -128,6 +135,8 @@ export function AiPanel({
   const waDigits = phone ? normalizeWaPhone(phone) : "";
   const isWhatsappDraft = lastTask !== null && WHATSAPP_TASK_IDS.has(lastTask);
   const showConsentWarning = scope === "record" && hasConsent === false;
+  const openAnalysisByDefault =
+    lastTask === "full_analysis" || lastTask === "summary" || lastTask === "intent";
 
   const words = out.trim() ? out.trim().split(/\s+/).length : 0;
 
@@ -138,7 +147,7 @@ export function AiPanel({
           <Sparkles className="size-4 shrink-0 text-primary" aria-hidden />
           <span>AI assistant</span>
           <span className="text-xs font-normal text-muted-foreground">
-            — drafts only, review before sending
+            — analyses all attributes before writing drafts
           </span>
         </p>
         {scope === "record" && hasConsent !== undefined && (
@@ -178,7 +187,7 @@ export function AiPanel({
         )}
       >
         <SimpleSelect
-          id="ai-lang"
+          id={`${uid}-lang`}
           label="Language"
           value={language}
           onChange={(v) => setLanguage(v as (typeof REVIEW_LANGUAGES)[number])}
@@ -187,16 +196,16 @@ export function AiPanel({
         {scope === "record" && (
           <>
             <SimpleSelect
-              id="ai-style"
+              id={`${uid}-style`}
               label="Draft style"
               value={style}
               onChange={(v) => setStyle(v as CrmDraftStyle)}
               options={CRM_DRAFT_STYLES.map((s) => ({ value: s.id, label: s.label }))}
             />
             <div className="grid min-w-0 content-start gap-1.5 sm:col-span-2 lg:col-span-1">
-              <Label htmlFor="ai-focus-note">Focus hint (optional)</Label>
+              <Label htmlFor={`${uid}-focus`}>Focus hint (optional)</Label>
               <Input
-                id="ai-focus-note"
+                id={`${uid}-focus`}
                 maxLength={300}
                 placeholder="e.g. Mention AI assistant & free demo"
                 value={focusNote}
@@ -276,6 +285,36 @@ export function AiPanel({
             })}
           </div>
         </div>
+      )}
+
+      {analysis && analysis.items.length > 0 && (
+        <details
+          open={openAnalysisByDefault}
+          className="group overflow-hidden rounded-xl border border-border bg-secondary/25"
+        >
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <ScanSearch className="size-3.5 shrink-0 text-primary" aria-hidden />
+              <span className="truncate">
+                Attributes analysed ({analysis.items.length}) · {analysis.recipient.label}
+              </span>
+            </span>
+            <ChevronDown
+              className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0"
+              aria-hidden
+            />
+          </summary>
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 border-t border-border/70 px-3 py-2.5 text-xs sm:grid-cols-2">
+            {analysis.items.map((item) => (
+              <div key={item.label} className="min-w-0">
+                <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  {item.label}
+                </dt>
+                <dd className="break-words text-foreground/90">{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       )}
 
       {out && (

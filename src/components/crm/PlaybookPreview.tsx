@@ -84,32 +84,32 @@ function renderTaggedText(text: string) {
 function SectionBody({ body }: { body: string }) {
   const lines = body.split("\n");
   return (
-    <div className="space-y-1.5 text-sm leading-relaxed text-foreground/95">
+    <div className="space-y-2 text-[15px] leading-7 tracking-[0.005em] text-foreground break-words sm:text-[15.5px]">
       {lines.map((line, i) => {
         const trimmed = line.trim();
-        if (!trimmed) return <div key={i} className="h-1.5" />;
+        if (!trimmed) return <div key={i} className="h-2" />;
         const bullet = /^[•\-]\s+(.*)$/.exec(trimmed);
         if (bullet) {
           return (
-            <div key={i} className="flex items-start gap-2 pl-0.5">
-              <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary/70" aria-hidden />
-              <p className="min-w-0 flex-1 break-words">{renderTaggedText(bullet[1] ?? "")}</p>
+            <div key={i} className="flex items-start gap-2.5 pl-0.5">
+              <span className="mt-[0.7rem] size-1.5 shrink-0 rounded-full bg-primary/80" aria-hidden />
+              <p className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{renderTaggedText(bullet[1] ?? "")}</p>
             </div>
           );
         }
         const numbered = /^(\d+[.)]|[1-9]️⃣)\s+(.*)$/.exec(trimmed);
         if (numbered) {
           return (
-            <div key={i} className="flex items-start gap-2 pl-0.5">
-              <span className="mt-0.5 shrink-0 text-xs font-semibold tabular-nums text-primary">
+            <div key={i} className="flex items-start gap-2.5 pl-0.5">
+              <span className="mt-0.5 shrink-0 text-sm font-semibold tabular-nums text-primary">
                 {numbered[1]}
               </span>
-              <p className="min-w-0 flex-1 break-words">{renderTaggedText(numbered[2] ?? "")}</p>
+              <p className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{renderTaggedText(numbered[2] ?? "")}</p>
             </div>
           );
         }
         return (
-          <p key={i} className="break-words">
+          <p key={i} className="break-words [overflow-wrap:anywhere]">
             {renderTaggedText(trimmed)}
           </p>
         );
@@ -152,22 +152,22 @@ export function PlaybookPreview({
         return (
           <section
             key={`${idx}-${section.heading}`}
-            className={cn("grid min-w-0 gap-2.5 rounded-xl border p-3.5", meta.tone)}
+            className={cn("grid min-w-0 gap-3 rounded-xl border p-4 sm:p-5", meta.tone)}
           >
             <div
               className={cn(
-                "flex flex-wrap items-center justify-between gap-2 border-b pb-2",
-                isComplianceHold ? "border-destructive/30" : "border-border/50",
+                "flex flex-wrap items-center justify-between gap-2 border-b pb-2.5",
+                isComplianceHold ? "border-destructive/30" : "border-border/60",
               )}
             >
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
                 <Icon
                   className={cn("size-4 shrink-0", isComplianceHold ? "text-destructive" : "text-primary")}
                   aria-hidden
                 />
                 <h4
                   className={cn(
-                    "truncate text-sm font-semibold",
+                    "break-words text-[15px] font-semibold leading-snug",
                     isComplianceHold ? "text-destructive" : "text-foreground",
                   )}
                 >

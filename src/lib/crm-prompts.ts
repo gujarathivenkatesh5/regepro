@@ -3,6 +3,7 @@
 
 import { languageInstruction } from "./language-script";
 import { quoteData, safetyBlock } from "./review-safety";
+import type { IntelligenceBrief } from "./crm-intelligence";
 
 const quote = (s: string, max = 4000) => quoteData(s, max);
 
@@ -13,13 +14,43 @@ export const CRM_DRAFT_STYLES = [
 ] as const;
 export type CrmDraftStyle = (typeof CRM_DRAFT_STYLES)[number]["id"];
 
+export const CRM_LENGTHS = [
+  { id: "short", label: "Short" },
+  { id: "balanced", label: "Balanced" },
+  { id: "detailed", label: "Detailed" },
+] as const;
+export type CrmDraftLength = (typeof CRM_LENGTHS)[number]["id"];
+
+export const CRM_GOALS = [
+  { id: "auto", label: "Auto (best for stage)" },
+  { id: "book_demo", label: "Book a quick demo" },
+  { id: "get_reply", label: "Get a simple reply" },
+  { id: "ask_permission", label: "Ask permission (opt-in)" },
+  { id: "close_deal", label: "Move deal forward / close" },
+  { id: "re_engage", label: "Warmly reconnect" },
+] as const;
+export type CrmDraftGoal = (typeof CRM_GOALS)[number]["id"];
+
+export const CRM_REFINE_MODES = [
+  { id: "shorter", label: "Shorter" },
+  { id: "detailed", label: "More detailed" },
+  { id: "more_emojis", label: "More decorative ✨" },
+  { id: "no_emojis", label: "Remove emojis" },
+  { id: "stronger_cta", label: "Clearer CTA" },
+  { id: "more_formal", label: "More formal" },
+] as const;
+export type CrmRefineMode = (typeof CRM_REFINE_MODES)[number]["id"];
+
 export const CRM_TASKS = [
-  // Analysis & strategy
+  // Deep Analysis & Strategy
   { id: "full_analysis", label: "Full attribute analysis", scope: "record", group: "insights" },
+  { id: "battlecard", label: "Deal strategy & battlecard", scope: "record", group: "insights" },
+  { id: "sequence", label: "Follow-up sequence (4-step)", scope: "record", group: "insights" },
   { id: "summary", label: "Summarise", scope: "record", group: "insights" },
   { id: "next_step", label: "Suggest next step", scope: "record", group: "insights" },
   { id: "intent", label: "Qualify & intent", scope: "record", group: "insights" },
   { id: "objections", label: "Objections & replies", scope: "record", group: "insights" },
+  { id: "data_gaps", label: "Missing info & questions", scope: "record", group: "insights" },
   // WhatsApp, introduction & outreach drafts (all work even when consent is not yet recorded — draft only)
   { id: "whatsapp_intro", label: "Introduction (WhatsApp)", scope: "record", group: "drafts" },
   { id: "whatsapp_how_it_works", label: "How it works", scope: "record", group: "drafts" },
@@ -45,6 +76,7 @@ const OUTREACH_DRAFT_TASKS = new Set<CrmTask>([
   "email",
   "proposal",
   "call_script",
+  "sequence",
 ]);
 
 const WHATSAPP_TASKS = new Set<CrmTask>([
@@ -54,6 +86,7 @@ const WHATSAPP_TASKS = new Set<CrmTask>([
   "whatsapp_consent",
   "whatsapp",
   "whatsapp_reengage",
+  "sequence",
 ]);
 
 const RULES = `Rules you must follow:
@@ -203,7 +236,10 @@ export type RecordFacts = {
   linkedLeadsSummary?: string[];
   linkedCustomerSummary?: string;
   style?: CrmDraftStyle;
+  length?: CrmDraftLength;
+  goal?: CrmDraftGoal;
   focusNote?: string;
+  intelligence?: IntelligenceBrief;
   activities: { when: string; kind: string; summary: string; outcome: string; due?: string | null; done?: boolean }[];
   quotations: { number: string; total: number; status: string; title: string }[];
 };
@@ -330,8 +366,46 @@ function styleInstruction(style: CrmDraftStyle, isWhatsapp: boolean): string {
   return "Style: Polished and engaging with tasteful, light emojis and crisp bullet formatting for easy scanning.";
 }
 
+function lengthInstruction(length: CrmDraftLength): string {
+  if (length === "short") return "Length target: Keep it crisp and punchy (~45–80 words, mobile-glanceable).";
+  if (length === "detailed") return "Length target: Thorough and well-structured (~160–240 words, covering benefits, how it works, and clear next step).";
+  return "Length target: Balanced and scannable (~90–150 words).";
+}
+
+function goalInstruction(goal: CrmDraftGoal): string {
+  switch (goal) {
+    case "book_demo": return "Primary goal: Invite them politely to a quick 5–10 minute demo or walkthrough (offer \"[add demo slot/link]\").";
+    case "get_reply": return "Primary goal: End with one easy, low-friction question that makes replying effortless.";
+    case "ask_permission": return "Primary goal: Politely ask permission before sharing further info or sending follow-ups, with an easy opt-out line.";
+    case "close_deal": return "Primary goal: Clarify remaining questions, confirm readiness, and outline the exact next step to move forward (never invent discounts or urgency).";
+    case "re_engage": return "Primary goal: Warmly reopen the conversation with zero pressure, giving them an easy way to reply if timing is better now.";
+    default: return "Primary goal: Pick the smartest call to action matching the pipeline stage, SLA status, consent, and Next Best Action above.";
+  }
+}
+
+function formatIntelligenceSection(intel: IntelligenceBrief | undefined): string {
+  if (!intel) return "";
+  return [
+    "Pre-computed CRM Diagnostics (authoritative — use this logic):",
+    `- Detected vertical: ${intel.detectedVertical}`,
+    `- Priority: ${intel.priority.toUpperCase()} (${intel.priorityScore}/100) · Momentum: ${intel.momentum} · SLA: ${intel.slaStatus}${intel.slaLimitDays ? ` (target ${intel.slaLimitDays}d)` : ""}`,
+    `- Data completeness: ${intel.completenessPct}%${intel.missingFields.length ? ` (missing: ${intel.missingFields.join(", ")})` : ""}`,
+    `- Next Best Action: ${intel.nextBestAction.action} | Channel: ${intel.nextBestAction.channel} | Timing: ${intel.nextBestAction.timing}${intel.nextBestAction.recommendedStage ? ` | Stage move: ${intel.nextBestAction.recommendedStage}` : ""}`,
+    intel.matchedServices.length
+      ? `- Best matching services: ${intel.matchedServices.map((m) => `${m.service} (${m.reason})`).join("; ")}`
+      : "",
+    intel.risks.length ? `- Detected risks & contradictions: ${intel.risks.join(" | ")}` : "",
+    intel.opportunities.length ? `- Opportunities: ${intel.opportunities.join(" | ")}` : "",
+    intel.discoveryQuestions.length ? `- Discovery gaps: ${intel.discoveryQuestions.join(" | ")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordFacts, language: string): string {
   const style: CrmDraftStyle = f.style ?? "decorative";
+  const length: CrmDraftLength = f.length ?? "balanced";
+  const goal: CrmDraftGoal = f.goal ?? "auto";
   const isWhatsapp = WHATSAPP_TASKS.has(task);
   const isOutreach = OUTREACH_DRAFT_TASKS.has(task);
   const needsConsentNote = isOutreach && f.hasConsent === false;
@@ -339,19 +413,17 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
 
   const ansEntries = Object.entries(f.formAnswers ?? {});
   const customEntries = Object.entries(f.customAttributes ?? {});
+  const intelBlock = formatIntelligenceSection(f.intelligence);
 
   const facts = [
-    // Current CRM user / sender
     f.actor?.name
       ? `Current CRM user preparing this (sender): """${quote(f.actor.name, 120)}""" (${f.actor.isOwner ? "Business owner" : f.actor.role || "Team member"})`
       : "",
-    // Business offering
     `Our business: ${f.business.name} (${f.business.category}${f.business.location ? `, ${f.business.location}` : ""})`,
     f.business.description ? `About our business: """${quote(f.business.description, 1000)}"""` : "",
     f.business.services.length ? `Services / features offered: """${quote(f.business.services.slice(0, 40).join(", "))}"""` : "",
     f.business.phone ? `Our business phone: """${quote(f.business.phone, 40)}"""` : "",
     f.business.email ? `Our business email: """${quote(f.business.email, 120)}"""` : "",
-    // Recipient identity (person vs business name + all attributes)
     `${f.kind === "lead" ? "Lead" : "Customer"} record name: """${quote(f.name)}"""`,
     `Recipient classification: ${recipient.label}. ${recipient.greetingHint}`,
     f.company ? `Company / business name: """${quote(f.company, 200)}"""` : "",
@@ -359,7 +431,6 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
     f.category ? `Recipient industry / category: """${quote(f.category, 120)}"""` : "",
     f.address ? `Recipient location / address: """${quote(f.address, 300)}"""` : "",
     f.tags?.length ? `Tags: """${quote(f.tags.join(", "), 400)}"""` : "",
-    // CRM pipeline state & timing
     f.stage ? `Current pipeline stage: ${f.stage}` : "",
     typeof f.leadScore === "number" ? `Computed lead score: ${f.leadScore}/100 (${f.scoreBand ?? "unknown"})` : "",
     typeof f.daysInStage === "number" ? `Days in current stage: ${f.daysInStage}` : "",
@@ -378,12 +449,10 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
       : "Assigned salesperson: unassigned",
     f.value ? `Estimated value: ${f.value} ${f.currency}` : "",
     f.expectedClose ? `Expected close date: ${f.expectedClose}` : "",
-    // Consent & communication preferences
     f.consent ? `Contact consent: ${f.consent}` : "",
     f.contactChannels?.length ? `Contact details on file: ${f.contactChannels.join(", ")}` : "",
     f.preferredContact ? `Preferred contact method: """${quote(f.preferredContact, 80)}"""` : "",
     f.preferredTime ? `Preferred contact time: """${quote(f.preferredTime, 80)}"""` : "",
-    // Follow-up discipline & customer relationship
     typeof f.overdueFollowUps === "number" && f.overdueFollowUps > 0 ? `Overdue follow-ups: ${f.overdueFollowUps}` : "",
     typeof f.openFollowUps === "number" && f.openFollowUps > 0 ? `Open scheduled follow-ups: ${f.openFollowUps}` : "",
     f.lastActivityAt ? `Last recorded activity: ${f.lastActivityAt.slice(0, 10)}` : "",
@@ -393,7 +462,6 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
     f.linkedLeadsSummary?.length
       ? `Linked lead history:\n${f.linkedLeadsSummary.slice(0, 10).map((line) => `- """${quote(line, 300)}"""`).join("\n")}`
       : "",
-    // Stated intent, notes & all custom fields
     f.interest ? `Interested in: """${quote(f.interest)}"""` : "",
     f.message ? `Their enquiry message: """${quote(f.message)}"""` : "",
     f.notes ? `Team notes: """${quote(f.notes)}"""` : "",
@@ -413,13 +481,13 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
   ].filter(Boolean).join("\n");
 
   const analysisBeforeWrite =
-    "MANDATORY PROCESS (apply before writing): Carefully analyse ALL attributes given above first — " +
+    "MANDATORY PROCESS (apply before writing): Carefully analyse ALL attributes and the pre-computed CRM diagnostics first — " +
     "(1) who the current CRM user/sender is and who is assigned, " +
-    "(2) whether the record name is an individual person or a business/company name (and their category/location/tags), " +
-    "(3) exact pipeline stage, lead score, age, days stuck in stage, overdue follow-ups, visits, feedback, and quotes, " +
-    "(4) all stated interests, enquiry messages, form answers, custom attributes, and team notes, and " +
+    "(2) whether the record name is an individual person or a business/company name (and their detected vertical/location/tags), " +
+    "(3) exact pipeline stage, SLA status, momentum, lead score, age, overdue follow-ups, visits, feedback, and quotes, " +
+    "(4) all risks/contradictions, missing data gaps, matched services, form answers, custom attributes, and notes, and " +
     "(5) consent status and preferred contact method/time. " +
-    "Tailor the tone, greeting, services highlighted, and next step specifically to that analysis.";
+    "Let that logic drive your exact wording, priority, risks flagged, services highlighted, and call to action.";
 
   const consentGuidance = needsConsentNote
     ? "\nIMPORTANT (contact consent not yet recorded): Write this strictly as a polite, low-pressure first-touch introduction draft that the team will review manually before sending. Briefly explain who we are and how we can help, avoid pushy language, and ALWAYS end with a respectful permission/opt-out line (for example: \"Reply *YES* if you'd like to know more, or let us know if you'd prefer not to receive messages from us.\")."
@@ -427,37 +495,69 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
 
   const ask: Record<Exclude<CrmTask, "pipeline">, string> = {
     full_analysis:
-      "Write a crisp, structured full analysis covering ALL attributes given above under these headings:\n1. *Recipient & Identity* (person vs business name, company, category, location, tags, custom fields/answers)\n2. *Pipeline & Timing* (stage, score/band, days in stage, age, source/campaign/page, overdue/open follow-ups, lost reason if any)\n3. *Sender & Ownership* (who is preparing this vs assigned rep/branch)\n4. *Needs, History & Relationship* (interest, message, form answers, quotes, visits, feedback, consent & preferred contact/time)\n5. *Best Action & Talking Points* (single best next step + 3 tailored talking points using only verified services above).",
+      "Write a crisp, executive diagnostic report grounded in ALL attributes and Pre-computed CRM Diagnostics:\n1. *Recipient & Vertical* (person vs business name, company, industry vertical, location, tags, custom fields/answers)\n2. *Pipeline Health & Logic Checks* (stage, SLA status, momentum, score/band, days in stage, age, source/campaign/page, detected risks & contradictions)\n3. *Sender & Ownership* (who is preparing this vs assigned rep/branch)\n4. *Needs, Relationship & Consent* (interest, message, quotes, visits, feedback, consent & preferred contact/time, missing data %)\n5. *Next Best Action & Talking Points* (exact channel/timing/stage move + 3 value points tied ONLY to matched real services above).",
+    battlecard:
+      "Create a sharp, practical *Deal Strategy & Battlecard* tailored to this exact record:\n• *Objective & Target Stage Move*\n• *Why They May Buy* (signals from vertical, interest, quotes, feedback)\n• *Best Services to Lead With* (ONLY from the matched real services above)\n• *Risks / Deal-Breakers* (cite detected risks, SLA breaches, low feedback, consent gaps, or missing owner/close date)\n• *Top 3 Likely Objections + Calm Fact-Based Counters*\n• *Exit Criteria* (what must be true before moving to the next stage).",
+    sequence:
+      "Design a logical *4-Step Follow-Up Sequence* tailored to this record's exact stage, consent status, vertical, and preferred channel/time:\n• *Touch 1 (Day 0)* — ready-to-send opening message\n• *Touch 2 (Day 2)* — short helpful angle (*How it works* or matched service value)\n• *Touch 3 (Day 5)* — address a realistic hesitation / offer a quick walkthrough\n• *Touch 4 (Day 10)* — gentle, zero-pressure close-the-loop check-in\nInclude the channel for each touch AND a clear stop rule (pause immediately if they reply or ask not to be contacted).",
     summary:
-      "Write a short summary (max 6 bullet points) of who this is (person vs business name & company), what they want (including key custom fields/answers), their stage/score/timing, consent & preferred channel, what has happened so far, and what is still open.",
+      "Write a short summary (max 6 bullet points) of who this is (person vs business name & vertical), what they want, stage/SLA/momentum/score, risks or consent status, what has happened so far, and what is still open.",
     next_step:
-      "Recommend the single best next step and exact timing (honouring preferred contact method/time, stage age, overdue follow-ups, and consent status), with one sentence of reasoning, then up to two alternatives.",
+      "Recommend the single best next step and exact timing (grounded in SLA status, overdue follow-ups, low-feedback recovery if any, consent status, and preferred contact/time), with clear logical reasoning, recommended stage transition (if applicable), and two backup options.",
     intent:
-      "Classify intent as one of: ready to buy, comparing options, just enquiring, support/complaint, not interested — then give a 0–100 qualification estimate citing exact attributes from above (score signals, stage age, source/campaign, form answers, quotes, consent, activity), and list the specific questions still to ask.",
+      "Classify intent as one of: ready to buy, comparing options, just enquiring, support/complaint, not interested — then give a 0–100 qualification estimate citing exact attributes and diagnostic signals above (score, SLA, momentum, form answers, quotes, consent, activity), and list the top questions still to verify.",
     objections:
-      "List 3–4 likely questions or hesitations this specific lead/customer might have based on their industry/company, stage, lost reason (if any), and attributes above, paired with calm, respectful, fact-based reply ideas (never invent guarantees, prices, or discounts).",
+      "List 3–4 likely questions or hesitations this specific lead/customer might have based on their vertical/company, stage, lost reason (if any), and attributes above, paired with calm, respectful, fact-based reply ideas (never invent guarantees, prices, or discounts).",
+    data_gaps:
+      "Audit the missing attributes (using Data completeness and Missing fields above). Output: (1) why each missing item matters for closing/helping this contact, (2) 4–6 crisp, polite discovery questions the team can ask in order, and (3) what CRM fields to update right after the reply.",
     whatsapp_intro:
-      "After analysing all attributes silently, output ONLY a warm, engaging WhatsApp-ready introduction message (around 90–160 words). Structure it cleanly with: (1) a greeting matching Recipient classification (e.g. business name team vs person name), (2) a crisp introduction to our business/sender using ONLY real facts listed above, (3) *How it helps your business* — 3 short value-focused bullets tailored to their specific category/company/interest/form answers (no fabricated metrics or guarantees), (4) *How it works* — 3 simple numbered steps (1️⃣ 2️⃣ 3️⃣), and (5) a friendly low-pressure call to action (respecting preferred contact/time if listed; add \"[add demo/link]\" if no link is given). Do NOT include your analysis scratchpad in the output.",
+      "After analysing all attributes silently, output ONLY a warm, engaging WhatsApp-ready introduction message tailored directly to their detected vertical, company/business name, interest, form answers, and stage. Structure cleanly: (1) greeting matching Recipient classification, (2) crisp intro to our business/sender using ONLY real facts, (3) *How it helps your business* — 3 short value-focused bullets tied to the Best matching services (no fabricated stats/guarantees), (4) *How it works* — 3 simple numbered steps (1️⃣ 2️⃣ 3️⃣), and (5) a friendly CTA matching the Primary goal (respecting preferred contact/time if listed; add \"[add demo/link]\" if no link is given). Do NOT include your analysis scratchpad.",
     whatsapp_how_it_works:
-      "After analysing all attributes silently, output ONLY a WhatsApp-ready message (around 90–150 words) tailored to their business/interest/stage explaining *How it works* step by step (3–4 short numbered steps using 1️⃣ 2️⃣ 3️⃣ 4️⃣) using ONLY our real business description and services offered above. Finish with a warm question asking if they'd like a quick demo or walkthrough. Do NOT include your analysis scratchpad.",
+      "After analysing all attributes silently, output ONLY a WhatsApp-ready message explaining *How it works* step by step (3–4 short numbered steps using 1️⃣ 2️⃣ 3️⃣ 4️⃣) using ONLY our real business description and Best matching services above, adapted to their vertical and interest. Finish with a CTA matching the Primary goal. Do NOT include your analysis scratchpad.",
     whatsapp_value:
-      "After analysing all attributes silently, output ONLY a WhatsApp-ready message (around 90–150 words) focused on *How we help your business*. Connect our actual services to the recipient's specific category/company/interest/custom attributes (saving time, smoother customer experience, easier follow-ups, stronger online presence — only benefits genuinely supported by our real business description/services; NEVER invent percentages, ROI claims, or prices). End with a friendly next step. Do NOT include your analysis scratchpad.",
+      "After analysing all attributes silently, output ONLY a WhatsApp-ready message focused on *How we help your business*. Connect our Best matching services to the recipient's specific vertical/company/interest/custom attributes (ONLY genuine benefits supported by our real business description/services; NEVER invent percentages, ROI claims, or prices). End with a CTA matching the Primary goal. Do NOT include your analysis scratchpad.",
     whatsapp_consent:
-      "After analysing all attributes silently, output ONLY a polite, concise first-touch WhatsApp introduction (60–100 words) asking permission before sharing more details. Greet them correctly (person vs business name), mention who we are and one relevant sentence referencing their category/interest, and politely ask if it's okay to share a quick overview or demo on WhatsApp — with an easy, no-pressure opt-out line. Do NOT include your analysis scratchpad.",
+      "After analysing all attributes silently, output ONLY a polite, concise first-touch WhatsApp introduction asking permission before sharing more details. Greet them correctly (person vs business name), mention who we are and one relevant sentence referencing their vertical/interest, and politely ask if it's okay to share a quick overview or demo on WhatsApp — with an easy, no-pressure opt-out line. Do NOT include your analysis scratchpad.",
     whatsapp:
-      "After analysing all attributes silently, output ONLY a warm, polished WhatsApp follow-up message (max 110 words) directly tailored to their exact stage, last activity, interest, company/business name, quotes, and preferred time (if listed). Do not mention prices unless given above. Do NOT include your analysis scratchpad.",
+      "After analysing all attributes silently, output ONLY a warm, polished WhatsApp follow-up message directly tailored to their exact stage, SLA timing, last activity, quotes, company/business name, matched service, and preferred time (if listed). End with a CTA matching the Primary goal. Do NOT mention prices unless given above. Do NOT include your analysis scratchpad.",
     whatsapp_reengage:
-      "After analysing all attributes silently, output ONLY a gentle, zero-pressure WhatsApp check-in message (60–100 words) tailored to how long they have been inactive, their stage/visits/interest, and business name. Offer help or a quick walkthrough whenever timing suits them. Do NOT include your analysis scratchpad.",
+      "After analysing all attributes silently, output ONLY a gentle, zero-pressure WhatsApp check-in message tailored to how long they have been inactive, their stage/visits/feedback, and business name. Offer help or a quick walkthrough whenever timing suits them. Do NOT include your analysis scratchpad.",
     email:
-      "After analysing all attributes silently, output ONLY a polished email with a clear Subject line, proper greeting (person vs business name), tailored value matching their interest/company/stage, brief 3-bullet 'How it works' section when helpful, and a friendly sign-off using the sender's name (when provided) and our business name (max 190 words).",
+      "After analysing all attributes silently, output ONLY a polished email with a clear Subject line, proper greeting (person vs business name), tailored value matching their vertical/company/stage, brief 3-bullet 'How it works' section when helpful, CTA matching the Primary goal, and a friendly sign-off using the sender's name (when provided) and our business name.",
     proposal:
-      "After analysing all attributes silently, draft a crisp, structured proposal outline tailored to this recipient's company/category/interest/custom fields/stage/quotes: Greeting, Understanding of their need, How we help their business (only from real services/description), How it works (3 steps), Suggested services list, Next steps, and clear \"[add price]\" placeholders wherever pricing is not provided.",
+      "After analysing all attributes silently, draft a crisp, structured proposal outline tailored to this recipient's company/vertical/interest/custom fields/stage/quotes: Greeting, Understanding of their need, How we help their business (only from real matched services/description), How it works (3 steps), Suggested services list, Next steps, and clear \"[add price]\" placeholders wherever pricing is not provided.",
     call_script:
-      "After analysing all attributes silently, write a concise 30-second friendly phone call script tailored to this sender, recipient (person vs business name), stage, preferred time, interest, and custom fields: Opening greeting + check if it's a good time, 1-sentence intro of our business and how it helps their specific need, 3 smart discovery questions filling missing attributes, and a polite wrap-up asking if they'd like details on WhatsApp or email.",
+      "After analysing all attributes silently, write a concise, practical phone call script tailored to this sender, recipient (person vs business name), stage, preferred time, detected risks, and missing data gaps: Opening greeting + check if it's a good time, 1-sentence intro of our business and how it helps their specific vertical/need, 3 smart discovery questions targeting missing attributes, brief handling line for the likeliest objection, and a polite wrap-up.",
   };
 
-  const extraStyle = isOutreach ? `\n${styleInstruction(style, isWhatsapp)}` : "";
-  return `You are a careful, insightful sales & business assistant for a small business.\nLanguage: ${languageInstruction(language)}\n${RULES}\n${analysisBeforeWrite}${extraStyle}${consentGuidance}\n\nAll CRM Attributes & Context:\n${facts}\n\nTask: ${ask[task]}\nReturn ready-to-use text only (no preamble or meta commentary).`;
+  const outreachExtras = isOutreach
+    ? `\n${styleInstruction(style, isWhatsapp)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}`
+    : "";
+
+  return `You are an expert, deeply logical sales & business strategist for a small business.\nLanguage: ${languageInstruction(language)}\n${RULES}\n${analysisBeforeWrite}${outreachExtras}${consentGuidance}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: ${ask[task]}\nReturn ready-to-use text only (no preamble or meta commentary).`;
+}
+
+/** Rewrites an existing draft cleanly using a logical refinement action, keeping all factual rules intact. */
+export function buildRefinePrompt(opts: {
+  currentDraft: string;
+  mode: CrmRefineMode;
+  language: string;
+  hasConsent: boolean;
+  focusNote?: string;
+}): string {
+  const modeAsk: Record<CrmRefineMode, string> = {
+    shorter: "Make the draft noticeably shorter and punchier (aim for ~40–70 words) while keeping the greeting, core value, and polite CTA intact.",
+    detailed: "Expand the draft with clearer structure (*How it helps*, brief *How it works* steps, and a warm next step) using ONLY facts already in the draft — do NOT invent prices, discounts, percentages, or guarantees.",
+    more_emojis: "Keep the exact facts and meaning, and upgrade the formatting for WhatsApp with tasteful emojis (👋, ✨, 💡, ✅, 1️⃣ 2️⃣ 3️⃣, 📲), *bold* headings, and clean mobile line breaks.",
+    no_emojis: "Remove ALL emojis and decorative symbols while keeping the message warm, clear, polite, and well-structured.",
+    stronger_cta: "Keep the facts intact and sharpen the closing call to action into one clear, effortless next step (still polite and zero-pressure; never invent discounts or urgency).",
+    more_formal: "Rewrite in a polished, respectful, executive/business tone (no slang, minimal/no emojis).",
+  };
+  const consentLine = opts.hasConsent
+    ? ""
+    : "\nKeep the respectful opt-in / opt-out permission line at the end because contact consent is not yet recorded.";
+
+  return `You are a careful sales editor refining a draft message.\nLanguage: ${languageInstruction(opts.language)}\n${RULES}${consentLine}\n\nExisting draft to refine:\n"""${quote(opts.currentDraft, 4000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 300)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
 }
 
 export type PipelineFacts = {
@@ -475,7 +575,7 @@ export type PipelineFacts = {
 };
 
 export function buildPipelinePrompt(f: PipelineFacts, language: string): string {
-  return `You are a careful sales analyst for a small business.\nLanguage: ${languageInstruction(language)}\n${RULES}\n\nFacts (counts calculated by the app):
+  return `You are a careful, analytical sales strategist for a small business.\nLanguage: ${languageInstruction(language)}\n${RULES}\n\nFacts (counts calculated by the app):
 Business: ${f.business.name} (${f.business.category})
 Leads per stage: ${Object.entries(f.stageCounts).map(([k, v]) => `${k} ${v}`).join(", ")}
 Open pipeline: ${f.openValue} ${f.currency}; weighted forecast: ${f.weighted} ${f.currency}
@@ -486,6 +586,6 @@ Open leads with no change for 14+ days: ${f.stale}
 Overdue follow-ups: ${f.overdueFollowUps}
 Customers with no activity for 90+ days: ${f.inactiveCustomers}
 
-Task: Give 4–6 short, practical observations and actions (lost-deal patterns, which sources to focus on, follow-up discipline, customers to re-engage). Label them clearly as suggestions. Do not invent numbers beyond those above.
-Return plain text with bullet points.`;
+Task: Give a sharp, structured diagnostic & action plan (4–7 bullet points covering: bottleneck stage diagnosis, top vs weak lead sources, lost-deal root causes, SLA/follow-up discipline, inactive customer recovery, and one immediate priority action this week). Label recommendations clearly as suggestions and NEVER invent numbers beyond those above.
+Return plain text with crisp headings/bullets.`;
 }

@@ -1,0 +1,462 @@
+// Deterministic CRM reasoning & diagnostics engine (zero AI tokens, 100% reproducible).
+// Computes stage SLA health, engagement momentum, data completeness, vertical service matches,
+// logical risks/contradictions, next-best-action, discovery questions, and placeholder checks.
+import {
+  detectRecipientKind,
+  type RecordFacts,
+} from "./crm-prompts";
+
+export type PriorityLevel = "urgent" | "high" | "medium" | "low";
+export type SlaStatus = "on_track" | "due_soon" | "stalling" | "critical" | "closed";
+export type Momentum = "rising" | "steady" | "silent" | "declining";
+
+export type MatchedService = {
+  service: string;
+  reason: string;
+};
+
+export type IntelligenceBrief = {
+  recipientKind: "person" | "business" | "person_at_business";
+  recipientLabel: string;
+  detectedVertical: string;
+  priority: PriorityLevel;
+  priorityScore: number; // 0–100
+  slaStatus: SlaStatus;
+  slaLimitDays: number | null;
+  momentum: Momentum;
+  completenessPct: number;
+  missingFields: string[];
+  risks: string[];
+  opportunities: string[];
+  matchedServices: MatchedService[];
+  nextBestAction: {
+    action: string;
+    channel: string;
+    timing: string;
+    recommendedStage: string | null;
+    reasoning: string;
+  };
+  discoveryQuestions: string[];
+};
+
+const STAGE_SLA_DAYS: Record<string, number> = {
+  new: 1,
+  contacted: 3,
+  qualified: 5,
+  "follow-up": 4,
+  follow_up: 4,
+  proposal: 7,
+  negotiation: 10,
+};
+
+const VERTICAL_PATTERNS: { vertical: string; re: RegExp; keywords: string[] }[] = [
+  {
+    vertical: "Salon, Spa & Beauty",
+    re: /\b(salon|saloon|spa|parlour|parlor|beauty|bridal|makeup|hair|skin|grooming|nail)\b/i,
+    keywords: ["review", "booking", "appointment", "loyalty", "stamp", "whatsapp", "qr", "crm", "followup", "offer"],
+  },
+  {
+    vertical: "Restaurant, Cafe & Food",
+    re: /\b(restaurant|cafe|café|coffee|bakery|kitchen|bistro|catering|food|foods|sweets|dhaba|bar|pub|dining)\b/i,
+    keywords: ["menu", "order", "qr", "table", "review", "loyalty", "stamp", "booking", "reservation", "offer"],
+  },
+  {
+    vertical: "Healthcare, Clinic & Dental",
+    re: /\b(clinic|dental|dentist|hospital|doctor|health|diagnostic|diagnostics|lab|pharmacy|pharma|medical|physio|eye)\b/i,
+    keywords: ["appointment", "booking", "review", "reminder", "queue", "crm", "follow", "patient", "whatsapp"],
+  },
+  {
+    vertical: "Hotel & Hospitality",
+    re: /\b(hotel|resort|lodge|inn|stay|homestay|villa|hospitality|banquet|guest)\b/i,
+    keywords: ["room", "booking", "reservation", "review", "qr", "housekeeping", "whatsapp", "loyalty"],
+  },
+  {
+    vertical: "Retail & Local Store",
+    re: /\b(mart|supermarket|store|stores|shop|boutique|garments|textiles|jewellers|jewellery|electronics|mobile|hardware|furniture)\b/i,
+    keywords: ["loyalty", "voucher", "coupon", "review", "qr", "pos", "inventory", "stock", "whatsapp", "offer"],
+  },
+  {
+    vertical: "Education & Coaching",
+    re: /\b(school|college|academy|institute|coaching|classes|tuition|training|education|preschool)\b/i,
+    keywords: ["lead", "crm", "enquiry", "review", "whatsapp", "follow", "attendance", "campaign", "landing"],
+  },
+  {
+    vertical: "Fitness & Wellness",
+    re: /\b(gym|fitness|yoga|crossfit|pilates|zumba|wellness|studio)\b/i,
+    keywords: ["membership", "loyalty", "booking", "attendance", "review", "whatsapp", "reminder", "offer"],
+  },
+  {
+    vertical: "Photography, Events & Studio",
+    re: /\b(photo|photography|studio|events|event|wedding|weddings|decor|video|production)\b/i,
+    keywords: ["shoot", "gallery", "quote", "quotation", "booking", "review", "portfolio", "crm", "landing"],
+  },
+  {
+    vertical: "Automotive & Repairs",
+    re: /\b(motors|auto|car|bike|garage|workshop|repair|repairs|service center|service centre|tyre|wash)\b/i,
+    keywords: ["service", "repair", "invoice", "crm", "reminder", "review", "booking", "whatsapp", "loyalty"],
+  },
+  {
+    vertical: "Real Estate, Construction & Home Services",
+    re: /\b(realty|real estate|property|properties|builder|builders|construction|interior|interiors|plumbing|electrical|cleaning)\b/i,
+    keywords: ["lead", "crm", "quote", "quotation", "follow", "review", "landing", "site", "whatsapp"],
+  },
+  {
+    vertical: "Agency, IT & B2B Services",
+    re: /\b(agency|digital|marketing|solutions|technologies|tech|software|saas|consulting|consultancy|associates|traders|enterprise|enterprises)\b/i,
+    keywords: ["crm", "ai", "automation", "analytics", "review", "seo", "landing", "lead", "report", "white", "agency"],
+  },
+];
+
+function normalizeTokens(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3),
+  );
+}
+
+export function detectVertical(f: RecordFacts): { vertical: string; keywords: string[] } {
+  const haystack = [
+    f.company,
+    f.name,
+    f.category,
+    f.interest,
+    f.message,
+    f.notes,
+    ...(f.tags ?? []),
+    ...Object.values(f.formAnswers ?? {}),
+    ...Object.values(f.customAttributes ?? {}),
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  for (const entry of VERTICAL_PATTERNS) {
+    if (entry.re.test(haystack)) {
+      return { vertical: entry.vertical, keywords: entry.keywords };
+    }
+  }
+  return {
+    vertical: f.category || "General business",
+    keywords: ["review", "crm", "lead", "whatsapp", "qr", "booking", "loyalty", "ai"],
+  };
+}
+
+export function matchRelevantServices(
+  services: string[],
+  f: RecordFacts,
+  verticalKeywords: string[],
+): MatchedService[] {
+  if (!services.length) return [];
+  const contextText = [
+    f.interest,
+    f.message,
+    f.notes,
+    f.category,
+    ...(f.tags ?? []),
+    ...Object.values(f.formAnswers ?? {}),
+    ...Object.values(f.customAttributes ?? {}),
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const contextTokens = normalizeTokens(contextText);
+  const verticalSet = new Set(verticalKeywords);
+
+  const scored = services.map((service) => {
+    const sTokens = [...normalizeTokens(service)];
+    const directHits = sTokens.filter((t) => contextTokens.has(t));
+    const verticalHits = sTokens.filter((t) => verticalSet.has(t));
+    const score = directHits.length * 3 + verticalHits.length;
+    const reason = directHits.length
+      ? `Matches their note/interest (${directHits.slice(0, 2).join(", ")})`
+      : verticalHits.length
+        ? `Strong fit for their industry (${verticalHits.slice(0, 2).join(", ")})`
+        : "Available offering";
+    return { service, reason, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  const strong = scored.filter((s) => s.score > 0).slice(0, 5);
+  return (strong.length ? strong : scored.slice(0, 3)).map(({ service, reason }) => ({
+    service,
+    reason,
+  }));
+}
+
+function parseAvgRating(feedbackSummary: string | undefined): number | null {
+  if (!feedbackSummary) return null;
+  const m = /avg\s+([\d.]+)\s*\/\s*5/i.exec(feedbackSummary);
+  if (!m) return null;
+  const val = Number(m[1]);
+  return Number.isFinite(val) ? val : null;
+}
+
+/** Extracts unfinished template placeholders like `[add price]` or `[add demo link]` from a draft. */
+export function extractDraftPlaceholders(text: string): string[] {
+  const seen = new Set<string>();
+  const re = /\[([^\[\]\n]{2,60})\]/g;
+  for (const m of text.matchAll(re)) {
+    const token = m[0].trim();
+    if (/add|insert|your|link|price|date|time|name|phone|email|discount|offer|amount|url|schedule/i.test(m[1] ?? "")) {
+      seen.add(token);
+    }
+  }
+  return [...seen].slice(0, 12);
+}
+
+/** Computes a complete, deterministic CRM intelligence brief before calling any AI model. */
+export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): IntelligenceBrief {
+  const recipient = detectRecipientKind(f.name, f.company);
+  const { vertical, keywords } = detectVertical(f);
+  const stageKey = (f.stage ?? "").trim().toLowerCase();
+  const isClosed = stageKey === "won" || stageKey === "lost";
+  const isDoNotContact =
+    f.status === "do_not_contact" || (f.consent ?? "").toLowerCase() === "do not contact";
+
+  // 1) Stage SLA status
+  const slaLimitDays =
+    f.kind === "lead" && !isClosed ? (STAGE_SLA_DAYS[stageKey] ?? 5) : null;
+  let slaStatus: SlaStatus = isClosed ? "closed" : "on_track";
+  if (slaLimitDays !== null && typeof f.daysInStage === "number") {
+    if (f.daysInStage >= slaLimitDays * 3) slaStatus = "critical";
+    else if (f.daysInStage > slaLimitDays) slaStatus = "stalling";
+    else if (f.daysInStage >= Math.max(1, slaLimitDays - 1)) slaStatus = "due_soon";
+  }
+
+  // 2) Engagement momentum
+  const lastActDays =
+    f.lastActivityAt && Number.isFinite(Date.parse(f.lastActivityAt))
+      ? Math.max(0, Math.floor((nowMs - Date.parse(f.lastActivityAt)) / 86_400_000))
+      : null;
+  const avgRating = parseAvgRating(f.feedbackSummary);
+  let momentum: Momentum = "steady";
+  if (stageKey === "lost" || (avgRating !== null && avgRating < 3.5)) {
+    momentum = "declining";
+  } else if (
+    (lastActDays !== null && lastActDays <= 3 && f.activities.length >= 2) ||
+    f.quotations.some((q) => q.status === "accepted")
+  ) {
+    momentum = "rising";
+  } else if (
+    (lastActDays === null && (f.ageDays ?? 0) >= 3) ||
+    (lastActDays !== null && lastActDays >= 10)
+  ) {
+    momentum = "silent";
+  }
+
+  // 3) Data completeness
+  const checks: { label: string; ok: boolean }[] =
+    f.kind === "lead"
+      ? [
+          { label: "Contact name", ok: Boolean(f.name.trim()) },
+          { label: "Phone or email", ok: Boolean(f.contactChannels?.length) },
+          { label: "Company / business name", ok: Boolean(f.company?.trim() || recipient.kind === "business") },
+          { label: "Interest / need", ok: Boolean(f.interest?.trim() || f.message?.trim()) },
+          { label: "Deal value", ok: Boolean(f.value && f.value > 0) },
+          { label: "Expected close date", ok: Boolean(f.expectedClose) },
+          { label: "Assigned owner", ok: Boolean(f.assignedStaff?.name) },
+          { label: "Contact consent", ok: f.hasConsent === true },
+          { label: "Preferred contact / time", ok: Boolean(f.preferredContact || f.preferredTime) },
+          { label: "Scheduled follow-up / history", ok: f.activities.length > 0 || (f.openFollowUps ?? 0) > 0 },
+        ]
+      : [
+          { label: "Customer name", ok: Boolean(f.name.trim()) },
+          { label: "Phone or email", ok: Boolean(f.contactChannels?.length) },
+          { label: "Company / business name", ok: Boolean(f.company?.trim() || recipient.kind === "business") },
+          { label: "Category / industry", ok: Boolean(f.category?.trim()) },
+          { label: "Address / location", ok: Boolean(f.address?.trim()) },
+          { label: "Tags / segmentation", ok: Boolean(f.tags?.length) },
+          { label: "Assigned owner", ok: Boolean(f.assignedStaff?.name) },
+          { label: "Marketing consent", ok: f.hasConsent === true },
+          { label: "Activity history", ok: f.activities.length > 0 },
+        ];
+  const completeCount = checks.filter((c) => c.ok).length;
+  const completenessPct = Math.round((completeCount / checks.length) * 100);
+  const missingFields = checks.filter((c) => !c.ok).map((c) => c.label);
+
+  // 4) Logical risks & contradictions
+  const risks: string[] = [];
+  if (isDoNotContact) {
+    risks.push("Marked Do Not Contact — do NOT send promotional outreach.");
+  } else if (f.hasConsent === false) {
+    risks.push("No contact consent recorded yet — use a polite permission-seeking intro draft and verify manually.");
+  }
+  if ((f.overdueFollowUps ?? 0) > 0) {
+    risks.push(`${f.overdueFollowUps} overdue follow-up(s) need attention before adding new sequences.`);
+  }
+  if (slaStatus === "critical" && slaLimitDays !== null) {
+    risks.push(`Stuck in "${f.stage}" for ${f.daysInStage} days (SLA target: ${slaLimitDays}d).`);
+  } else if (slaStatus === "stalling" && slaLimitDays !== null) {
+    risks.push(`Past SLA in "${f.stage}" (${f.daysInStage}d vs ${slaLimitDays}d target).`);
+  }
+  if (f.kind === "lead" && stageKey === "won" && !f.linkedCustomerSummary) {
+    risks.push('Lead is marked "Won" but not linked to a customer record yet.');
+  }
+  if (f.kind === "lead" && !isClosed && f.expectedClose) {
+    const closeMs = Date.parse(f.expectedClose);
+    if (Number.isFinite(closeMs) && closeMs < nowMs - 86_400_000) {
+      risks.push(`Expected close date (${f.expectedClose}) has already passed.`);
+    }
+  }
+  if (f.kind === "lead" && (f.value ?? 0) >= 10000 && (!f.assignedStaff?.name || !f.expectedClose)) {
+    risks.push("High-value deal is missing an assigned owner or expected close date.");
+  }
+  if (stageKey === "lost" && f.lostReason) {
+    risks.push(`Previously lost (${f.lostReason}) — avoid generic sales pitches.`);
+  }
+  if (avgRating !== null && avgRating < 3.5) {
+    risks.push(`Low average feedback (${avgRating.toFixed(1)}/5) — handle service recovery before pitching upsells.`);
+  }
+  if (!f.contactChannels?.length) {
+    risks.push("No phone or email on file — collect contact details first.");
+  }
+
+  // 5) Opportunities
+  const opportunities: string[] = [];
+  if (f.quotations.some((q) => q.status === "sent")) {
+    opportunities.push("Active quotation awaiting decision — follow up with clarity and next steps.");
+  }
+  if (f.quotations.some((q) => q.status === "accepted")) {
+    opportunities.push("Accepted quotation on file — confirm onboarding / convert to customer.");
+  }
+  if ((f.leadScore ?? 0) >= 70 && !isClosed) {
+    opportunities.push(`Strong lead score (${f.leadScore}/100) — high-intent candidate for a quick walkthrough/demo.`);
+  }
+  if (avgRating !== null && avgRating >= 4.5) {
+    opportunities.push(`Happy customer (avg ${avgRating.toFixed(1)}/5) — strong fit for referral or loyalty check-in.`);
+  }
+  if (f.preferredTime) {
+    opportunities.push(`Preferred time recorded (${f.preferredTime}) — schedule outreach then for higher reply rate.`);
+  }
+  if (f.message?.trim() || Object.keys(f.formAnswers ?? {}).length > 0) {
+    opportunities.push("Explicit enquiry / form answers on file — personalize opening directly to their words.");
+  }
+  if (f.kind === "customer" && f.status === "vip") {
+    opportunities.push("VIP customer — prioritize white-glove, personal tone.");
+  }
+
+  // 6) Priority score & level
+  let priorityScore = f.kind === "lead" ? (f.leadScore ?? 45) : 50;
+  if ((f.overdueFollowUps ?? 0) > 0) priorityScore += 20;
+  if (slaStatus === "critical") priorityScore += 18;
+  else if (slaStatus === "stalling") priorityScore += 10;
+  if (f.quotations.some((q) => q.status === "sent")) priorityScore += 12;
+  if (avgRating !== null && avgRating < 3.5) priorityScore += 15;
+  if (isClosed || isDoNotContact) priorityScore = Math.min(priorityScore, 20);
+  priorityScore = Math.max(0, Math.min(100, Math.round(priorityScore)));
+
+  const priority: PriorityLevel =
+    priorityScore >= 78
+      ? "urgent"
+      : priorityScore >= 60
+        ? "high"
+        : priorityScore >= 40
+          ? "medium"
+          : "low";
+
+  // 7) Matched services
+  const matchedServices = matchRelevantServices(f.business.services, f, keywords);
+
+  // 8) Next Best Action
+  let action = "Send a concise, personalized introduction highlighting how you help.";
+  let channel = f.preferredContact || (f.contactChannels?.includes("Phone") ? "WhatsApp" : "Email");
+  let timing = f.preferredTime ? `Next ${f.preferredTime}` : "Today";
+  let recommendedStage: string | null = null;
+  let reasoning = "Based on current CRM stage, consent, activity history, and SLA targets.";
+
+  if (isDoNotContact) {
+    action = "Pause all outreach and honor Do Not Contact status.";
+    channel = "None";
+    timing = "Hold";
+    reasoning = "Customer opted out / is flagged Do Not Contact.";
+  } else if (avgRating !== null && avgRating < 3.5) {
+    action = "Reach out calmly for service recovery and resolve their concern first.";
+    channel = f.preferredContact || "Phone call";
+    timing = "Today (priority)";
+    reasoning = `Average feedback is ${avgRating.toFixed(1)}/5 — fix experience before any pitch.`;
+  } else if (f.kind === "lead" && stageKey === "won" && !f.linkedCustomerSummary) {
+    action = "Convert / link this won lead to a customer record and schedule onboarding.";
+    channel = "Internal CRM action";
+    timing = "Today";
+    reasoning = "Closing the loop prevents missed follow-ups and broken lifetime tracking.";
+  } else if (stageKey === "lost") {
+    action = `Leave as closed or schedule a gentle future check-in${f.lostReason ? ` addressing "${f.lostReason}"` : ""}.`;
+    channel = f.hasConsent ? "WhatsApp" : "None (respect consent)";
+    timing = "30–60 days later (if appropriate)";
+    reasoning = "Lost leads should never receive hard-sell follow-ups.";
+  } else if (f.hasConsent === false) {
+    action = "Review and send a polite permission-seeking introduction asking if they'd like details.";
+    channel = f.preferredContact || (f.contactChannels?.includes("Phone") ? "WhatsApp (manual review)" : "Email");
+    timing = f.preferredTime ? `Next ${f.preferredTime} (after verifying permission)` : "After verifying permission";
+    reasoning = "No consent is recorded yet — start with transparency and an easy opt-out line.";
+  } else if ((f.overdueFollowUps ?? 0) > 0) {
+    action = "Complete the overdue follow-up first, log the outcome, and set the next date.";
+    channel = f.preferredContact || "WhatsApp / Call";
+    timing = "Immediately";
+    reasoning = `${f.overdueFollowUps} overdue follow-up(s) are already past due.`;
+  } else if (f.quotations.some((q) => q.status === "sent")) {
+    action = "Follow up on the open quotation to answer questions and clarify next steps.";
+    channel = f.preferredContact || "Call or WhatsApp";
+    timing = f.preferredTime ? `Next ${f.preferredTime}` : "Within 24 hours";
+    recommendedStage = stageKey === "proposal" ? "Negotiation (once pricing confirmed)" : null;
+    reasoning = "Open sent quotation indicates active evaluation.";
+  } else if (f.kind === "lead" && stageKey === "new") {
+    action = "Send a tailored WhatsApp introduction showing how it helps their business & how it works.";
+    channel = f.preferredContact || "WhatsApp";
+    timing = f.preferredTime ? `Next ${f.preferredTime}` : "Within 2 hours (new lead SLA)";
+    recommendedStage = "Contacted (after reaching out)";
+    reasoning = "Fast, tailored first responses significantly lift reply rates.";
+  } else if (slaStatus === "critical" || slaStatus === "stalling") {
+    action = "Send a gentle value-first check-in and confirm whether timing or requirements changed.";
+    channel = f.preferredContact || "WhatsApp";
+    timing = "Today";
+    reasoning = `Record has been in "${f.stage}" for ${f.daysInStage} days (past ${slaLimitDays}d SLA).`;
+  } else if (f.kind === "customer" && momentum === "silent") {
+    action = "Send a warm, zero-pressure check-in referencing their past history or service.";
+    channel = f.hasConsent ? "WhatsApp" : "Manual review";
+    timing = "This week";
+    reasoning = "Customer has gone quiet — a helpful check-in reopens the relationship.";
+  }
+
+  // 9) Smart discovery questions tied directly to missing info
+  const discoveryQuestions: string[] = [];
+  if (!f.company?.trim() && recipient.kind === "person") {
+    discoveryQuestions.push("Are you exploring this for your own business or a specific branch/company?");
+  }
+  if (!f.interest?.trim() && !f.message?.trim()) {
+    discoveryQuestions.push("Which area would help you most right now (e.g. more reviews, repeat visits, or easier follow-ups)?");
+  }
+  if (f.kind === "lead" && !(f.value && f.value > 0)) {
+    discoveryQuestions.push("How many locations or team members would use this so we can suggest the right plan?");
+  }
+  if (f.kind === "lead" && !f.expectedClose) {
+    discoveryQuestions.push("What timeline are you aiming for to get started?");
+  }
+  if (!f.preferredTime) {
+    discoveryQuestions.push("What is the best time and channel (WhatsApp/call/email) to reach you?");
+  }
+
+  return {
+    recipientKind: recipient.kind,
+    recipientLabel: recipient.label,
+    detectedVertical: vertical,
+    priority,
+    priorityScore,
+    slaStatus,
+    slaLimitDays,
+    momentum,
+    completenessPct,
+    missingFields,
+    risks,
+    opportunities,
+    matchedServices,
+    nextBestAction: {
+      action,
+      channel,
+      timing,
+      recommendedStage,
+      reasoning,
+    },
+    discoveryQuestions: discoveryQuestions.slice(0, 5),
+  };
+}

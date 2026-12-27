@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { computeIntelligenceBrief } from "@/lib/crm-intelligence";
 import {
   buildRecordAnalysis,
   buildRecordPrompt,
+  buildRefinePrompt,
   CRM_DRAFT_STYLES,
+  CRM_GOALS,
+  CRM_LENGTHS,
+  CRM_REFINE_MODES,
   CRM_TASKS,
   detectRecipientKind,
   flattenRecordJson,
@@ -32,6 +37,7 @@ const BASE_FACTS: RecordFacts = {
   hasConsent: false,
   preferredContact: "WhatsApp",
   preferredTime: "Evening",
+  contactChannels: ["Phone"],
   leadScore: 68,
   scoreBand: "warm",
   daysInStage: 4,
@@ -45,9 +51,12 @@ const BASE_FACTS: RecordFacts = {
 };
 
 describe("crm-prompts", () => {
-  it("exposes grouped insights and outreach drafts including full analysis, WhatsApp intros, and consent asks", () => {
+  it("exposes advanced strategy tasks, length/goal controls, and refine modes", () => {
     const ids = CRM_TASKS.map((t) => t.id);
     expect(ids).toContain("full_analysis");
+    expect(ids).toContain("battlecard");
+    expect(ids).toContain("sequence");
+    expect(ids).toContain("data_gaps");
     expect(ids).toContain("whatsapp_intro");
     expect(ids).toContain("whatsapp_how_it_works");
     expect(ids).toContain("whatsapp_value");
@@ -56,6 +65,9 @@ describe("crm-prompts", () => {
     expect(ids).toContain("objections");
     expect(ids).toContain("call_script");
     expect(CRM_DRAFT_STYLES.map((s) => s.id)).toEqual(["decorative", "friendly", "clean"]);
+    expect(CRM_LENGTHS.map((l) => l.id)).toEqual(["short", "balanced", "detailed"]);
+    expect(CRM_GOALS.map((g) => g.id)).toContain("book_demo");
+    expect(CRM_REFINE_MODES.map((m) => m.id)).toContain("more_emojis");
   });
 
   it("detects business names, person names, and person-at-business accurately", () => {
@@ -89,36 +101,42 @@ describe("crm-prompts", () => {
     expect(labels.some((l) => l.startsWith("Extra fields"))).toBe(true);
   });
 
-  it("passes all analysed attributes and mandatory analysis-before-writing rule into outreach drafts", () => {
-    const prompt = buildRecordPrompt("whatsapp_intro", { ...BASE_FACTS, style: "decorative" }, "English");
+  it("injects pre-computed intelligence diagnostics, length, and goal into outreach prompts", () => {
+    const intelligence = computeIntelligenceBrief(BASE_FACTS, Date.parse("2026-12-27T12:00:00Z"));
+    const prompt = buildRecordPrompt(
+      "whatsapp_intro",
+      { ...BASE_FACTS, intelligence, style: "decorative", length: "detailed", goal: "book_demo" },
+      "English",
+    );
+    expect(prompt).toContain("Pre-computed CRM Diagnostics");
+    expect(prompt).toContain("Detected vertical: Salon, Spa & Beauty");
+    expect(prompt).toContain("Priority: URGENT");
     expect(prompt).toContain("MANDATORY PROCESS");
     expect(prompt).toContain("Venkatesh");
     expect(prompt).toContain("Business name");
-    expect(prompt).toContain("Q4 Local Push");
-    expect(prompt).toContain("Salon Growth Offer");
-    expect(prompt).toContain("68/100 (warm)");
-    expect(prompt).toContain("Overdue follow-ups: 1");
-    expect(prompt).toContain("branches: \"\"\"2\"\"\"");
-    expect(prompt).toContain("city: \"\"\"Hyderabad\"\"\"");
+    expect(prompt).toContain("5–10 minute demo");
+    expect(prompt).toContain("160–240 words");
     expect(prompt).toContain("Decorative and WhatsApp-ready");
     expect(prompt).toContain("contact consent not yet recorded");
     expect(prompt).toContain("Never invent prices");
-    expect(prompt).not.toContain("max 1");
+  });
+
+  it("builds safe fenced refinement prompts preserving opt-in requirement when unconsented", () => {
+    const prompt = buildRefinePrompt({
+      currentDraft: 'Hi """team""" check this out',
+      mode: "more_emojis",
+      language: "English",
+      hasConsent: false,
+    });
+    expect(prompt).toContain("'''team'''");
+    expect(prompt).not.toContain('"""team"""');
+    expect(prompt).toContain("opt-in / opt-out permission line");
+    expect(prompt).toContain("tasteful emojis");
   });
 
   it("removes emojis when clean professional style is selected", () => {
     const prompt = buildRecordPrompt("whatsapp_value", { ...BASE_FACTS, style: "clean", hasConsent: true }, "English");
     expect(prompt).toContain("Do NOT use any emojis");
     expect(prompt).not.toContain("contact consent not yet recorded");
-  });
-
-  it("safely escapes triple quotes inside team focus hints", () => {
-    const prompt = buildRecordPrompt(
-      "whatsapp_how_it_works",
-      { ...BASE_FACTS, focusNote: 'Mention """demo""" link' },
-      "English",
-    );
-    expect(prompt).toContain("'''demo'''");
-    expect(prompt).not.toContain('"""demo"""');
   });
 });

@@ -50,6 +50,7 @@ import { opts, type Row } from "@/components/module/RecordTable";
 import { has, StatusBadge, useCurrency, useStaffOptions, useStaffNames, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
 import { askStudio, runStudioTool } from "@/lib/studio.functions";
+import { cleanAiOutput } from "@/lib/ai-text-cleaner";
 import { STUDIO_ASSISTANTS, STUDIO_STARTER_PROMPTS, STUDIO_TOOLS, type StudioAssistant, type StudioTool } from "@/lib/studio-prompts";
 import { REVIEW_LANGUAGES } from "@/lib/review-rules";
 import { attendanceInsights, type AttRow } from "@/lib/attendance-insights";
@@ -211,6 +212,21 @@ export function AiStudioScreen({ businessId, perms }: ModuleProps) {
             />
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="secondary" onClick={async () => { if (await copyText(toolOutput)) toast.success("Copied"); else toast.error("Could not copy"); }}><Copy className="size-3.5" /> Copy</Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setToolOutput(
+                    cleanAiOutput(toolOutput, {
+                      mode: tool === "whatsapp_broadcast" ? "whatsapp" : "plain",
+                      maxBoldSpans: tool === "whatsapp_broadcast" ? 6 : 3,
+                    }),
+                  );
+                  toast.success("Cleaned extra stars & filler");
+                }}
+              >
+                <Sparkles className="size-3.5" /> Clean text
+              </Button>
               {(tool === "whatsapp_broadcast" || tool === "sms_writer") && (
                 <Button asChild size="sm" variant="outline">
                   <a href={`https://wa.me/?text=${encodeURIComponent(toolOutput)}`} target="_blank" rel="noopener noreferrer">

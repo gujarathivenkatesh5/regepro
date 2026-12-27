@@ -8,7 +8,7 @@ import type { IntelligenceBrief } from "./crm-intelligence";
 const quote = (s: string, max = 4000) => quoteData(s, max);
 
 export const CRM_DRAFT_STYLES = [
-  { id: "decorative", label: "Decorative (WhatsApp)", hint: "Rich emojis, *bold* headings & scannable bullets" },
+  { id: "decorative", label: "Decorative (WhatsApp)", hint: "Tasteful emojis, clean bullets & max 2–3 headings" },
   { id: "friendly", label: "Friendly", hint: "Warm conversational tone with 1–3 subtle emojis" },
   { id: "clean", label: "Professional", hint: "Formal plain text with no emojis" },
 ] as const;
@@ -93,6 +93,8 @@ const RULES = `Rules you must follow:
 - Use ONLY the facts given below. Never invent prices, discounts, percentages, dates, people, offers, results, customer counts or promises.
 - If something needed is missing, write a clear placeholder like "[add price]" or "[add demo link]" instead of making it up.
 - Never claim a message was sent; you only write drafts for a person to review and send manually.
+- Start DIRECTLY with the greeting or first heading. NEVER output any preamble, intro line, or conversational filler (no "Sure!", "Here is...", "Certainly!", "Based on the facts..."), and NEVER output closing commentary (no "Let me know if...", "Hope this helps", "Feel free to...").
+- Avoid excessive asterisks: NEVER use **double asterisks**, NEVER use * for bullet points (use • instead), and NEVER bold whole sentences.
 - Be respectful; no pressure tactics, no fake urgency, no spammy phrasing.
 - ${safetyBlock({ kind: "business" })}`;
 
@@ -361,7 +363,7 @@ function styleInstruction(style: CrmDraftStyle, isWhatsapp: boolean): string {
     return "Style: Warm, friendly, and conversational. Use 1 to 3 subtle, natural emojis (never clutter) and keep lines short and easy to read.";
   }
   if (isWhatsapp) {
-    return "Style: Decorative and WhatsApp-ready! Use tasteful, relevant emojis (e.g. 👋, ✨, 🚀, 💡, ✅, 📲, 💬, 1️⃣, 2️⃣, 3️⃣, 🤝), WhatsApp *bold* headings (single asterisks like *How it works*), short airy paragraphs, clean bullet points, and optional subtle dividers so it looks eye-catching and ready to paste straight into WhatsApp. Keep it polished and professional, never childish or cluttered.";
+    return "Style: Decorative and WhatsApp-ready! Use tasteful, relevant emojis (e.g. 👋, ✨, 🚀, 💡, ✅, 📲, 💬, 1️⃣, 2️⃣, 3️⃣, 🤝), clean • bullet points (never * bullets), short airy paragraphs, and single *bold* on at most 2–3 short section headings ONLY (like *How it works*). NEVER use **double asterisks** or bold entire sentences. Keep it polished and ready to paste straight into WhatsApp.";
   }
   return "Style: Polished and engaging with tasteful, light emojis and crisp bullet formatting for easy scanning.";
 }
@@ -548,7 +550,7 @@ export function buildRefinePrompt(opts: {
   const modeAsk: Record<CrmRefineMode, string> = {
     shorter: "Make the draft noticeably shorter and punchier (aim for ~40–70 words) while keeping the greeting, core value, and polite CTA intact.",
     detailed: "Expand the draft with clearer structure (*How it helps*, brief *How it works* steps, and a warm next step) using ONLY facts already in the draft — do NOT invent prices, discounts, percentages, or guarantees.",
-    more_emojis: "Keep the exact facts and meaning, and upgrade the formatting for WhatsApp with tasteful emojis (👋, ✨, 💡, ✅, 1️⃣ 2️⃣ 3️⃣, 📲), *bold* headings, and clean mobile line breaks.",
+    more_emojis: "Keep the exact facts and meaning, and upgrade the formatting for WhatsApp with tasteful emojis (👋, ✨, 💡, ✅, 1️⃣ 2️⃣ 3️⃣, 📲), clean • bullets, and at most 2–3 short single-asterisk headings (never **double asterisks** or * bullets).",
     no_emojis: "Remove ALL emojis and decorative symbols while keeping the message warm, clear, polite, and well-structured.",
     stronger_cta: "Keep the facts intact and sharpen the closing call to action into one clear, effortless next step (still polite and zero-pressure; never invent discounts or urgency).",
     more_formal: "Rewrite in a polished, respectful, executive/business tone (no slang, minimal/no emojis).",

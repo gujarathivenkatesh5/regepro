@@ -9,6 +9,7 @@ import { isMasterAdmin } from "./admin-perms.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { generateText } from "./ai.server";
+import { cleanAiOutput } from "./ai-text-cleaner";
 import { cleanReply, prepareReviewReply, reviewReplyInput, saveGeneratedReplies } from "./review-reply.server";
 import { getBusinessType } from "./business-types";
 import { REVIEW_LANGUAGES } from "./review-rules";
@@ -255,6 +256,12 @@ export const generateContent = createServerFn({ method: "POST" })
           }), "low", "default", { businessId: data.businessId, feature: "growth", taskSettings }),
       z.object({ options: draftAiTextList(data.count, data.count, 5000) }),
     );
-    const options = parsed.options.map((o) => assertSafeContent(repairReviewText(o, data.language).text, "growth_content"));
+    const cleanMode =
+      data.tool === "whatsapp_message" || data.tool === "loyalty_campaign" || data.tool === "whatsapp_status"
+        ? "whatsapp"
+        : "plain";
+    const options = parsed.options.map((o) =>
+      assertSafeContent(cleanAiOutput(repairReviewText(o, data.language).text, { mode: cleanMode }), "growth_content"),
+    );
     return { options };
   });

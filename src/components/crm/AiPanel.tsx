@@ -38,6 +38,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { SimpleSelect } from "@/components/manage/shared";
 import { analyzeCrmRecord, crmAssist } from "@/lib/crm.functions";
+import { cleanAiOutput } from "@/lib/ai-text-cleaner";
 import {
   extractDraftPlaceholders,
   type IntelligenceBrief,
@@ -592,6 +593,22 @@ export function AiPanel({
               }}
             >
               <Copy className="size-3.5" /> Copy
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs"
+              onClick={() => {
+                const cleaned = cleanAiOutput(out, {
+                  mode: isWhatsappDraft && style !== "clean" ? "whatsapp" : "plain",
+                  maxBoldSpans: lastTask === "sequence" ? 8 : 3,
+                });
+                setOut(cleaned);
+                toast.success("Cleaned extra stars & filler");
+              }}
+            >
+              <Sparkles className="size-3.5" /> Clean text
             </Button>
             {waDigits && (
               <Button

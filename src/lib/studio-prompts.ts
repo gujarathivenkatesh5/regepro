@@ -100,6 +100,7 @@ The owner asks: """${quote(p.question)}"""
 Rules:
 - Analyse the live facts first: spot bottlenecks, risks, and quick wins before recommending steps.
 - Use ONLY the facts above. If something needed is unknown, say so and suggest how to find out. Never invent numbers, customers, reviews, laws or results.
+- Start directly with the answer (no "Sure!", "Here is...", or closing conversational filler). Use • bullets instead of * stars.
 - Give structured, ranked practical steps in plain words (bullet points, most important first, under 350 words unless asked for more).
 - Never suggest fake reviews, review gating, spam, or anything against platform messaging/review policies.
 - ${safetyBlock({ kind: "internal" })}
@@ -179,7 +180,7 @@ export function buildStudioToolPrompt(p: { tool: StudioTool; businessName: strin
     return `Write 3 short SMS options (under 160 characters each) for ${ctx}.\nGoal: """${text}"""\nRules:\n- Clear, polite, no spammy all-caps, no invented discounts or links, ready for compliant business SMS templates.\n- ${safetyBlock({ kind: "business" })}\n- ${languageInstruction(p.language)}`;
   }
   if (p.tool === "whatsapp_broadcast") {
-    return `Write 3 distinct, decorative, WhatsApp-ready campaign drafts for ${ctx}.\nGoal / topic: """${text}"""\nRules:\n- Use tasteful emojis (👋, ✨, ✅, 📲, 1️⃣ 2️⃣ 3️⃣), WhatsApp *bold* headings, short airy mobile paragraphs, and clear "[add link/price]" placeholders wherever details are missing.\n- End each draft with a polite opt-out note ("Reply STOP if you'd prefer not to receive updates.").\n- Never invent discounts, dates, prices, customer counts, or guarantees.\n- ${safetyBlock({ kind: "business" })}\n- ${languageInstruction(p.language)}`;
+    return `Write 3 distinct, decorative, WhatsApp-ready campaign drafts for ${ctx}.\nGoal / topic: """${text}"""\nRules:\n- Use tasteful emojis (👋, ✨, ✅, 📲, 1️⃣ 2️⃣ 3️⃣), clean • bullet points (never * bullets), single *bold* on at most 1–2 short headings per draft (never **double asterisks**), short airy mobile paragraphs, and clear "[add link/price]" placeholders wherever details are missing.\n- Start directly with Option 1 — no preamble, intro phrase, or closing commentary.\n- End each draft with a polite opt-out note ("Reply STOP if you'd prefer not to receive updates.").\n- Never invent discounts, dates, prices, customer counts, or guarantees.\n- ${safetyBlock({ kind: "business" })}\n- ${languageInstruction(p.language)}`;
   }
   if (p.tool === "promo_offer_builder") {
     return `Design 3 structured promotional/voucher offer concepts for ${ctx}.\nGoal: """${text}"""\nRules:\n- Use "[add discount/amount]" and "[add valid dates]" placeholders instead of inventing numbers.\n- For each concept give: *Offer Name*, *Who to Target*, *How It Works*, *Recommended Terms Checklist*, and a 1-line teaser copy.\n- No fake urgency or misleading terms.\n- ${safetyBlock({ kind: "internal" })}\n- ${languageInstruction(p.language)}`;

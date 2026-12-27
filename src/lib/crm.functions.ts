@@ -7,6 +7,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readAllPages } from "@/lib/complete-read";
 import { asUntypedDb } from "@/lib/untyped-db";
 import { generateText } from "./ai.server";
+import { cleanAiOutput } from "./ai-text-cleaner";
 import { getBusinessType } from "./business-types";
 import {
   computeIntelligenceBrief,
@@ -542,11 +543,14 @@ export const crmAssist = createServerFn({ method: "POST" })
         const { assertSafeContent } = await import("./review-safety");
         return {
           text: assertSafeContent(
-            await generateText(prompt, "medium", "default", {
-              businessId: data.businessId,
-              feature: "crm",
-              taskSettings,
-            }),
+            cleanAiOutput(
+              await generateText(prompt, "medium", "default", {
+                businessId: data.businessId,
+                feature: "crm",
+                taskSettings,
+              }),
+              { mode: "plain" },
+            ),
             "crm_pipeline",
           ),
         };
@@ -600,13 +604,34 @@ export const crmAssist = createServerFn({ method: "POST" })
           ? "medium"
           : "low";
 
-      const out = applyScript(
-        await generateText(prompt, effort, "default", {
-          businessId: data.businessId,
-          feature: "crm",
-          taskSettings,
-        }),
-        data.language,
+      const out = cleanAiOutput(
+        applyScript(
+          await generateText(prompt, effort, "default", {
+            businessId: data.businessId,
+            feature: "crm",
+            taskSettings,
+          }),
+          data.language,
+        ),
+        {
+          mode:
+            data.refineMode === "no_emojis"
+              ? "plain"
+              : data.task === "whatsapp" ||
+                  data.task === "whatsapp_intro" ||
+                  data.task === "whatsapp_how_it_works" ||
+                  data.task === "whatsapp_value" ||
+                  data.task === "whatsapp_consent" ||
+                  data.task === "whatsapp_reengage" ||
+                  data.task === "sequence"
+                ? data.style === "clean"
+                  ? "plain"
+                  : "whatsapp"
+                : data.task === "email"
+                  ? "email"
+                  : "plain",
+          maxBoldSpans: data.task === "sequence" ? 8 : 3,
+        },
       );
 
       return {

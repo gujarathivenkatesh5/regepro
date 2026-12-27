@@ -279,7 +279,7 @@ const TOOL_RULES: Record<ContentTool, string> = {
   email: "A short customer email with a subject line.",
   faq: "5 frequently asked questions with short answers. Answers must use only the facts given; otherwise say to contact the business.",
   offer: "Promotional offer text. Only use the offer details given; never invent discounts or dates.",
-  loyalty_campaign: "A decorative WhatsApp-ready loyalty/rewards card announcement (tasteful emojis, *bold* heading, 1️⃣ 2️⃣ 3️⃣ how it works, clear CTA, polite opt-out line). Never invent stamp counts or reward values unless provided.",
+  loyalty_campaign: "A decorative WhatsApp-ready loyalty/rewards card announcement (tasteful emojis, at most 2 short single-asterisk headings, • bullets, 1️⃣ 2️⃣ 3️⃣ how it works, clear CTA, polite opt-out line; never use **double asterisks** or * bullets, no preamble). Never invent stamp counts or reward values unless provided.",
   whatsapp_status: "Short, punchy WhatsApp Status / Story slide copy (1–2 catchy lines with tasteful emojis and one clear call to action).",
   google_post: "A Google Business Profile update post (80–150 words, informative, local, with a clear CTA; no hashtags spam or invented offers).",
   video_reel_script: "A 20–45 second Reel / Shorts video script: *Hook* (first 3s), *3 Quick Beats* (visual + spoken line), and *Closing CTA*.",

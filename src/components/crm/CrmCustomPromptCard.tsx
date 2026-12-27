@@ -10,7 +10,6 @@ import {
   Phone,
   RotateCcw,
   Save,
-  Sparkles,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +20,6 @@ import { errorText } from "@/components/people/usePeopleRefs";
 import { getCrmCustomPrompt, saveCrmCustomPrompt } from "@/lib/crm.functions";
 import {
   CALL_SCRIPT_QUESTION_MODES,
-  CRM_INDUSTRY_PACKS,
   CRM_PROMPT_MAX_LEN,
   formatCrmPromptBundle,
   type CallScriptQuestionMode,
@@ -40,6 +38,14 @@ export const CRM_PROMPT_STARTERS = [
   "Keep wording clear and scannable for mobile readers.",
 ] as const;
 
+const CALL_QUESTION_STARTERS = [
+  "Which service or option are you most interested in?",
+  "What date, time, or timeframe works best for you?",
+  "Is there anything specific you'd like us to keep in mind?",
+  "Would you like us to share options or arrange a visit/call?",
+  "What is the best time and way to keep in touch?",
+] as const;
+
 export type CrmPromptDraft = {
   businessContext: string;
   instructions: string;
@@ -55,26 +61,6 @@ const EMPTY_DRAFT: CrmPromptDraft = {
   callQuestionCount: 2,
   callCustomQuestions: "",
 };
-
-function loadSavedIndustryPack(businessId: string): string {
-  if (typeof window === "undefined") return "universal";
-  try {
-    const val = window.localStorage.getItem(`rgp.crm.industryPack.${businessId}`);
-    if (val && CRM_INDUSTRY_PACKS.some((p) => p.id === val)) return val;
-    return "universal";
-  } catch {
-    return "universal";
-  }
-}
-
-function saveIndustryPack(businessId: string, packId: string) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(`rgp.crm.industryPack.${businessId}`, packId);
-  } catch {
-    // ignore storage quota / privacy mode errors
-  }
-}
 
 function toggleRuleInline(
   current: string,
@@ -148,7 +134,6 @@ export function useCrmCustomPrompt(businessId: string) {
   const [baseline, setBaseline] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [packId, setPackIdState] = useState<string>(() => loadSavedIndustryPack(businessId));
   const bizRef = useRef(businessId);
 
   useEffect(() => {
@@ -157,7 +142,6 @@ export function useCrmCustomPrompt(businessId: string) {
       setDraft(EMPTY_DRAFT);
       setBaseline("");
       setLoaded(false);
-      setPackIdState(loadSavedIndustryPack(businessId));
     }
   }, [businessId]);
 
@@ -177,11 +161,6 @@ export function useCrmCustomPrompt(businessId: string) {
       setLoaded(true);
     }
   }, [query.data, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function setPackId(next: string) {
-    setPackIdState(next);
-    saveIndustryPack(businessId, next);
-  }
 
   const budget = useMemo(
     () =>
@@ -256,8 +235,6 @@ export function useCrmCustomPrompt(businessId: string) {
     draft,
     setDraft,
     budget,
-    packId,
-    setPackId,
     loaded,
     dirty,
     saving,
@@ -291,76 +268,18 @@ function MergedPromptFields({
   compact?: boolean;
 }) {
   const uid = useId();
-  const activePack =
-    CRM_INDUSTRY_PACKS.find((p) => p.id === state.packId) ?? CRM_INDUSTRY_PACKS[0]!;
   const pct = Math.min(100, Math.round((state.budget.serialized.length / state.budget.maxLen) * 100));
   const customLineCount = state.draft.callCustomQuestions
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean).length;
+  const visibleStarters = compact ? CRM_PROMPT_STARTERS.slice(0, 6) : CRM_PROMPT_STARTERS;
 
   return (
     <div className={cn("grid min-w-0 gap-3.5", !compact && "gap-4")}>
-      {/* Industry quick-start pack */}
-      <div className="grid gap-2 rounded-xl border border-border bg-secondary/20 p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-            <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden />
-            <span>Industry starter pack</span>
-            <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
-              {CRM_INDUSTRY_PACKS.length} industries
-            </Badge>
-          </div>
-          <span className="text-[11px] text-muted-foreground">
-            Click chips below to toggle — never overwrites your text
-          </span>
-        </div>
-        <div className={cn("grid gap-2", compact ? "grid-cols-1 sm:grid-cols-[220px_1fr]" : "grid-cols-1 md:grid-cols-[260px_1fr]")}>
-          <SimpleSelect
-            id={`${uid}-pack`}
-            label="Pick industry"
-            value={state.packId}
-            onChange={(v) => state.setPackId(v)}
-            options={CRM_INDUSTRY_PACKS.map((p) => ({ value: p.id, label: p.label }))}
-          />
-          <div className="grid content-end gap-1.5">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Rule starters ({activePack.label})
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {activePack.rules.map((rule) => {
-                const present = state.draft.instructions.toLowerCase().includes(rule.toLowerCase());
-                return (
-                  <button
-                    key={rule}
-                    type="button"
-                    disabled={state.saving}
-                    aria-pressed={present}
-                    onClick={() => {
-                      const res = toggleRuleInline(
-                        state.draft.instructions,
-                        rule,
-                        state.budget.maxLen,
-                      );
-                      if (res.error) toast.warning(res.error);
-                      else state.setDraft((d) => ({ ...d, instructions: res.next }));
-                    }}
-                    className={cn(
-                      "rounded-full border px-2.5 py-1 text-left text-[11px] leading-tight transition-colors disabled:opacity-50",
-                      present
-                        ? "border-primary/50 bg-primary/15 text-primary hover:bg-primary/20"
-                        : "border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground",
-                    )}
-                  >
-                    {present ? "✓ " : "+ "}
-                    {rule}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </div>
+      <p className="text-xs text-muted-foreground">
+        Works automatically for any business — adapts to your saved description, category, services, and each contact&apos;s CRM history.
+      </p>
 
       {/* Main 2-column merged layout on desktop */}
       <div className={cn("grid min-w-0 gap-3.5", compact ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-2")}>
@@ -374,46 +293,44 @@ function MergedPromptFields({
               id={`${uid}-ins`}
               rows={compact ? 3 : 4}
               maxLength={CRM_PROMPT_MAX_LEN}
-              placeholder="Tone, sales focus, booking CTA, what to mention, and what never to say across every lead, customer & report..."
+              placeholder="Tone, sales focus, preferred CTA, what to mention, and what never to say across every lead, customer & report..."
               value={state.draft.instructions}
               onChange={(e) =>
                 state.setDraft((d) => ({ ...d, instructions: e.target.value }))
               }
               className="bg-background text-xs sm:text-sm"
             />
-            {!compact && (
-              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                {CRM_PROMPT_STARTERS.slice(0, 6).map((chip) => {
-                  const present = state.draft.instructions.toLowerCase().includes(chip.toLowerCase());
-                  return (
-                    <button
-                      key={chip}
-                      type="button"
-                      disabled={state.saving}
-                      aria-pressed={present}
-                      onClick={() => {
-                        const res = toggleRuleInline(
-                          state.draft.instructions,
-                          chip,
-                          state.budget.maxLen,
-                        );
-                        if (res.error) toast.warning(res.error);
-                        else state.setDraft((d) => ({ ...d, instructions: res.next }));
-                      }}
-                      className={cn(
-                        "rounded-full border px-2 py-0.5 text-[11px] transition-colors disabled:opacity-50",
-                        present
-                          ? "border-primary/50 bg-primary/15 text-primary"
-                          : "border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground",
-                      )}
-                    >
-                      {present ? "✓ " : "+ "}
-                      {chip}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {visibleStarters.map((chip) => {
+                const present = state.draft.instructions.toLowerCase().includes(chip.toLowerCase());
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    disabled={state.saving}
+                    aria-pressed={present}
+                    onClick={() => {
+                      const res = toggleRuleInline(
+                        state.draft.instructions,
+                        chip,
+                        state.budget.maxLen,
+                      );
+                      if (res.error) toast.warning(res.error);
+                      else state.setDraft((d) => ({ ...d, instructions: res.next }));
+                    }}
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-left text-[11px] leading-tight transition-colors disabled:opacity-50",
+                      present
+                        ? "border-primary/50 bg-primary/15 text-primary"
+                        : "border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground",
+                    )}
+                  >
+                    {present ? "✓ " : "+ "}
+                    {chip}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="grid gap-1.5">
@@ -429,7 +346,7 @@ function MergedPromptFields({
               id={`${uid}-ctx`}
               rows={compact ? 2 : 3}
               maxLength={1200}
-              placeholder="Packages, timings, branches, service areas, policies, booking links, or key FAQs..."
+              placeholder="Offerings, timings, branches, service areas, policies, booking links, or key FAQs..."
               value={state.draft.businessContext}
               onChange={(e) =>
                 state.setDraft((d) => ({ ...d, businessContext: e.target.value }))
@@ -497,7 +414,7 @@ function MergedPromptFields({
                 id={`${uid}-call-qs`}
                 rows={compact ? 3 : 4}
                 maxLength={800}
-                placeholder="Write only questions relevant to your real business & customers (one per line)."
+                placeholder="Write only questions relevant to your business & customers (one per line)."
                 value={state.draft.callCustomQuestions}
                 onChange={(e) =>
                   state.setDraft((d) => ({ ...d, callCustomQuestions: e.target.value }))
@@ -505,7 +422,7 @@ function MergedPromptFields({
                 className="bg-background text-xs"
               />
               <div className="flex flex-wrap gap-1.5">
-                {activePack.callQuestions.map((q) => {
+                {CALL_QUESTION_STARTERS.map((q) => {
                   const present = state.draft.callCustomQuestions
                     .split(/\r?\n/)
                     .some((l) => l.trim().toLowerCase() === q.toLowerCase());
@@ -601,7 +518,7 @@ export function CrmCustomPromptCard({ businessId }: { businessId: string }) {
     return (
       <SectionCard
         title="CRM AI Instructions & Call Questions"
-        description="One shared workspace for your CRM custom prompt, industry starters, and call script discovery questions."
+        description="One shared workspace for your CRM custom prompt and call script discovery questions."
       >
         <div className="h-28 animate-pulse rounded-xl bg-muted/40" />
       </SectionCard>

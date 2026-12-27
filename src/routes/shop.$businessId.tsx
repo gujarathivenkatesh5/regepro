@@ -95,12 +95,13 @@ function ShopPage() {
   const minOrder = Math.max(0, Number(shop.min_order) || 0);
   const hasFulfilment = Boolean(shop.accept_cod || shop.allow_pickup);
   const belowMinOrder = lines.length > 0 && minOrder > 0 && total < minOrder;
+  const shopCurrency = shop.currency || "INR";
   const shopEnquiry = enquiryHref(shop.whatsapp, name);
   const add1 = (id: string, n: number) => setCart((c) => { const q = Math.max(0, (c[id] ?? 0) + n); const next = { ...c }; if (q) next[id] = q; else delete next[id]; return next; });
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr("");
     if (!hasFulfilment) { setErr("Online delivery and pickup are currently unavailable for this shop."); return; }
-    if (belowMinOrder) { setErr(`Add ${formatMoney(minOrder - total, "INR")} more to meet the minimum order of ${formatMoney(minOrder, "INR")}.`); return; }
+    if (belowMinOrder) { setErr(`Add ${formatMoney(minOrder - total, shopCurrency)} more to meet the minimum order of ${formatMoney(minOrder, shopCurrency)}.`); return; }
     setBusy(true);
     try { setDone(await place({ data: { businessId: resolvedId, items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })), name: f.name, phone: f.phone, email: f.email, address: f.address, notes: f.notes, fulfilment: f.fulfilment as "delivery" | "pickup" } })); setCart({}); }
     catch (x) { setErr(x instanceof Error ? x.message : "Couldn't place the order"); }
@@ -144,7 +145,7 @@ function ShopPage() {
                   <p className="text-xs text-muted-foreground">{LISTING_TYPES.find((x) => x.value === kind)?.label}{p.category ? ` · ${p.category}` : ""}{kind === "service" && formatDuration(p.duration) ? <><Clock className="mx-1 inline size-3 align-[-0.125em]" aria-hidden />{formatDuration(p.duration)}</> : null}</p>
                   {p.description && <p className="line-clamp-3 text-xs text-muted-foreground">{p.description}</p>}
                   <div className="mt-auto grid gap-2">
-                    <ListingPrice item={p} />
+                    <ListingPrice item={p} currency={shopCurrency} />
                     <div className="flex flex-wrap items-center gap-2">
                       {!p.in_stock ? <span className="text-xs text-destructive">Out of stock</span> : orderable ? (cart[p.id] ? (
                         <div className="flex items-center gap-1"><Button size="icon" variant="outline" className="size-8" aria-label="Less" onClick={() => add1(p.id, -1)}><Minus /></Button><span className="w-6 text-center text-sm tabular-nums">{cart[p.id]}</span><Button size="icon" variant="outline" className="size-8" aria-label="More" onClick={() => add1(p.id, 1)}><Plus /></Button></div>
@@ -161,10 +162,10 @@ function ShopPage() {
           <form onSubmit={submit} className="glass grid content-start gap-3 rounded-2xl p-5 lg:sticky lg:top-4">
             <h2 className="font-semibold">Your order</h2>
             {lines.length === 0 ? <p className="text-sm text-muted-foreground">Add items to start.</p> : (
-              <ul className="grid gap-1 text-sm tabular-nums">{lines.map((l) => <li key={l.product_id} className="flex justify-between gap-2"><span className="min-w-0">{l.qty} × {l.name}</span><span>{formatMoney(l.qty * l.price, "INR")}</span></li>)}
-                <li className="flex justify-between text-muted-foreground"><span>GST</span><span>{formatMoney(t.tax, "INR")}</span></li><li className="flex justify-between font-semibold"><span>Total</span><span>{formatMoney(total, "INR")}</span></li></ul>
+              <ul className="grid gap-1 text-sm tabular-nums">{lines.map((l) => <li key={l.product_id} className="flex justify-between gap-2"><span className="min-w-0">{l.qty} × {l.name}</span><span>{formatMoney(l.qty * l.price, shopCurrency)}</span></li>)}
+                <li className="flex justify-between text-muted-foreground"><span>GST</span><span>{formatMoney(t.tax, shopCurrency)}</span></li><li className="flex justify-between font-semibold"><span>Total</span><span>{formatMoney(total, shopCurrency)}</span></li></ul>
             )}
-            {Number(shop.min_order) > 0 && <p className="text-xs text-muted-foreground tabular-nums">Minimum order {formatMoney(Number(shop.min_order), "INR")}</p>}
+            {Number(shop.min_order) > 0 && <p className="text-xs text-muted-foreground tabular-nums">Minimum order {formatMoney(Number(shop.min_order), shopCurrency)}</p>}
             <div className="flex gap-2">
               {shop.accept_cod && <button type="button" aria-pressed={f.fulfilment === "delivery"} onClick={() => setF({ ...f, fulfilment: "delivery" })} className={`flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "delivery" ? "border-primary bg-primary/10" : "border-border"}`}>Delivery (cash)</button>}
               {shop.allow_pickup && <button type="button" aria-pressed={f.fulfilment === "pickup"} onClick={() => setF({ ...f, fulfilment: "pickup" })} className={`flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "pickup" ? "border-primary bg-primary/10" : "border-border"}`}>Pickup</button>}
@@ -176,7 +177,7 @@ function ShopPage() {
             <div className="grid gap-1.5"><Label htmlFor="sh-notes">Notes</Label><Input id="sh-notes" maxLength={1000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
             {shop.delivery_note && <p className="text-xs text-muted-foreground">{shop.delivery_note}</p>}
             {!hasFulfilment && <p role="status" className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Neither delivery nor pickup is currently enabled. Please contact the business to order.</p>}
-            {belowMinOrder && <p role="status" className="text-xs text-destructive tabular-nums">Minimum order is {formatMoney(minOrder, "INR")}. Add {formatMoney(minOrder - total, "INR")} more to continue.</p>}
+            {belowMinOrder && <p role="status" className="text-xs text-destructive tabular-nums">Minimum order is {formatMoney(minOrder, shopCurrency)}. Add {formatMoney(minOrder - total, shopCurrency)} more to continue.</p>}
             {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
             <Button type="submit" variant="hero" disabled={busy || !lines.length || !hasFulfilment || belowMinOrder}>{busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} Place order</Button>
           </form>

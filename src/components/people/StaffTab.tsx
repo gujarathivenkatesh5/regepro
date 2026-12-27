@@ -703,10 +703,13 @@ export function StaffTab({
                   size="sm"
                   className="justify-self-start font-sans"
                   onClick={() => {
-                    navigator.clipboard.writeText(
+                    if (!navigator.clipboard?.writeText) { toast.error("Could not copy"); return; }
+                    void navigator.clipboard.writeText(
                       `Login: ${secret.login}\nTemporary password: ${secret.password}\nSign in at ${invitationOrigin()}/auth`,
+                    ).then(
+                      () => toast.success("Copied"),
+                      () => toast.error("Could not copy"),
                     );
-                    toast.success("Copied");
                   }}
                 >
                   <Copy /> Copy

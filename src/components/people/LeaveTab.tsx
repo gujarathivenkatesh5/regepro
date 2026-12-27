@@ -23,7 +23,7 @@ export function LeaveTab({ businessId, perms }: { businessId: string; perms: Per
     queryFn: async () => {
       let q = supabase.from("leave_requests").select("*").eq("business_id", businessId).order("start_date", { ascending: false }).limit(300);
       if (status !== "all") q = q.eq("status", status);
-      const [leaves, staff] = await Promise.all([q, supabase.from("staff_members").select("id, full_name").eq("business_id", businessId)]);
+      const [leaves, staff] = await Promise.all([q, supabase.from("staff_members").select("id, full_name").eq("business_id", businessId).is("deleted_at", null)]);
       if (leaves.error) throw leaves.error;
       if (staff.error) throw staff.error;
       return { leaves: leaves.data, staff: staff.data ?? [] };

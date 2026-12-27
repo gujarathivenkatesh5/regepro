@@ -91,6 +91,7 @@ export const getLandingPage = createServerFn({ method: "GET" })
         .eq("business_id", data.businessId)
         .eq("slug", data.slug)
         .eq("status", "published")
+        .is("deleted_at", null)
         .maybeSingle(),
       // Narrow definer function: published pages open even before Business Setup is finished.
       sb.rpc("landing_page_business", { _business_id: data.businessId, _slug: data.slug }).maybeSingle(),

@@ -5,26 +5,28 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { formatInr, renewalsDue } from "@/lib/billing-rules";
+import { readAllPages } from "@/lib/complete-read";
 
 /** Finance view: plan payments, failures, renewals due soon and outstanding bills. Read-only. */
 export function FinancePanel() {
   const payments = useQuery({
     queryKey: ["finance-payments"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("subscription_payments")
-        .select("id, business_id, business_name, plan_id, months, amount_paise, status, rzp_payment_id, paid_at, period_end, failure_reason, created_at")
-        .order("created_at", { ascending: false }).limit(500);
-      if (error) throw error;
-      return data;
-    },
+    queryFn: () =>
+      readAllPages((from, to) =>
+        supabase.from("subscription_payments")
+          .select("id, business_id, business_name, plan_id, months, amount_paise, status, rzp_payment_id, paid_at, period_end, failure_reason, created_at")
+          .order("created_at", { ascending: false }).order("id").range(from, to),
+      ),
   });
   const bills = useQuery({
     queryKey: ["finance-bills-due"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("billing_records").select("id, business_id, period, description, amount, tax, status").eq("status", "due").order("created_at", { ascending: false }).limit(500);
-      if (error) throw error;
-      return data;
-    },
+    queryFn: () =>
+      readAllPages((from, to) =>
+        supabase.from("billing_records")
+          .select("id, business_id, period, description, amount, tax, status")
+          .eq("status", "due")
+          .order("created_at", { ascending: false }).order("id").range(from, to),
+      ),
   });
   const renewals = useQuery({
     queryKey: ["finance-renewals"],

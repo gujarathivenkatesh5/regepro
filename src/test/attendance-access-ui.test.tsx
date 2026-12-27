@@ -22,7 +22,7 @@ describe("attendance-only terminal access", () => {
   it.each(["attendance.view", "attendance.approve"])("keeps the full attendance screen for %s", async (right) => {
     mocks.from.mockImplementation(() => {
       const chain: Record<string, unknown> = {};
-      for (const key of ["select", "eq", "neq", "gte", "lte", "order"]) chain[key] = () => chain;
+      for (const key of ["select", "eq", "neq", "is", "gte", "lte", "order"]) chain[key] = () => chain;
       chain["then"] = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve);
       return chain;
     });

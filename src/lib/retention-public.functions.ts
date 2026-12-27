@@ -70,6 +70,7 @@ export const getPublicNextVisitLoop = createServerFn({ method: "GET" })
         .eq("business_id", data.businessId)
         .eq("card_type", "stamp")
         .eq("active", true)
+        .is("archived_at", null)
         .order("created_at", { ascending: false })
         .limit(2),
       db

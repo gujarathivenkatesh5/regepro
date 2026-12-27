@@ -386,7 +386,8 @@ async function handleReportJob(job: Job) {
       supabaseAdmin
         .from("feedback")
         .select("id", { count: "exact", head: true })
-        .eq("business_id", businessId),
+        .eq("business_id", businessId)
+        .is("deleted_at", null),
       supabaseAdmin
         .from("customers")
         .select("id", { count: "exact", head: true })

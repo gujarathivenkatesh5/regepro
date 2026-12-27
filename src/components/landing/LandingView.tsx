@@ -556,6 +556,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
           <DynamicEnquiryForm
             section={s}
             whatsapp={business.whatsapp || business.phone}
+            country={business.country}
             businessName={business.name}
             {...(preview ? { preview } : {})}
             {...(onLead ? { onLead } : {})}

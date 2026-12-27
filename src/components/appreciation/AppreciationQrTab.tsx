@@ -31,7 +31,7 @@ export function AppreciationQrTab({ businessId, perms }: { businessId: string; p
     queryKey: key,
     queryFn: async () => {
       const [staff, stats, settings, biz, reviews, history] = await Promise.all([
-        supabase.from("staff_members").select("id, full_name, display_name, designation, job_title, status, appreciation_code, appreciation_enabled, photo_url, show_photo").eq("business_id", businessId).neq("status", "revoked").order("full_name"),
+        supabase.from("staff_members").select("id, full_name, display_name, designation, job_title, status, appreciation_code, appreciation_enabled, photo_url, show_photo").eq("business_id", businessId).is("deleted_at", null).neq("status", "revoked").order("full_name"),
         supabase.from("appreciation_qr_stats").select("staff_id, scans, last_scan_at").eq("business_id", businessId),
         supabase.from("appreciation_settings").select("*").eq("business_id", businessId).maybeSingle(),
         supabase.from("businesses").select("name, bid, logo_url").eq("id", businessId).maybeSingle(),

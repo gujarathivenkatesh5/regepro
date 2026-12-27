@@ -121,6 +121,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
             .from("landing_pages")
             .select("id, title")
             .eq("business_id", businessId)
+            .is("deleted_at", null)
             .order("id")
             .range(from, to),
         ),

@@ -14,9 +14,9 @@ export const smartConnectReferences = createServerFn({ method: "POST" })
     const id = data.businessId;
     if (!id) return { businesses: await readAllPages((from, to) => db.from("businesses").select("id,name").is("deleted_at", null).order("name").order("id").range(from, to)), branches: [], staff: [], landings: [], offers: [] };
     const [branches, staff, landings, offers] = await Promise.all([
-      readAllPages((from, to) => db.from("branches").select("id,name").eq("business_id", id).order("position").order("id").range(from, to)),
-      readAllPages((from, to) => db.from("staff_members").select("id,full_name,display_name,appreciation_code").eq("business_id", id).order("full_name").order("id").range(from, to)),
-      readAllPages((from, to) => db.from("landing_pages").select("slug,title,status").eq("business_id", id).order("title").order("id").range(from, to)),
+      readAllPages((from, to) => db.from("branches").select("id,name").eq("business_id", id).is("deleted_at", null).order("position").order("id").range(from, to)),
+      readAllPages((from, to) => db.from("staff_members").select("id,full_name,display_name,appreciation_code").eq("business_id", id).is("deleted_at", null).order("full_name").order("id").range(from, to)),
+      readAllPages((from, to) => db.from("landing_pages").select("slug,title,status").eq("business_id", id).is("deleted_at", null).order("title").order("id").range(from, to)),
       readAllPages((from, to) => db.from("promotion_offers").select("code,title,status").eq("business_id", id).is("deleted_at", null).order("title").order("id").range(from, to)),
     ]);
     return { businesses: [], branches, staff, landings, offers };

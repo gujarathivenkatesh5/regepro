@@ -24,6 +24,21 @@ export type BookingPage = {
   special_days: { day: string; closed: boolean; open: string | null; close: string | null; capacity: number | null }[];
   blocks: { starts_at: string; ends_at: string }[];
 };
+async function resolvePublicCurrency(businessId: string): Promise<string> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const [crm, biz] = await Promise.all([
+      supabaseAdmin.from("crm_settings").select("currency").eq("business_id", businessId).maybeSingle(),
+      supabaseAdmin.from("businesses").select("country").eq("id", businessId).maybeSingle(),
+    ]);
+    const savedCurrency = typeof crm.data?.currency === "string" ? crm.data.currency.trim() : "";
+    const countryCurrency = biz.data?.country ? countryLocale(biz.data.country).currency : "";
+    return (savedCurrency || countryCurrency || "INR").toUpperCase();
+  } catch {
+    return "INR";
+  }
+}
+
 export const getBookingPage = createServerFn({ method: "GET" }).inputValidator((d: { businessId: string }) => ({ businessId: bid.parse(d.businessId) }))
   .handler(async ({ data }): Promise<BookingPage | null> => {
     const page = await call<BookingPage | null>("booking_page", { _business_id: data.businessId });
@@ -31,19 +46,7 @@ export const getBookingPage = createServerFn({ method: "GET" }).inputValidator((
     if (typeof page.currency === "string" && page.currency.trim()) {
       return { ...page, currency: page.currency.trim().toUpperCase() };
     }
-    let currency = "INR";
-    try {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const [crm, biz] = await Promise.all([
-        supabaseAdmin.from("crm_settings").select("currency").eq("business_id", data.businessId).maybeSingle(),
-        supabaseAdmin.from("businesses").select("country").eq("id", data.businessId).maybeSingle(),
-      ]);
-      const savedCurrency = typeof crm.data?.currency === "string" ? crm.data.currency.trim() : "";
-      const countryCurrency = biz.data?.country ? countryLocale(biz.data.country).currency : "";
-      currency = (savedCurrency || countryCurrency || "INR").toUpperCase();
-    } catch {
-      currency = "INR";
-    }
+    const currency = await resolvePublicCurrency(data.businessId);
     return { ...page, currency };
   });
 
@@ -118,12 +121,21 @@ export const rateTicket = createServerFn({ method: "POST" }).inputValidator((d: 
 
 export type ShopPage = {
   name: string; logo: string | null; accept_cod: boolean; allow_pickup: boolean; min_order: number; delivery_note: string;
+  currency?: string;
   shop_name?: string; description?: string; cover?: string | null; allow_orders?: boolean; whatsapp?: string | null; seo_title?: string; seo_description?: string;
   products: { id: string; name: string; description: string; price: number; tax: number; unit: string; image: string | null; category: string; in_stock: boolean;
     images?: string[] | null; kind?: string | null; sale_price?: number | null; price_mode?: string | null; duration?: number | null; tags?: string[] | null; featured?: boolean | null }[];
 };
 export const getShopPage = createServerFn({ method: "GET" }).inputValidator((d: { businessId: string }) => ({ businessId: bid.parse(d.businessId) }))
-  .handler(({ data }) => call<ShopPage | null>("shop_page", { _business_id: data.businessId }));
+  .handler(async ({ data }): Promise<ShopPage | null> => {
+    const shop = await call<ShopPage | null>("shop_page", { _business_id: data.businessId });
+    if (!shop) return null;
+    if (typeof shop.currency === "string" && shop.currency.trim()) {
+      return { ...shop, currency: shop.currency.trim().toUpperCase() };
+    }
+    const currency = await resolvePublicCurrency(data.businessId);
+    return { ...shop, currency };
+  });
 
 export const placeShopOrder = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({

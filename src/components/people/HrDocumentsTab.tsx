@@ -81,7 +81,7 @@ export function HrDocumentsTab({ businessId }: { businessId: string }) {
   const staffQ = useQuery({
     queryKey: ["hr-staff", businessId],
     queryFn: async () => {
-      const { data, error } = await supabase.from("staff_members").select("id, full_name, job_title, status").eq("business_id", businessId).order("full_name");
+      const { data, error } = await supabase.from("staff_members").select("id, full_name, job_title, status").eq("business_id", businessId).is("deleted_at", null).order("full_name");
       if (error) throw error;
       return data;
     },

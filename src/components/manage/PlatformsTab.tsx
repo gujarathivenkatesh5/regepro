@@ -24,6 +24,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
+import { readAllPages } from "@/lib/complete-read";
 import { downloadSampleCsv } from "@/lib/csv-tools";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
 import { cn } from "@/lib/utils";
@@ -73,17 +74,17 @@ export function PlatformsTab({
   const globalRows = rows.filter((row) => !row.branch_id);
   const { data: reviews = [], isLoading, isError: reviewsError, refetch: refetchReviews } = useQuery({
     queryKey: ["review-inbox", businessId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("review_inbox")
-        .select("*")
-        .eq("business_id", businessId)
-        .order("review_date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(2000);
-      if (error) throw error;
-      return data;
-    },
+    queryFn: () =>
+      readAllPages((from, to) =>
+        supabase
+          .from("review_inbox")
+          .select("*")
+          .eq("business_id", businessId)
+          .order("review_date", { ascending: false })
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
   });
   const refresh = () => {
     void invalidateBusinessConfig(qc, businessId, ["platforms"]);

@@ -41,7 +41,7 @@ export const listPlaceIds = createServerFn({ method: "POST" })
     const { sb, master } = await placeDb(context);
     const [{ data: rows, error }, { data: branches }, permsRes] = await Promise.all([
       sb.from("place_id_records").select("*").eq("business_id", data.businessId).order("is_primary", { ascending: false }).order("created_at"),
-      sb.from("branches").select("id, name").eq("business_id", data.businessId).order("name"),
+      sb.from("branches").select("id, name").eq("business_id", data.businessId).is("deleted_at", null).order("name"),
       master ? Promise.resolve({ data: {} }) : context.supabase.rpc("business_permissions", { _business_id: data.businessId }),
     ]);
     if (error) throw new Error("Could not load Place IDs");
@@ -116,7 +116,7 @@ export const importPlaceIds = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await need(context, data.businessId, "place_ids_edit", "You don't have permission to import Place IDs");
     const { sb } = await placeDb(context);
-    const { data: branches } = await sb.from("branches").select("id, name").eq("business_id", data.businessId);
+    const { data: branches } = await sb.from("branches").select("id, name").eq("business_id", data.businessId).is("deleted_at", null);
     const byName = new Map((branches ?? []).map((b) => [b.name.trim().toLowerCase(), b.id]));
     let added = 0; const skipped: string[] = [];
     for (const r of data.rows) {

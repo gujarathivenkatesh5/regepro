@@ -21,12 +21,14 @@ import {
   type BrandIconStyle,
 } from "@/lib/brand-icon-registry";
 import { getGrowthBrandStudio, saveGrowthProfile } from "@/lib/icon-brand.functions";
+import { useBusinessLocale } from "@/components/ops/common";
 import type { ModuleScreenProps } from "@/components/ops/registry";
 
 type HubTab = "profile" | "industries" | "modules" | "social";
 
 export function GrowthExpansionHub({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
+  const bizLocale = useBusinessLocale(businessId);
   const [tab, setTab] = useState<HubTab>("profile");
   const [groupFilter, setGroupFilter] = useState("All");
   const [search, setSearch] = useState("");
@@ -107,11 +109,11 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
         </div>
         <div className="rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Total Sales</p>
-          <p className="text-2xl font-bold tabular-nums">₹{(m?.totalSales ?? 0).toFixed(0)}</p>
+          <p className="text-2xl font-bold tabular-nums">{bizLocale.format(m?.totalSales ?? 0)}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Avg Order</p>
-          <p className="text-2xl font-bold tabular-nums">₹{(m?.avgOrderValue ?? 0).toFixed(0)}</p>
+          <p className="text-2xl font-bold tabular-nums">{bizLocale.format(m?.avgOrderValue ?? 0)}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Reviews</p>

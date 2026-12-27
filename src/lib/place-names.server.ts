@@ -11,7 +11,7 @@ export async function loadProtectedPlaces(db: Db, businessId: string): Promise<P
   try {
     const [b, br] = await Promise.all([
       db.from("businesses").select("name, location, address, city, district, state, country").eq("id", businessId).maybeSingle(),
-      db.from("branches").select("name, city, address").eq("business_id", businessId).eq("is_active", true).order("position").limit(20),
+      db.from("branches").select("name, city, address").eq("business_id", businessId).eq("is_active", true).is("deleted_at", null).order("position").limit(20),
     ]);
     if (b.error) console.error("place_protection_business_read_failed", b.error.message);
     if (br.error) console.error("place_protection_branch_read_failed", br.error.message);

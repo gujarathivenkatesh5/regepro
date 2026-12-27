@@ -112,7 +112,11 @@ export function InvitationsScreen({ businessId, perms }: ModuleProps) {
           action: {
             label: "Copy link",
             onClick: () => {
-              void navigator.clipboard.writeText(url).then(() => toast.success("Invite link copied"));
+              if (!navigator.clipboard?.writeText) { toast.error("Could not copy invite link"); return; }
+              void navigator.clipboard.writeText(url).then(
+                () => toast.success("Invite link copied"),
+                () => toast.error("Could not copy invite link"),
+              );
             },
           },
         });
@@ -140,8 +144,19 @@ export function InvitationsScreen({ businessId, perms }: ModuleProps) {
       <Button size="sm" variant="ghost" disabled={sendingId === r.id} onClick={() => void emailInvite(r.id, String(r["email"] ?? ""), String(r["token"] ?? ""))}>
         {sendingId === r.id ? <Loader2 className="animate-spin" /> : <Mail />} Send email
       </Button>
-      <Button size="sm" variant="ghost" onClick={() => { void navigator.clipboard.writeText(`${origin}/invite/${String(r["token"])}`); toast.success("Invite link copied"); }}><Copy /> Link</Button>
-      <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { await db.from("staff_invitations").update({ status: "revoked" }).eq("id", r.id); reload(); }}>Cancel</Button>
+      <Button size="sm" variant="ghost" onClick={() => {
+        if (!navigator.clipboard?.writeText) { toast.error("Could not copy invite link"); return; }
+        void navigator.clipboard.writeText(`${origin}/invite/${String(r["token"])}`).then(
+          () => toast.success("Invite link copied"),
+          () => toast.error("Could not copy invite link"),
+        );
+      }}><Copy /> Link</Button>
+      <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => {
+        const { error } = await db.from("staff_invitations").update({ status: "revoked" }).eq("id", r.id).eq("business_id", businessId);
+        if (error) { toast.error(errorMessage(error)); return; }
+        toast.success("Invitation cancelled");
+        reload();
+      }}>Cancel</Button>
     </>} />;
 }
 

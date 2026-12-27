@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
+import { readAllPages } from "@/lib/complete-read";
 import type { Tables } from "@/integrations/supabase/types";
 import { generateReviewReply } from "@/lib/growth.functions";
 import { getGoogleStatus, publishGoogleReply } from "@/lib/google-reviews.functions";
@@ -58,11 +59,17 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
   const key = ["review-inbox", businessId];
   const { data: rows = [], isLoading, error: rowsError, refetch: refetchRows } = useQuery({
     queryKey: key,
-    queryFn: async () => {
-      const { data, error } = await supabase.from("review_inbox").select("*").eq("business_id", businessId).order("review_date", { ascending: false }).order("created_at", { ascending: false }).limit(2000);
-      if (error) throw error;
-      return data;
-    },
+    queryFn: () =>
+      readAllPages((from, to) =>
+        supabase
+          .from("review_inbox")
+          .select("*")
+          .eq("business_id", businessId)
+          .order("review_date", { ascending: false })
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
   });
   const { data: generatedCount = 0 } = useQuery({
     queryKey: ["reply-history-count", businessId],

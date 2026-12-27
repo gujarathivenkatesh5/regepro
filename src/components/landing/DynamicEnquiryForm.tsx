@@ -18,6 +18,7 @@ import { safeExternalLink, type Section } from "@/lib/landing";
 export function DynamicEnquiryForm({
   section,
   whatsapp,
+  country,
   businessName,
   preview,
   compact,
@@ -25,6 +26,7 @@ export function DynamicEnquiryForm({
 }: {
   section: Section;
   whatsapp?: string;
+  country?: string | null | undefined;
   businessName?: string;
   preview?: boolean;
   compact?: boolean;
@@ -47,7 +49,7 @@ export function DynamicEnquiryForm({
   const thankYouBody =
     (section.settings["thankYouBody"] ?? "").trim() || "The business will contact you soon.";
   const redirectUrl = safeExternalLink(section.settings["redirectUrl"] ?? "");
-  const showWaBtn = isYes("whatsappFollowup") && !!phoneDigits(whatsapp ?? "");
+  const showWaBtn = isYes("whatsappFollowup") && !!phoneDigits(whatsapp ?? "", country);
 
   const setVal = (id: string, val: string) => setValues((prev) => ({ ...prev, [id]: val }));
   const toggleMulti = (id: string, opt: string) => {
@@ -104,7 +106,7 @@ export function DynamicEnquiryForm({
   }
 
   if (done) {
-    const waHref = `https://wa.me/${phoneDigits(whatsapp ?? "")}?text=${encodeURIComponent(
+    const waHref = `https://wa.me/${phoneDigits(whatsapp ?? "", country)}?text=${encodeURIComponent(
       `Hi ${businessName ?? ""}, I just sent an enquiry (${lastPayload?.name ?? ""}${
         lastPayload?.interest ? ` — ${lastPayload.interest}` : ""
       }).`,

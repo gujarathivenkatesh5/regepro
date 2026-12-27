@@ -237,6 +237,7 @@ export const listLoyaltyCounters = createServerFn({ method: "POST" })
           .eq("business_id", data.businessId)
           .eq("card_type", "stamp")
           .eq("active", true)
+          .is("archived_at", null)
           .order("created_at", { ascending: false }),
         db
           .from("loyalty_spin_programs")

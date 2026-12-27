@@ -72,6 +72,7 @@ function AttendanceRecords({
           .from("staff_members")
           .select("id, full_name, job_title, status")
           .eq("business_id", businessId)
+          .is("deleted_at", null)
           .neq("status", "revoked")
           .order("full_name"),
         supabase

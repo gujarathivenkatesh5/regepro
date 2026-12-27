@@ -34,6 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard, Stat } from "@/components/manage/shared";
+import { useBusinessLocale } from "@/components/ops/common";
 import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
 import { AdvancedLogControls } from "@/components/shared/AdvancedLogControls";
 import { BrowserPermissionsCard } from "@/components/shared/BrowserPermissionsCard";
@@ -271,6 +272,7 @@ export function FootfallGrowthEngine({
   canWrite: boolean;
 }) {
   const qc = useQueryClient();
+  const bizLocale = useBusinessLocale(businessId);
   const [tab, setTab] = useState<EngineTab>("overview");
   const [busy, setBusy] = useState(false);
 
@@ -898,7 +900,7 @@ export function FootfallGrowthEngine({
             <Stat label="Inactive 30d+" value={m.inactive30d} hint="Candidates for win-back" />
             <Stat
               label="Verified revenue"
-              value={`₹${m.verifiedRevenue.toFixed(0)}`}
+              value={bizLocale.format(m.verifiedRevenue)}
               hint="From POS/purchase amounts only"
             />
           </div>
@@ -974,7 +976,7 @@ export function FootfallGrowthEngine({
                         <td className="text-right tabular-nums">{b.verifiedVisits}</td>
                         <td className="text-right tabular-nums">{b.attributedVisits}</td>
                         <td className="text-right tabular-nums">{b.uniqueCustomers}</td>
-                        <td className="text-right tabular-nums">₹{b.verifiedRevenue.toFixed(0)}</td>
+                        <td className="text-right tabular-nums">{bizLocale.format(b.verifiedRevenue)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -2441,7 +2443,7 @@ export function FootfallGrowthEngine({
                   <span>
                     <strong>{v.customer_name || "Guest"}</strong> ·{" "}
                     {v.verification_method.replace(/_/g, " ")}{" "}
-                    {v.purchase_amount ? `· ₹${v.purchase_amount}` : ""}
+                    {v.purchase_amount ? `· ${bizLocale.format(Number(v.purchase_amount))}` : ""}
                   </span>
                   <div className="flex items-center gap-2">
                     <span className="tabular-nums text-muted-foreground">

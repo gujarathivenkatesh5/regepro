@@ -200,7 +200,13 @@ function ShootDialog({ businessId, shoot, packages, payments, onClose, onChange 
           <div><Label>Status</Label><Select value={f.status} onValueChange={(v) => setF({ ...f, status: v as ShootStatus })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{(Object.keys(SHOOT_LABELS) as ShootStatus[]).map((s) => <SelectItem key={s} value={s}>{SHOOT_LABELS[s]}</SelectItem>)}</SelectContent></Select></div>
           <div><Label htmlFor="sh-gal">Gallery link (Google Drive, Pixieset…)</Label><Input id="sh-gal" value={f.gallery_url} onChange={(e) => setF({ ...f, gallery_url: e.target.value })} placeholder="https://" />{badUrl && <p className="text-xs text-destructive">Use a full https:// link</p>}</div>
           <label className="flex items-center gap-2 text-sm sm:col-span-2"><Switch checked={f.gallery_shared} disabled={!f.gallery_url} onCheckedChange={(v) => setF({ ...f, gallery_shared: v })} /> Share gallery with the client through a private link</label>
-          {shoot && f.gallery_shared && shoot.gallery_shared && <p className="flex items-center gap-2 text-xs sm:col-span-2"><code className="truncate">{galleryLink}</code><Button size="sm" variant="ghost" aria-label="Copy gallery link" onClick={() => { void navigator.clipboard.writeText(galleryLink); toast.success("Copied"); }}><Copy /></Button></p>}
+          {shoot && f.gallery_shared && shoot.gallery_shared && <p className="flex items-center gap-2 text-xs sm:col-span-2"><code className="truncate">{galleryLink}</code><Button size="sm" variant="ghost" aria-label="Copy gallery link" onClick={() => {
+            if (!navigator.clipboard?.writeText) { toast.error("Could not copy"); return; }
+            void navigator.clipboard.writeText(galleryLink).then(
+              () => toast.success("Copied"),
+              () => toast.error("Could not copy"),
+            );
+          }}><Copy /></Button></p>}
           <div className="sm:col-span-2"><Label htmlFor="sh-notes">Notes</Label><Textarea id="sh-notes" rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} maxLength={1000} /></div>
         </div>
         {shoot && (

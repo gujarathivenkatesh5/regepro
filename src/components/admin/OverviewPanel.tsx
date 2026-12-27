@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { formatInr } from "@/lib/billing-rules";
+import { readAllPages } from "@/lib/complete-read";
 import { hasPerm, type PlatformAccess } from "@/lib/platform-admin";
 
 /** Role-aware platform overview: each admin sees only the figures their role allows. */
@@ -18,15 +19,29 @@ export function OverviewPanel({ access }: { access: PlatformAccess }) {
     enabled: hasPerm(access, "payments.view"),
     queryFn: async () => {
       const since = new Date(Date.now() - 30 * 86400_000).toISOString();
-      const [p, due] = await Promise.all([
-        supabase.from("subscription_payments").select("amount_paise, status, paid_at").gte("created_at", since).limit(5000),
-        supabase.from("billing_records").select("amount, tax").eq("status", "due").limit(5000),
+      const [payments, dueBills] = await Promise.all([
+        readAllPages((from, to) =>
+          supabase
+            .from("subscription_payments")
+            .select("amount_paise, status, paid_at")
+            .gte("created_at", since)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages((from, to) =>
+          supabase
+            .from("billing_records")
+            .select("amount, tax")
+            .eq("status", "due")
+            .order("id")
+            .range(from, to),
+        ),
       ]);
-      const paid = (p.data ?? []).filter((x) => x.status === "paid");
+      const paid = payments.filter((x) => x.status === "paid");
       return {
         revenue30: paid.reduce((a, x) => a + x.amount_paise, 0),
-        failed30: (p.data ?? []).filter((x) => x.status === "failed").length,
-        outstanding: Math.round((due.data ?? []).reduce((a, x) => a + Number(x.amount) + Number(x.tax), 0) * 100),
+        failed30: payments.filter((x) => x.status === "failed").length,
+        outstanding: Math.round(dueBills.reduce((a, x) => a + Number(x.amount) + Number(x.tax), 0) * 100),
       };
     },
   });

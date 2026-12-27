@@ -54,7 +54,7 @@ export const Route = createFileRoute("/sitemap-main.xml")({
           const pageSize = 1000;
           for (let offset = 0; ; ) {
             const { data, error } = await supabase.from("landing_pages").select("id, business_id, slug, updated_at")
-              .eq("status", "published").eq("noindex", false).order("id").range(offset, offset + pageSize - 1);
+              .eq("status", "published").eq("noindex", false).is("deleted_at", null).order("id").range(offset, offset + pageSize - 1);
             if (error) throw error;
             if (data.length === 0) break;
             for (const row of data) {

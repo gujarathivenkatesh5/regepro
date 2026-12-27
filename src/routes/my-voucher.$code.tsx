@@ -8,6 +8,7 @@ import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { getCustomerVoucher } from "@/lib/loyalty-public.functions";
 import { offerText, usesLeft, VOUCHER_EVENT_LABEL, VOUCHER_STATE_LABEL, voucherState } from "@/lib/customer-vouchers";
+import { formatMoney } from "@/lib/crm-rules";
 
 export const Route = createFileRoute("/my-voucher/$code")({
   staticData: { sitemap: false },
@@ -21,10 +22,9 @@ export const Route = createFileRoute("/my-voucher/$code")({
   component: VoucherPage,
 });
 
-const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
-
 function VoucherPage() {
   const v = Route.useLoaderData();
+  const money = (n: number) => formatMoney(n, v?.currency || "INR");
   useBusinessPageTheme(null, v?.business_theme ?? null);
   const [qr, setQr] = useState("");
   useEffect(() => {

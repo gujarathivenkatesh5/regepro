@@ -134,7 +134,13 @@ export function ClientApprovalsScreen({ businessId, perms }: ModuleProps) {
       { key: "status", label: "Status", list: true, form: false, render: (r) => <StatusBadge value={String(r["status"])} label={({ pending: "Waiting", approved: "Approved", changes_requested: "Changes asked" } as Record<string, string>)[String(r["status"])]} /> },
       { key: "client_comment", label: "Client said", list: true, form: false },
     ]}
-    rowActions={(r) => <Button size="sm" variant="ghost" onClick={() => { void navigator.clipboard.writeText(`${origin}/approve/${String(r["token"])}`); toast.success("Link copied"); }}><Copy /> Link</Button>} />;
+    rowActions={(r) => <Button size="sm" variant="ghost" onClick={() => {
+      if (!navigator.clipboard?.writeText) { toast.error("Could not copy link"); return; }
+      void navigator.clipboard.writeText(`${origin}/approve/${String(r["token"])}`).then(
+        () => toast.success("Link copied"),
+        () => toast.error("Could not copy link"),
+      );
+    }}><Copy /> Link</Button>} />;
 }
 
 export function BillingScreen({ businessId }: ModuleProps) {

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { BusinessThemeChoice } from "./theme";
+import { countryLocale } from "./world-locale";
 
 async function loadThemeForProgram(programId: string): Promise<BusinessThemeChoice | null> {
   try {
@@ -259,6 +260,7 @@ export const getVisitPack = createServerFn({ method: "GET" })
 export type PublicCustomerVoucher = { code: string; first_name: string; title: string; kind: string; discount_type: string | null; value: number | null; reward: string;
   min_order: number; terms: string; valid_from: string | null; expires_at: string | null; max_uses: number; used_count: number; status: string; issued_at: string;
   business_name: string; logo_url: string | null; history: { kind: string; at: string }[];
+  currency?: string;
   business_theme?: BusinessThemeChoice | null };
 
 /** Customer's own personal voucher by its private code (first name only, no phone, no staff notes). */
@@ -270,6 +272,24 @@ export const getCustomerVoucher = createServerFn({ method: "GET" })
     if (error) { console.error("customer_voucher_public", error.message); return null; }
     const voucher = (row as PublicCustomerVoucher | null) ?? null;
     if (!voucher) return null;
-    voucher.business_theme = await loadThemeForTableCode("customer_vouchers", data.code);
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { loadPublicBusinessTheme } = await import("./public-review.server");
+      const { data: vRow } = await supabaseAdmin.from("customer_vouchers").select("business_id").eq("code", data.code).maybeSingle();
+      if (vRow?.business_id) {
+        const [theme, crm, biz] = await Promise.all([
+          loadPublicBusinessTheme(vRow.business_id),
+          supabaseAdmin.from("crm_settings").select("currency").eq("business_id", vRow.business_id).maybeSingle(),
+          supabaseAdmin.from("businesses").select("country").eq("id", vRow.business_id).maybeSingle(),
+        ]);
+        voucher.business_theme = theme;
+        const saved = typeof crm.data?.currency === "string" ? crm.data.currency.trim() : "";
+        const fromCountry = biz.data?.country ? countryLocale(biz.data.country).currency : "";
+        voucher.currency = (saved || fromCountry || "INR").toUpperCase();
+      }
+    } catch {
+      voucher.business_theme = null;
+      voucher.currency = voucher.currency || "INR";
+    }
     return voucher;
   });

@@ -58,6 +58,7 @@ function ItemPage() {
   }, [businessId, data?.item.id]);
   if (!data) return <Unavailable what="This shop" />;
   const { shop, item, related } = data;
+  const shopCurrency = shop.currency || "INR";
   const name = shop.shop_name || shop.name;
   const images = listingImages(item);
   const kind = listingKind(item.kind);
@@ -91,7 +92,7 @@ function ItemPage() {
             {item.category && <Badge variant="secondary">{item.category}</Badge>}
             {(item.tags ?? []).map((t) => <Badge key={t} variant="outline">{t}</Badge>)}
           </div>
-          <ListingPrice item={item} className="text-lg" />
+          <ListingPrice item={item} currency={shopCurrency} className="text-lg" />
           {kind === "service" && formatDuration(item.duration) && <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><Clock className="size-4" /> {formatDuration(item.duration)}</p>}
           {!item.in_stock && <p className="text-sm text-destructive">Out of stock</p>}
           {item.description && <p className="whitespace-pre-line text-sm text-muted-foreground">{item.description}</p>}
@@ -110,7 +111,7 @@ function ItemPage() {
               <Link key={r.id} to="/shop/$businessId/$itemId" params={{ businessId, itemId: r.id }} className="glass grid gap-2 rounded-2xl p-3">
                 <ShopImage src={listingImages(r)[0]} alt={r.name} kind={r.kind} className="h-28 w-full rounded-lg" />
                 <p className="truncate text-sm font-medium">{r.name}</p>
-                <ListingPrice item={r} className="text-sm" />
+                <ListingPrice item={r} currency={shopCurrency} className="text-sm" />
               </Link>
             ))}
           </div>

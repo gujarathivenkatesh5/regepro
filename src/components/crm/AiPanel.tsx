@@ -309,6 +309,7 @@ export function AiPanel({
   const [busy, setBusy] = useState(false);
   const [busyRefine, setBusyRefine] = useState<CrmRefineMode | null>(null);
   const [savingNote, setSavingNote] = useState(false);
+  const [loggingWa, setLoggingWa] = useState(false);
   const [lastTasks, setLastTasks] = useState<CrmTask[]>([]);
   const [fromCache, setFromCache] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
@@ -624,6 +625,40 @@ export function AiPanel({
         setBusy(false);
         setBusyRefine(null);
       }
+    }
+  }
+
+  async function sendAndLogWhatsApp(waBody: string, waUrl: string) {
+    if (!waDigits || loggingWa) return;
+    window.open(waUrl, "_blank", "noopener,noreferrer");
+    if (!leadId && !customerId) return;
+    setLoggingWa(true);
+    try {
+      const codePoints = Array.from(waBody.trim());
+      const summary =
+        codePoints.length > 1960
+          ? `${codePoints.slice(0, 1960).join("")}\n… [trimmed]`
+          : waBody.trim();
+      const { error } = await supabase.from("crm_activities").insert({
+        business_id: businessId,
+        lead_id: leadId ?? null,
+        customer_id: customerId ?? null,
+        kind: "whatsapp",
+        summary,
+        outcome: "Opened in WhatsApp from AI Assistant",
+        done_at: new Date().toISOString(),
+      });
+      if (error) {
+        toast.error(`Opened WhatsApp, but couldn't log activity: ${error.message}`);
+        return;
+      }
+      void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-ai-diag", businessId] });
+      toast.success("Opened WhatsApp & logged activity");
+    } finally {
+      setLoggingWa(false);
     }
   }
 
@@ -1428,16 +1463,35 @@ export function AiPanel({
                   );
                 }
                 return (
-                  <Button
-                    asChild
-                    size="sm"
-                    variant={allLastWhatsapp || waSection ? "hero" : "outline"}
-                    className="h-9 text-xs font-medium"
-                  >
-                    <a href={waUrl} target="_blank" rel="noopener noreferrer">
-                      <MessageCircle className="size-3.5" /> WhatsApp
-                    </a>
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      asChild
+                      size="sm"
+                      variant={allLastWhatsapp || waSection ? "hero" : "outline"}
+                      className="h-9 text-xs font-medium"
+                    >
+                      <a href={waUrl} target="_blank" rel="noopener noreferrer">
+                        <MessageCircle className="size-3.5" /> WhatsApp
+                      </a>
+                    </Button>
+                    {scope === "record" && canEdit && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={loggingWa}
+                        className="h-9 text-xs font-medium"
+                        onClick={() => void sendAndLogWhatsApp(waBody, waUrl)}
+                      >
+                        {loggingWa ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <Check className="size-3.5" />
+                        )}
+                        Send &amp; log
+                      </Button>
+                    )}
+                  </div>
                 );
               })()}
             {!outboundBlocked &&

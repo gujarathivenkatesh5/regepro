@@ -61,6 +61,11 @@ function Landing() {
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Button asChild variant="hero" size="xl">
+                <Link to="/demo">
+                  Build free QR preview
+                </Link>
+              </Button>
+              <Button asChild variant="glass" size="xl">
                 <Link to="/r/$businessId" params={{ businessId: "123456" }}>
                   Try the demo review page
                 </Link>

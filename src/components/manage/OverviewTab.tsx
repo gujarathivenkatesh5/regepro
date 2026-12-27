@@ -29,6 +29,7 @@ import { profileCompletion } from "@/lib/review-rules";
 import { recommendedTools } from "@/lib/growth-rules";
 import { getBusinessType } from "@/lib/business-types";
 import { InstallApp } from "@/components/system/InstallApp";
+import { GrowthLaunchpad } from "./GrowthLaunchpad";
 
 type Business = Tables<"businesses">;
 
@@ -588,6 +589,20 @@ export function OverviewTab({
           )}
         </section>
       </div>
+
+      <GrowthLaunchpad
+        businessName={business.name || "Your Business"}
+        hasGoogleLink={Boolean(business.google_place_id?.trim() || business.manual_review_url?.trim())}
+        hasLogo={Boolean(business.logo_url?.trim())}
+        profilePercent={completion.percent}
+        totalReviews={ops?.totalReviews ?? 0}
+        avgRating={ops?.avgRating ?? null}
+        monthDrafts={monthDrafts}
+        activeCards={ops?.activeCards ?? 0}
+        totalPraises={ops?.totalPraises ?? 0}
+        topStaffName={ops?.topStaffName ?? null}
+        onGo={(t) => onGo(t)}
+      />
 
       {/* Profile Completion */}
       <div className="rounded-2xl border border-border bg-card p-5">

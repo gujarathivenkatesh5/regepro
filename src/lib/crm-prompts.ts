@@ -8,11 +8,34 @@ import type { IntelligenceBrief } from "./crm-intelligence";
 const quote = (s: string, max = 4000) => quoteData(s, max);
 
 export const CRM_DRAFT_STYLES = [
-  { id: "decorative", label: "Decorative (WhatsApp)", hint: "Tasteful emojis, clean bullets & max 2–3 headings" },
-  { id: "friendly", label: "Friendly", hint: "Warm conversational tone with 1–3 subtle emojis" },
-  { id: "clean", label: "Professional", hint: "Formal plain text with no emojis" },
+  { id: "friendly", label: "Friendly & warm", hint: "Approachable, natural, and conversational" },
+  { id: "clean", label: "Professional", hint: "Polished, clear, and neutral business tone" },
+  { id: "consultative", label: "Consultative", hint: "Helpful advisor guiding with smart questions" },
+  { id: "executive", label: "Executive / formal", hint: "Poised, respectful, and boardroom-ready" },
+  { id: "persuasive", label: "Value-focused", hint: "Clear benefits & outcomes without hype" },
+  { id: "direct", label: "Crisp & direct", hint: "Short, punchy, straight to the point" },
+  { id: "empathetic", label: "Empathetic & patient", hint: "Calm, reassuring for hesitant leads" },
+  { id: "local_trust", label: "Local & personal", hint: "Neighborly, community-first warmth" },
+  { id: "storytelling", label: "Problem → outcome", hint: "Relatable mini-story framing" },
 ] as const;
 export type CrmDraftStyle = (typeof CRM_DRAFT_STYLES)[number]["id"];
+
+export const CRM_DECORATIVE_ITEMS = [
+  { id: "emojis", label: "Include emojis", hint: "Tasteful icons (👋 ✨ ✅)" },
+  { id: "headings", label: "Short headings", hint: "Max 2–3 *bold* section titles" },
+  { id: "bullets", label: "Clean bullets", hint: "Scannable • bullet lists" },
+  { id: "numbered_steps", label: "Numbered steps", hint: "1️⃣ 2️⃣ 3️⃣ or 1. 2. 3. flow" },
+  { id: "line_spacing", label: "Airy spacing", hint: "Short 1–2 line paragraphs" },
+  { id: "opt_out_line", label: "Opt-in / opt-out line", hint: "Polite permission note" },
+] as const;
+export type CrmDecorativeOption = (typeof CRM_DECORATIVE_ITEMS)[number]["id"];
+export const DEFAULT_CRM_DECORATIVE: readonly CrmDecorativeOption[] = [
+  "emojis",
+  "headings",
+  "bullets",
+  "line_spacing",
+  "opt_out_line",
+];
 
 export const CRM_LENGTHS = [
   { id: "short", label: "Short" },
@@ -34,10 +57,11 @@ export type CrmDraftGoal = (typeof CRM_GOALS)[number]["id"];
 export const CRM_REFINE_MODES = [
   { id: "shorter", label: "Shorter" },
   { id: "detailed", label: "More detailed" },
-  { id: "more_emojis", label: "More decorative ✨" },
+  { id: "more_emojis", label: "Add emojis" },
   { id: "no_emojis", label: "Remove emojis" },
   { id: "stronger_cta", label: "Clearer CTA" },
   { id: "more_formal", label: "More formal" },
+  { id: "simpler", label: "Simpler words" },
 ] as const;
 export type CrmRefineMode = (typeof CRM_REFINE_MODES)[number]["id"];
 
@@ -240,6 +264,7 @@ export type RecordFacts = {
   linkedLeadsSummary?: string[];
   linkedCustomerSummary?: string;
   style?: CrmDraftStyle;
+  decorative?: readonly CrmDecorativeOption[];
   length?: CrmDraftLength;
   goal?: CrmDraftGoal;
   focusNote?: string;
@@ -365,17 +390,83 @@ export function buildRecordAnalysis(f: RecordFacts): RecordAnalysisPayload {
   return { recipient, items };
 }
 
-function styleInstruction(style: CrmDraftStyle, isWhatsapp: boolean): string {
-  if (style === "clean") {
-    return "Style: Clean and professional. Do NOT use any emojis. Use clear spacing and plain short paragraphs.";
+function styleInstruction(style: CrmDraftStyle): string {
+  switch (style) {
+    case "clean":
+      return "Voice & tone: Professional, polished, respectful, and neutral business language. No slang.";
+    case "consultative":
+      return "Voice & tone: Consultative and advisory — listen-first framing, thoughtful questions, practical guidance without pushing.";
+    case "executive":
+      return "Voice & tone: Executive and formal — poised, structured, respectful of their time, zero casual filler.";
+    case "persuasive":
+      return "Voice & tone: Value-focused and compelling — clearly connect real features/services to practical outcomes (never invent ROI claims, fake urgency, or discounts).";
+    case "direct":
+      return "Voice & tone: Crisp and direct — get to the point in the first line with clear value and a simple next step.";
+    case "empathetic":
+      return "Voice & tone: Empathetic, calm, and patient — acknowledge hesitation or busy schedules warmly with zero pressure.";
+    case "local_trust":
+      return "Voice & tone: Local, personal, and neighborly — warm everyday wording built on real human care and community trust.";
+    case "storytelling":
+      return "Voice & tone: Problem-to-outcome framing — start with a relatable everyday challenge they likely face, then briefly explain how our real services help.";
+    default:
+      return "Voice & tone: Warm, friendly, approachable, and genuinely human conversational language.";
   }
-  if (style === "friendly") {
-    return "Style: Warm, friendly, and conversational. Use 1 to 3 subtle, natural emojis (never clutter) and keep lines short and easy to read.";
+}
+
+export function decorativeInstruction(
+  selected: readonly CrmDecorativeOption[],
+  isWhatsapp: boolean,
+  hasConsent: boolean | undefined,
+): string {
+  const set = new Set<CrmDecorativeOption>(selected);
+  const lines: string[] = ["Decorative formatting checklist (follow STRICTLY):"];
+  const useEmojis = set.has("emojis");
+  const useHeadings = set.has("headings");
+  const useBullets = set.has("bullets");
+  const useSteps = set.has("numbered_steps");
+  const useSpacing = set.has("line_spacing");
+  const useOptOut = set.has("opt_out_line") || hasConsent === false;
+
+  lines.push(
+    useEmojis
+      ? "- Emojis: ON — add tasteful, relevant emojis sparingly (e.g. 👋, ✨, 💡, ✅, 📲). Never clutter every word."
+      : "- Emojis: OFF — do NOT include ANY emojis or decorative symbols anywhere.",
+  );
+  lines.push(
+    useHeadings
+      ? isWhatsapp
+        ? "- Short headings: ON — use at most 2–3 short single-asterisk headings (like *How it works*). NEVER use **double asterisks** or bold entire sentences."
+        : "- Short headings: ON — use at most 2–3 crisp section headings on their own line (no **double asterisks**)."
+      : "- Short headings: OFF — do NOT use bold headings or asterisks for section titles.",
+  );
+  lines.push(
+    useBullets
+      ? "- Clean bullets: ON — use • bullet points for lists (never * bullets)."
+      : "- Clean bullets: OFF — write smooth flowing sentences instead of bullet lists.",
+  );
+  if (useSteps) {
+    lines.push(
+      useEmojis
+        ? "- Numbered steps: ON — format step-by-step instructions with 1️⃣ 2️⃣ 3️⃣."
+        : "- Numbered steps: ON — format step-by-step instructions with 1. 2. 3.",
+    );
   }
-  if (isWhatsapp) {
-    return "Style: Decorative and WhatsApp-ready! Use tasteful, relevant emojis (e.g. 👋, ✨, 🚀, 💡, ✅, 📲, 💬, 1️⃣, 2️⃣, 3️⃣, 🤝), clean • bullet points (never * bullets), short airy paragraphs, and single *bold* on at most 2–3 short section headings ONLY (like *How it works*). NEVER use **double asterisks** or bold entire sentences. Keep it polished and ready to paste straight into WhatsApp.";
+  lines.push(
+    useSpacing
+      ? "- Airy spacing: ON — keep paragraphs short (1–2 lines) with blank lines between sections for mobile reading."
+      : "- Airy spacing: OFF — keep the draft compact with minimal blank lines.",
+  );
+  lines.push(
+    useOptOut
+      ? hasConsent === false
+        ? "- Opt-in / opt-out line: ON (required because consent is not recorded) — end with a polite permission/opt-out line."
+        : "- Opt-in / opt-out line: ON — end with a brief, polite opt-out note."
+      : "- Opt-in / opt-out line: OFF — do not append a boilerplate STOP/opt-out footer.",
+  );
+  if (!useEmojis && !useHeadings && !useBullets && !useSteps) {
+    lines.push("- Keep output clean plain text with zero asterisks or decorative formatting.");
   }
-  return "Style: Polished and engaging with tasteful, light emojis and crisp bullet formatting for easy scanning.";
+  return lines.join("\n");
 }
 
 function lengthInstruction(length: CrmDraftLength): string {
@@ -427,7 +518,8 @@ function formatIntelligenceSection(intel: IntelligenceBrief | undefined): string
 }
 
 export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordFacts, language: string): string {
-  const style: CrmDraftStyle = f.style ?? "decorative";
+  const style: CrmDraftStyle = f.style ?? "friendly";
+  const decorative: readonly CrmDecorativeOption[] = f.decorative ?? DEFAULT_CRM_DECORATIVE;
   const length: CrmDraftLength = f.length ?? "balanced";
   const goal: CrmDraftGoal = f.goal ?? "auto";
   const isWhatsapp = WHATSAPP_TASKS.has(task);
@@ -556,7 +648,7 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
   };
 
   const outreachExtras = isOutreach
-    ? `\n${styleInstruction(style, isWhatsapp)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}`
+    ? `\n${styleInstruction(style)}\n${decorativeInstruction(decorative, isWhatsapp, f.hasConsent)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}`
     : "";
 
   return `You are an expert, deeply logical sales & business strategist for a small business.\nLanguage: ${languageInstruction(language)}\n${RULES}\n${analysisBeforeWrite}${outreachExtras}${consentGuidance}${ownerGuidanceBlock ? `\n\n${ownerGuidanceBlock}` : ""}\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: ${ask[task]}\nReturn ready-to-use text only (no preamble or meta commentary).`;
@@ -568,27 +660,33 @@ export function buildRefinePrompt(opts: {
   mode: CrmRefineMode;
   language: string;
   hasConsent: boolean;
+  decorative?: readonly CrmDecorativeOption[];
   focusNote?: string;
   brandVoice?: string;
   customInstructions?: string;
 }): string {
   const modeAsk: Record<CrmRefineMode, string> = {
     shorter: "Make the draft noticeably shorter and punchier (aim for ~40–70 words) while keeping the greeting, core value, and polite CTA intact.",
-    detailed: "Expand the draft with clearer structure (*How it helps*, brief *How it works* steps, and a warm next step) using ONLY facts already in the draft — do NOT invent prices, discounts, percentages, or guarantees.",
-    more_emojis: "Keep the exact facts and meaning, and upgrade the formatting for WhatsApp with tasteful emojis (👋, ✨, 💡, ✅, 1️⃣ 2️⃣ 3️⃣, 📲), clean • bullets, and at most 2–3 short single-asterisk headings (never **double asterisks** or * bullets).",
+    detailed: "Expand the draft with clearer structure (benefits, brief how-it-works steps, and a warm next step) using ONLY facts already in the draft — do NOT invent prices, discounts, percentages, or guarantees.",
+    more_emojis: "Keep the exact facts and meaning, and add tasteful emojis sparingly (👋, ✨, 💡, ✅, 📲) with clean • bullets — never **double asterisks** or * bullets.",
     no_emojis: "Remove ALL emojis and decorative symbols while keeping the message warm, clear, polite, and well-structured.",
     stronger_cta: "Keep the facts intact and sharpen the closing call to action into one clear, effortless next step (still polite and zero-pressure; never invent discounts or urgency).",
     more_formal: "Rewrite in a polished, respectful, executive/business tone (no slang, minimal/no emojis).",
+    simpler: "Rewrite using simpler, everyday words and shorter sentences so anyone can read it effortlessly on a phone.",
   };
   const consentLine = opts.hasConsent
     ? ""
     : "\nKeep the respectful opt-in / opt-out permission line at the end because contact consent is not yet recorded.";
+  const decorativeBlock =
+    opts.decorative && opts.mode !== "more_emojis" && opts.mode !== "no_emojis"
+      ? `\n${decorativeInstruction(opts.decorative, true, opts.hasConsent)}`
+      : "";
   const guidanceBlock = formatOwnerAiGuidance({
     ...(opts.brandVoice ? { brandVoice: opts.brandVoice } : {}),
     ...(opts.customInstructions ? { customInstructions: opts.customInstructions } : {}),
   });
 
-  return `You are a careful sales editor refining a draft message.\nLanguage: ${languageInstruction(opts.language)}\n${RULES}${consentLine}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nExisting draft to refine:\n"""${quote(opts.currentDraft, 4000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 3200)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
+  return `You are a careful sales editor refining a draft message.\nLanguage: ${languageInstruction(opts.language)}\n${RULES}${consentLine}${decorativeBlock}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nExisting draft to refine:\n"""${quote(opts.currentDraft, 4000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 3200)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
 }
 
 export type PipelineFacts = {

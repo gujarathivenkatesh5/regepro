@@ -220,7 +220,7 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>{customer ? `${customer.name} · ${customer.code}` : "Add customer"}</DialogTitle>
           <DialogDescription>{customer ? `Customer since ${new Date(customer.created_at).toLocaleDateString()} · ${teamName(team, customer.assigned_staff_id)} · won ${formatMoney(wonTotal, currency)}` : "Add someone who already buys from you."}</DialogDescription>

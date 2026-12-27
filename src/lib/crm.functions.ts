@@ -20,9 +20,14 @@ import {
   buildRecordAnalysis,
   buildRecordPrompt,
   buildRefinePrompt,
+  CRM_DECORATIVE_ITEMS,
+  CRM_DRAFT_STYLES,
   CRM_REFINE_MODES,
   CRM_TASKS,
+  DEFAULT_CRM_DECORATIVE,
   flattenRecordJson,
+  type CrmDecorativeOption,
+  type CrmDraftStyle,
   type CrmRefineMode,
   type CrmTask,
   type RecordAnalysisPayload,
@@ -519,7 +524,17 @@ export const crmAssist = createServerFn({ method: "POST" })
         leadId: z.string().uuid().optional(),
         customerId: z.string().uuid().optional(),
         language: z.enum(REVIEW_LANGUAGES).default("English"),
-        style: z.enum(["decorative", "friendly", "clean"]).default("decorative"),
+        style: z
+          .enum(CRM_DRAFT_STYLES.map((s) => s.id) as [CrmDraftStyle, ...CrmDraftStyle[]])
+          .default("friendly"),
+        decorative: z
+          .array(
+            z.enum(
+              CRM_DECORATIVE_ITEMS.map((d) => d.id) as [CrmDecorativeOption, ...CrmDecorativeOption[]],
+            ),
+          )
+          .max(CRM_DECORATIVE_ITEMS.length)
+          .default([...DEFAULT_CRM_DECORATIVE]),
         length: z.enum(["short", "balanced", "detailed"]).default("balanced"),
         goal: z
           .enum(["auto", "book_demo", "get_reply", "ask_permission", "close_deal", "re_engage"])
@@ -668,6 +683,7 @@ export const crmAssist = createServerFn({ method: "POST" })
         },
         intelligence,
         style: data.style,
+        decorative: data.decorative,
         length: data.length,
         goal: data.goal,
         focusNote: data.focusNote ?? "",
@@ -684,6 +700,7 @@ export const crmAssist = createServerFn({ method: "POST" })
             mode: data.refineMode!,
             language: data.language,
             hasConsent: facts.hasConsent === true,
+            decorative: data.decorative,
             focusNote: data.focusNote ?? "",
             ...(ownerGuidance.brandVoice ? { brandVoice: ownerGuidance.brandVoice } : {}),
             ...(ownerGuidance.customInstructions ? { customInstructions: ownerGuidance.customInstructions } : {}),
@@ -703,6 +720,13 @@ export const crmAssist = createServerFn({ method: "POST" })
           ? "medium"
           : "low";
 
+      const hasWhatsappDecor =
+        data.refineMode !== "no_emojis" &&
+        (data.decorative.includes("emojis") ||
+          data.decorative.includes("headings") ||
+          data.decorative.includes("numbered_steps") ||
+          data.refineMode === "more_emojis");
+
       const out = cleanAiOutput(
         applyScript(
           await generateText(prompt, effort, "default", {
@@ -714,21 +738,19 @@ export const crmAssist = createServerFn({ method: "POST" })
         ),
         {
           mode:
-            data.refineMode === "no_emojis"
-              ? "plain"
-              : data.task === "whatsapp" ||
-                  data.task === "whatsapp_intro" ||
-                  data.task === "whatsapp_how_it_works" ||
-                  data.task === "whatsapp_value" ||
-                  data.task === "whatsapp_consent" ||
-                  data.task === "whatsapp_reengage" ||
-                  data.task === "sequence"
-                ? data.style === "clean"
-                  ? "plain"
-                  : "whatsapp"
-                : data.task === "email"
-                  ? "email"
-                  : "plain",
+            data.task === "email"
+              ? "email"
+              : hasWhatsappDecor &&
+                  (data.task === "whatsapp" ||
+                    data.task === "whatsapp_intro" ||
+                    data.task === "whatsapp_how_it_works" ||
+                    data.task === "whatsapp_value" ||
+                    data.task === "whatsapp_consent" ||
+                    data.task === "whatsapp_reengage" ||
+                    data.task === "sequence" ||
+                    data.refineMode === "more_emojis")
+                ? "whatsapp"
+                : "plain",
           maxBoldSpans: data.task === "sequence" ? 8 : 3,
         },
       );

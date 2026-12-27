@@ -4,6 +4,7 @@ import {
   buildRecordAnalysis,
   buildRecordPrompt,
   buildRefinePrompt,
+  CRM_DECORATIVE_ITEMS,
   CRM_DRAFT_STYLES,
   CRM_GOALS,
   CRM_LENGTHS,
@@ -64,10 +65,27 @@ describe("crm-prompts", () => {
     expect(ids).toContain("whatsapp_reengage");
     expect(ids).toContain("objections");
     expect(ids).toContain("call_script");
-    expect(CRM_DRAFT_STYLES.map((s) => s.id)).toEqual(["decorative", "friendly", "clean"]);
+    expect(CRM_DRAFT_STYLES.map((s) => s.id)).not.toContain("decorative");
+    expect(CRM_DRAFT_STYLES.length).toBeGreaterThanOrEqual(8);
+    expect(CRM_DRAFT_STYLES.map((s) => s.id)).toEqual(
+      expect.arrayContaining([
+        "friendly",
+        "clean",
+        "consultative",
+        "executive",
+        "persuasive",
+        "direct",
+        "empathetic",
+        "local_trust",
+        "storytelling",
+      ]),
+    );
+    expect(CRM_DECORATIVE_ITEMS.map((d) => d.id)).toEqual(
+      expect.arrayContaining(["emojis", "headings", "bullets", "numbered_steps", "line_spacing", "opt_out_line"]),
+    );
     expect(CRM_LENGTHS.map((l) => l.id)).toEqual(["short", "balanced", "detailed"]);
     expect(CRM_GOALS.map((g) => g.id)).toContain("book_demo");
-    expect(CRM_REFINE_MODES.map((m) => m.id)).toContain("more_emojis");
+    expect(CRM_REFINE_MODES.map((m) => m.id)).toEqual(expect.arrayContaining(["more_emojis", "simpler"]));
   });
 
   it("detects business names, person names, and person-at-business accurately", () => {
@@ -105,7 +123,14 @@ describe("crm-prompts", () => {
     const intelligence = computeIntelligenceBrief(BASE_FACTS, Date.parse("2026-12-27T12:00:00Z"));
     const prompt = buildRecordPrompt(
       "whatsapp_intro",
-      { ...BASE_FACTS, intelligence, style: "decorative", length: "detailed", goal: "book_demo" },
+      {
+        ...BASE_FACTS,
+        intelligence,
+        style: "consultative",
+        decorative: ["emojis", "headings", "bullets", "numbered_steps", "line_spacing", "opt_out_line"],
+        length: "detailed",
+        goal: "book_demo",
+      },
       "English",
     );
     expect(prompt).toContain("Pre-computed CRM Diagnostics");
@@ -116,7 +141,9 @@ describe("crm-prompts", () => {
     expect(prompt).toContain("Business name");
     expect(prompt).toContain("5–10 minute demo");
     expect(prompt).toContain("160–240 words");
-    expect(prompt).toContain("Decorative and WhatsApp-ready");
+    expect(prompt).toContain("Consultative and advisory");
+    expect(prompt).toContain("Decorative formatting checklist");
+    expect(prompt).toContain("Emojis: ON");
     expect(prompt).toContain("contact consent not yet recorded");
     expect(prompt).toContain("Never invent prices");
   });
@@ -134,9 +161,15 @@ describe("crm-prompts", () => {
     expect(prompt).toContain("tasteful emojis");
   });
 
-  it("removes emojis when clean professional style is selected", () => {
-    const prompt = buildRecordPrompt("whatsapp_value", { ...BASE_FACTS, style: "clean", hasConsent: true }, "English");
-    expect(prompt).toContain("Do NOT use any emojis");
+  it("turns off emojis and headings cleanly when unchecked in the decorative checklist", () => {
+    const prompt = buildRecordPrompt(
+      "whatsapp_value",
+      { ...BASE_FACTS, style: "executive", decorative: [], hasConsent: true },
+      "English",
+    );
+    expect(prompt).toContain("Executive and formal");
+    expect(prompt).toContain("Emojis: OFF");
+    expect(prompt).toContain("Short headings: OFF");
     expect(prompt).not.toContain("contact consent not yet recorded");
   });
 

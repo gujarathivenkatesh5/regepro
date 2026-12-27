@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { downloadCsv, SectionCard, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
+import { readAllPages } from "@/lib/complete-read";
 import type { PermissionSet } from "@/lib/people-rules";
 import { conversionRate, formatMoney, groupLeads, isOpen, lastMonths, pipelineValue, sourceLabel, stageProbability, targetProgress, wonByMonth, type GroupRow } from "@/lib/crm-rules";
 import { AiPanel } from "./AiPanel";
@@ -20,12 +21,18 @@ export function SalesReportsTab({ businessId, perms }: { businessId: string; per
     queryKey: ["sales-report", businessId],
     queryFn: async () => {
       const [leads, targets] = await Promise.all([
-        supabase.from("leads").select("status, value, source, created_at, won_at, expected_close, assigned_staff_id, branch_id, lost_reason").eq("business_id", businessId).limit(10000),
+        readAllPages((from, to) =>
+          supabase
+            .from("leads")
+            .select("id, status, value, source, created_at, won_at, expected_close, assigned_staff_id, branch_id, lost_reason")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
         supabase.from("sales_targets").select("*").eq("business_id", businessId).in("month", months),
       ]);
-      if (leads.error) throw leads.error;
       if (targets.error) throw targets.error;
-      return { leads: (leads.data ?? []).map((l) => ({ ...l, value: Number(l.value) })), targets: targets.data ?? [] };
+      return { leads: leads.map((l) => ({ ...l, value: Number(l.value) })), targets: targets.data ?? [] };
     },
   });
   const [edit, setEdit] = useState<Record<string, string>>({});

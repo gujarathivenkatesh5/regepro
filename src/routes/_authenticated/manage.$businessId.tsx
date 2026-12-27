@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import {
   ArrowLeft,
   Award,
+  ChevronDown,
   ExternalLink,
   LayoutDashboard,
   MessageSquareText,
@@ -85,6 +86,7 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { buildManageNav, splitNavId } from "@/lib/manage-nav";
+import { manageGroupIcon, manageItemIcon } from "@/lib/nav-icons";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsAdmin, useSession, useViewAs } from "@/hooks/use-auth";
 import { hiddenInViewAs } from "@/lib/platform-admin";
@@ -545,16 +547,29 @@ function ManagePage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {nav.map((g) => (
-                    <SelectGroup key={g.group}>
-                      <SelectLabel>{g.group}</SelectLabel>
-                      {g.items.map((i) => (
-                        <SelectItem key={i.id} value={i.id}>
-                          {i.label}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  ))}
+                  {nav.map((g) => {
+                    const GroupIcon = manageGroupIcon(g.group);
+                    return (
+                      <SelectGroup key={g.group}>
+                        <SelectLabel className="flex items-center gap-1.5">
+                          <GroupIcon className="size-3.5 shrink-0 opacity-75" aria-hidden />
+                          <span>{g.group}</span>
+                        </SelectLabel>
+                        {g.items.map((i) => {
+                          const ItemIcon = manageItemIcon(i.id);
+                          const isShortcut = i.id.includes("#");
+                          return (
+                            <SelectItem key={i.id} value={i.id} className={isShortcut ? "pl-7" : undefined}>
+                              <span className="flex min-w-0 items-center gap-2">
+                                <ItemIcon className="size-3.5 shrink-0 opacity-75" aria-hidden />
+                                <span className="truncate">{i.label.replace(/^↳\s*/, "")}</span>
+                              </span>
+                            </SelectItem>
+                          );
+                        })}
+                      </SelectGroup>
+                    );
+                  })}
                 </SelectContent>
               </Select>
             </div>
@@ -595,38 +610,64 @@ function ManagePage() {
                 return groups.map(({ g, items }, idx) => {
                   const openGroup =
                     !!q || g.items.some((i) => i.id === current) || !!openGroups[g.group];
+                  const GroupIcon = manageGroupIcon(g.group);
                   return (
                     <div key={g.group} className={idx > 0 ? "border-t border-sidebar-border pt-3" : ""}>
                       <button
                         type="button"
                         aria-expanded={openGroup}
                         onClick={() => setOpenGroups({ ...openGroups, [g.group]: !openGroup })}
-                        className="flex w-full items-center justify-between gap-2 px-2 pb-1 text-left text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/65 hover:text-sidebar-foreground"
+                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/65 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
                       >
-                        <span>{g.group}</span>
-                        <span aria-hidden className="shrink-0 text-xs font-normal opacity-75">
-                          {openGroup ? "−" : "+"}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <GroupIcon className="size-3.5 shrink-0 opacity-75" aria-hidden />
+                          <span className="truncate">{g.group}</span>
                         </span>
+                        <ChevronDown
+                          aria-hidden
+                          className={cn(
+                            "size-3.5 shrink-0 opacity-70 transition-transform duration-150",
+                            !openGroup && "-rotate-90",
+                          )}
+                        />
                       </button>
                       {openGroup && (
                         <ul className="mt-1 grid gap-0.5">
-                          {items.map((i) => (
-                            <li key={i.id}>
-                              <button
-                                type="button"
-                                onClick={() => go(i.id as Tab)}
-                                aria-current={current === i.id ? "page" : undefined}
-                                className={cn(
-                                  "w-full rounded-lg px-3 py-1.5 text-left text-sm transition-colors duration-150",
-                                  current === i.id
-                                    ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                                    : "text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground",
-                                )}
-                              >
-                                {i.label}
-                              </button>
-                            </li>
-                          ))}
+                          {items.map((i) => {
+                            const ItemIcon = manageItemIcon(i.id);
+                            const isShortcut = i.id.includes("#");
+                            const active = current === i.id;
+                            return (
+                              <li key={i.id}>
+                                <button
+                                  type="button"
+                                  onClick={() => go(i.id as Tab)}
+                                  aria-current={active ? "page" : undefined}
+                                  className={cn(
+                                    "group/nav flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-lg py-1.5 pr-3 text-left text-sm leading-snug transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                                    isShortcut ? "pl-7 text-[13px]" : "pl-2.5",
+                                    active
+                                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                                      : "text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground",
+                                  )}
+                                >
+                                  <ItemIcon
+                                    aria-hidden
+                                    className={cn(
+                                      "shrink-0 transition-colors",
+                                      isShortcut ? "size-3.5" : "size-4",
+                                      active
+                                        ? "text-primary"
+                                        : "text-sidebar-foreground/55 group-hover/nav:text-sidebar-foreground/90",
+                                    )}
+                                  />
+                                  <span className="min-w-0 break-words">
+                                    {i.label.replace(/^↳\s*/, "")}
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          })}
                         </ul>
                       )}
                     </div>

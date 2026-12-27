@@ -3,6 +3,7 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { readAllPages } from "@/lib/complete-read";
 import { generateText } from "./ai.server";
 import { getBusinessType } from "./business-types";
 import { REVIEW_LANGUAGES } from "./review-rules";
@@ -44,16 +45,37 @@ export const crmAssist = createServerFn({ method: "POST" })
     const currency = settings?.currency?.trim() || "USD";
 
     if (data.task === "pipeline") {
-      const [{ data: leads }, { data: acts }, { data: customers }] = await Promise.all([
-        sb.from("leads").select("status, value, source, created_at, won_at, expected_close, assigned_staff_id, branch_id, lost_reason, stage_changed_at").eq("business_id", data.businessId).limit(5000),
-        sb.from("crm_activities").select("due_at, done_at, customer_id, created_at").eq("business_id", data.businessId).limit(5000),
-        sb.from("customers").select("id, created_at").eq("business_id", data.businessId).limit(5000),
+      const [leads, acts, customers] = await Promise.all([
+        readAllPages((from, to) =>
+          sb
+            .from("leads")
+            .select("id, status, value, source, created_at, won_at, expected_close, assigned_staff_id, branch_id, lost_reason, stage_changed_at")
+            .eq("business_id", data.businessId)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages((from, to) =>
+          sb
+            .from("crm_activities")
+            .select("id, due_at, done_at, customer_id, created_at")
+            .eq("business_id", data.businessId)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages((from, to) =>
+          sb
+            .from("customers")
+            .select("id, created_at")
+            .eq("business_id", data.businessId)
+            .order("id")
+            .range(from, to),
+        ),
       ]);
-      const ls = (leads ?? []).map((l) => ({ ...l, value: Number(l.value) }));
+      const ls = leads.map((l) => ({ ...l, value: Number(l.value) }));
       if (!ls.length) throw new Error("There are no leads to analyse yet.");
       const now = Date.now();
       const lastAct = new Map<string, number>();
-      for (const a of acts ?? []) if (a.customer_id) lastAct.set(a.customer_id, Math.max(lastAct.get(a.customer_id) ?? 0, Date.parse(a.created_at)));
+      for (const a of acts) if (a.customer_id) lastAct.set(a.customer_id, Math.max(lastAct.get(a.customer_id) ?? 0, Date.parse(a.created_at)));
       const stageCounts: Record<string, number> = {};
       for (const l of ls) stageCounts[stageLabel(l.status)] = (stageCounts[stageLabel(l.status)] ?? 0) + 1;
       const lostReasons: Record<string, number> = {};
@@ -64,8 +86,8 @@ export const crmAssist = createServerFn({ method: "POST" })
         bySource: groupLeads(ls, (l) => sourceLabel(l.source)),
         lostReasons,
         stale: ls.filter((l) => isOpen(l.status) && now - Date.parse(l.stage_changed_at) > 14 * 86_400_000).length,
-        overdueFollowUps: (acts ?? []).filter((a) => a.due_at && !a.done_at && Date.parse(a.due_at) < now).length,
-        inactiveCustomers: (customers ?? []).filter((c) => now - (lastAct.get(c.id) ?? Date.parse(c.created_at)) > 90 * 86_400_000).length,
+        overdueFollowUps: acts.filter((a) => a.due_at && !a.done_at && Date.parse(a.due_at) < now).length,
+        inactiveCustomers: customers.filter((c) => now - (lastAct.get(c.id) ?? Date.parse(c.created_at)) > 90 * 86_400_000).length,
       }, data.language);
       const { assertSafeContent } = await import("./review-safety");
       return { text: assertSafeContent(await generateText(prompt, "medium", "default", { businessId: data.businessId, feature: "crm", taskSettings }), "crm_pipeline") };

@@ -8,16 +8,19 @@ import { toast } from "sonner";
 import {
   AlertTriangle,
   Ban,
+  BrainCircuit,
   CheckCircle2,
   ChevronDown,
   Download,
   ExternalLink,
   Loader2,
+  Plug,
   Plus,
   Search,
   Settings2,
   SlidersHorizontal,
   Trash2,
+  TrendingUp,
   X,
 } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
@@ -86,6 +89,13 @@ import {
   visibleAdminTabs,
   type AdminTab,
 } from "@/lib/platform-admin";
+import {
+  adminSectionIcon,
+  adminTabIcon,
+  aiSectionIcon,
+  apiCenterTabIcon,
+  growthSectionIcon,
+} from "@/lib/nav-icons";
 import { createOwnerAccount } from "@/lib/admin.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -95,7 +105,9 @@ import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -508,31 +520,41 @@ function AdminPage() {
             <Label htmlFor="admin-mobile-nav" className="sr-only">
               Admin section
             </Label>
-            <div className="relative">
-              <select
-                id="admin-mobile-nav"
-                className="h-9 w-full appearance-none rounded-lg border border-input bg-card py-0 pl-3 pr-8 text-base leading-normal text-card-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 md:text-sm"
-                value={activeTab}
-                onChange={(e) => {
-                  setTab(e.target.value);
-                  setAccessTarget(undefined);
-                }}
-              >
-                {groupedTabs.map(([section, items]) => (
-                  <optgroup key={section} label={section}>
-                    {items.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-              <ChevronDown
-                className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden
-              />
-            </div>
+            <Select
+              value={activeTab}
+              onValueChange={(v) => {
+                setTab(v);
+                setAccessTarget(undefined);
+              }}
+            >
+              <SelectTrigger id="admin-mobile-nav" aria-label="Admin section" className="h-9 w-full bg-card text-card-foreground">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {groupedTabs.map(([section, items]) => {
+                  const SectionIcon = adminSectionIcon(section);
+                  return (
+                    <SelectGroup key={section}>
+                      <SelectLabel className="flex items-center gap-1.5">
+                        <SectionIcon className="size-3.5 shrink-0 opacity-75" aria-hidden />
+                        <span>{section}</span>
+                      </SelectLabel>
+                      {items.map((t) => {
+                        const ItemIcon = adminTabIcon(t.id);
+                        return (
+                          <SelectItem key={t.id} value={t.id}>
+                            <span className="flex min-w-0 items-center gap-2">
+                              <ItemIcon className="size-3.5 shrink-0 opacity-75" aria-hidden />
+                              <span className="truncate">{t.label}</span>
+                            </span>
+                          </SelectItem>
+                        );
+                      })}
+                    </SelectGroup>
+                  );
+                })}
+              </SelectContent>
+            </Select>
           </div>
           <nav aria-label="Master Admin modules" className="hidden space-y-4 lg:block">
             {groupedTabs.length === 0 && (
@@ -540,47 +562,69 @@ function AdminPage() {
                 No modules match &ldquo;{navSearch.trim()}&rdquo;.
               </p>
             )}
-            {groupedTabs.map(([section, items]) => (
-              <details key={section} open className="group">
-                <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/65 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
-                  <ChevronDown
-                    className="size-3.5 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
-                    aria-hidden
-                  />
-                  <span className="leading-tight">{section}</span>
-                </summary>
-                <div className="mt-1 grid gap-0.5">
-                  {items.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => {
-                        setTab(t.id);
-                        setAccessTarget(undefined);
-                      }}
-                      aria-current={activeTab === t.id ? "page" : undefined}
-                      className={cn(
-                        "w-full rounded-lg px-3 py-1.5 text-left text-sm leading-snug transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-                        activeTab === t.id
-                          ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                          : "text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground",
-                      )}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              </details>
-            ))}
+            {groupedTabs.map(([section, items]) => {
+              const SectionIcon = adminSectionIcon(section);
+              return (
+                <details key={section} open className="group">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-1.5 rounded-md px-2 py-1 text-left text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/65 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <SectionIcon className="size-3.5 shrink-0 opacity-75" aria-hidden />
+                      <span className="truncate leading-tight">{section}</span>
+                    </span>
+                    <ChevronDown
+                      className="size-3.5 shrink-0 -rotate-90 opacity-70 transition-transform duration-150 group-open:rotate-0"
+                      aria-hidden
+                    />
+                  </summary>
+                  <div className="mt-1 grid gap-0.5">
+                    {items.map((t) => {
+                      const ItemIcon = adminTabIcon(t.id);
+                      const active = activeTab === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            setTab(t.id);
+                            setAccessTarget(undefined);
+                          }}
+                          aria-current={active ? "page" : undefined}
+                          className={cn(
+                            "group/nav flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm leading-snug transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                            active
+                              ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                              : "text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground",
+                          )}
+                        >
+                          <ItemIcon
+                            aria-hidden
+                            className={cn(
+                              "size-4 shrink-0 transition-colors",
+                              active
+                                ? "text-primary"
+                                : "text-sidebar-foreground/55 group-hover/nav:text-sidebar-foreground/90",
+                            )}
+                          />
+                          <span className="min-w-0 break-words">{t.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </details>
+              );
+            })}
           </nav>
           {tabs.includes("growth") && (
             <details open={activeTab === "growth"} className="group mt-4 border-t border-sidebar-border pt-3">
-              <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-semibold text-sidebar-foreground/70 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-1.5 rounded-md px-2 py-1 text-left text-xs font-semibold text-sidebar-foreground/70 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <TrendingUp className="size-3.5 shrink-0 opacity-75" aria-hidden />
+                  <span className="truncate">Growth &amp; Revenue submodules</span>
+                </span>
                 <ChevronDown
-                  className="size-3.5 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
+                  className="size-3.5 shrink-0 -rotate-90 opacity-70 transition-transform duration-150 group-open:rotate-0"
                   aria-hidden
                 />
-                <span>Growth &amp; Revenue submodules</span>
               </summary>
               <nav aria-label="Growth submodules" className="mt-1.5 grid gap-0.5">
                 {growthSectionsFor(access.permissions)
@@ -592,6 +636,7 @@ function AdminPage() {
                   )
                   .map((item) => {
                     const active = activeTab === "growth" && (urlSearch.section ?? "overview") === item.id;
+                    const ItemIcon = growthSectionIcon(item.id);
                     return (
                       <Link
                         key={item.id}
@@ -599,13 +644,22 @@ function AdminPage() {
                         search={{ tab: "growth", section: item.id }}
                         aria-current={active ? "page" : undefined}
                         className={cn(
-                          "rounded-lg px-3 py-1.5 text-sm leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                          "group/nav flex min-h-8 min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
                           active
                             ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                             : "text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground",
                         )}
                       >
-                        {item.label}
+                        <ItemIcon
+                          aria-hidden
+                          className={cn(
+                            "size-3.5 shrink-0 transition-colors",
+                            active
+                              ? "text-primary"
+                              : "text-sidebar-foreground/55 group-hover/nav:text-sidebar-foreground/90",
+                          )}
+                        />
+                        <span className="min-w-0 break-words">{item.label}</span>
                       </Link>
                     );
                   })}
@@ -614,12 +668,15 @@ function AdminPage() {
           )}
           {tabs.includes("ai") && access.permissions.includes("ai.manage") && (
             <details open={activeTab === "ai"} className="group mt-3 border-t border-sidebar-border pt-3">
-              <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-semibold text-sidebar-foreground/70 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-1.5 rounded-md px-2 py-1 text-left text-xs font-semibold text-sidebar-foreground/70 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <BrainCircuit className="size-3.5 shrink-0 opacity-75" aria-hidden />
+                  <span className="truncate">AI submodules</span>
+                </span>
                 <ChevronDown
-                  className="size-3.5 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
+                  className="size-3.5 shrink-0 -rotate-90 opacity-70 transition-transform duration-150 group-open:rotate-0"
                   aria-hidden
                 />
-                <span>AI submodules</span>
               </summary>
               <nav aria-label="AI submodules" className="mt-1.5 grid gap-0.5">
                 {ADMIN_AI_AREAS.flatMap((area) => [...area.sections])
@@ -630,6 +687,7 @@ function AdminPage() {
                   )
                   .map((item) => {
                     const active = activeTab === "ai" && urlSearch.sub === item.id;
+                    const ItemIcon = aiSectionIcon(item.id);
                     return (
                       <Link
                         key={item.id}
@@ -637,13 +695,22 @@ function AdminPage() {
                         search={{ tab: "ai", sub: item.id }}
                         aria-current={active ? "page" : undefined}
                         className={cn(
-                          "rounded-lg px-3 py-1.5 text-sm leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                          "group/nav flex min-h-8 min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
                           active
                             ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                             : "text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground",
                         )}
                       >
-                        {item.label}
+                        <ItemIcon
+                          aria-hidden
+                          className={cn(
+                            "size-3.5 shrink-0 transition-colors",
+                            active
+                              ? "text-primary"
+                              : "text-sidebar-foreground/55 group-hover/nav:text-sidebar-foreground/90",
+                          )}
+                        />
+                        <span className="min-w-0 break-words">{item.label}</span>
                       </Link>
                     );
                   })}
@@ -653,14 +720,17 @@ function AdminPage() {
           {access.master && (
             <details className="group mt-3 border-t border-sidebar-border pt-3">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-1.5 rounded-md px-2 py-1 text-left text-xs font-semibold text-sidebar-foreground/70 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
-                <span className="flex items-center gap-1.5">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Plug className="size-3.5 shrink-0 opacity-75" aria-hidden />
+                  <span className="truncate">API &amp; Integrations Center</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-1">
+                  <ExternalLink className="size-3 opacity-60" aria-hidden />
                   <ChevronDown
-                    className="size-3.5 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
+                    className="size-3.5 -rotate-90 opacity-70 transition-transform duration-150 group-open:rotate-0"
                     aria-hidden
                   />
-                  <span>API &amp; Integrations Center</span>
                 </span>
-                <ExternalLink className="size-3 shrink-0 opacity-60" aria-hidden />
               </summary>
               <nav aria-label="Platform integration settings" className="mt-1.5 grid gap-0.5">
                 {(
@@ -679,17 +749,26 @@ function AdminPage() {
                       !navSearch.trim() ||
                       label.toLowerCase().includes(navSearch.trim().toLowerCase()),
                   )
-                  .map(([tabKey, label]) => (
-                    <Link
-                      key={tabKey}
-                      to="/api-center"
-                      search={{ tab: tabKey }}
-                      className="flex items-center justify-between rounded-lg px-3 py-1.5 text-sm text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground"
-                    >
-                      <span>{label}</span>
-                      <ExternalLink className="size-3 opacity-45" aria-hidden />
-                    </Link>
-                  ))}
+                  .map(([tabKey, label]) => {
+                    const ItemIcon = apiCenterTabIcon(tabKey);
+                    return (
+                      <Link
+                        key={tabKey}
+                        to="/api-center"
+                        search={{ tab: tabKey }}
+                        className="group/nav flex min-h-8 min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent/45 hover:text-sidebar-foreground"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <ItemIcon
+                            aria-hidden
+                            className="size-3.5 shrink-0 text-sidebar-foreground/55 group-hover/nav:text-sidebar-foreground/90"
+                          />
+                          <span className="min-w-0 break-words">{label}</span>
+                        </span>
+                        <ExternalLink className="size-3 shrink-0 opacity-45" aria-hidden />
+                      </Link>
+                    );
+                  })}
               </nav>
             </details>
           )}

@@ -6,9 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { SimpleSelect } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
+import { readAllPages } from "@/lib/complete-read";
 import { ACTIVITY_KINDS, activityLabel, followUpBucket } from "@/lib/crm-rules";
 import { teamName, toLocalInput } from "./useCrmRefs";
 
@@ -22,20 +24,32 @@ export function ActivityPanel({ businessId, leadId, customerId, leadIds = [], te
   const key = ["crm-activities", businessId, leadId ?? null, customerId ?? null, leadIds.join(",")];
   const { data: acts = [] } = useQuery({
     queryKey: key,
-    queryFn: async () => {
-      let q = supabase.from("crm_activities").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(200);
-      if (customerId) {
-        const ors = [`customer_id.eq.${customerId}`, ...leadIds.map((id) => `lead_id.eq.${id}`)];
-        q = q.or(ors.join(","));
-      } else if (leadId) q = q.eq("lead_id", leadId);
-      const { data, error } = await q;
-      if (error) throw error;
-      return data;
-    },
+    queryFn: async () =>
+      readAllPages((from, to) => {
+        let q = supabase
+          .from("crm_activities")
+          .select("*")
+          .eq("business_id", businessId)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to);
+        if (customerId) {
+          const ors = [`customer_id.eq.${customerId}`, ...leadIds.map((id) => `lead_id.eq.${id}`)];
+          q = q.or(ors.join(","));
+        } else if (leadId) q = q.eq("lead_id", leadId);
+        return q;
+      }),
   });
   const [f, setF] = useState({ kind: "call", summary: "", outcome: "", due: "", assignee: "__me__" });
   const [busy, setBusy] = useState(false);
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["crm-activities", businessId] }); qc.invalidateQueries({ queryKey: ["crm-followups", businessId] }); };
+  const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
+  const [completingId, setCompletingId] = useState<string | null>(null);
+  const [outcomeText, setOutcomeText] = useState("");
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+    void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
+  };
 
   async function add(e: FormEvent) {
     e.preventDefault();
@@ -54,15 +68,44 @@ export function ActivityPanel({ businessId, leadId, customerId, leadIds = [], te
     setF({ ...f, summary: "", outcome: "", due: "" });
     refresh();
   }
-  async function done(id: string) {
-    const outcome = prompt("Outcome (optional)") ?? "";
-    const { error } = await supabase.from("crm_activities").update({ done_at: new Date().toISOString(), outcome: outcome.slice(0, 300) }).eq("id", id);
-    if (error) toast.error(error.message); else refresh();
+  async function confirmDone() {
+    if (!completingId || busyIds.has(completingId)) return;
+    const targetId = completingId;
+    setBusyIds((prev) => new Set(prev).add(targetId));
+    try {
+      const { error } = await supabase
+        .from("crm_activities")
+        .update({ done_at: new Date().toISOString(), outcome: outcomeText.trim().slice(0, 300) })
+        .eq("id", targetId)
+        .eq("business_id", businessId);
+      if (error) toast.error(error.message);
+      else {
+        toast.success("Follow-up marked done");
+        setCompletingId(null);
+        setOutcomeText("");
+        refresh();
+      }
+    } finally {
+      setBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(targetId);
+        return next;
+      });
+    }
   }
   async function remove(id: string) {
-    if (!confirm("Delete this entry?")) return;
-    const { error } = await supabase.from("crm_activities").delete().eq("id", id);
-    if (error) toast.error(error.message); else refresh();
+    if (busyIds.has(id) || !confirm("Delete this entry?")) return;
+    setBusyIds((prev) => new Set(prev).add(id));
+    try {
+      const { error } = await supabase.from("crm_activities").delete().eq("id", id).eq("business_id", businessId);
+      if (error) toast.error(error.message); else refresh();
+    } finally {
+      setBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
   }
 
   const items = [
@@ -104,14 +147,61 @@ export function ActivityPanel({ businessId, leadId, customerId, leadIds = [], te
                 <div className="flex shrink-0 items-center gap-1">
                   {b === "overdue" && <Badge variant="destructive">Overdue</Badge>}
                   {b === "today" && <Badge>Today</Badge>}
-                  {b && canEdit && <Button size="icon" variant="ghost" aria-label="Mark done" onClick={() => done(a.id)}><Check /></Button>}
-                  {a.kind !== "system" && canEdit && <Button size="icon" variant="ghost" aria-label="Delete entry" onClick={() => remove(a.id)}><Trash2 /></Button>}
+                  {b && canEdit && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-8"
+                      disabled={busyIds.has(a.id)}
+                      aria-label="Mark done"
+                      onClick={() => {
+                        setCompletingId(a.id);
+                        setOutcomeText("");
+                      }}
+                    >
+                      {busyIds.has(a.id) ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                    </Button>
+                  )}
+                  {a.kind !== "system" && canEdit && (
+                    <Button size="icon" variant="ghost" className="size-8" disabled={busyIds.has(a.id)} aria-label="Delete entry" onClick={() => remove(a.id)}>
+                      <Trash2 className="size-4" />
+                    </Button>
+                  )}
                 </div>
               </li>
             );
           })())}
         </ol>
       )}
+      <Dialog open={!!completingId} onOpenChange={(o) => !o && setCompletingId(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Mark follow-up done</DialogTitle>
+            <DialogDescription>Record an optional outcome for this single activity.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-1.5">
+            <Label htmlFor="act-done-outcome">Outcome (optional)</Label>
+            <Input
+              id="act-done-outcome"
+              maxLength={300}
+              value={outcomeText}
+              onChange={(e) => setOutcomeText(e.target.value)}
+            />
+          </div>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="ghost" onClick={() => setCompletingId(null)}>Cancel</Button>
+            <Button
+              type="button"
+              variant="hero"
+              disabled={!!completingId && busyIds.has(completingId)}
+              onClick={() => void confirmDone()}
+            >
+              {completingId && busyIds.has(completingId) && <Loader2 className="size-4 animate-spin" />}
+              Mark done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

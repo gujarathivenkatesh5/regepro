@@ -1,12 +1,24 @@
 // Zero-config ready-to-send follow-ups queue for high-intent customer segments:
 // (a) Lapsed 30+ days, (b) Upcoming birthdays (next 7 days), (c) Uncontacted leads (>24h).
 // Strictly respects explicit marketing consent and opt-outs.
+// Every item tracks its own "contacted" state individually via crm_activities markers
+// (and leads.status for leads), with zero hard 100-row cap.
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isMasterAdmin } from "@/lib/admin-perms.server";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { readAllPages } from "@/lib/complete-read";
+import {
+  channelToActivityKind,
+  followUpActivityPrefix,
+  followUpChannelLabel,
+  isFollowUpMarkerActivity,
+  resolveFollowUpContactState,
+  type FollowUpActivityLike,
+  type FollowUpContactChannel,
+  type FollowUpSourceTag,
+} from "@/lib/followups-rules";
 import { asUntypedDb } from "@/lib/untyped-db";
 
 const bid = z.string().regex(BUSINESS_ID_RE);
@@ -23,7 +35,11 @@ export type FollowUpSegmentItem = {
   detail: string;
   daysValue: number;
   channels: FollowUpChannel;
-  sourceTag: "winback" | "birthday" | "lead_followup";
+  sourceTag: FollowUpSourceTag;
+  leadStatus?: string;
+  contactedAt: string | null;
+  contactedChannel: FollowUpContactChannel | null;
+  contactedActivityId: string | null;
 };
 
 export type FollowUpActionLinks = {
@@ -47,6 +63,9 @@ export type FollowUpsPayload = {
     lapsed: number;
     birthdays: number;
     uncontactedLeads: number;
+    lapsedTotal: number;
+    birthdaysTotal: number;
+    uncontactedLeadsTotal: number;
     suppressedOptOuts: number;
   };
 };
@@ -162,30 +181,36 @@ function formatMonthDay(birthdayIso: string): string {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
-const MAX_RETURNED_PER_SEGMENT = 100;
+async function resolveBusinessClient(
+  context: Parameters<typeof isMasterAdmin>[0] & { supabase: unknown },
+  businessId: string,
+) {
+  const rpc = context.supabase as RpcCaller;
+  const master = await isMasterAdmin(context);
+  if (master) {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    return {
+      db: asUntypedDb(supabaseAdmin),
+      bookingRpc: supabaseAdmin as unknown as RpcCaller,
+    };
+  }
+  const { data: allowed } = await rpc.rpc("can_manage_business", {
+    _business_id: businessId,
+  });
+  if (allowed !== true) {
+    throw new Error("You don't have permission to manage this business.");
+  }
+  return {
+    db: asUntypedDb(context.supabase),
+    bookingRpc: rpc,
+  };
+}
 
 export const getReadyFollowUps = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<FollowUpsPayload> => {
-    const rpc = context.supabase as unknown as RpcCaller;
-    const master = await isMasterAdmin(context);
-    let readClient: unknown = context.supabase;
-    let bookingRpc: RpcCaller = rpc;
-    if (master) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      readClient = supabaseAdmin;
-      bookingRpc = supabaseAdmin as unknown as RpcCaller;
-    } else {
-      const { data: allowed } = await rpc.rpc("can_manage_business", {
-        _business_id: data.businessId,
-      });
-      if (allowed !== true) {
-        throw new Error("You don't have permission to manage this business.");
-      }
-    }
-
-    const db = asUntypedDb(readClient);
+    const { db, bookingRpc } = await resolveBusinessClient(context, data.businessId);
     const now = new Date();
     const nowMs = now.getTime();
     const lapsedCutoffMs = nowMs - 30 * 86_400_000;
@@ -201,6 +226,7 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       optOuts,
       offers,
       programs,
+      markerActivities,
     ] = await Promise.all([
       db.from("businesses").select("name").eq("id", data.businessId).maybeSingle(),
       bookingRpc.rpc("booking_page", { _business_id: data.businessId }),
@@ -225,7 +251,7 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
           .from<LeadRow>("leads")
           .select("id, name, phone, phone_key, email, interest, status, consent, created_at")
           .eq("business_id", data.businessId)
-          .eq("status", "new")
+          .in("status", ["new", "contacted"])
           .order("id")
           .range(from, to),
       ),
@@ -268,6 +294,16 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
           .order("id")
           .range(from, to),
       ),
+      readAllPages<FollowUpActivityLike>((from, to) =>
+        db
+          .from<FollowUpActivityLike>("crm_activities")
+          .select("id, customer_id, lead_id, kind, summary, outcome, done_at, created_at")
+          .eq("business_id", data.businessId)
+          .eq("outcome", "contacted")
+          .ilike("summary", "[follow-up:%")
+          .order("id")
+          .range(from, to),
+      ),
     ]);
 
     const businessName = String((bizRes.data as { name?: string } | null)?.name ?? "Our Business");
@@ -298,6 +334,22 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       if (ms > prev) lastVisitByCustomer.set(v.customer_id, ms);
     }
 
+    // Index marker activities by target ID so lookup is O(1) per contact even with thousands of rows.
+    const customerMarkers = new Map<string, FollowUpActivityLike[]>();
+    const leadMarkers = new Map<string, FollowUpActivityLike[]>();
+    for (const act of markerActivities) {
+      if (act.customer_id) {
+        const list = customerMarkers.get(act.customer_id);
+        if (list) list.push(act);
+        else customerMarkers.set(act.customer_id, [act]);
+      }
+      if (act.lead_id) {
+        const list = leadMarkers.get(act.lead_id);
+        if (list) list.push(act);
+        else leadMarkers.set(act.lead_id, [act]);
+      }
+    }
+
     let suppressedOptOuts = 0;
     const lapsedAll: FollowUpSegmentItem[] = [];
     const birthdaysAll: FollowUpSegmentItem[] = [];
@@ -318,23 +370,32 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       const canSms = c.consent_sms === true || con?.promo_sms === true;
       if (!canWhatsapp && !canSms) continue;
 
+      const cMarkers = customerMarkers.get(c.id) ?? [];
+
       const lastVisitMs = lastVisitByCustomer.get(c.id);
       const referenceMs = lastVisitMs ?? Date.parse(c.created_at);
       if (Number.isFinite(referenceMs) && referenceMs <= lapsedCutoffMs) {
         const daysAgo = Math.max(30, Math.floor((nowMs - referenceMs) / 86_400_000));
+        const contactState = resolveFollowUpContactState("winback", c.id, cMarkers, nowMs);
         lapsedAll.push({
           id: c.id,
           name: c.name || "Customer",
           phone,
-          detail: lastVisitMs ? `Last visit ${daysAgo}d ago` : `No visit logged · added ${daysAgo}d ago`,
+          detail: lastVisitMs
+            ? `Last visit ${daysAgo}d ago`
+            : `No visit logged · added ${daysAgo}d ago`,
           daysValue: daysAgo,
           channels: { whatsapp: canWhatsapp, sms: canSms },
           sourceTag: "winback",
+          contactedAt: contactState?.contactedAt ?? null,
+          contactedChannel: contactState?.contactedChannel ?? null,
+          contactedActivityId: contactState?.contactedActivityId ?? null,
         });
       }
 
       const daysLeft = daysUntilNextBirthday(con?.birthday ?? null, now);
       if (daysLeft !== null && con?.birthday) {
+        const contactState = resolveFollowUpContactState("birthday", c.id, cMarkers, nowMs);
         birthdaysAll.push({
           id: c.id,
           name: c.name || "Customer",
@@ -346,6 +407,9 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
           daysValue: daysLeft,
           channels: { whatsapp: canWhatsapp, sms: canSms },
           sourceTag: "birthday",
+          contactedAt: contactState?.contactedAt ?? null,
+          contactedChannel: contactState?.contactedChannel ?? null,
+          contactedActivityId: contactState?.contactedActivityId ?? null,
         });
       }
     }
@@ -362,6 +426,13 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       if (!Number.isFinite(createdMs) || createdMs > leadCutoffMs) continue;
       const hoursAgo = Math.floor((nowMs - createdMs) / 3_600_000);
       const daysAgo = Math.floor(hoursAgo / 24);
+      const contactState = resolveFollowUpContactState(
+        "lead_followup",
+        l.id,
+        leadMarkers.get(l.id) ?? [],
+        nowMs,
+        l.status,
+      );
       leadsAll.push({
         id: l.id,
         name: l.name || "Lead",
@@ -370,12 +441,23 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
         daysValue: hoursAgo,
         channels: { whatsapp: true, sms: true },
         sourceTag: "lead_followup",
+        leadStatus: l.status,
+        contactedAt: contactState?.contactedAt ?? null,
+        contactedChannel: contactState?.contactedChannel ?? null,
+        contactedActivityId: contactState?.contactedActivityId ?? null,
       });
     }
 
-    lapsedAll.sort((a, b) => b.daysValue - a.daysValue);
-    birthdaysAll.sort((a, b) => a.daysValue - b.daysValue);
-    leadsAll.sort((a, b) => b.daysValue - a.daysValue);
+    // Pending items surface first, keeping urgent items at the top of each group.
+    lapsedAll.sort(
+      (a, b) => Number(Boolean(a.contactedAt)) - Number(Boolean(b.contactedAt)) || b.daysValue - a.daysValue,
+    );
+    birthdaysAll.sort(
+      (a, b) => Number(Boolean(a.contactedAt)) - Number(Boolean(b.contactedAt)) || a.daysValue - b.daysValue,
+    );
+    leadsAll.sort(
+      (a, b) => Number(Boolean(a.contactedAt)) - Number(Boolean(b.contactedAt)) || b.daysValue - a.daysValue,
+    );
 
     const activeOffer = offers.find((o) => {
       if (o.expires_at && Date.parse(o.expires_at) <= nowMs) return false;
@@ -397,14 +479,157 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
         bookingEnabled,
         bookingPath: bookingEnabled ? `/book/${data.businessId}` : null,
       },
-      lapsed: lapsedAll.slice(0, MAX_RETURNED_PER_SEGMENT),
-      birthdays: birthdaysAll.slice(0, MAX_RETURNED_PER_SEGMENT),
-      uncontactedLeads: leadsAll.slice(0, MAX_RETURNED_PER_SEGMENT),
+      lapsed: lapsedAll,
+      birthdays: birthdaysAll,
+      uncontactedLeads: leadsAll,
       totals: {
-        lapsed: lapsedAll.length,
-        birthdays: birthdaysAll.length,
-        uncontactedLeads: leadsAll.length,
+        lapsed: lapsedAll.filter((x) => !x.contactedAt).length,
+        birthdays: birthdaysAll.filter((x) => !x.contactedAt).length,
+        uncontactedLeads: leadsAll.filter((x) => !x.contactedAt).length,
+        lapsedTotal: lapsedAll.length,
+        birthdaysTotal: birthdaysAll.length,
+        uncontactedLeadsTotal: leadsAll.length,
         suppressedOptOuts,
       },
+    };
+  });
+
+const markFollowUpInput = z.object({
+  businessId: bid,
+  sourceTag: z.enum(["winback", "birthday", "lead_followup"]),
+  targetId: z.string().uuid(),
+  channel: z.enum(["whatsapp", "sms", "call", "manual"]).default("manual"),
+  contacted: z.boolean(),
+});
+
+export const markFollowUpContacted = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => markFollowUpInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const { db } = await resolveBusinessClient(context, data.businessId);
+    const isLead = data.sourceTag === "lead_followup";
+    const prefix = followUpActivityPrefix(data.sourceTag);
+    const nowIso = new Date().toISOString();
+
+    // Verify target belongs to this exact business before changing anything.
+    const targetTable = isLead ? "leads" : "customers";
+    const { data: targetRow, error: targetErr } = await db
+      .from<{ id: string; status?: string }>(targetTable)
+      .select(isLead ? "id, status" : "id")
+      .eq("id", data.targetId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (targetErr) throw new Error(targetErr.message);
+    if (!targetRow) throw new Error(isLead ? "Lead not found." : "Customer not found.");
+
+    if (data.contacted) {
+      const targetCol = isLead ? "lead_id" : "customer_id";
+      // Check if this individual item already has a valid marker so repeated taps stay idempotent.
+      const { data: existingActs, error: existingErr } = await db
+        .from<FollowUpActivityLike>("crm_activities")
+        .select("id, customer_id, lead_id, kind, summary, outcome, done_at, created_at")
+        .eq("business_id", data.businessId)
+        .eq(targetCol, data.targetId)
+        .eq("outcome", "contacted")
+        .ilike("summary", `${prefix}%`);
+      if (existingErr) throw new Error(existingErr.message);
+
+      const already = resolveFollowUpContactState(
+        data.sourceTag,
+        data.targetId,
+        existingActs ?? [],
+        Date.parse(nowIso),
+      );
+      if (already) {
+        if (isLead && targetRow.status === "new") {
+          await db
+            .from("leads")
+            .update({ status: "contacted" })
+            .eq("id", data.targetId)
+            .eq("business_id", data.businessId)
+            .eq("status", "new");
+        }
+        return {
+          targetId: data.targetId,
+          sourceTag: data.sourceTag,
+          ...already,
+        };
+      }
+
+      if (isLead && targetRow.status === "new") {
+        const { error: leadErr } = await db
+          .from("leads")
+          .update({ status: "contacted" })
+          .eq("id", data.targetId)
+          .eq("business_id", data.businessId)
+          .eq("status", "new");
+        if (leadErr) throw new Error(leadErr.message);
+      }
+
+      const actorId = (context as { user?: { id?: string } }).user?.id ?? null;
+      const insertPayload: Record<string, unknown> = {
+        business_id: data.businessId,
+        kind: channelToActivityKind(data.channel),
+        summary: `${prefix} Marked contacted via ${followUpChannelLabel(data.channel)}`,
+        outcome: "contacted",
+        done_at: nowIso,
+        created_by: actorId,
+        ...(isLead ? { lead_id: data.targetId } : { customer_id: data.targetId }),
+      };
+      const { data: inserted, error: insErr } = await db
+        .from<{ id: string }>("crm_activities")
+        .insert(insertPayload)
+        .select("id")
+        .single();
+      if (insErr) throw new Error(insErr.message);
+
+      return {
+        targetId: data.targetId,
+        sourceTag: data.sourceTag,
+        contactedAt: nowIso,
+        contactedChannel: data.channel,
+        contactedActivityId: inserted?.id ?? null,
+      };
+    }
+
+    // Undo / reopen strictly for THIS single (sourceTag, targetId).
+    const targetCol = isLead ? "lead_id" : "customer_id";
+    const { data: markerRows, error: fetchErr } = await db
+      .from<FollowUpActivityLike>("crm_activities")
+      .select("id, customer_id, lead_id, kind, summary, outcome, done_at, created_at")
+      .eq("business_id", data.businessId)
+      .eq(targetCol, data.targetId)
+      .eq("outcome", "contacted")
+      .ilike("summary", `${prefix}%`);
+    if (fetchErr) throw new Error(fetchErr.message);
+
+    const idsToDelete = (markerRows ?? [])
+      .filter((row) => isFollowUpMarkerActivity(row, data.sourceTag))
+      .map((row) => row.id);
+    if (idsToDelete.length > 0) {
+      const { error: delErr } = await db
+        .from("crm_activities")
+        .delete()
+        .eq("business_id", data.businessId)
+        .in("id", idsToDelete);
+      if (delErr) throw new Error(delErr.message);
+    }
+
+    if (isLead && targetRow.status === "contacted") {
+      const { error: leadErr } = await db
+        .from("leads")
+        .update({ status: "new" })
+        .eq("id", data.targetId)
+        .eq("business_id", data.businessId)
+        .eq("status", "contacted");
+      if (leadErr) throw new Error(leadErr.message);
+    }
+
+    return {
+      targetId: data.targetId,
+      sourceTag: data.sourceTag,
+      contactedAt: null,
+      contactedChannel: null,
+      contactedActivityId: null,
     };
   });

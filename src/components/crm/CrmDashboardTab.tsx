@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, CalendarClock, Check } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
+import { readAllPages } from "@/lib/complete-read";
 import type { PermissionSet } from "@/lib/people-rules";
 import { activityLabel, followUpBucket, formatMoney, isOpen, pipelineValue, stageLabel, targetProgress } from "@/lib/crm-rules";
 import { CustomerDeletePolicySetting } from "./CustomerDeletePolicySetting";
@@ -23,30 +27,82 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
     queryKey: ["crm-followups", businessId],
     queryFn: async () => {
       const [acts, leads, customers, quotes, targets] = await Promise.all([
-        supabase.from("crm_activities").select("*").eq("business_id", businessId).is("done_at", null).not("due_at", "is", null).order("due_at").limit(500),
-        supabase.from("leads").select("id, name, status, value, created_at, won_at, stage_changed_at, assigned_staff_id").eq("business_id", businessId).limit(5000),
-        supabase.from("customers").select("id, name").eq("business_id", businessId).limit(5000),
+        readAllPages((from, to) =>
+          supabase
+            .from("crm_activities")
+            .select("*")
+            .eq("business_id", businessId)
+            .is("done_at", null)
+            .not("due_at", "is", null)
+            .order("due_at")
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages((from, to) =>
+          supabase
+            .from("leads")
+            .select("id, name, status, value, created_at, won_at, stage_changed_at, assigned_staff_id")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages((from, to) =>
+          supabase
+            .from("customers")
+            .select("id, name")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
         supabase.from("quotations").select("id, status, total").eq("business_id", businessId).eq("status", "sent"),
         supabase.from("sales_targets").select("staff_id, amount").eq("business_id", businessId).eq("month", month),
       ]);
-      if (acts.error) throw acts.error;
-      if (leads.error) throw leads.error;
-      if (customers.error) throw customers.error;
       if (quotes.error) throw quotes.error;
       if (targets.error) throw targets.error;
       return {
-        acts: acts.data ?? [], leads: (leads.data ?? []).map((l) => ({ ...l, value: Number(l.value) })), customers: customers.data ?? [],
-        quotes: quotes.data ?? [], targets: targets.data ?? [],
+        acts,
+        leads: leads.map((l) => ({ ...l, value: Number(l.value) })),
+        customers,
+        quotes: quotes.data ?? [],
+        targets: targets.data ?? [],
       };
     },
   });
   const [mine, setMine] = useState(!!myStaffId && !acc.seeAll);
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["crm-followups", businessId] }); qc.invalidateQueries({ queryKey: ["crm-activities", businessId] }); };
+  const [bucketLimits, setBucketLimits] = useState<Record<string, number>>({});
+  const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
+  const [completing, setCompleting] = useState<{ id: string; label: string } | null>(null);
+  const [outcomeText, setOutcomeText] = useState("");
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
+    void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
+  };
 
-  async function done(id: string) {
-    const outcome = prompt("Outcome (optional)") ?? "";
-    const { error } = await supabase.from("crm_activities").update({ done_at: new Date().toISOString(), outcome: outcome.slice(0, 300) }).eq("id", id);
-    if (error) toast.error(error.message); else { toast.success("Done"); refresh(); }
+  async function confirmDone() {
+    if (!completing || busyIds.has(completing.id)) return;
+    const targetId = completing.id;
+    setBusyIds((prev) => new Set(prev).add(targetId));
+    try {
+      const { error } = await supabase
+        .from("crm_activities")
+        .update({ done_at: new Date().toISOString(), outcome: outcomeText.trim().slice(0, 300) })
+        .eq("id", targetId)
+        .eq("business_id", businessId);
+      if (error) toast.error(error.message);
+      else {
+        toast.success(`Marked "${completing.label}" done`);
+        setCompleting(null);
+        setOutcomeText("");
+        refresh();
+      }
+    } finally {
+      setBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(targetId);
+        return next;
+      });
+    }
   }
   async function saveSettings(patch: { auto_assign?: boolean; currency?: string }) {
     const { error } = await supabase.from("crm_settings").upsert({ business_id: businessId, auto_assign: refs.data?.autoAssign ?? false, currency: refs.data?.currency ?? "INR", ...patch });
@@ -96,23 +152,54 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
       >
         {acts.length === 0 ? <p className="text-sm text-muted-foreground">Nothing planned. Schedule follow-ups from a lead or customer.</p> : (
           <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3">
-            {(["overdue", "today", "upcoming"] as const).map((b) => (
-              <div key={b} className="min-w-0">
-                <p className="mb-2 flex items-center gap-1.5 text-sm font-medium">{b === "overdue" ? <AlertTriangle className="size-4 text-destructive" /> : <CalendarClock className="size-4 text-primary" />}{b === "overdue" ? "Overdue" : b === "today" ? "Today" : "Upcoming"} ({bucket(b).length})</p>
-                <ul className="flex min-w-0 flex-col gap-2">
-                  {bucket(b).slice(0, 30).map((a) => (
-                    <li key={a.id} className="flex min-w-0 items-start justify-between gap-2 overflow-hidden rounded-lg border border-border px-3 py-2 text-sm">
-                      <button type="button" className="min-w-0 flex-1 overflow-hidden text-left" onClick={() => onGo(a.customer_id ? "customers" : "leads")}>
-                        <p className="truncate font-medium">{whom(a)}</p>
-                        <p className="truncate text-xs text-muted-foreground">{activityLabel(a.kind)} · {new Date(a.due_at!).toLocaleString()} · {teamName(team, a.assigned_staff_id)}</p>
-                        {a.summary && <p className="line-clamp-2 break-words text-xs">{a.summary}</p>}
-                      </button>
-                      <Button size="icon" variant="ghost" aria-label="Mark done" className="shrink-0" onClick={() => done(a.id)}><Check /></Button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+            {(["overdue", "today", "upcoming"] as const).map((b) => {
+              const items = bucket(b);
+              const limit = bucketLimits[b] ?? 30;
+              return (
+                <div key={b} className="min-w-0">
+                  <p className="mb-2 flex items-center gap-1.5 text-sm font-medium">{b === "overdue" ? <AlertTriangle className="size-4 text-destructive" /> : <CalendarClock className="size-4 text-primary" />}{b === "overdue" ? "Overdue" : b === "today" ? "Today" : "Upcoming"} ({items.length})</p>
+                  <ul className="flex min-w-0 flex-col gap-2">
+                    {items.slice(0, limit).map((a) => {
+                      const label = whom(a);
+                      const isBusy = busyIds.has(a.id);
+                      return (
+                        <li key={a.id} className="flex min-w-0 items-start justify-between gap-2 overflow-hidden rounded-lg border border-border px-3 py-2 text-sm">
+                          <button type="button" className="min-w-0 flex-1 overflow-hidden text-left" onClick={() => onGo(a.customer_id ? "customers" : "leads")}>
+                            <p className="truncate font-medium">{label}</p>
+                            <p className="truncate text-xs text-muted-foreground">{activityLabel(a.kind)} · {new Date(a.due_at!).toLocaleString()} · {teamName(team, a.assigned_staff_id)}</p>
+                            {a.summary && <p className="line-clamp-2 break-words text-xs">{a.summary}</p>}
+                          </button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            disabled={isBusy}
+                            aria-label={`Mark ${label} done`}
+                            className="size-8 shrink-0"
+                            onClick={() => {
+                              setCompleting({ id: a.id, label });
+                              setOutcomeText("");
+                            }}
+                          >
+                            {isBusy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                          </Button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {items.length > limit && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="mt-2 h-7 w-full text-xs"
+                      onClick={() => setBucketLimits((prev) => ({ ...prev, [b]: items.length }))}
+                    >
+                      Show all ({items.length})
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </SectionCard>
@@ -135,6 +222,40 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
           </div>
         </SectionCard>
       )}
+      <Dialog open={!!completing} onOpenChange={(o) => !o && setCompleting(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Mark follow-up done</DialogTitle>
+            <DialogDescription>
+              Updates only the follow-up for <strong>{completing?.label}</strong>.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-1.5">
+            <Label htmlFor="followup-outcome">Outcome (optional)</Label>
+            <Input
+              id="followup-outcome"
+              maxLength={300}
+              placeholder="e.g. Confirmed appointment, call back Friday..."
+              value={outcomeText}
+              onChange={(e) => setOutcomeText(e.target.value)}
+            />
+          </div>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="ghost" onClick={() => setCompleting(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="hero"
+              disabled={!!completing && busyIds.has(completing.id)}
+              onClick={() => void confirmDone()}
+            >
+              {completing && busyIds.has(completing.id) && <Loader2 className="size-4 animate-spin" />}
+              Mark done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

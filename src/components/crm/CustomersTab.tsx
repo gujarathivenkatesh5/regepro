@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
+import { readAllPages } from "@/lib/complete-read";
 import type { Tables } from "@/integrations/supabase/types";
 import { phoneDigits } from "@/lib/growth-rules";
 import type { PermissionSet } from "@/lib/people-rules";
@@ -32,15 +33,21 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
   const key = ["customers", businessId];
   const { data: customers = [], isLoading, error, refetch } = useQuery({
     queryKey: key,
-    queryFn: async () => {
-      const { data, error } = await supabase.from("customers").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(5000);
-      if (error) throw error;
-      return data;
-    },
+    queryFn: async () =>
+      readAllPages<Customer>((from, to) =>
+        supabase
+          .from("customers")
+          .select("*")
+          .eq("business_id", businessId)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+      ),
   });
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
   const [tag, setTag] = useState("all");
+  const [visibleLimit, setVisibleLimit] = useState(200);
   const [open, setOpen] = useState<Customer | "new" | null>(null);
   const tags = useMemo(() => [...new Set(customers.flatMap((c) => c.tags))].sort(), [customers]);
   const rows = useMemo(() => {
@@ -75,30 +82,45 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
           {(acc.manage || acc.own) && <Button size="sm" variant="hero" onClick={() => setOpen("new")}><Plus /> Add customer</Button>}
         </>}
       >
-        <div className="mb-4 grid gap-2 md:grid-cols-[1fr_180px_180px]">
-          <div className="relative">
+        <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_180px_180px]">
+          <div className="relative min-w-0 sm:col-span-2 lg:col-span-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input className="pl-9" placeholder="Search name, phone, code, tag" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search customers" />
+            <Input className="h-9 pl-9" placeholder="Search name, phone, code, tag" value={q} onChange={(e) => { setQ(e.target.value); setVisibleLimit(200); }} aria-label="Search customers" />
           </div>
-          <SimpleSelect id="cu-status" value={status} onChange={setStatus} options={[{ value: "all", label: "Any status" }, ...CUSTOMER_STATUSES.map((s) => ({ value: s.value, label: s.label }))]} />
-          <SimpleSelect id="cu-tag" value={tag} onChange={setTag} options={[{ value: "all", label: "Any tag" }, ...tags.map((t) => ({ value: t, label: t }))]} />
+          <SimpleSelect id="cu-status" value={status} onChange={(v) => { setStatus(v); setVisibleLimit(200); }} options={[{ value: "all", label: "Any status" }, ...CUSTOMER_STATUSES.map((s) => ({ value: s.value, label: s.label }))]} />
+          <SimpleSelect id="cu-tag" value={tag} onChange={(v) => { setTag(v); setVisibleLimit(200); }} options={[{ value: "all", label: "Any tag" }, ...tags.map((t) => ({ value: t, label: t }))]} />
         </div>
         {rows.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">{customers.length ? "No customers match." : "No customers yet. Add one, or mark a lead as won."}</p> : (
-          <ul className="grid min-w-0 grid-cols-1 gap-2 md:grid-cols-2">
-            {rows.slice(0, 500).map((c) => (
-              <li key={c.id} className="min-w-0">
-                <button type="button" onClick={() => setOpen(c)} className="block w-full min-w-0 overflow-hidden rounded-xl border border-border bg-secondary/30 p-3 text-left transition-colors hover:border-primary/50">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
-                    <span className="shrink-0 font-mono text-xs text-muted-foreground">{c.code}</span>
-                    {c.status !== "active" && <Badge variant={c.status === "vip" ? "default" : "secondary"} className="shrink-0">{STATUS[c.status]}</Badge>}
-                  </div>
-                  <p className="truncate text-xs text-muted-foreground">{[c.phone, c.email, c.company].filter(Boolean).join(" · ")}</p>
-                  <p className="truncate text-xs text-muted-foreground">{teamName(team, c.assigned_staff_id)}{c.tags.length ? ` · ${c.tags.join(", ")}` : ""}</p>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <div className="space-y-3">
+            <ul className="grid min-w-0 grid-cols-1 gap-2 md:grid-cols-2">
+              {rows.slice(0, visibleLimit).map((c) => (
+                <li key={c.id} className="min-w-0">
+                  <button type="button" onClick={() => setOpen(c)} className="block w-full min-w-0 overflow-hidden rounded-xl border border-border bg-secondary/30 p-3 text-left transition-colors hover:border-primary/50">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground">{c.code}</span>
+                      {c.status !== "active" && <Badge variant={c.status === "vip" ? "default" : "secondary"} className="shrink-0">{STATUS[c.status]}</Badge>}
+                    </div>
+                    <p className="truncate text-xs text-muted-foreground">{[c.phone, c.email, c.company].filter(Boolean).join(" · ")}</p>
+                    <p className="truncate text-xs text-muted-foreground">{teamName(team, c.assigned_staff_id)}{c.tags.length ? ` · ${c.tags.join(", ")}` : ""}</p>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-col items-center justify-between gap-2 text-xs text-muted-foreground sm:flex-row">
+              <span className="tabular-nums">Showing {Math.min(visibleLimit, rows.length)} of {rows.length} customers</span>
+              {rows.length > visibleLimit && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => setVisibleLimit((n) => n + 200)}>
+                    Show {Math.min(200, rows.length - visibleLimit)} more
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setVisibleLimit(rows.length)}>
+                    Show all ({rows.length})
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </SectionCard>
       {open && <CustomerDialog businessId={businessId} customer={open === "new" ? null : open} all={customers} acc={acc} isOwner={perms.all} onClose={() => setOpen(null)} onSaved={() => qc.invalidateQueries({ queryKey: key })} />}

@@ -1,7 +1,24 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Download, KanbanSquare, List, Loader2, Mail, MessageCircle, Phone, Plus, Search, Trash2, Upload, UserCheck } from "lucide-react";
+import {
+  Check,
+  CheckCircle2,
+  Download,
+  KanbanSquare,
+  List,
+  Loader2,
+  Mail,
+  Maximize2,
+  MessageCircle,
+  Minimize2,
+  Phone,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  UserCheck,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,6 +30,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+import { readAllPages } from "@/lib/complete-read";
 import { phoneDigits } from "@/lib/growth-rules";
 import type { PermissionSet } from "@/lib/people-rules";
 import {
@@ -37,19 +55,40 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const [leads, pages] = await Promise.all([
-        supabase.from("leads").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(3000),
-        supabase.from("landing_pages").select("id, title").eq("business_id", businessId),
+      const [leadsRows, pagesRows] = await Promise.all([
+        readAllPages<Lead>((from, to) =>
+          supabase
+            .from("leads")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        ),
+        readAllPages<{ id: string; title: string }>((from, to) =>
+          supabase
+            .from("landing_pages")
+            .select("id, title")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
       ]);
-      if (leads.error) throw leads.error;
-      if (pages.error) throw pages.error;
-      return { leads: leads.data.map((l) => ({ ...l, value: Number(l.value) })), pages: new Map((pages.data ?? []).map((p) => [p.id, p.title])) };
+      return {
+        leads: leadsRows.map((l) => ({ ...l, value: Number(l.value) })),
+        pages: new Map(pagesRows.map((p) => [p.id, p.title])),
+      };
     },
   });
   const [view, setView] = useState<"board" | "list">("board");
   const [q, setQ] = useState("");
   const [source, setSource] = useState("all");
+  const [stageFilter, setStageFilter] = useState("all");
   const [who, setWho] = useState("all");
+  const [colLimits, setColLimits] = useState<Record<string, number>>({});
+  const [expandAllCols, setExpandAllCols] = useState(false);
+  const [listLimit, setListLimit] = useState(100);
+  const [busyLeadIds, setBusyLeadIds] = useState<Set<string>>(() => new Set());
   const [open, setOpen] = useState<Lead | "new" | null>(null);
   const [lostFor, setLostFor] = useState<Lead | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -60,6 +99,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   const currency = refs.data?.currency ?? "INR";
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
     void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
     void qc.invalidateQueries({ queryKey: ["customers", businessId] });
     void qc.invalidateQueries({ queryKey: ["crm-dup-customers", businessId] });
@@ -67,23 +107,95 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
   };
 
-  const rows = useMemo(() => {
+  const baseRows = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return leads.filter((l) => (source === "all" || l.source === source) && (who === "all" || (who === NONE ? !l.assigned_staff_id : l.assigned_staff_id === who))
-      && (!s || [l.name, l.phone, l.email, l.interest, l.message, l.notes].some((x) => x.toLowerCase().includes(s))));
+    return leads.filter(
+      (l) =>
+        (source === "all" || l.source === source) &&
+        (who === "all" || (who === NONE ? !l.assigned_staff_id : l.assigned_staff_id === who)) &&
+        (!s ||
+          [l.name, l.phone, l.email, l.interest, l.message, l.notes].some((x) =>
+            x.toLowerCase().includes(s),
+          )),
+    );
   }, [leads, q, source, who]);
 
+  const rows = useMemo(
+    () => (stageFilter === "all" ? baseRows : baseRows.filter((l) => l.status === stageFilter)),
+    [baseRows, stageFilter],
+  );
+
+  const stageCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const l of baseRows) counts.set(l.status, (counts.get(l.status) ?? 0) + 1);
+    return counts;
+  }, [baseRows]);
+
+  const hasHiddenInBoard = useMemo(
+    () =>
+      !expandAllCols &&
+      LEAD_STAGES.some((st) => {
+        if (stageFilter !== "all" && stageFilter !== st.value) return false;
+        const count = stageCounts.get(st.value) ?? 0;
+        return count > (colLimits[st.value] ?? 100);
+      }),
+    [expandAllCols, stageFilter, stageCounts, colLimits],
+  );
+
   async function setStage(l: Lead, status: string, lost_reason = "") {
-    if (status === l.status) return;
+    if (status === l.status || busyLeadIds.has(l.id)) return;
     if (status === "lost" && !lost_reason) { setLostFor(l); return; }
-    const { error } = await supabase.from("leads").update({ status, ...(status === "lost" ? { lost_reason } : {}) }).eq("id", l.id);
-    if (error) toast.error(error.message); else { toast.success(`Moved to ${stageLabel(status)}`); refresh(); }
+    setBusyLeadIds((prev) => {
+      const next = new Set(prev);
+      next.add(l.id);
+      return next;
+    });
+    try {
+      const { error } = await supabase
+        .from("leads")
+        .update({ status, ...(status === "lost" ? { lost_reason } : {}) })
+        .eq("id", l.id)
+        .eq("business_id", businessId);
+      if (error) toast.error(error.message);
+      else {
+        toast.success(`${l.name} moved to ${stageLabel(status)}`);
+        refresh();
+      }
+    } finally {
+      setBusyLeadIds((prev) => {
+        const next = new Set(prev);
+        next.delete(l.id);
+        return next;
+      });
+    }
   }
 
   async function bulkAssign(staffId: string) {
     const ids = [...picked];
-    const { error } = await supabase.from("leads").update({ assigned_staff_id: staffId === NONE ? null : staffId }).in("id", ids);
-    if (error) toast.error(error.message); else { toast.success(`${ids.length} lead(s) assigned`); setPicked(new Set()); refresh(); }
+    if (!ids.length) return;
+    const { error } = await supabase
+      .from("leads")
+      .update({ assigned_staff_id: staffId === NONE ? null : staffId })
+      .eq("business_id", businessId)
+      .in("id", ids);
+    if (error) toast.error(error.message);
+    else {
+      toast.success(`${ids.length} lead(s) assigned`);
+      setPicked(new Set());
+      refresh();
+    }
+  }
+
+  const allVisiblePicked = rows.length > 0 && rows.every((l) => picked.has(l.id));
+  function togglePickAllVisible(checked: boolean) {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      for (const l of rows) {
+        if (checked) next.add(l.id);
+        else next.delete(l.id);
+      }
+      return next;
+    });
   }
 
   async function importCsv(file: File) {
@@ -127,38 +239,87 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
         title="Sales pipeline"
         description={acc.seeAll ? "Every enquiry and lead, from first contact to won or lost. Drag cards between stages." : "Leads assigned to you. Drag cards between stages."}
         actions={<>
-          <Button size="sm" variant={view === "board" ? "secondary" : "ghost"} onClick={() => setView("board")}><KanbanSquare /> Board</Button>
-          <Button size="sm" variant={view === "list" ? "secondary" : "ghost"} onClick={() => setView("list")}><List /> List</Button>
+          <Button size="sm" variant={view === "board" ? "secondary" : "ghost"} onClick={() => setView("board")}><KanbanSquare className="size-4" /> Board</Button>
+          <Button size="sm" variant={view === "list" ? "secondary" : "ghost"} onClick={() => setView("list")}><List className="size-4" /> List</Button>
+          {view === "board" && (hasHiddenInBoard || expandAllCols) && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setExpandAllCols((v) => !v);
+                if (expandAllCols) setColLimits({});
+              }}
+            >
+              {expandAllCols ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+              {expandAllCols ? "Compact columns" : "Show all leads"}
+            </Button>
+          )}
           <Button size="sm" variant="glass" disabled={!rows.length} onClick={() => downloadCsv(`leads_${businessId}.csv`,
             ["Date", "Name", "Phone", "Email", "Interest", "Message", "Source", "Page", "Campaign", "Stage", "Value", "Expected close", "Assigned to", "Score", "Lost reason", "Notes"],
-            rows.map((l) => [l.created_at, l.name, l.phone, l.email, l.interest, l.message, sourceLabel(l.source), pageName(l.landing_page_id), l.campaign, stageLabel(l.status), l.value, l.expected_close ?? "", teamName(team, l.assigned_staff_id), leadScore(l), l.lost_reason, l.notes]))}><Download /> CSV</Button>
+            rows.map((l) => [l.created_at, l.name, l.phone, l.email, l.interest, l.message, sourceLabel(l.source), pageName(l.landing_page_id), l.campaign, stageLabel(l.status), l.value, l.expected_close ?? "", teamName(team, l.assigned_staff_id), leadScore(l), l.lost_reason, l.notes]))}><Download className="size-4" /> CSV</Button>
           {acc.manage && <>
             <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" aria-label="Import leads from CSV" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importCsv(f); e.target.value = ""; }} />
-            <Button size="sm" variant="ghost" onClick={() => downloadSampleCsv("crmLeads")}><Download /> Sample CSV</Button>
-            <Button size="sm" variant="glass" onClick={() => fileRef.current?.click()}><Upload /> Import CSV</Button>
+            <Button size="sm" variant="ghost" onClick={() => downloadSampleCsv("crmLeads")}><Download className="size-4" /> Sample CSV</Button>
+            <Button size="sm" variant="glass" onClick={() => fileRef.current?.click()}><Upload className="size-4" /> Import CSV</Button>
           </>}
-          {(acc.manage || acc.own) && <Button size="sm" variant="hero" onClick={() => setOpen("new")}><Plus /> New lead</Button>}
+          {(acc.manage || acc.own) && <Button size="sm" variant="hero" onClick={() => setOpen("new")}><Plus className="size-4" /> New lead</Button>}
         </>}
       >
-        <div className="mb-4 grid gap-2 md:grid-cols-[1fr_180px_200px]">
-          <div className="relative">
+        <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_180px_200px]">
+          <div className="relative min-w-0 sm:col-span-2 lg:col-span-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input className="pl-9" placeholder="Search name, phone, message" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search leads" />
+            <Input className="h-9 pl-9" placeholder="Search name, phone, message" value={q} onChange={(e) => { setQ(e.target.value); setListLimit(100); }} aria-label="Search leads" />
           </div>
-          <SimpleSelect id="ld-src" value={source} onChange={setSource} options={[{ value: "all", label: "Any source" }, ...[...new Set(leads.map((l) => l.source))].map((s) => ({ value: s, label: sourceLabel(s) }))]} />
-          {acc.seeAll && <SimpleSelect id="ld-who" value={who} onChange={setWho} options={[{ value: "all", label: "Anyone" }, { value: NONE, label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.full_name }))]} />}
+          <SimpleSelect id="ld-src" value={source} onChange={(v) => { setSource(v); setListLimit(100); }} options={[{ value: "all", label: "Any source" }, ...[...new Set(leads.map((l) => l.source))].map((s) => ({ value: s, label: sourceLabel(s) }))]} />
+          {acc.seeAll && <SimpleSelect id="ld-who" value={who} onChange={(v) => { setWho(v); setListLimit(100); }} options={[{ value: "all", label: "Anyone" }, { value: NONE, label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.full_name }))]} />}
         </div>
+        {leads.length > 0 && (
+          <div className="mb-4 flex min-w-0 flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant={stageFilter === "all" ? "secondary" : "ghost"}
+              className="h-7 rounded-pill px-2.5 text-xs"
+              onClick={() => { setStageFilter("all"); setListLimit(100); }}
+            >
+              All stages
+              <Badge variant="outline" className="ml-1 tabular-nums">{baseRows.length}</Badge>
+            </Button>
+            {LEAD_STAGES.map((st) => {
+              const cnt = stageCounts.get(st.value) ?? 0;
+              return (
+                <Button
+                  key={st.value}
+                  type="button"
+                  size="sm"
+                  variant={stageFilter === st.value ? "secondary" : "ghost"}
+                  className="h-7 rounded-pill px-2.5 text-xs"
+                  onClick={() => { setStageFilter(st.value); setListLimit(100); }}
+                >
+                  {st.label}
+                  <Badge variant="outline" className="ml-1 tabular-nums">{cnt}</Badge>
+                </Button>
+              );
+            })}
+          </div>
+        )}
         {leads.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">No leads yet. Add one, import a CSV, or publish a landing page with an enquiry form.</p>
+        ) : rows.length === 0 ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">No leads match the current filters.</p>
         ) : view === "board" ? (
           <div className="flex min-w-0 max-w-full gap-3 overflow-x-auto pb-2 overscroll-x-contain">
-            {LEAD_STAGES.map((st) => {
+            {LEAD_STAGES.filter((st) => stageFilter === "all" || stageFilter === st.value).map((st) => {
               const col = rows.filter((l) => l.status === st.value);
+              const limit = expandAllCols ? col.length : (colLimits[st.value] ?? 100);
+              const visibleCol = col.slice(0, limit);
+              const remaining = Math.max(0, col.length - visibleCol.length);
               return (
                 <div
                   key={st.value}
                   className={cn(
-                    "flex w-72 shrink-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-secondary/20 p-2.5",
+                    "flex w-[min(82vw,18rem)] shrink-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-secondary/20 p-2.5 sm:w-72",
+                    stageFilter !== "all" && "w-full sm:w-full",
                     dragId && "border-dashed",
                   )}
                   onDragOver={(e) => e.preventDefault()}
@@ -171,43 +332,193 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                     </span>
                   </div>
                   <ul className="flex max-h-[68vh] min-w-0 flex-col gap-2 overflow-y-auto overflow-x-hidden pr-0.5">
-                    {col.slice(0, 100).map((l) => (
-                      <LeadCard key={l.id} l={l} team={team} currency={currency} onOpen={() => setOpen(l)} onDrag={() => setDragId(l.id)} />
+                    {visibleCol.map((l) => (
+                      <LeadCard
+                        key={l.id}
+                        l={l}
+                        team={team}
+                        currency={currency}
+                        canMarkContacted={(acc.manage || acc.own) && l.status === "new"}
+                        busy={busyLeadIds.has(l.id)}
+                        onMarkContacted={() => void setStage(l, "contacted")}
+                        onOpen={() => setOpen(l)}
+                        onDrag={() => setDragId(l.id)}
+                      />
                     ))}
                   </ul>
-                  {col.length > 100 && (
-                    <p className="mt-2 px-1 text-center text-[11px] text-muted-foreground">
-                      Showing 100 of {col.length} leads
-                    </p>
+                  {remaining > 0 && (
+                    <div className="mt-2 flex flex-col gap-1.5 px-1">
+                      <p className="text-center text-[11px] tabular-nums text-muted-foreground">
+                        Showing {visibleCol.length} of {col.length} leads
+                      </p>
+                      <div className="flex items-center justify-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 flex-1 text-xs"
+                          onClick={() =>
+                            setColLimits((prev) => ({
+                              ...prev,
+                              [st.value]: (prev[st.value] ?? 100) + 100,
+                            }))
+                          }
+                        >
+                          +{Math.min(100, remaining)} more
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 text-xs"
+                          onClick={() =>
+                            setColLimits((prev) => ({
+                              ...prev,
+                              [st.value]: col.length,
+                            }))
+                          }
+                        >
+                          All ({col.length})
+                        </Button>
+                      </div>
+                    </div>
                   )}
                 </div>
               );
             })}
           </div>
         ) : (
-          <>
-            {acc.manage && picked.size > 0 && (
-              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-secondary/40 p-2 text-sm">
-                <UserCheck className="size-4" /> {picked.size} selected — assign to
-                <SimpleSelect id="bulk-assign" value="" onChange={bulkAssign} className="w-48" options={[{ value: NONE, label: "Nobody" }, ...team.map((t) => ({ value: t.id, label: t.full_name }))]} />
+          <div className="space-y-3">
+            {acc.manage && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/30 px-3 py-2 text-xs">
+                <label className="flex cursor-pointer items-center gap-2 font-medium text-foreground">
+                  <Checkbox
+                    aria-label="Select all filtered leads"
+                    checked={allVisiblePicked}
+                    onCheckedChange={(c) => togglePickAllVisible(!!c)}
+                  />
+                  <span>Select all filtered ({rows.length})</span>
+                </label>
+                {picked.size > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="flex items-center gap-1 font-medium text-foreground">
+                      <UserCheck className="size-3.5" /> {picked.size} selected — assign to
+                    </span>
+                    <SimpleSelect
+                      id="bulk-assign"
+                      value=""
+                      onChange={bulkAssign}
+                      className="w-44"
+                      options={[
+                        { value: NONE, label: "Nobody" },
+                        ...team.map((t) => ({ value: t.id, label: t.full_name })),
+                      ]}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 text-xs"
+                      onClick={() => setPicked(new Set())}
+                    >
+                      Clear
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
             <ul className="flex min-w-0 flex-col gap-2">
-              {rows.map((l) => (
-                <li key={l.id} className="flex min-w-0 items-center gap-2">
-                  {acc.manage && <Checkbox aria-label={`Select ${l.name}`} checked={picked.has(l.id)} onCheckedChange={(c) => { const n = new Set(picked); if (c) n.add(l.id); else n.delete(l.id); setPicked(n); }} />}
-                  <button type="button" onClick={() => setOpen(l)} className="min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-secondary/30 p-3 text-left transition-colors hover:border-primary/50">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-                      <span className="min-w-0 break-words font-medium">{l.name}</span>
-                      <span className="min-w-0 truncate text-xs text-muted-foreground">{l.phone || l.email} · {sourceLabel(l.source)} · {teamName(team, l.assigned_staff_id)} · {new Date(l.created_at).toLocaleDateString()}</span>
-                      <span className="ml-auto flex shrink-0 flex-wrap items-center gap-1"><ScoreBadge l={l} />{l.value > 0 && <Badge variant="outline">{formatMoney(l.value, currency)}</Badge>}<Badge variant={l.status === "new" ? "default" : "secondary"}>{stageLabel(l.status)}</Badge></span>
+              {rows.slice(0, listLimit).map((l) => {
+                const isBusy = busyLeadIds.has(l.id);
+                return (
+                  <li key={l.id} className="flex min-w-0 items-center gap-2">
+                    {acc.manage && (
+                      <Checkbox
+                        aria-label={`Select ${l.name}`}
+                        checked={picked.has(l.id)}
+                        onCheckedChange={(c) => {
+                          const n = new Set(picked);
+                          if (c) n.add(l.id);
+                          else n.delete(l.id);
+                          setPicked(n);
+                        }}
+                      />
+                    )}
+                    <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-hidden rounded-xl border border-border bg-secondary/30 p-3 transition-colors hover:border-primary/50 sm:flex-row sm:items-center">
+                      <button
+                        type="button"
+                        onClick={() => setOpen(l)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                          <span className="min-w-0 break-words font-medium text-foreground">{l.name}</span>
+                          <span className="min-w-0 truncate text-xs text-muted-foreground">
+                            {l.phone || l.email} · {sourceLabel(l.source)} · {teamName(team, l.assigned_staff_id)} · {new Date(l.created_at).toLocaleDateString()}
+                          </span>
+                        </div>
+                        {(l.interest || l.message) && (
+                          <p className="mt-1 line-clamp-1 break-words text-xs text-muted-foreground">
+                            {[l.interest, l.message].filter(Boolean).join(" — ")}
+                          </p>
+                        )}
+                      </button>
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <ScoreBadge l={l} />
+                        {l.value > 0 && <Badge variant="outline">{formatMoney(l.value, currency)}</Badge>}
+                        <Badge
+                          variant={l.status === "new" ? "default" : "secondary"}
+                          className={cn(l.status === "contacted" && "border-success/40 bg-success/10 text-success")}
+                        >
+                          {l.status === "contacted" && <CheckCircle2 className="mr-1 size-3" />}
+                          {stageLabel(l.status)}
+                        </Badge>
+                        {(acc.manage || acc.own) && l.status === "new" && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={isBusy}
+                            className="h-7 text-xs"
+                            onClick={() => void setStage(l, "contacted")}
+                          >
+                            {isBusy ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
+                            Mark contacted
+                          </Button>
+                        )}
+                      </div>
                     </div>
-                    {(l.interest || l.message) && <p className="mt-1 line-clamp-1 break-words text-sm text-muted-foreground">{[l.interest, l.message].filter(Boolean).join(" — ")}</p>}
-                  </button>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
-          </>
+            <div className="flex flex-col items-center justify-between gap-2 text-xs text-muted-foreground sm:flex-row">
+              <span className="tabular-nums">
+                Showing {Math.min(listLimit, rows.length)} of {rows.length} leads
+              </span>
+              {rows.length > listLimit && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs"
+                    onClick={() => setListLimit((n) => n + 100)}
+                  >
+                    Show {Math.min(100, rows.length - listLimit)} more
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 text-xs"
+                    onClick={() => setListLimit(rows.length)}
+                  >
+                    Show all ({rows.length})
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </SectionCard>
 
@@ -232,24 +543,53 @@ function ScoreBadge({ l }: { l: Lead }) {
   return <Badge variant={band === "hot" ? "default" : "outline"} title="Lead score (contact details, consent, source, interest, value, stage, age)">{band === "hot" ? "Hot" : band === "warm" ? "Warm" : "Cold"} {s}</Badge>;
 }
 
-function LeadCard({ l, team, currency, onOpen, onDrag }: { l: Lead; team: { id: string; full_name: string }[]; currency: string; onOpen: () => void; onDrag: () => void }) {
+function LeadCard({
+  l,
+  team,
+  currency,
+  canMarkContacted,
+  busy,
+  onMarkContacted,
+  onOpen,
+  onDrag,
+}: {
+  l: Lead;
+  team: { id: string; full_name: string }[];
+  currency: string;
+  canMarkContacted: boolean;
+  busy: boolean;
+  onMarkContacted: () => void;
+  onOpen: () => void;
+  onDrag: () => void;
+}) {
   return (
     <li draggable onDragStart={onDrag} className="min-w-0 max-w-full">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="block w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-2.5 text-left text-sm transition-colors hover:border-primary/50"
-      >
-        <p className="line-clamp-2 break-words font-medium leading-snug text-foreground">{l.name}</p>
-        <p className="mt-0.5 truncate text-xs text-muted-foreground">{l.interest || l.phone || l.email}</p>
-        <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-1.5 text-xs">
-          <div className="flex flex-wrap items-center gap-1">
-            <ScoreBadge l={l} />
-            {l.value > 0 && <span className="tabular-nums text-foreground">{formatMoney(l.value, currency)}</span>}
+      <div className="w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-2.5 text-left text-sm transition-colors hover:border-primary/50">
+        <button type="button" onClick={onOpen} className="block w-full min-w-0 text-left">
+          <p className="line-clamp-2 break-words font-medium leading-snug text-foreground">{l.name}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">{l.interest || l.phone || l.email}</p>
+          <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1">
+              <ScoreBadge l={l} />
+              {l.value > 0 && <span className="tabular-nums text-foreground">{formatMoney(l.value, currency)}</span>}
+            </div>
+            <span className="max-w-[110px] truncate text-muted-foreground">{teamName(team, l.assigned_staff_id)}</span>
           </div>
-          <span className="max-w-[110px] truncate text-muted-foreground">{teamName(team, l.assigned_staff_id)}</span>
-        </div>
-      </button>
+        </button>
+        {canMarkContacted && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={onMarkContacted}
+            className="mt-2 h-7 w-full text-xs"
+          >
+            {busy ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
+            Mark contacted
+          </Button>
+        )}
+      </div>
     </li>
   );
 }
@@ -270,7 +610,15 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
   const [converting, setConverting] = useState(false);
   const { data: customers = [] } = useQuery({
     queryKey: ["crm-dup-customers", businessId],
-    queryFn: async () => (await supabase.from("customers").select("id, name, phone, email").eq("business_id", businessId).limit(5000)).data ?? [],
+    queryFn: async () =>
+      readAllPages<{ id: string; name: string; phone: string; email: string }>((from, to) =>
+        supabase
+          .from("customers")
+          .select("id, name, phone, email")
+          .eq("business_id", businessId)
+          .order("id")
+          .range(from, to),
+      ),
   });
   const dups = [...findDuplicates({ phone: f.phone, email: f.email, ...(lead ? { id: lead.id } : {}) }, leads).map((d) => `lead “${d.name}” (${stageLabel(d.status)})`),
     ...findDuplicates({ phone: f.phone, email: f.email }, customers).filter((c) => c.id !== lead?.customer_id).map((d) => `customer “${d.name}”`)];
@@ -288,7 +636,9 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
       ...(acc.manage ? { assigned_staff_id: f.assigned === NONE ? null : f.assigned, branch_id: f.branch === NONE ? null : f.branch } : {}),
     };
     setBusy(true);
-    const res = lead ? await supabase.from("leads").update(values).eq("id", lead.id) : await supabase.from("leads").insert({ ...values, business_id: businessId });
+    const res = lead
+      ? await supabase.from("leads").update(values).eq("id", lead.id).eq("business_id", businessId)
+      : await supabase.from("leads").insert({ ...values, business_id: businessId });
     setBusy(false);
     if (res.error) { toast.error(res.error.message); return; }
     toast.success(lead ? "Saved" : "Lead added");
@@ -307,7 +657,7 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
   }
   async function remove() {
     if (!lead || !confirm(`Delete the lead ${lead.name}? Its history is deleted too.`)) return;
-    const { error } = await supabase.from("leads").delete().eq("id", lead.id);
+    const { error } = await supabase.from("leads").delete().eq("id", lead.id).eq("business_id", businessId);
     if (error) toast.error(error.message); else { onSaved(); onClose(); }
   }
 

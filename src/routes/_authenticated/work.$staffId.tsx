@@ -65,6 +65,7 @@ import {
   type PermissionSet,
 } from "@/lib/people-rules";
 import { cn } from "@/lib/utils";
+import { workTabIcon } from "@/lib/nav-icons";
 import { useModuleAccess } from "@/hooks/use-module-access";
 import { sectionHidden } from "@/lib/module-catalog";
 import { getBusinessCapabilities } from "@/lib/industry-capabilities.functions";
@@ -306,19 +307,24 @@ function WorkPage() {
         </p>
       </div>
       {visible.length > 1 && (
-        <div className="mb-6 flex flex-wrap gap-1" role="tablist">
-          {visible.map((t) => (
-            <Button
-              key={t.id}
-              role="tab"
-              aria-selected={current === t.id}
-              size="sm"
-              variant={current === t.id ? "secondary" : "ghost"}
-              onClick={() => navigate({ search: { view: t.id }, replace: true, resetScroll: false })}
-            >
-              {t.label}
-            </Button>
-          ))}
+        <div className="mb-6 flex flex-wrap gap-1.5" role="tablist">
+          {visible.map((t) => {
+            const Icon = workTabIcon(t.id);
+            return (
+              <Button
+                key={t.id}
+                role="tab"
+                aria-selected={current === t.id}
+                size="sm"
+                variant={current === t.id ? "secondary" : "ghost"}
+                onClick={() => navigate({ search: { view: t.id }, replace: true, resetScroll: false })}
+                className="gap-1.5"
+              >
+                <Icon className="size-3.5 shrink-0 opacity-80" aria-hidden />
+                <span>{t.label}</span>
+              </Button>
+            );
+          })}
         </div>
       )}
       {current === "me" && (

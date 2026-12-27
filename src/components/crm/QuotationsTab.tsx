@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Copy, FileText, Link2, Loader2, Plus, Printer, Search, Trash2, X } from "lucide-react";
+import { Copy, Download, FileText, Link2, Loader2, Plus, Printer, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
+import { readAllPages } from "@/lib/complete-read";
 import type { Tables } from "@/integrations/supabase/types";
 import type { PermissionSet } from "@/lib/people-rules";
 import { formatMoney, quoteTotals, type QuoteItem } from "@/lib/crm-rules";
@@ -38,17 +39,39 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
     queryFn: async () => {
       await supabase.rpc("expire_quotations", { _business_id: businessId });
       const [quotes, customers, leads] = await Promise.all([
-        supabase.from("quotations").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(2000),
-        supabase.from("customers").select("id, name, code").eq("business_id", businessId).order("name").limit(5000),
-        supabase.from("leads").select("id, name, status").eq("business_id", businessId).not("status", "in", "(won,lost)").order("created_at", { ascending: false }).limit(2000),
+        readAllPages<Quote>((from, to) =>
+          supabase
+            .from("quotations")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        ),
+        readAllPages<{ id: string; name: string; code: string }>((from, to) =>
+          supabase
+            .from("customers")
+            .select("id, name, code")
+            .eq("business_id", businessId)
+            .order("name")
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages<{ id: string; name: string; status: string }>((from, to) =>
+          supabase
+            .from("leads")
+            .select("id, name, status")
+            .eq("business_id", businessId)
+            .not("status", "in", "(won,lost)")
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        ),
       ]);
-      if (quotes.error) throw quotes.error;
-      if (customers.error) throw customers.error;
-      if (leads.error) throw leads.error;
-      const invIds = quotes.data.map((x) => x.invoice_id).filter((x): x is string => !!x);
+      const invIds = quotes.map((x) => x.invoice_id).filter((x): x is string => !!x);
       const inv = invIds.length ? await supabase.from("invoices").select("id, total, amount_paid, balance, status").in("id", invIds.slice(0, 500)) : { data: [], error: null };
       if (inv.error) throw inv.error;
-      return { quotes: quotes.data, customers: customers.data ?? [], leads: leads.data ?? [], invoices: (inv.data ?? []) as { id: string; total: number; amount_paid: number; balance: number; status: string }[] };
+      return { quotes, customers, leads, invoices: (inv.data ?? []) as { id: string; total: number; amount_paid: number; balance: number; status: string }[] };
     },
   });
   const [q, setQ] = useState("");
@@ -82,7 +105,7 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
         description="Numbered automatically. Totals are always calculated by the server; tax is charged after any discount."
         actions={<>
           <Button size="sm" variant="glass" disabled={!rows.length} onClick={() => downloadCsv(`quotations_${businessId}.csv`, ["Number", "Date", "For", "Title", "Subtotal", "Discount", "Tax", "Total", "Status", "Valid until"],
-            rows.map((x) => [x.number, x.created_at.slice(0, 10), who(x), x.title, x.subtotal, x.discount, x.tax_total, x.total, x.status, x.valid_until ?? ""]))}>CSV</Button>
+            rows.map((x) => [x.number, x.created_at.slice(0, 10), who(x), x.title, x.subtotal, x.discount, x.tax_total, x.total, x.status, x.valid_until ?? ""]))}><Download className="size-4" /> CSV</Button>
           {(acc.manage || acc.own) && <Button size="sm" variant="hero" onClick={() => setOpen("new")}><Plus /> New quotation</Button>}
         </>}
       >

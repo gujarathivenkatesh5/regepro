@@ -1,34 +1,54 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
 import {
   Cake,
+  Check,
+  CheckCircle2,
   Clock,
   ExternalLink,
+  Loader2,
   MessageCircle,
   MessageSquare,
   RefreshCw,
+  Search,
   ShieldCheck,
+  Undo2,
   UserCheck,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { SectionCard } from "@/components/manage/shared";
 import {
   getReadyFollowUps,
+  markFollowUpContacted,
   type FollowUpActionLinks,
+  type FollowUpsPayload,
   type FollowUpSegmentItem,
 } from "@/lib/followups.functions";
+import {
+  followUpChannelLabel,
+  followUpRowKey,
+  type FollowUpContactChannel,
+} from "@/lib/followups-rules";
 import { publicOrigin } from "@/lib/public-origin";
+import { cn } from "@/lib/utils";
 
 type SegmentKey = "lapsed" | "birthdays" | "uncontactedLeads";
+type StatusFilter = "pending" | "contacted" | "all";
+const PAGE_STEP = 50;
 
 function normalizeWaPhone(raw: string): string {
   const d = raw.replace(/\D/g, "");
   return d.length === 10 ? `91${d}` : d;
 }
 
-function buildTargetUrl(links: FollowUpActionLinks, sourceTag: FollowUpSegmentItem["sourceTag"]): string {
+function buildTargetUrl(
+  links: FollowUpActionLinks,
+  sourceTag: FollowUpSegmentItem["sourceTag"],
+): string {
   const origin = publicOrigin();
   const basePath = links.offerPath ?? links.loyaltyPath ?? links.bookingPath;
   if (!basePath) return "";
@@ -60,21 +80,96 @@ function buildMessage(
   return `Hi ${first}, we've missed seeing you at ${businessName}! We'd love to welcome you back soon.${cta}`;
 }
 
-export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
-  const loadFn = useServerFn(getReadyFollowUps);
-  const [segment, setSegment] = useState<SegmentKey>("lapsed");
+function patchPayloadItem(
+  prev: FollowUpsPayload,
+  segment: SegmentKey,
+  targetId: string,
+  next: {
+    contactedAt: string | null;
+    contactedChannel: FollowUpContactChannel | null;
+    contactedActivityId: string | null;
+  },
+): FollowUpsPayload {
+  const updateList = (list: FollowUpSegmentItem[]) =>
+    list.map((item) =>
+      item.id === targetId
+        ? {
+            ...item,
+            contactedAt: next.contactedAt,
+            contactedChannel: next.contactedChannel,
+            contactedActivityId: next.contactedActivityId,
+            ...(item.sourceTag === "lead_followup"
+              ? { leadStatus: next.contactedAt ? "contacted" : "new" }
+              : {}),
+          }
+        : item,
+    );
 
+  const lapsed = segment === "lapsed" ? updateList(prev.lapsed) : prev.lapsed;
+  const birthdays = segment === "birthdays" ? updateList(prev.birthdays) : prev.birthdays;
+  const uncontactedLeads =
+    segment === "uncontactedLeads" ? updateList(prev.uncontactedLeads) : prev.uncontactedLeads;
+
+  return {
+    ...prev,
+    lapsed,
+    birthdays,
+    uncontactedLeads,
+    totals: {
+      ...prev.totals,
+      lapsed: lapsed.filter((x) => !x.contactedAt).length,
+      birthdays: birthdays.filter((x) => !x.contactedAt).length,
+      uncontactedLeads: uncontactedLeads.filter((x) => !x.contactedAt).length,
+      lapsedTotal: lapsed.length,
+      birthdaysTotal: birthdays.length,
+      uncontactedLeadsTotal: uncontactedLeads.length,
+    },
+  };
+}
+
+export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
+  const qc = useQueryClient();
+  const loadFn = useServerFn(getReadyFollowUps);
+  const markFn = useServerFn(markFollowUpContacted);
+  const [segment, setSegment] = useState<SegmentKey>("lapsed");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("pending");
+  const [query, setQuery] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_STEP);
+  // Track busy state strictly per (sourceTag:id) row so one click never locks or mutates other rows.
+  const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set());
+
+  const queryKey = ["ready-followups", businessId] as const;
   const { data, isLoading, isFetching, error, refetch } = useQuery({
-    queryKey: ["ready-followups", businessId],
+    queryKey,
     queryFn: () => loadFn({ data: { businessId } }),
   });
 
-  const activeItems =
-    segment === "lapsed"
-      ? (data?.lapsed ?? [])
-      : segment === "birthdays"
-        ? (data?.birthdays ?? [])
-        : (data?.uncontactedLeads ?? []);
+  const segmentItems = useMemo(() => {
+    if (!data) return [];
+    if (segment === "lapsed") return data.lapsed;
+    if (segment === "birthdays") return data.birthdays;
+    return data.uncontactedLeads;
+  }, [data, segment]);
+
+  const pendingCount = useMemo(
+    () => segmentItems.filter((x) => !x.contactedAt).length,
+    [segmentItems],
+  );
+  const contactedCount = segmentItems.length - pendingCount;
+
+  const filteredItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return segmentItems.filter((item) => {
+      if (statusFilter === "pending" && item.contactedAt) return false;
+      if (statusFilter === "contacted" && !item.contactedAt) return false;
+      if (q && !`${item.name} ${item.phone} ${item.detail}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [segmentItems, statusFilter, query]);
+
+  const displayedItems = filteredItems.slice(0, visibleLimit);
 
   const primaryLinkLabel = data?.links.offerCode
     ? `Offer ${data.links.offerCode}`
@@ -84,18 +179,93 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
         ? "Booking Page"
         : "No active offer/card/booking link yet";
 
+  function switchSegment(next: SegmentKey) {
+    setSegment(next);
+    setVisibleLimit(PAGE_STEP);
+  }
+
+  async function setContacted(
+    item: FollowUpSegmentItem,
+    contacted: boolean,
+    channel: FollowUpContactChannel,
+  ) {
+    const rowKey = followUpRowKey(item.sourceTag, item.id);
+    if (busyKeys.has(rowKey)) return;
+    const itemSegment: SegmentKey =
+      item.sourceTag === "winback"
+        ? "lapsed"
+        : item.sourceTag === "birthday"
+          ? "birthdays"
+          : "uncontactedLeads";
+
+    setBusyKeys((prev) => {
+      const next = new Set(prev);
+      next.add(rowKey);
+      return next;
+    });
+
+    try {
+      const res = await markFn({
+        data: {
+          businessId,
+          sourceTag: item.sourceTag,
+          targetId: item.id,
+          channel,
+          contacted,
+        },
+      });
+      qc.setQueryData<FollowUpsPayload>(queryKey, (prev) =>
+        prev
+          ? patchPayloadItem(prev, itemSegment, item.id, {
+              contactedAt: res.contactedAt,
+              contactedChannel: res.contactedChannel,
+              contactedActivityId: res.contactedActivityId,
+            })
+          : prev,
+      );
+      void qc.invalidateQueries({ queryKey: ["leads", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
+      toast.success(
+        contacted
+          ? `${item.name} marked contacted (${followUpChannelLabel(channel)})`
+          : `${item.name} moved back to pending`,
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not update follow-up status.");
+    } finally {
+      setBusyKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(rowKey);
+        return next;
+      });
+    }
+  }
+
+  function promptMarkAfterSend(item: FollowUpSegmentItem, channel: FollowUpContactChannel) {
+    if (item.contactedAt) return;
+    const label = followUpChannelLabel(channel);
+    toast(`Opened ${label} for ${item.name}`, {
+      action: {
+        label: "Mark contacted",
+        onClick: () => void setContacted(item, true, channel),
+      },
+    });
+  }
+
   return (
-    <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card p-4">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <ShieldCheck className="size-4 text-success" />
+    <div className="grid min-w-0 gap-4">
+      <div className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-4 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden />
           <span>
             Opt-outs &amp; unconsented contacts are automatically excluded
             {data ? ` (${data.totals.suppressedOptOuts} suppressed)` : ""}.
           </span>
           {data && (
-            <Badge variant="outline" className="gap-1">
-              <ExternalLink className="size-3" /> Pre-filled link: {primaryLinkLabel}
+            <Badge variant="outline" className="max-w-full gap-1 truncate">
+              <ExternalLink className="size-3 shrink-0" aria-hidden />
+              <span className="truncate">Pre-filled link: {primaryLinkLabel}</span>
             </Badge>
           )}
         </div>
@@ -104,8 +274,9 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
           variant="outline"
           disabled={isFetching}
           onClick={() => void refetch()}
+          className="w-full shrink-0 sm:w-auto"
         >
-          <RefreshCw className={isFetching ? "size-3.5 animate-spin" : "size-3.5"} /> Refresh
+          <RefreshCw className={cn("size-3.5", isFetching && "animate-spin")} /> Refresh
         </Button>
       </div>
 
@@ -115,35 +286,41 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
             {
               key: "lapsed",
               label: "Lapsed 30+ days",
-              count: data?.totals.lapsed ?? 0,
+              pending: data?.totals.lapsed ?? 0,
+              total: data?.totals.lapsedTotal ?? 0,
               icon: Clock,
             },
             {
               key: "birthdays",
               label: "Upcoming birthdays (7d)",
-              count: data?.totals.birthdays ?? 0,
+              pending: data?.totals.birthdays ?? 0,
+              total: data?.totals.birthdaysTotal ?? 0,
               icon: Cake,
             },
             {
               key: "uncontactedLeads",
               label: "Uncontacted leads (>24h)",
-              count: data?.totals.uncontactedLeads ?? 0,
+              pending: data?.totals.uncontactedLeads ?? 0,
+              total: data?.totals.uncontactedLeadsTotal ?? 0,
               icon: UserCheck,
             },
           ] as const
-        ).map(({ key, label, count, icon: Icon }) => (
+        ).map(({ key, label, pending, total, icon: Icon }) => (
           <Button
             key={key}
             size="sm"
             variant={segment === key ? "hero" : "outline"}
-            onClick={() => setSegment(key)}
+            onClick={() => switchSegment(key)}
+            className="h-auto min-h-9 flex-wrap justify-start gap-1.5 py-1.5 text-left"
           >
-            <Icon className="size-3.5" /> {label}
+            <Icon className="size-3.5 shrink-0" aria-hidden />
+            <span>{label}</span>
             <Badge
               variant={segment === key ? "secondary" : "outline"}
-              className="ml-1 tabular-nums"
+              className="ml-0.5 tabular-nums"
+              title={`${pending} pending of ${total} total`}
             >
-              {isLoading ? "…" : count}
+              {isLoading ? "…" : pending}
             </Badge>
           </Button>
         ))}
@@ -157,61 +334,219 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
               ? "Upcoming birthdays (next 7 days)"
               : "Uncontacted leads (older than 24 hours)"
         }
-        description="One-click WhatsApp and SMS links pre-filled with your active offer, stamp card, or booking URL. Messages open in your device so you stay in control."
+        description="Contact each person individually via WhatsApp or SMS, then mark them contacted. Only that single record is updated."
       >
+        <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative min-w-0 flex-1 sm:max-w-sm">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              aria-label="Search follow-ups"
+              placeholder="Search name, phone or details"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setVisibleLimit(PAGE_STEP);
+              }}
+              className="h-9 pl-9"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { value: "pending", label: "Pending", count: pendingCount },
+                { value: "contacted", label: "Contacted", count: contactedCount },
+                { value: "all", label: "All", count: segmentItems.length },
+              ] as const
+            ).map((f) => (
+              <Button
+                key={f.value}
+                type="button"
+                size="sm"
+                variant={statusFilter === f.value ? "secondary" : "ghost"}
+                onClick={() => {
+                  setStatusFilter(f.value);
+                  setVisibleLimit(PAGE_STEP);
+                }}
+                className="h-8 text-xs"
+              >
+                {f.label}
+                <Badge variant="outline" className="ml-1 tabular-nums">
+                  {f.count}
+                </Badge>
+              </Button>
+            ))}
+          </div>
+        </div>
+
         {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error instanceof Error ? error.message : "Could not load follow-up queue."}
-          </p>
+          <div
+            role="alert"
+            className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"
+          >
+            <span>{error instanceof Error ? error.message : "Could not load follow-up queue."}</span>
+            <Button size="sm" variant="outline" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </div>
         ) : isLoading ? (
           <div className="h-32 animate-pulse rounded-xl bg-muted/40" />
-        ) : activeItems.length === 0 ? (
+        ) : filteredItems.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-            {segment === "lapsed"
-              ? "No consented customers are 30+ days lapsed right now."
-              : segment === "birthdays"
-                ? "No consented customer birthdays in the next 7 days."
-                : "All consented leads have been contacted within 24 hours."}
+            {query.trim()
+              ? `No contacts match "${query.trim()}".`
+              : statusFilter === "contacted"
+                ? "Nobody in this segment has been marked contacted yet."
+                : statusFilter === "pending" && contactedCount > 0
+                  ? `All ${contactedCount} follow-up(s) in this segment are marked contacted.`
+                  : segment === "lapsed"
+                    ? "No consented customers are 30+ days lapsed right now."
+                    : segment === "birthdays"
+                      ? "No consented customer birthdays in the next 7 days."
+                      : "All consented leads have been contacted within 24 hours."}
           </p>
         ) : (
-          <ul className="divide-y divide-border rounded-xl border border-border">
-            {activeItems.map((item) => {
-              const msg = buildMessage(data!.businessName, item, data!.links);
-              const waPhone = normalizeWaPhone(item.phone);
-              const smsPhone = item.phone.replace(/[^\d+]/g, "");
-              const waHref = `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
-              const smsHref = `sms:${smsPhone}?body=${encodeURIComponent(msg)}`;
-              return (
-                <li
-                  key={`${item.sourceTag}-${item.id}`}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{item.name}</p>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      {item.phone} · {item.detail}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {item.channels.whatsapp && (
-                      <Button asChild size="sm" variant="hero" className="h-8 text-xs">
-                        <a href={waHref} target="_blank" rel="noopener noreferrer">
-                          <MessageCircle className="size-3.5" /> WhatsApp
-                        </a>
-                      </Button>
+          <div className="space-y-3">
+            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+              {displayedItems.map((item) => {
+                const rowKey = followUpRowKey(item.sourceTag, item.id);
+                const isBusy = busyKeys.has(rowKey);
+                const isContacted = Boolean(item.contactedAt);
+                const msg = buildMessage(data!.businessName, item, data!.links);
+                const waPhone = normalizeWaPhone(item.phone);
+                const smsPhone = item.phone.replace(/[^\d+]/g, "");
+                const waHref = `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
+                const smsHref = `sms:${smsPhone}?body=${encodeURIComponent(msg)}`;
+
+                return (
+                  <li
+                    key={rowKey}
+                    className={cn(
+                      "flex flex-col gap-3 px-4 py-3 text-sm transition-colors sm:flex-row sm:items-center sm:justify-between",
+                      isContacted && "bg-surface-alt/50",
                     )}
-                    {item.channels.sms && (
-                      <Button asChild size="sm" variant="outline" className="h-8 text-xs">
-                        <a href={smsHref}>
-                          <MessageSquare className="size-3.5" /> SMS
-                        </a>
-                      </Button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="min-w-0 break-words font-medium text-foreground">{item.name}</p>
+                        {isContacted && (
+                          <Badge
+                            variant="outline"
+                            className="gap-1 border-success/40 bg-success/10 text-success"
+                          >
+                            <CheckCircle2 className="size-3 shrink-0" aria-hidden />
+                            Contacted
+                            {item.contactedChannel
+                              ? ` · ${followUpChannelLabel(item.contactedChannel)}`
+                              : ""}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="mt-0.5 break-words text-xs text-muted-foreground tabular-nums">
+                        {item.phone} · {item.detail}
+                        {isContacted && item.contactedAt
+                          ? ` · Updated ${new Date(item.contactedAt).toLocaleString()}`
+                          : ""}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+                      {item.channels.whatsapp && (
+                        <Button
+                          asChild
+                          size="sm"
+                          variant={isContacted ? "outline" : "hero"}
+                          className="h-8 text-xs"
+                        >
+                          <a
+                            href={waHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => promptMarkAfterSend(item, "whatsapp")}
+                          >
+                            <MessageCircle className="size-3.5" /> WhatsApp
+                          </a>
+                        </Button>
+                      )}
+                      {item.channels.sms && (
+                        <Button asChild size="sm" variant="outline" className="h-8 text-xs">
+                          <a
+                            href={smsHref}
+                            onClick={() => promptMarkAfterSend(item, "sms")}
+                          >
+                            <MessageSquare className="size-3.5" /> SMS
+                          </a>
+                        </Button>
+                      )}
+                      {isContacted ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={isBusy}
+                          onClick={() => void setContacted(item, false, item.contactedChannel ?? "manual")}
+                          className="h-8 text-xs text-muted-foreground hover:text-foreground"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <Undo2 className="size-3.5" />
+                          )}
+                          Undo
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          disabled={isBusy}
+                          onClick={() => void setContacted(item, true, "manual")}
+                          className="h-8 text-xs"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <Check className="size-3.5" />
+                          )}
+                          Mark contacted
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="flex flex-col items-center justify-between gap-2 text-xs text-muted-foreground sm:flex-row">
+              <span className="tabular-nums">
+                Showing {displayedItems.length} of {filteredItems.length}
+                {filteredItems.length !== segmentItems.length ? ` (${segmentItems.length} total)` : ""}
+              </span>
+              {filteredItems.length > displayedItems.length && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs"
+                    onClick={() => setVisibleLimit((n) => n + PAGE_STEP)}
+                  >
+                    Show {Math.min(PAGE_STEP, filteredItems.length - displayedItems.length)} more
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 text-xs"
+                    onClick={() => setVisibleLimit(filteredItems.length)}
+                  >
+                    Show all ({filteredItems.length})
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </SectionCard>
     </div>

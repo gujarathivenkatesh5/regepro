@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Eraser } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { aiSectionIcon } from "@/lib/nav-icons";
 import { AiCataloguePanel, AiOnboardingPolicyPanel, AiPlatformOverviewPanel, AiUsagePanel } from "@/components/admin/AiHubPanels";
 import { AiProvidersPanel } from "@/components/admin/GrowthAdminPanels";
 import { AiLogManagementPanel } from "@/components/admin/DataManagementPanels";
@@ -43,8 +44,22 @@ export function AdminAiHub({ canManage, onOpenAccess, selectedSection, onSection
       {ADMIN_AI_AREAS.map((a) => <div key={a.id} className="min-w-0 overflow-hidden rounded-xl border bg-card p-3">
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{a.label}</p>
         <div className="flex flex-wrap gap-1.5">
-          {a.sections.map((s) => <button key={s.id} type="button" aria-current={section === s.id ? "page" : undefined} onClick={() => setSection(s.id)}
-            className={`max-w-full rounded-pill border px-3 py-1.5 text-left text-xs leading-snug transition-colors sm:text-sm ${section === s.id ? "border-primary bg-primary/15 font-medium text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}>{s.label}</button>)}
+          {a.sections.map((s) => {
+            const Icon = aiSectionIcon(s.id);
+            const active = section === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => setSection(s.id)}
+                className={`inline-flex max-w-full items-center gap-1.5 rounded-pill border px-3 py-1.5 text-left text-xs leading-snug transition-colors sm:text-sm ${active ? "border-primary bg-primary/15 font-medium text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}
+              >
+                <Icon className="size-3.5 shrink-0 opacity-80" aria-hidden />
+                <span>{s.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>)}
     </nav>

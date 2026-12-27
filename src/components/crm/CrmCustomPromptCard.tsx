@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { SectionCard, SimpleSelect } from "@/components/manage/shared";
@@ -65,15 +66,44 @@ const EMPTY_DRAFT: CrmPromptDraft = {
   callCustomQuestions: "",
 };
 
+function parseCustomQuestionLines(raw: string): string[] {
+  return raw
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((l) => l.trim().replace(/^[-•]\s*/, ""))
+    .filter(Boolean);
+}
+
+function findRuleRange(current: string, rule: string): { start: number; end: number } | null {
+  const idx = current.toLowerCase().indexOf(rule.toLowerCase());
+  if (idx < 0) return null;
+  return { start: idx, end: idx + rule.length };
+}
+
 function toggleRuleInline(
   current: string,
   rule: string,
   maxLen: number,
 ): { next: string; error?: string } {
-  const escaped = rule.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const removeRe = new RegExp(`(?:^|\\s+)${escaped}(?=\\s|$)`, "i");
-  if (removeRe.test(current)) {
-    return { next: current.replace(removeRe, " ").replace(/\s{2,}/g, " ").trim() };
+  const match = findRuleRange(current, rule);
+  if (match) {
+    const before = current.slice(0, match.start);
+    const after = current.slice(match.end);
+    const trimBefore = before.replace(/[ \t]+$/, "");
+    const trimAfter = after.replace(/^[ \t]+/, "");
+    let joined: string;
+    if (!trimBefore) {
+      joined = trimAfter;
+    } else if (!trimAfter) {
+      joined = trimBefore;
+    } else if (before.endsWith("\n") || after.startsWith("\n")) {
+      joined = `${trimBefore}${trimAfter}`;
+    } else if (/^[,.;:!?\])]/.test(trimAfter)) {
+      joined = `${trimBefore}${trimAfter}`;
+    } else {
+      joined = `${trimBefore} ${trimAfter}`;
+    }
+    return { next: joined.replace(/\n{3,}/g, "\n\n").trim() };
   }
   const base = current.trim();
   const next = base ? `${base} ${rule}` : rule;
@@ -92,10 +122,13 @@ function toggleQuestionLine(
   maxLen = CRM_CALL_QUESTIONS_MAX_LEN,
 ): { next: string; error?: string } {
   const lines = current
-    .split(/\r?\n/)
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
-  const idx = lines.findIndex((l) => l.toLowerCase() === question.toLowerCase());
+  const idx = lines.findIndex(
+    (l) => l.replace(/^[-•]\s*/, "").toLowerCase() === question.toLowerCase(),
+  );
   if (idx >= 0) {
     lines.splice(idx, 1);
     return { next: lines.join("\n") };
@@ -136,18 +169,33 @@ export function useCrmCustomPrompt(businessId: string) {
     queryFn: () => loadFn({ data: { businessId } }),
   });
 
-  const [draft, setDraft] = useState<CrmPromptDraft>(EMPTY_DRAFT);
+  const [draft, setDraftState] = useState<CrmPromptDraft>(EMPTY_DRAFT);
   const [baseline, setBaseline] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const bizRef = useRef(businessId);
+  const latestDraftRef = useRef<CrmPromptDraft>(EMPTY_DRAFT);
+  const baselineRef = useRef("");
+  const loadedRef = useRef(false);
+
+  const setDraft = useCallback<Dispatch<SetStateAction<CrmPromptDraft>>>((action) => {
+    setDraftState((prev) => {
+      const next = typeof action === "function" ? action(prev) : action;
+      latestDraftRef.current = next;
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     if (bizRef.current !== businessId) {
       bizRef.current = businessId;
-      setDraft(EMPTY_DRAFT);
+      latestDraftRef.current = EMPTY_DRAFT;
+      baselineRef.current = "";
+      loadedRef.current = false;
+      setDraftState(EMPTY_DRAFT);
       setBaseline("");
       setLoaded(false);
+      setSaving(false);
     }
   }, [businessId]);
 
@@ -161,12 +209,23 @@ export function useCrmCustomPrompt(businessId: string) {
       callCustomQuestions: query.data.callCustomQuestions,
     };
     const snap = JSON.stringify(next);
-    if (!loaded || JSON.stringify(draft) === baseline) {
-      setDraft(next);
-      setBaseline(snap);
-      setLoaded(true);
+    const isClean =
+      !loadedRef.current || JSON.stringify(latestDraftRef.current) === baselineRef.current;
+    if (isClean) {
+      if (
+        !loadedRef.current ||
+        snap !== baselineRef.current ||
+        snap !== JSON.stringify(latestDraftRef.current)
+      ) {
+        latestDraftRef.current = next;
+        baselineRef.current = snap;
+        loadedRef.current = true;
+        setDraftState(next);
+        setBaseline(snap);
+        setLoaded(true);
+      }
     }
-  }, [query.data, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [query.data]);
 
   const dirty = loaded && JSON.stringify(draft) !== baseline;
   const canEdit = query.data?.canEdit === true;
@@ -183,31 +242,52 @@ export function useCrmCustomPrompt(businessId: string) {
           query.data.callCustomQuestions.trim())),
   );
 
-  async function save(next: CrmPromptDraft = draft) {
+  async function save(next: CrmPromptDraft = latestDraftRef.current): Promise<boolean> {
+    const sentDraft: CrmPromptDraft = { ...next };
+    const questionLines = parseCustomQuestionLines(sentDraft.callCustomQuestions);
+    if (questionLines.length > CRM_MAX_CUSTOM_QUESTIONS) {
+      toast.error(
+        `Up to ${CRM_MAX_CUSTOM_QUESTIONS} custom call questions can be saved (${questionLines.length} entered). Remove ${questionLines.length - CRM_MAX_CUSTOM_QUESTIONS} line(s) first.`,
+      );
+      return false;
+    }
+
+    const sentSnap = JSON.stringify(sentDraft);
     const targetBusinessId = businessId;
     setSaving(true);
     try {
       const saved = await saveFn({
         data: {
           businessId: targetBusinessId,
-          businessContext: next.businessContext.trim().slice(0, CRM_CONTEXT_MAX_LEN),
-          instructions: next.instructions.trim().slice(0, CRM_PROMPT_MAX_LEN),
-          callQuestionMode: next.callQuestionMode,
-          callQuestionCount: next.callQuestionCount,
-          callCustomQuestions: next.callCustomQuestions.trim().slice(0, CRM_CALL_QUESTIONS_MAX_LEN),
+          businessContext: sentDraft.businessContext.trim().slice(0, CRM_CONTEXT_MAX_LEN),
+          instructions: sentDraft.instructions.trim().slice(0, CRM_PROMPT_MAX_LEN),
+          callQuestionMode: sentDraft.callQuestionMode,
+          callQuestionCount: sentDraft.callQuestionCount,
+          callCustomQuestions: sentDraft.callCustomQuestions
+            .trim()
+            .slice(0, CRM_CALL_QUESTIONS_MAX_LEN),
         },
       });
       if (bizRef.current === targetBusinessId) {
-        setDraft(saved);
-        setBaseline(JSON.stringify(saved));
+        const savedSnap = JSON.stringify(saved);
+        baselineRef.current = savedSnap;
+        loadedRef.current = true;
+        setBaseline(savedSnap);
+        setLoaded(true);
+        if (JSON.stringify(latestDraftRef.current) === sentSnap) {
+          latestDraftRef.current = saved;
+          setDraftState(saved);
+        }
       }
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["crm-custom-prompt", targetBusinessId] }),
         qc.invalidateQueries({ queryKey: ["business-ai-task-settings", targetBusinessId] }),
       ]);
       toast.success("Shared CRM AI instructions & call questions saved");
+      return true;
     } catch (e) {
       toast.error(errorText(e));
+      return false;
     } finally {
       if (bizRef.current === targetBusinessId) setSaving(false);
     }
@@ -250,10 +330,13 @@ function MergedPromptFields({
   compact?: boolean;
 }) {
   const uid = useId();
-  const customLineCount = state.draft.callCustomQuestions
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean).length;
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const customLineCount = parseCustomQuestionLines(state.draft.callCustomQuestions).length;
+  const tooManyQuestions = customLineCount > CRM_MAX_CUSTOM_QUESTIONS;
+  const zeroMaxWarning =
+    state.draft.callQuestionCount === 0 &&
+    state.draft.callQuestionMode !== "none" &&
+    state.draft.callQuestionMode !== "custom_only";
   const visibleStarters = compact ? CRM_PROMPT_STARTERS.slice(0, 6) : CRM_PROMPT_STARTERS;
 
   return (
@@ -267,9 +350,16 @@ function MergedPromptFields({
         {/* Left: Shared CRM Prompt & Context */}
         <div className="grid min-w-0 content-start gap-3">
           <div className="grid gap-1.5">
-            <Label htmlFor={`${uid}-ins`} className={compact ? "text-xs" : undefined}>
-              Shared CRM custom prompt / instructions
-            </Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor={`${uid}-ins`} className={compact ? "text-xs" : undefined}>
+                Shared CRM custom prompt / instructions
+              </Label>
+              {state.draft.instructions.length > 0 && (
+                <span className="text-[10px] tabular-nums text-muted-foreground">
+                  {state.draft.instructions.length} chars
+                </span>
+              )}
+            </div>
             <Textarea
               id={`${uid}-ins`}
               rows={compact ? 3 : 4}
@@ -283,7 +373,7 @@ function MergedPromptFields({
             />
             <div className="flex flex-wrap gap-1.5 pt-0.5">
               {visibleStarters.map((chip) => {
-                const present = state.draft.instructions.toLowerCase().includes(chip.toLowerCase());
+                const present = findRuleRange(state.draft.instructions, chip) !== null;
                 return (
                   <button
                     key={chip}
@@ -383,11 +473,21 @@ function MergedPromptFields({
             />
           </div>
 
+          {zeroMaxWarning && (
+            <p
+              role="status"
+              className="rounded-lg border border-warning/50 bg-warning-container/60 px-2.5 py-2 text-[11px] text-foreground"
+            >
+              Max questions is 0, so custom questions won&apos;t be asked unless you set Max questions to 1 or more, or switch Question focus to &ldquo;Only my custom questions&rdquo;.
+            </p>
+          )}
+
           {state.draft.callQuestionMode !== "none" && (
             <div className="grid gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <Label htmlFor={`${uid}-call-qs`} className="text-xs">
-                  Custom questions (optional, one per line{customLineCount > 0 ? ` · ${customLineCount} added` : ""})
+                  Custom questions (optional, one per line
+                  {customLineCount > 0 ? ` · ${customLineCount}/${CRM_MAX_CUSTOM_QUESTIONS}` : ""})
                 </Label>
                 {state.draft.callCustomQuestions.length > 0 && (
                   <span className="text-[10px] tabular-nums text-muted-foreground">
@@ -399,18 +499,24 @@ function MergedPromptFields({
                 id={`${uid}-call-qs`}
                 rows={compact ? 3 : 4}
                 maxLength={CRM_CALL_QUESTIONS_MAX_LEN}
+                aria-invalid={tooManyQuestions || undefined}
                 placeholder="Write only questions relevant to your business & customers (one per line)."
                 value={state.draft.callCustomQuestions}
                 onChange={(e) =>
                   state.setDraft((d) => ({ ...d, callCustomQuestions: e.target.value }))
                 }
-                className="bg-background text-xs"
+                className={cn("bg-background text-xs", tooManyQuestions && "border-destructive")}
               />
+              {tooManyQuestions && (
+                <p role="alert" className="text-[11px] text-destructive">
+                  You entered {customLineCount} questions. Keep up to {CRM_MAX_CUSTOM_QUESTIONS} lines before saving (remove {customLineCount - CRM_MAX_CUSTOM_QUESTIONS}).
+                </p>
+              )}
               <div className="flex flex-wrap gap-1.5">
                 {CALL_QUESTION_STARTERS.map((q) => {
-                  const present = state.draft.callCustomQuestions
-                    .split(/\r?\n/)
-                    .some((l) => l.trim().toLowerCase() === q.toLowerCase());
+                  const present = parseCustomQuestionLines(state.draft.callCustomQuestions).some(
+                    (l) => l.toLowerCase() === q.toLowerCase(),
+                  );
                   return (
                     <button
                       key={q}
@@ -450,7 +556,7 @@ function MergedPromptFields({
           type="button"
           size={compact ? "sm" : "default"}
           variant="hero"
-          disabled={state.saving || !state.dirty}
+          disabled={state.saving || !state.dirty || tooManyQuestions}
           onClick={() => void state.save()}
         >
           {state.saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
@@ -462,7 +568,7 @@ function MergedPromptFields({
             size={compact ? "sm" : "default"}
             variant="outline"
             disabled={state.saving}
-            onClick={() => void state.save(EMPTY_DRAFT)}
+            onClick={() => setConfirmResetOpen(true)}
           >
             <RotateCcw className="size-3.5" /> Reset all
           </Button>
@@ -471,6 +577,20 @@ function MergedPromptFields({
           <span className="text-xs text-muted-foreground">Unsaved edits apply on your next run</span>
         )}
       </div>
+
+      <ConfirmActionDialog
+        open={confirmResetOpen}
+        onOpenChange={setConfirmResetOpen}
+        title="Reset all shared CRM AI settings?"
+        description="This will clear the shared custom prompt, extra context, and all custom call script questions for everyone in this business."
+        confirmLabel="Reset all"
+        destructive
+        busy={state.saving}
+        onConfirm={async () => {
+          const ok = await state.save(EMPTY_DRAFT);
+          if (ok) setConfirmResetOpen(false);
+        }}
+      />
     </div>
   );
 }
@@ -527,7 +647,7 @@ function ReadOnlyPromptView({ state }: { state: ReturnType<typeof useCrmCustomPr
   if (!hasAnything) {
     return (
       <p className="text-xs text-muted-foreground">
-        No shared CRM instructions or custom call questions set yet. A business owner or CRM manager can configure them in CRM Dashboard → CRM AI Instructions &amp; Call Questions.
+        No shared CRM instructions or custom call questions set yet. Ask your business owner or CRM manager to update these settings (in CRM Dashboard → CRM AI Instructions &amp; Call Questions, if enabled).
       </p>
     );
   }

@@ -5,7 +5,6 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readAllPages } from "@/lib/complete-read";
-import { requirePermission } from "@/lib/perm.server";
 import { asUntypedDb } from "@/lib/untyped-db";
 import { generateText } from "./ai.server";
 import { cleanAiOutput } from "./ai-text-cleaner";
@@ -37,6 +36,7 @@ import {
   CRM_TASKS,
   DEFAULT_CRM_DECORATIVE,
   flattenRecordJson,
+  isDoNotContactRecord,
   isRecordWhatsappTask,
   MAX_COMBINED_TASKS,
   packCrmPromptColumns,
@@ -72,6 +72,28 @@ function daysSince(iso: string | null | undefined, nowMs: number): number | unde
   return Math.max(0, Math.floor((nowMs - ms) / DAY_MS));
 }
 
+function clip(text: string, max: number): string {
+  const s = text.trim();
+  return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
+}
+
+function assertRpcOk(label: string, res: { error?: { message: string } | null }): void {
+  if (res.error) throw new Error(`Couldn't verify CRM permissions (${label}): ${res.error.message}`);
+}
+
+type ActivityRow = {
+  created_at: string;
+  kind: string;
+  summary: string;
+  outcome: string;
+  due_at: string | null;
+  done_at: string | null;
+};
+
+function isRealCompletedActivityRow(a: ActivityRow): boolean {
+  return a.kind !== "note" && a.kind !== "system" && (!a.due_at || Boolean(a.done_at));
+}
+
 function summarizeFeedback(
   rows: { rating: number; phone: string | null; email: string | null }[] | null | undefined,
   phone: string | null | undefined,
@@ -91,7 +113,6 @@ function summarizeFeedback(
 }
 
 async function loadRecordFacts(opts: {
-  sb: Parameters<typeof asUntypedDb>[0] & { from: (t: string) => unknown };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   client: any;
   currentUserId: string | null;
@@ -102,7 +123,7 @@ async function loadRecordFacts(opts: {
 }): Promise<RecordFacts> {
   const { client: sb, currentUserId, businessId, leadId, customerId, nowMs } = opts;
 
-  const [{ data: b }, { data: services }, { data: settings }, actorRes] = await Promise.all([
+  const [bizRes, servicesRes, settingsRes, actorRes] = await Promise.all([
     sb
       .from("businesses")
       .select("name, owner_name, location, country, business_type, custom_business_type_name, industry_category, business_models, operating_structures, description, phone, business_email")
@@ -118,8 +139,16 @@ async function loadRecordFacts(opts: {
           .eq("user_id", currentUserId)
           .is("deleted_at", null)
           .maybeSingle()
-      : Promise.resolve({ data: null }),
+      : Promise.resolve({ data: null, error: null }),
   ]);
+  if (bizRes.error) throw new Error(`Couldn't load business profile: ${bizRes.error.message}`);
+  if (servicesRes.error) throw new Error(`Couldn't load business services: ${servicesRes.error.message}`);
+  if (settingsRes.error) throw new Error(`Couldn't load CRM settings: ${settingsRes.error.message}`);
+  if (actorRes.error) throw new Error(`Couldn't load current staff profile: ${actorRes.error.message}`);
+
+  const b = bizRes.data;
+  const services = servicesRes.data;
+  const settings = settingsRes.data;
 
   const business = {
     name: b?.name || "the business",
@@ -155,7 +184,7 @@ async function loadRecordFacts(opts: {
             .eq("id", staffId)
             .eq("business_id", businessId)
             .maybeSingle()
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       branchId
         ? sb
             .from("branches")
@@ -163,8 +192,10 @@ async function loadRecordFacts(opts: {
             .eq("id", branchId)
             .eq("business_id", businessId)
             .maybeSingle()
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
     ]);
+    if (staffRes.error) throw new Error(`Couldn't load assigned staff: ${staffRes.error.message}`);
+    if (branchRes.error) throw new Error(`Couldn't load branch details: ${branchRes.error.message}`);
     const assignedStaff = staffRes.data?.full_name
       ? {
           name: staffRes.data.full_name,
@@ -174,32 +205,52 @@ async function loadRecordFacts(opts: {
     return { assignedStaff, branchName: branchRes.data?.name || undefined };
   };
 
+  const loadAllActivities = (column: "lead_id" | "customer_id", recordId: string) =>
+    readAllPages<ActivityRow>((from, to) =>
+      sb
+        .from("crm_activities")
+        .select("created_at, kind, summary, outcome, due_at, done_at")
+        .eq(column, recordId)
+        .eq("business_id", businessId)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    );
+
+  const loadAllFeedback = () =>
+    readAllPages<{ rating: number; phone: string | null; email: string | null }>((from, to) =>
+      sb
+        .from("feedback")
+        .select("rating, phone, email")
+        .eq("business_id", businessId)
+        .is("deleted_at", null)
+        .order("id")
+        .range(from, to),
+    );
+
   if (leadId) {
-    const { data: l } = await sb
+    const leadRes = await sb
       .from("leads")
       .select("*")
       .eq("id", leadId)
       .eq("business_id", businessId)
       .maybeSingle();
+    if (leadRes.error) throw new Error(`Couldn't load lead: ${leadRes.error.message}`);
+    const l = leadRes.data;
     if (!l) throw new Error("Lead not found.");
-    const [{ data: acts }, { data: quotes }, { data: pageRow }, { data: linkedCust }, { assignedStaff, branchName }] =
+    const [allActivities, quotesRes, pageRes, linkedCustRes, { assignedStaff, branchName }] =
       await Promise.all([
-        sb
-          .from("crm_activities")
-          .select("created_at, kind, summary, outcome, due_at, done_at")
-          .eq("lead_id", l.id)
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(30),
+        loadAllActivities("lead_id", l.id),
         sb
           .from("quotations")
           .select("number, total, status, title")
           .eq("lead_id", l.id)
           .eq("business_id", businessId)
+          .order("created_at", { ascending: false })
           .limit(20),
         l.landing_page_id
           ? sb.from("landing_pages").select("title").eq("id", l.landing_page_id).eq("business_id", businessId).maybeSingle()
-          : Promise.resolve({ data: null }),
+          : Promise.resolve({ data: null, error: null }),
         l.customer_id
           ? sb
               .from("customers")
@@ -207,42 +258,28 @@ async function loadRecordFacts(opts: {
               .eq("id", l.customer_id)
               .eq("business_id", businessId)
               .maybeSingle()
-          : Promise.resolve({ data: null }),
+          : Promise.resolve({ data: null, error: null }),
         resolveStaffAndBranch(l.assigned_staff_id, l.branch_id),
       ]);
+    if (quotesRes.error) throw new Error(`Couldn't load lead quotations: ${quotesRes.error.message}`);
+    if (pageRes.error) throw new Error(`Couldn't load landing page details: ${pageRes.error.message}`);
+    if (linkedCustRes.error) throw new Error(`Couldn't verify linked customer record: ${linkedCustRes.error.message}`);
+
+    const quotes = quotesRes.data;
+    const pageRow = pageRes.data;
+    const linkedCust = linkedCustRes.data;
 
     const leadCustPk = phoneKey(linkedCust?.phone ?? "");
     const leadCustEm = (linkedCust?.email ?? "").trim().toLowerCase();
-    const leadFbRes =
+    const leadFeedbackSummary =
       linkedCust && (leadCustPk.length >= 7 || leadCustEm)
-        ? await sb
-            .from("feedback")
-            .select("rating, phone, email, created_at")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(500)
-        : { data: null, error: null };
-    if (leadFbRes.error) {
-      throw new Error(`Couldn't load linked customer feedback: ${leadFbRes.error.message}`);
-    }
-    const leadFeedbackSummary = linkedCust
-      ? summarizeFeedback(
-          (leadFbRes.data ?? []) as { rating: number; phone: string | null; email: string | null }[],
-          linkedCust.phone,
-          linkedCust.email,
-        )
-      : undefined;
+        ? summarizeFeedback(await loadAllFeedback(), linkedCust.phone, linkedCust.email)
+        : undefined;
 
-    const activityList = (acts ?? []) as {
-      created_at: string;
-      kind: string;
-      summary: string;
-      outcome: string;
-      due_at: string | null;
-      done_at: string | null;
-    }[];
-    const overdueFollowUps = activityList.filter((a) => a.due_at && !a.done_at && Date.parse(a.due_at) < nowMs).length;
-    const openFollowUps = activityList.filter((a) => a.due_at && !a.done_at).length;
+    const overdueFollowUps = allActivities.filter((a) => a.due_at && !a.done_at && Date.parse(a.due_at) < nowMs).length;
+    const openFollowUps = allActivities.filter((a) => a.due_at && !a.done_at).length;
+    const lastRealActivity = allActivities.find(isRealCompletedActivityRow);
+    const activityList = allActivities.slice(0, 30);
     const computedScore = leadScore({
       phone: l.phone,
       email: l.email,
@@ -262,22 +299,23 @@ async function loadRecordFacts(opts: {
           .filter(Boolean)
           .join(", ")
       : "";
-    const hasConsent = custDnc ? false : l.consent === true || Boolean(custConsentChannels);
+    // Never treat prior customer consent as consent for an un-rechecked new lead enquiry.
+    const hasConsent = custDnc ? false : l.consent === true;
     const consent = custDnc
       ? "do not contact"
       : l.consent === true
         ? `yes${l.preferred_contact ? ` (prefers ${l.preferred_contact})` : ""}`
         : custConsentChannels
-          ? `existing customer consent: ${custConsentChannels} (not re-checked on this lead enquiry)`
+          ? `not re-checked on this lead enquiry (prior customer consent on file: ${custConsentChannels})`
           : "not given";
     const leadNotes = (l.notes ?? "").trim();
     const custNotes = (linkedCust?.notes ?? "").trim();
     const mergedNotes = leadNotes
       ? custNotes && custNotes !== leadNotes
-        ? `${leadNotes}\n\n[Existing customer notes]: ${custNotes.slice(0, 600)}`
+        ? `${leadNotes}\n\n[Existing customer notes]: ${clip(custNotes, 600)}`
         : leadNotes
       : custNotes
-        ? `[Existing customer notes]: ${custNotes.slice(0, 600)}`
+        ? `[Existing customer notes]: ${clip(custNotes, 600)}`
         : "";
     const linkedCustomerSummary = linkedCust
       ? [
@@ -329,7 +367,7 @@ async function loadRecordFacts(opts: {
       ...(daysSince(l.created_at, nowMs) !== undefined ? { ageDays: daysSince(l.created_at, nowMs)! } : {}),
       overdueFollowUps,
       openFollowUps,
-      lastActivityAt: activityList[0]?.created_at ?? null,
+      lastActivityAt: lastRealActivity?.created_at ?? null,
       ...(leadFeedbackSummary ? { feedbackSummary: leadFeedbackSummary } : {}),
       ...(linkedCustomerSummary ? { linkedCustomerSummary } : {}),
       formAnswers: flattenRecordJson(l.answers),
@@ -340,7 +378,7 @@ async function loadRecordFacts(opts: {
         summary: a.summary,
         outcome: a.outcome,
         due: a.due_at?.slice(0, 16) ?? null,
-        done: !!a.done_at,
+        done: a.due_at ? Boolean(a.done_at) : true,
       })),
       quotations: ((quotes ?? []) as { number: string; total: number; status: string; title: string }[]).map((q) => ({
         ...q,
@@ -349,28 +387,25 @@ async function loadRecordFacts(opts: {
     };
   }
 
-  const { data: c } = await sb
+  const custRes = await sb
     .from("customers")
     .select("*")
     .eq("id", customerId!)
     .eq("business_id", businessId)
     .maybeSingle();
+  if (custRes.error) throw new Error(`Couldn't load customer: ${custRes.error.message}`);
+  const c = custRes.data;
   if (!c) throw new Error("Customer not found.");
   const pk = phoneKey(c.phone ?? "");
-  const [{ data: acts }, { data: quotes }, { data: leads }, { assignedStaff, branchName }, visitsRes, fbRes] =
+  const [allActivities, quotesRes, leadsRes, { assignedStaff, branchName }, visitsRes, fbRows] =
     await Promise.all([
-      sb
-        .from("crm_activities")
-        .select("created_at, kind, summary, outcome, due_at, done_at")
-        .eq("customer_id", c.id)
-        .eq("business_id", businessId)
-        .order("created_at", { ascending: false })
-        .limit(30),
+      loadAllActivities("customer_id", c.id),
       sb
         .from("quotations")
         .select("number, total, status, title")
         .eq("customer_id", c.id)
         .eq("business_id", businessId)
+        .order("created_at", { ascending: false })
         .limit(20),
       sb
         .from("leads")
@@ -386,41 +421,25 @@ async function loadRecordFacts(opts: {
         .eq("business_id", businessId)
         .eq("customer_id", c.id)
         .order("visited_at", { ascending: false })
-        .limit(50)
-        .then((r) => r, () => ({ data: null, error: null })),
-    pk.length >= 7 || c.email
-      ? sb
-          .from("feedback")
-          .select("rating, phone, email, created_at")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(500)
-      : Promise.resolve({ data: null, error: null }),
+        .limit(50),
+      pk.length >= 7 || (c.email ?? "").trim()
+        ? loadAllFeedback()
+        : Promise.resolve(null),
     ]);
+  if (quotesRes.error) throw new Error(`Couldn't load customer quotations: ${quotesRes.error.message}`);
+  if (leadsRes.error) throw new Error(`Couldn't load linked leads: ${leadsRes.error.message}`);
+  if (visitsRes.error) throw new Error(`Couldn't load customer visits: ${visitsRes.error.message}`);
 
-  const activityList = (acts ?? []) as {
-    created_at: string;
-    kind: string;
-    summary: string;
-    outcome: string;
-    due_at: string | null;
-    done_at: string | null;
-  }[];
-  const overdueFollowUps = activityList.filter((a) => a.due_at && !a.done_at && Date.parse(a.due_at) < nowMs).length;
-  const openFollowUps = activityList.filter((a) => a.due_at && !a.done_at).length;
+  const overdueFollowUps = allActivities.filter((a) => a.due_at && !a.done_at && Date.parse(a.due_at) < nowMs).length;
+  const openFollowUps = allActivities.filter((a) => a.due_at && !a.done_at).length;
+  const lastRealActivity = allActivities.find(isRealCompletedActivityRow);
+  const activityList = allActivities.slice(0, 30);
   const visits = Array.isArray(visitsRes.data) ? visitsRes.data : [];
   const visitsSummary = visits.length
     ? `${visits.length}${visits.length === 50 ? "+" : ""} visit(s), last ${daysSince(visits[0]?.visited_at, nowMs) ?? 0}d ago`
     : undefined;
 
-  if (fbRes.error) {
-    throw new Error(`Couldn't load customer feedback: ${fbRes.error.message}`);
-  }
-  const feedbackSummary = summarizeFeedback(
-    (fbRes.data ?? []) as { rating: number; phone: string | null; email: string | null }[],
-    c.phone,
-    c.email,
-  );
+  const feedbackSummary = fbRows ? summarizeFeedback(fbRows, c.phone, c.email) : undefined;
 
   const consent = [c.consent_whatsapp && "WhatsApp", c.consent_email && "email", c.consent_sms && "SMS"]
     .filter(Boolean)
@@ -428,18 +447,20 @@ async function loadRecordFacts(opts: {
   const hasConsent =
     c.status !== "do_not_contact" && Boolean(c.consent_whatsapp || c.consent_email || c.consent_sms);
   const contactChannels = [c.phone?.trim() && "Phone", c.email?.trim() && "Email"].filter(Boolean) as string[];
-  const linkedLeadsSummary = (
-    (leads ?? []) as {
-      status: string;
-      interest: string;
-      value: number;
-      source: string;
-      campaign: string;
-      message?: string | null;
-      lost_reason: string;
-    }[]
-  ).map((l) => {
-    const msgSnippet = (l.message ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
+  const leadRows = (leadsRes.data ?? []) as {
+    status: string;
+    interest: string;
+    value: number;
+    source: string;
+    campaign: string;
+    message?: string | null;
+    lost_reason: string;
+  }[];
+  const distinctInterests = [
+    ...new Set(leadRows.map((l) => (l.interest ?? "").trim()).filter(Boolean)),
+  ].join(", ");
+  const linkedLeadsSummary = leadRows.map((l) => {
+    const msgSnippet = clip((l.message ?? "").replace(/\s+/g, " "), 120);
     return [
       l.interest || "enquiry",
       stageLabel(l.status),
@@ -469,7 +490,7 @@ async function loadRecordFacts(opts: {
     ...(branchName ? { branchName } : {}),
     ...(assignedStaff ? { assignedStaff } : {}),
     notes: c.notes,
-    interest: linkedLeadsSummary.join("; "),
+    interest: distinctInterests,
     consent: c.status === "do_not_contact" ? "do not contact" : consent || "no marketing consent",
     hasConsent,
     contactChannels,
@@ -477,7 +498,7 @@ async function loadRecordFacts(opts: {
     ...(daysSince(c.created_at, nowMs) !== undefined ? { ageDays: daysSince(c.created_at, nowMs)! } : {}),
     overdueFollowUps,
     openFollowUps,
-    lastActivityAt: activityList[0]?.created_at ?? null,
+    lastActivityAt: lastRealActivity?.created_at ?? null,
     ...(visitsSummary ? { visitsSummary } : {}),
     ...(feedbackSummary ? { feedbackSummary } : {}),
     ...(linkedLeadsSummary.length ? { linkedLeadsSummary } : {}),
@@ -488,9 +509,9 @@ async function loadRecordFacts(opts: {
       summary: a.summary,
       outcome: a.outcome,
       due: a.due_at?.slice(0, 16) ?? null,
-      done: !!a.done_at,
+      done: a.due_at ? Boolean(a.done_at) : true,
     })),
-    quotations: ((quotes ?? []) as { number: string; total: number; status: string; title: string }[]).map((q) => ({
+    quotations: ((quotesRes.data ?? []) as { number: string; total: number; status: string; title: string }[]).map((q) => ({
       ...q,
       total: Number(q.total),
     })),
@@ -514,27 +535,40 @@ export const getCrmCustomPrompt = createServerFn({ method: "POST" })
       canEdit: boolean;
     }> => {
       const sb = context.supabase;
-      const userId = (context as { user?: { id?: string } }).user?.id;
-      const [masterRes, manageBizRes, crmManageRes, crmViewRes, crmOwnRes, crmReportsRes] = await Promise.all([
-        userId ? sb.rpc("has_role", { _user_id: userId, _role: "admin" }) : Promise.resolve({ data: false }),
+      const [manageBizRes, crmManageRes, crmViewRes, crmOwnRes, crmReportsRes, viewAsRes] = await Promise.all([
         sb.rpc("can_manage_business", { _business_id: data.businessId }),
         sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.manage" }),
         sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.view" }),
         sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.own" }),
         sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.reports" }),
+        sb.rpc("view_as_active_for", { _business_id: data.businessId }),
       ]);
-      const canEdit = masterRes.data === true || manageBizRes.data === true || crmManageRes.data === true;
-      const canRead = canEdit || crmViewRes.data === true || crmOwnRes.data === true || crmReportsRes.data === true;
+      assertRpcOk("can_manage_business", manageBizRes);
+      assertRpcOk("crm.manage", crmManageRes);
+      assertRpcOk("crm.view", crmViewRes);
+      assertRpcOk("crm.own", crmOwnRes);
+      assertRpcOk("crm.reports", crmReportsRes);
+      assertRpcOk("view_as_active_for", viewAsRes);
+
+      const isViewAs = viewAsRes.data === true;
+      // Master Admin outside View-As passes can_manage_business per RLS; View-As and suspended/archived businesses fail closed.
+      const canEdit = !isViewAs && manageBizRes.data === true && crmManageRes.data === true;
+      const canRead =
+        isViewAs ||
+        manageBizRes.data === true ||
+        crmManageRes.data === true ||
+        crmViewRes.data === true ||
+        crmOwnRes.data === true ||
+        crmReportsRes.data === true;
       if (!canRead) throw new Error("You don't have CRM access in this business.");
 
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { data: row, error } = await supabaseAdmin
+      const { data: row, error } = await sb
         .from("business_ai_task_settings")
         .select("business_context, instructions")
         .eq("business_id", data.businessId)
         .eq("feature", "crm")
         .maybeSingle();
-      if (error) throw new Error("Couldn't load the shared CRM custom prompt.");
+      if (error) throw new Error(`Couldn't load the shared CRM custom prompt: ${error.message}`);
       const parsed = unpackCrmPromptColumns(row?.instructions, row?.business_context);
       return {
         businessContext: parsed.businessContext,
@@ -580,8 +614,23 @@ export const saveCrmCustomPrompt = createServerFn({ method: "POST" })
       callQuestionCount: number;
       callCustomQuestions: string;
     }> => {
-      const userId = (context as { user?: { id?: string } }).user?.id;
-      await requirePermission(context.supabase, data.businessId, "crm.manage", userId);
+      const sb = context.supabase;
+      const [manageBizRes, crmManageRes, viewAsRes] = await Promise.all([
+        sb.rpc("can_manage_business", { _business_id: data.businessId }),
+        sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.manage" }),
+        sb.rpc("view_as_active_for", { _business_id: data.businessId }),
+      ]);
+      assertRpcOk("can_manage_business", manageBizRes);
+      assertRpcOk("crm.manage", crmManageRes);
+      assertRpcOk("view_as_active_for", viewAsRes);
+
+      if (viewAsRes.data === true) {
+        throw new Error("Exit View-As before updating the shared CRM custom prompt.");
+      }
+      if (manageBizRes.data !== true || crmManageRes.data !== true) {
+        throw new Error("You don't have permission to update the shared CRM custom prompt in this business.");
+      }
+
       let packed = packCrmPromptColumns({
         instructions: data.instructions,
         businessContext: data.businessContext,
@@ -596,34 +645,17 @@ export const saveCrmCustomPrompt = createServerFn({ method: "POST" })
       }
       const nowIso = new Date().toISOString();
 
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { data: existing, error: readErr } = await supabaseAdmin
-        .from("business_ai_task_settings")
-        .select("id")
-        .eq("business_id", data.businessId)
-        .eq("feature", "crm")
-        .maybeSingle();
-      if (readErr) throw new Error("Couldn't check existing CRM AI settings.");
-
       const persistPacked = async (cols: { instructions: string; businessContext: string }) =>
-        existing
-          ? supabaseAdmin
-              .from("business_ai_task_settings")
-              .update({
-                business_context: cols.businessContext,
-                instructions: cols.instructions,
-                updated_at: nowIso,
-              })
-              .eq("business_id", data.businessId)
-              .eq("feature", "crm")
-          : supabaseAdmin.from("business_ai_task_settings").insert({
-              business_id: data.businessId,
-              feature: "crm",
-              enabled: true,
-              business_context: cols.businessContext,
-              instructions: cols.instructions,
-              updated_at: nowIso,
-            });
+        sb.from("business_ai_task_settings").upsert(
+          {
+            business_id: data.businessId,
+            feature: "crm",
+            business_context: cols.businessContext,
+            instructions: cols.instructions,
+            updated_at: nowIso,
+          },
+          { onConflict: "business_id,feature" },
+        );
 
       let writeRes = await persistPacked(packed);
       if (
@@ -673,13 +705,13 @@ export const analyzeCrmRecord = createServerFn({ method: "POST" })
         customerId: z.string().uuid().optional(),
       })
       .refine((v) => !!v.leadId || !!v.customerId, { message: "Pick a lead or customer first." })
+      .refine((v) => !(v.leadId && v.customerId), { message: "Pick either a lead or a customer, not both." })
       .parse(d),
   )
   .handler(async ({ data, context }): Promise<{ analysis: RecordAnalysisPayload; intelligence: IntelligenceBrief }> => {
     const sb = context.supabase;
     const nowMs = Date.now();
     const facts = await loadRecordFacts({
-      sb,
       client: sb,
       currentUserId: (context as { user?: { id?: string } }).user?.id ?? null,
       businessId: data.businessId,
@@ -753,6 +785,9 @@ export const crmAssist = createServerFn({ method: "POST" })
       .refine((v) => v.task === "pipeline" || !!v.leadId || !!v.customerId, {
         message: "Pick a lead or customer first.",
       })
+      .refine((v) => !(v.leadId && v.customerId), {
+        message: "Pick either a lead or a customer, not both.",
+      })
       .parse(d),
   )
   .handler(
@@ -774,23 +809,33 @@ export const crmAssist = createServerFn({ method: "POST" })
         return { rawTaskSettings, ownerGuidance, savedBundle };
       };
       const checkRateLimit = async () => {
-        const { data: ok } = await sb.rpc("allow_crm_ai", { _business_id: data.businessId });
-        if (!ok)
+        const { data: ok, error } = await sb.rpc("allow_crm_ai", { _business_id: data.businessId });
+        if (error) {
+          throw new Error(`Couldn't verify CRM AI quota right now: ${error.message}`);
+        }
+        if (!ok) {
           throw new Error(
             "The assistant isn't available right now (no CRM access, or the hourly limit was reached).",
           );
+        }
       };
 
       if (data.task === "pipeline") {
         const userId = (context as { user?: { id?: string } }).user?.id;
         const [masterRes, manageBizRes, crmManageRes, crmViewRes, crmOwnRes, crmReportsRes] = await Promise.all([
-          userId ? sb.rpc("has_role", { _user_id: userId, _role: "admin" }) : Promise.resolve({ data: false }),
+          userId ? sb.rpc("has_role", { _user_id: userId, _role: "admin" }) : Promise.resolve({ data: false, error: null }),
           sb.rpc("can_manage_business", { _business_id: data.businessId }),
           sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.manage" }),
           sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.view" }),
           sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.own" }),
           sb.rpc("has_business_permission", { _business_id: data.businessId, _permission: "crm.reports" }),
         ]);
+        assertRpcOk("has_role", masterRes);
+        assertRpcOk("can_manage_business", manageBizRes);
+        assertRpcOk("crm.manage", crmManageRes);
+        assertRpcOk("crm.view", crmViewRes);
+        assertRpcOk("crm.own", crmOwnRes);
+        assertRpcOk("crm.reports", crmReportsRes);
         const canRead =
           masterRes.data === true ||
           manageBizRes.data === true ||
@@ -800,7 +845,7 @@ export const crmAssist = createServerFn({ method: "POST" })
           crmReportsRes.data === true;
         if (!canRead) throw new Error("You don't have CRM access in this business.");
 
-        const [{ data: b }, { data: services }, { data: settings }, leads, acts, customers] = await Promise.all([
+        const [bizRes, servicesRes, settingsRes, leads, acts, customers] = await Promise.all([
           sb
             .from("businesses")
             .select("name, country, business_type, custom_business_type_name, description")
@@ -829,12 +874,18 @@ export const crmAssist = createServerFn({ method: "POST" })
           readAllPages((from, to) =>
             sb
               .from("customers")
-              .select("id, created_at")
+              .select("id, created_at, status")
               .eq("business_id", data.businessId)
               .order("id")
               .range(from, to),
           ),
         ]);
+        if (bizRes.error) throw new Error(`Couldn't load business profile: ${bizRes.error.message}`);
+        if (servicesRes.error) throw new Error(`Couldn't load business services: ${servicesRes.error.message}`);
+        if (settingsRes.error) throw new Error(`Couldn't load CRM settings: ${settingsRes.error.message}`);
+        const b = bizRes.data;
+        const services = servicesRes.data;
+        const settings = settingsRes.data;
         const ls = leads.map((l) => ({ ...l, value: Number(l.value) }));
         if (!ls.length) throw new Error("There are no leads to analyse yet.");
         await checkRateLimit();
@@ -844,6 +895,7 @@ export const crmAssist = createServerFn({ method: "POST" })
               ...rawTaskSettings,
               instructions: savedBundle.instructions,
               business_context: savedBundle.businessContext,
+              tone: "",
               language: "",
               output_format: "",
             }
@@ -883,7 +935,10 @@ export const crmAssist = createServerFn({ method: "POST" })
             stale: ls.filter((l) => isOpen(l.status) && now - Date.parse(l.stage_changed_at) > 14 * DAY_MS).length,
             overdueFollowUps: acts.filter((a) => a.due_at && !a.done_at && Date.parse(a.due_at) < now).length,
             inactiveCustomers: customers.filter(
-              (c) => now - (lastAct.get(c.id) ?? Date.parse(c.created_at)) > 90 * DAY_MS,
+              (c) =>
+                c.status !== "do_not_contact" &&
+                c.status !== "inactive" &&
+                now - (lastAct.get(c.id) ?? Date.parse(c.created_at)) > 90 * DAY_MS,
             ).length,
             ...(data.focusNote?.trim() ? { focusNote: data.focusNote.trim() } : {}),
           },
@@ -905,6 +960,23 @@ export const crmAssist = createServerFn({ method: "POST" })
         };
       }
 
+      // Validate record read access and DNC hold before burning hourly AI quota.
+      const nowMs = Date.now();
+      const rawFacts = await loadRecordFacts({
+        client: sb,
+        currentUserId: (context as { user?: { id?: string } }).user?.id ?? null,
+        businessId: data.businessId,
+        leadId: data.leadId,
+        customerId: data.customerId,
+        nowMs,
+      });
+      const isRefinement = Boolean(data.refineMode && data.currentDraft?.trim());
+      if (isRefinement && isDoNotContactRecord(rawFacts)) {
+        throw new Error(
+          "This contact is marked Do Not Contact. Refining outreach drafts is blocked under the compliance hold.",
+        );
+      }
+
       await checkRateLimit();
       const { rawTaskSettings, ownerGuidance, savedBundle } = await loadPromptContext();
       const taskSettings = rawTaskSettings
@@ -918,16 +990,6 @@ export const crmAssist = createServerFn({ method: "POST" })
           }
         : undefined;
 
-      const nowMs = Date.now();
-      const rawFacts = await loadRecordFacts({
-        sb,
-        client: sb,
-        currentUserId: (context as { user?: { id?: string } }).user?.id ?? null,
-        businessId: data.businessId,
-        leadId: data.leadId,
-        customerId: data.customerId,
-        nowMs,
-      });
       const intelligence = computeIntelligenceBrief(rawFacts, nowMs);
       const facts: RecordFacts = {
         ...rawFacts,
@@ -959,7 +1021,6 @@ export const crmAssist = createServerFn({ method: "POST" })
       const { assertSafeContent } = await import("./review-safety");
       const { applyScript } = await import("./language-script");
 
-      const isRefinement = Boolean(data.refineMode && data.currentDraft?.trim());
       const comboTasks =
         !isRefinement && data.selectedTasks?.length
           ? [...new Set(data.selectedTasks)].slice(0, MAX_COMBINED_TASKS)
@@ -974,6 +1035,7 @@ export const crmAssist = createServerFn({ method: "POST" })
             mode: data.refineMode!,
             language: data.language,
             hasConsent: facts.hasConsent === true,
+            isDnc: isDoNotContactRecord(facts),
             isPlaybook: isRefinePlaybook,
             decorative: data.decorative,
             focusNote: data.focusNote ?? "",

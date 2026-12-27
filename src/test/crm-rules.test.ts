@@ -1,8 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
-  conversionRate, csvToLeads, findDuplicates, followUpBucket, groupLeads, leadScore, parseCsv, phoneKey, pipelineValue,
-  quoteTotals, targetProgress, wonByMonth,
+  conversionRate,
+  csvToLeads,
+  findDuplicates,
+  followUpBucket,
+  groupLeads,
+  lastMonths,
+  leadScore,
+  MAX_CSV_LEAD_ROWS,
+  parseCsv,
+  parseLeadsCsv,
+  phoneKey,
+  pipelineValue,
+  quoteTotals,
+  roundMoney,
+  targetProgress,
+  wonByMonth,
 } from "@/lib/crm-rules";
+import { calcQuoteDiscount, discountPercentTooHigh } from "@/lib/quote-rules";
+import { invoiceTotals } from "@/lib/ops-rules";
 
 describe("pipeline", () => {
   it("conversion counts won out of closed (won + lost) only", () => {
@@ -27,9 +43,29 @@ describe("pipeline", () => {
     const g = groupLeads([{ ...base, status: "won", source: "referral" }, { ...base, status: "lost", source: "referral" }, { ...base, status: "new", source: "qr_code" }], (l) => l.source);
     expect(g[0]).toEqual({ key: "referral", leads: 2, won: 1, lost: 1, wonValue: 100, conversion: 50 });
   });
+  it("groups large datasets cleanly with O(n) aggregation and deterministic sorting", () => {
+    const base = { created_at: "", won_at: "2026-11-01", expected_close: null, assigned_staff_id: null, branch_id: null, lost_reason: "" };
+    const many = Array.from({ length: 1500 }, (_, i) => ({
+      ...base,
+      value: i % 3 === 0 ? 10.005 : 5,
+      status: i % 3 === 0 ? "won" : i % 3 === 1 ? "lost" : "new",
+      source: i % 2 === 0 ? "website" : "whatsapp",
+    }));
+    const grouped = groupLeads(many, (l) => l.source);
+    expect(grouped).toHaveLength(2);
+    expect(grouped.reduce((sum, r) => sum + r.leads, 0)).toBe(1500);
+    expect(grouped[0]!.wonValue).toBeGreaterThanOrEqual(grouped[1]!.wonValue);
+  });
+  it("lastMonths handles year rollover correctly", () => {
+    expect(lastMonths(3, new Date(2026, 0, 15))).toEqual(["2025-11", "2025-12", "2026-01"]);
+    expect(lastMonths(4, new Date("2026-01-01T12:00:00Z"), "UTC")).toEqual(["2025-10", "2025-11", "2025-12", "2026-01"]);
+  });
   it("target progress", () => {
     expect(targetProgress(75000, 100000)).toBe(75);
     expect(targetProgress(5, 0)).toBe(0);
+    expect(targetProgress(5000, 100)).toBe(999);
+    expect(targetProgress(-50, 100)).toBe(0);
+    expect(targetProgress(Number.NaN, 100)).toBe(0);
   });
 });
 
@@ -57,6 +93,12 @@ describe("lead score", () => {
     expect(leadScore({ ...lead, status: "won" }, now)).toBe(100);
     expect(leadScore({ ...lead, status: "lost" }, now)).toBe(0);
   });
+  it("validates email strictly instead of checking only for @", () => {
+    const noEmail = leadScore({ ...lead, email: "" }, now);
+    expect(leadScore({ ...lead, email: "@" }, now)).toBe(noEmail);
+    expect(leadScore({ ...lead, email: "foo@bar" }, now)).toBe(noEmail);
+    expect(leadScore({ ...lead, email: "foo@bar.com" }, now)).toBe(noEmail + 10);
+  });
 });
 
 describe("quotation totals (same maths as the database)", () => {
@@ -70,6 +112,31 @@ describe("quotation totals (same maths as the database)", () => {
   it("caps the discount at the subtotal and flags it", () => {
     expect(quoteTotals([{ name: "A", qty: 1, price: 100, tax: 0 }], 150)).toMatchObject({ discount: 100, total: 0, discountTooHigh: true });
   });
+  it("handles NaN, negative values, midpoint rounding, and discountPercentTooHigh", () => {
+    expect(roundMoney(1.005)).toBe(1.01);
+    expect(roundMoney(100000.005)).toBe(100000.01);
+    expect(roundMoney(0.145)).toBe(0.15);
+    expect(roundMoney(-0)).toBe(0);
+    expect(quoteTotals([{ name: "Mid", qty: 1, price: 1.005, tax: 0 }], 0).total).toBe(1.01);
+    expect(
+      quoteTotals(
+        [{ name: "Bad", qty: Number.NaN, price: -50, tax: Number.POSITIVE_INFINITY }],
+        Number.NaN,
+      ),
+    ).toEqual({ subtotal: 0, discount: 0, tax: 0, total: 0, discountTooHigh: false });
+    expect(discountPercentTooHigh("percent", 101)).toBe(true);
+    expect(discountPercentTooHigh("percent", 100)).toBe(false);
+    expect(discountPercentTooHigh("amount", 150)).toBe(false);
+    expect(calcQuoteDiscount(200, "percent", 125)).toEqual({ amount: 200, discountPercentTooHigh: true });
+    expect(invoiceTotals([{ name: "A", qty: 1, price: 100, tax: 18 }], 150, false)).toMatchObject({
+      subtotal: 100,
+      discount: 100,
+      taxable: 0,
+      tax: 0,
+      total: 0,
+      discountTooHigh: true,
+    });
+  });
 });
 
 describe("follow-ups", () => {
@@ -79,6 +146,14 @@ describe("follow-ups", () => {
     expect(followUpBucket({ due_at: "2026-11-23T15:00:00Z", done_at: null }, now, "2026-11-23")).toBe("today");
     expect(followUpBucket({ due_at: "2026-11-25T09:00:00Z", done_at: null }, now, "2026-11-23")).toBe("upcoming");
     expect(followUpBucket({ due_at: "2026-11-20T09:00:00Z", done_at: "2026-11-20T10:00:00Z" }, now, "2026-11-23")).toBeNull();
+  });
+  it("uses local date boundaries and ignores invalid dates", () => {
+    const localNow = new Date(2026, 10, 23, 22, 0, 0);
+    const laterSameLocalDay = new Date(2026, 10, 23, 23, 30, 0);
+    const nextLocalDay = new Date(2026, 10, 24, 0, 30, 0);
+    expect(followUpBucket({ due_at: laterSameLocalDay.toISOString(), done_at: null }, localNow)).toBe("today");
+    expect(followUpBucket({ due_at: nextLocalDay.toISOString(), done_at: null }, localNow)).toBe("upcoming");
+    expect(followUpBucket({ due_at: "not-a-date", done_at: null }, localNow)).toBeNull();
   });
 });
 
@@ -105,5 +180,31 @@ describe("CSV import", () => {
     expect(r.leads).toEqual([
       { name: "Mallikarjuna", phone: "8056273445", email: "sales@m.in", interest: "", value: 0, source: "csv_import" },
     ]);
+  });
+
+  it("handles European/US decimals, rejects negatives/overflow/malformed values, validates email, normalizes source, and reports truncation", () => {
+    const csv = [
+      "Name,Phone,Email,Value,Source",
+      'Euro One,9876543210,USER@Example.COM,"1.000,50",Walk-in',
+      'Euro Two,9876543211,,"12,50",Google Ads',
+      'US One,9876543212,,"1,200.50",WhatsApp',
+      "Neg One,9876543213,,-500,manual",
+      "Huge One,9876543214,,1000000000000,manual",
+      "Bad Num,9876543215,,1.2.3,manual",
+      "Bad Email,,not-an-email,100,manual",
+    ].join("\n");
+    const parsed = parseLeadsCsv(csv);
+    expect(parsed.truncated).toBe(false);
+    expect(parsed.skippedInvalid).toBe(4);
+    expect(parsed.leads).toEqual([
+      { name: "Euro One", phone: "9876543210", email: "user@example.com", interest: "", value: 1000.5, source: "walk_in" },
+      { name: "Euro Two", phone: "9876543211", email: "", interest: "", value: 12.5, source: "google_ads" },
+      { name: "US One", phone: "9876543212", email: "", interest: "", value: 1200.5, source: "whatsapp" },
+    ]);
+
+    const bigRows = ["Name,Phone", ...Array.from({ length: MAX_CSV_LEAD_ROWS + 5 }, (_, i) => `Lead ${i},9876543210`)].join("\n");
+    const bigParsed = parseLeadsCsv(bigRows);
+    expect(bigParsed.truncated).toBe(true);
+    expect(bigParsed.leads).toHaveLength(MAX_CSV_LEAD_ROWS);
   });
 });

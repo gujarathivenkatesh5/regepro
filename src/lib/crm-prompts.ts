@@ -6,6 +6,7 @@ import { quoteData, safetyBlock } from "./review-safety";
 import type { IntelligenceBrief } from "./crm-intelligence";
 
 const quote = (s: string, max = 4000) => quoteData(s, max);
+const quoteInline = (s: string, max = 200) => quoteData(s, max).replace(/[\r\n]+/g, " ");
 
 export const CRM_DRAFT_STYLES = [
   { id: "friendly", label: "Friendly & warm", hint: "Approachable, natural, and conversational" },
@@ -98,10 +99,25 @@ export type CrmPromptColumns = {
 
 const VALID_CALL_MODE_SET = new Set<string>(CALL_SCRIPT_QUESTION_MODES.map((m) => m.id));
 
+/** Finds the last standalone call-script settings marker whose following non-blank line is valid metadata. */
+function findLastCallScriptMarker(text: string): number {
+  const re = new RegExp(`^${CALL_SCRIPT_MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \\t]*$`, "gm");
+  let lastValid = -1;
+  for (const m of text.matchAll(re)) {
+    const idx = m.index ?? -1;
+    if (idx < 0) continue;
+    const after = text.slice(idx + m[0].length).replace(/^\n+/, "");
+    if (/^(?:Mode:\s*[a-z_]+|Max questions:\s*\d+|Questions:)(?:\n|$)/i.test(after)) {
+      lastValid = idx;
+    }
+  }
+  return lastValid;
+}
+
 /** Splits a single column string into clean user text + merged call script settings (if marker present). */
 export function parseCrmPromptBundle(raw: string | null | undefined): CrmPromptBundle {
   const text = typeof raw === "string" ? normalizeNewlines(raw) : "";
-  const idx = text.lastIndexOf(CALL_SCRIPT_MARKER);
+  const idx = findLastCallScriptMarker(text);
   if (idx === -1) {
     return {
       instructions: text.trim(),
@@ -195,8 +211,8 @@ export function unpackCrmPromptColumns(
   rawInstructions: string | null | undefined,
   rawContext: string | null | undefined,
 ): CrmPromptColumns {
-  const insHasMarker = typeof rawInstructions === "string" && rawInstructions.includes(CALL_SCRIPT_MARKER);
-  const ctxHasMarker = typeof rawContext === "string" && rawContext.includes(CALL_SCRIPT_MARKER);
+  const insHasMarker = typeof rawInstructions === "string" && findLastCallScriptMarker(normalizeNewlines(rawInstructions)) !== -1;
+  const ctxHasMarker = typeof rawContext === "string" && findLastCallScriptMarker(normalizeNewlines(rawContext)) !== -1;
   const insParsed = parseCrmPromptBundle(rawInstructions);
   const ctxParsed = parseCrmPromptBundle(rawContext);
   const callSource = ctxHasMarker ? ctxParsed : insHasMarker ? insParsed : insParsed;
@@ -624,7 +640,6 @@ const WHATSAPP_TASKS = new Set<CrmTask>([
   "whatsapp_reengage",
   "trust_social_proof",
   "closing_nudge",
-  "sequence",
 ]);
 
 export const MAX_COMBINED_TASKS = 10;
@@ -679,29 +694,33 @@ export function detectRecipientKind(name: string, company?: string | null): Reci
     Boolean(cleanCompany) && cleanCompany.toLowerCase() !== cleanName.toLowerCase();
 
   if (hasDistinctCompany) {
+    const safeCompany = quoteInline(cleanCompany, 160);
+    const safeName = quoteInline(cleanName, 120);
     return {
       kind: "person_at_business",
-      label: `Person at business (${cleanCompany})`,
+      label: `Person at business (${safeCompany})`,
       greetingHint: cleanName
-        ? `Greet "${cleanName}" warmly and naturally reference "${cleanCompany}".`
-        : `Greet the "${cleanCompany}" team warmly.`,
+        ? `Greet """${safeName}""" warmly and naturally reference """${safeCompany}""".`
+        : `Greet the """${safeCompany}""" team warmly.`,
     };
   }
 
   const labelSource = cleanName || cleanCompany;
   if (labelSource && BUSINESS_NAME_RE.test(labelSource)) {
+    const safeBiz = quoteInline(labelSource, 160);
     return {
       kind: "business",
       label: "Business name",
-      greetingHint: `This looks like a business name ("${labelSource}"). Greet them as "Hi ${labelSource} team" — NEVER split it into a person's first name.`,
+      greetingHint: `This looks like a business name ("""${safeBiz}"""). Greet them as "Hi ${safeBiz} team" — NEVER split it into a person's first name.`,
     };
   }
 
+  const safePerson = quoteInline(cleanName, 120);
   return {
     kind: "person",
     label: "Customer / lead name",
     greetingHint: cleanName
-      ? `Address "${cleanName}" politely and respectfully (never assume gender unless stated).`
+      ? `Address """${safePerson}""" politely and respectfully (never assume gender unless stated).`
       : "Use a polite, general greeting.",
   };
 }
@@ -1053,7 +1072,7 @@ function callScriptQuestionInstructions(f: RecordFacts): string {
   const count = Math.min(CRM_MAX_CALL_QUESTION_COUNT, Math.max(0, Math.round(f.callQuestionCount ?? 2)));
   const customLines = normalizeNewlines(f.callCustomQuestions ?? "")
     .split("\n")
-    .map((l) => l.trim().replace(/^[-•*\d.)]+\s*/, ""))
+    .map((l) => l.trim().replace(/^(?:[-•*]|\d+[.)])\s+/, ""))
     .filter(Boolean)
     .slice(0, CRM_MAX_CUSTOM_QUESTIONS);
 
@@ -1106,19 +1125,20 @@ function formatOwnerAiGuidance(business: { brandVoice?: string; customInstructio
 
 function formatIntelligenceSection(intel: IntelligenceBrief | undefined): string {
   if (!intel) return "";
+  const flatLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
   return [
     "Pre-computed CRM Diagnostics (authoritative — use this logic):",
-    `- Outreach phase (CRITICAL): ${intel.outreachPhaseLabel} — ${intel.outreachPhaseRule}`,
-    `- Detected vertical: ${intel.detectedVertical}`,
+    `- Outreach phase (CRITICAL): ${quoteInline(intel.outreachPhaseLabel, 80)} — ${flatLine(intel.outreachPhaseRule)}`,
+    `- Detected vertical: ${quoteInline(intel.detectedVertical, 120)}`,
     `- Priority: ${intel.priority.toUpperCase()} (${intel.priorityScore}/100) · Momentum: ${intel.momentum} · SLA: ${intel.slaStatus}${intel.slaLimitDays ? ` (target ${intel.slaLimitDays}d)` : ""}`,
-    `- Data completeness: ${intel.completenessPct}%${intel.missingFields.length ? ` (missing: ${intel.missingFields.join(", ")})` : ""}`,
-    `- Next Best Action: ${intel.nextBestAction.action} | Channel: ${intel.nextBestAction.channel} | Timing: ${intel.nextBestAction.timing}${intel.nextBestAction.recommendedStage ? ` | Stage move: ${intel.nextBestAction.recommendedStage}` : ""}`,
+    `- Data completeness: ${intel.completenessPct}%${intel.missingFields.length ? ` (missing: ${intel.missingFields.map((x) => quoteInline(x, 60)).join(", ")})` : ""}`,
+    `- Next Best Action: ${flatLine(intel.nextBestAction.action)} | Channel: """${quoteInline(intel.nextBestAction.channel, 120)}""" | Timing: """${quoteInline(intel.nextBestAction.timing, 120)}"""${intel.nextBestAction.recommendedStage ? ` | Stage move: """${quoteInline(intel.nextBestAction.recommendedStage, 120)}"""` : ""}`,
     intel.matchedServices.length
-      ? `- Best matching services: ${intel.matchedServices.map((m) => `${m.service} (${m.reason})`).join("; ")}`
+      ? `- Best matching services: ${intel.matchedServices.map((m) => `"""${quoteInline(m.service, 160)}""" (${quoteInline(m.reason, 200)})`).join("; ")}`
       : "",
-    intel.risks.length ? `- Detected risks & contradictions: ${intel.risks.join(" | ")}` : "",
-    intel.opportunities.length ? `- Opportunities: ${intel.opportunities.join(" | ")}` : "",
-    intel.discoveryQuestions.length ? `- Discovery gaps: ${intel.discoveryQuestions.join(" | ")}` : "",
+    intel.risks.length ? `- Detected risks & contradictions: ${intel.risks.map(flatLine).join(" | ")}` : "",
+    intel.opportunities.length ? `- Opportunities: ${intel.opportunities.map(flatLine).join(" | ")}` : "",
+    intel.discoveryQuestions.length ? `- Discovery gaps: ${intel.discoveryQuestions.map(flatLine).join(" | ")}` : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -1130,24 +1150,24 @@ function buildRecordFactsBlock(f: RecordFacts): string {
   const customEntries = Object.entries(f.customAttributes ?? {});
   return [
     f.actor?.name
-      ? `Current CRM user preparing this (sender): """${quote(f.actor.name, 120)}""" (${f.actor.isOwner ? "Business owner" : f.actor.role || "Team member"})`
+      ? `Current CRM user preparing this (sender): """${quoteInline(f.actor.name, 120)}""" (${f.actor.isOwner ? "Business owner" : `"""${quoteInline(f.actor.role || "Team member", 80)}"""`})`
       : "",
-    `Our business: ${f.business.name} (${f.business.category}${f.business.location ? `, ${f.business.location}` : ""})`,
+    `Our business: """${quoteInline(f.business.name, 160)}""" ("""${quoteInline(f.business.category, 120)}"""${f.business.location ? `, """${quoteInline(f.business.location, 160)}"""` : ""})`,
     f.business.industryCategory ? `Industry classification: """${quote(f.business.industryCategory, 120)}"""` : "",
     f.business.businessModels?.length ? `Business model: """${quote(f.business.businessModels.slice(0, 8).join(", "), 200)}"""` : "",
     f.business.operatingStructures?.length ? `Operating structure: """${quote(f.business.operatingStructures.slice(0, 8).join(", "), 200)}"""` : "",
     f.business.description ? `About our business: """${quote(f.business.description, 1000)}"""` : "",
-    f.business.services.length ? `Services / features offered: """${quote(f.business.services.slice(0, 40).join(", "))}"""` : "",
+    f.business.services.length ? `Services / features offered: """${quote(f.business.services.slice(0, 80).join(", "))}"""` : "",
     f.business.phone ? `Our business phone: """${quote(f.business.phone, 40)}"""` : "",
     f.business.email ? `Our business email: """${quote(f.business.email, 120)}"""` : "",
     `${f.kind === "lead" ? "Lead" : "Customer"} record name: """${quote(f.name)}"""`,
-    `Recipient classification: ${recipient.label}. ${recipient.greetingHint}`,
+    `Recipient classification: ${quoteInline(recipient.label, 160)}. ${recipient.greetingHint}`,
     f.company ? `Company / business name: """${quote(f.company, 200)}"""` : "",
     f.customerCode ? `Customer code: """${quote(f.customerCode, 60)}"""` : "",
     f.category ? `Recipient industry / category: """${quote(f.category, 120)}"""` : "",
     f.address ? `Recipient location / address: """${quote(f.address, 300)}"""` : "",
     f.tags?.length ? `Tags: """${quote(f.tags.join(", "), 400)}"""` : "",
-    f.stage ? `Current pipeline stage: ${f.stage}` : "",
+    f.stage ? `Current pipeline stage: """${quoteInline(f.stage, 80)}"""` : "",
     typeof f.leadScore === "number" ? `Computed lead score: ${f.leadScore}/100 (${f.scoreBand ?? "unknown"})` : "",
     typeof f.daysInStage === "number" ? `Days in current stage: ${f.daysInStage}` : "",
     typeof f.ageDays === "number" ? `Record age in CRM: ${f.ageDays} days` : "",
@@ -1155,29 +1175,29 @@ function buildRecordFactsBlock(f: RecordFacts): string {
     f.stageChangedAt ? `Stage last changed: ${f.stageChangedAt.slice(0, 10)}` : "",
     f.wonAt ? `Marked won on: ${f.wonAt.slice(0, 10)}` : "",
     f.lostReason ? `Lost reason: """${quote(f.lostReason, 200)}"""` : "",
-    f.status ? `Customer status: ${f.status}` : "",
-    f.source ? `Source: ${f.source}` : "",
+    f.status ? `Customer status: """${quoteInline(f.status, 60)}"""` : "",
+    f.source ? `Source: """${quoteInline(f.source, 100)}"""` : "",
     f.campaign ? `Campaign: """${quote(f.campaign, 120)}"""` : "",
     f.landingPageTitle ? `Landing page: """${quote(f.landingPageTitle, 160)}"""` : "",
     f.branchName ? `Branch: """${quote(f.branchName, 120)}"""` : "",
     f.assignedStaff?.name
-      ? `Assigned salesperson / owner: """${quote(f.assignedStaff.name, 120)}"""${f.assignedStaff.title ? ` (${quote(f.assignedStaff.title, 80)})` : ""}`
+      ? `Assigned salesperson / owner: """${quote(f.assignedStaff.name, 120)}"""${f.assignedStaff.title ? ` ("""${quoteInline(f.assignedStaff.title, 80)}""")` : ""}`
       : "Assigned salesperson: unassigned",
     f.value ? `Estimated value: ${f.value} ${f.currency}` : "",
-    f.expectedClose ? `Expected close date: ${f.expectedClose}` : "",
-    f.consent ? `Contact consent: ${f.consent}` : "",
+    f.expectedClose ? `Expected close date: """${quoteInline(f.expectedClose, 40)}"""` : "",
+    f.consent ? `Contact consent: ${quoteInline(f.consent, 200)}` : "",
     f.contactChannels?.length ? `Contact details on file: ${f.contactChannels.join(", ")}` : "",
     f.preferredContact ? `Preferred contact method: """${quote(f.preferredContact, 80)}"""` : "",
     f.preferredTime ? `Preferred contact time: """${quote(f.preferredTime, 80)}"""` : "",
     typeof f.overdueFollowUps === "number" && f.overdueFollowUps > 0 ? `Overdue follow-ups: ${f.overdueFollowUps}` : "",
     typeof f.openFollowUps === "number" && f.openFollowUps > 0 ? `Open scheduled follow-ups: ${f.openFollowUps}` : "",
     f.lastActivityAt ? `Last recorded activity: ${f.lastActivityAt.slice(0, 10)}` : "",
-    f.visitsSummary ? `Customer visits: ${f.visitsSummary}` : "",
-    f.feedbackSummary ? `Customer feedback: ${f.feedbackSummary}` : "",
+    f.visitsSummary ? `Customer visits: ${quoteInline(f.visitsSummary, 120)}` : "",
+    f.feedbackSummary ? `Customer feedback: ${quoteInline(f.feedbackSummary, 120)}` : "",
     f.linkedCustomerSummary ? `Linked customer record: """${quote(f.linkedCustomerSummary, 400)}"""` : "",
-    f.existingCustomerStatus ? `Linked existing customer status: ${f.existingCustomerStatus}` : "",
+    f.existingCustomerStatus ? `Linked existing customer status: ${quoteInline(f.existingCustomerStatus, 60)}` : "",
     f.linkedLeadsSummary?.length
-      ? `Linked lead history:\n${f.linkedLeadsSummary.slice(0, 10).map((line) => `- """${quote(line, 300)}"""`).join("\n")}`
+      ? `Linked lead history:\n${f.linkedLeadsSummary.slice(0, 15).map((line) => `- """${quote(line, 300)}"""`).join("\n")}`
       : "",
     f.interest ? `Interested in: """${quote(f.interest)}"""` : "",
     f.message ? `Their enquiry message: """${quote(f.message)}"""` : "",
@@ -1188,7 +1208,7 @@ function buildRecordFactsBlock(f: RecordFacts): string {
     customEntries.length
       ? `Custom attributes:\n${customEntries.map(([k, v]) => `- ${quote(k, 60)}: """${quote(v, 200)}"""`).join("\n")}`
       : "",
-    f.focusNote?.trim() ? `Extra team instruction for this draft: """${quote(f.focusNote.trim(), 3200)}"""` : "",
+    f.focusNote?.trim() ? `Extra team instruction for this draft: """${quote(f.focusNote.trim(), 8000)}"""` : "",
     f.quotations.length
       ? `Quotations: ${f.quotations.map((q) => `${q.number} ${q.title ? `"""${quote(q.title)}""" ` : ""}${q.total} ${f.currency} (${q.status})`).join("; ")}`
       : "",
@@ -1266,7 +1286,7 @@ const ANALYSIS_BEFORE_WRITE =
   "(5) all risks/contradictions, missing data gaps, matched services, form answers, custom attributes, notes, consent, and preferred contact method/time. " +
   "Let that logic drive ONE consistent narrative, priority, CTA, and wording.";
 
-function isDoNotContactRecord(f: RecordFacts): boolean {
+export function isDoNotContactRecord(f: RecordFacts): boolean {
   return (
     f.intelligence?.outreachPhase === "do_not_contact" ||
     f.status === "do_not_contact" ||
@@ -1288,16 +1308,20 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
   const ownerGuidanceBlock = formatOwnerAiGuidance(f.business);
   const facts = buildRecordFactsBlock(f);
   const ask = buildRecordAskMap(f);
-  const phaseLabel = f.intelligence?.outreachPhaseLabel ?? (f.activities.length === 0 ? "Initial contact" : "Active follow-up");
-  const phaseRule =
+  const phaseLabel = quoteInline(
+    f.intelligence?.outreachPhaseLabel ?? (f.activities.length === 0 ? "Initial contact" : "Active follow-up"),
+    80,
+  );
+  const phaseRule = (
     f.intelligence?.outreachPhaseRule ??
     (f.activities.length === 0
       ? "FIRST-TIME outreach (no prior call/message logged). Introduce clearly and NEVER claim you already spoke."
-      : "Continuing conversation grounded in the logged activity timeline.");
+      : "Continuing conversation grounded in the logged activity timeline.")
+  ).replace(/[\r\n]+/g, " ");
 
   const langQuality = languageQualityGuard(language);
-  if (isDnc && isOutreach) {
-    return `You are a careful CRM compliance assistant for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\nOUTREACH PHASE = "Do not contact": Contact opted out / Do Not Contact. Compliance hold is STRICT.\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: This contact is marked Do Not Contact. Do NOT draft any WhatsApp, Email, Call, Proposal, Follow-up, or marketing outreach message — not even a gentle check-in or permission ask. Output ONLY a concise compliance hold note (2–4 crisp bullet points) summarizing their recorded status and reminding the team to pause all outreach until documented consent is restored.\nReturn ready-to-use internal compliance hold text only (no preamble or meta commentary).`;
+  if (isDnc && (isOutreach || task === "retention_growth")) {
+    return `You are a careful CRM compliance assistant for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\nOUTREACH PHASE = "Do not contact": Contact opted out / Do Not Contact. Compliance hold is STRICT.\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: This contact is marked Do Not Contact. Do NOT draft any WhatsApp, Email, Call, Proposal, Follow-up, upsell/repeat-visit/retention plan, or marketing outreach message — not even a gentle check-in or permission ask. Output ONLY a concise compliance hold note (2–4 crisp bullet points) summarizing their recorded status and reminding the team to pause all outreach until documented consent is restored.\nReturn ready-to-use internal compliance hold text only (no preamble or meta commentary).`;
   }
 
   const consentGuidance = needsConsentNote
@@ -1422,12 +1446,16 @@ export function buildCombinedRecordPrompt(
   const intelBlock = formatIntelligenceSection(f.intelligence);
   const ownerGuidanceBlock = formatOwnerAiGuidance(f.business);
   const facts = buildRecordFactsBlock(f);
-  const phaseLabel = f.intelligence?.outreachPhaseLabel ?? (f.activities.length === 0 ? "Initial contact" : "Active follow-up");
-  const phaseRule =
+  const phaseLabel = quoteInline(
+    f.intelligence?.outreachPhaseLabel ?? (f.activities.length === 0 ? "Initial contact" : "Active follow-up"),
+    80,
+  );
+  const phaseRule = (
     f.intelligence?.outreachPhaseRule ??
     (f.activities.length === 0
       ? "FIRST-TIME outreach (no prior call/message logged). Introduce clearly and NEVER claim you already spoke."
-      : "Continuing conversation grounded in the logged activity timeline.");
+      : "Continuing conversation grounded in the logged activity timeline.")
+  ).replace(/[\r\n]+/g, " ");
 
   const isDnc = isDoNotContactRecord(f);
   const langQuality = languageQualityGuard(language);
@@ -1570,6 +1598,7 @@ export function buildRefinePrompt(opts: {
   mode: CrmRefineMode;
   language: string;
   hasConsent: boolean;
+  isDnc?: boolean;
   isPlaybook?: boolean;
   decorative?: readonly CrmDecorativeOption[];
   focusNote?: string;
@@ -1590,11 +1619,13 @@ export function buildRefinePrompt(opts: {
   const structureLine = opts.isPlaybook
     ? "\nKEEP EVERY \"## <Heading>\" section in the exact same order — never merge, drop, or collapse the playbook into a single message."
     : "";
-  const consentLine = opts.hasConsent
-    ? ""
-    : "\nKeep the respectful opt-in / opt-out permission line in the outreach message section(s) because contact consent is not yet recorded.";
+  const consentLine = opts.isDnc
+    ? "\nCOMPLIANCE HOLD: This contact is marked Do Not Contact. Do NOT add outreach copy, pitches, check-ins, or opt-in asks — preserve the internal compliance hold only."
+    : opts.hasConsent
+      ? ""
+      : "\nKeep the respectful opt-in / opt-out permission line in the outreach message section(s) because contact consent is not yet recorded.";
   const decorativeBlock =
-    !opts.isPlaybook && opts.decorative && opts.mode !== "more_emojis" && opts.mode !== "no_emojis"
+    !opts.isDnc && !opts.isPlaybook && opts.decorative && opts.mode !== "more_emojis" && opts.mode !== "no_emojis"
       ? `\n${decorativeInstruction(opts.decorative, true, opts.hasConsent)}`
       : "";
   const guidanceBlock = formatOwnerAiGuidance({
@@ -1603,7 +1634,7 @@ export function buildRefinePrompt(opts: {
   });
 
   const langQuality = languageQualityGuard(opts.language);
-  return `You are a careful sales editor refining a ${opts.isPlaybook ? "multi-section CRM playbook" : "draft message"}.\nLanguage: ${languageInstruction(opts.language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}${structureLine}${consentLine}${decorativeBlock}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nExisting text to refine:\n"""${quote(opts.currentDraft, 8000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 3200)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
+  return `You are a careful sales editor refining a ${opts.isPlaybook ? "multi-section CRM playbook" : "draft message"}.\nLanguage: ${languageInstruction(opts.language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}${structureLine}${consentLine}${decorativeBlock}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}\n\nExisting text to refine:\n"""${quote(opts.currentDraft, 8000)}"""${opts.focusNote?.trim() ? `\nExtra editing instruction: """${quote(opts.focusNote.trim(), 8000)}"""` : ""}\n\nTask: ${modeAsk[opts.mode]}\nReturn ONLY the revised ready-to-use text (no preamble or commentary).`;
 }
 
 export type PipelineFacts = {
@@ -1631,13 +1662,13 @@ export type PipelineFacts = {
 export function buildPipelinePrompt(f: PipelineFacts, language: string): string {
   const guidanceBlock = formatOwnerAiGuidance(f.business);
   const langQuality = languageQualityGuard(language);
-  return `You are a careful, analytical sales strategist for a small business.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}${f.focusNote?.trim() ? `\n\nExtra CRM instruction: """${quote(f.focusNote.trim(), 3200)}"""` : ""}\n\nFacts (counts calculated by the app):
-Business: ${f.business.name} (${f.business.category})${f.business.description?.trim() ? `\nAbout our business: """${quote(f.business.description, 1000)}"""` : ""}${f.business.services?.length ? `\nServices / features offered: """${quote(f.business.services.slice(0, 40).join(", "))}"""` : ""}
-Leads per stage: ${Object.entries(f.stageCounts).map(([k, v]) => `${k} ${v}`).join(", ")}
+  return `You are a careful, analytical sales strategist for a small business.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}${guidanceBlock ? `\n\n${guidanceBlock}` : ""}${f.focusNote?.trim() ? `\n\nExtra CRM instruction: """${quote(f.focusNote.trim(), 8000)}"""` : ""}\n\nFacts (counts calculated by the app):
+Business: """${quoteInline(f.business.name, 160)}""" ("""${quoteInline(f.business.category, 120)}""")${f.business.description?.trim() ? `\nAbout our business: """${quote(f.business.description, 1000)}"""` : ""}${f.business.services?.length ? `\nServices / features offered: """${quote(f.business.services.slice(0, 80).join(", "))}"""` : ""}
+Leads per stage: ${Object.entries(f.stageCounts).map(([k, v]) => `"""${quoteInline(k, 80)}""" ${v}`).join(", ")}
 Open pipeline: ${f.openValue} ${f.currency}; weighted forecast: ${f.weighted} ${f.currency}
 Conversion (won of closed): ${f.conversion}%
-By source: ${f.bySource.slice(0, 10).map((s) => `${s.key}: ${s.leads} leads, ${s.won} won, ${s.conversion}%`).join("; ") || "none"}
-Lost reasons: ${Object.entries(f.lostReasons).map(([k, v]) => `${k || "not given"} ${v}`).join(", ") || "none"}
+By source: ${f.bySource.slice(0, 10).map((s) => `"""${quoteInline(s.key, 100)}""": ${s.leads} leads, ${s.won} won, ${s.conversion}%`).join("; ") || "none"}
+Lost reasons: ${Object.entries(f.lostReasons).map(([k, v]) => `"""${quoteInline(k || "not given", 160)}""" ${v}`).join(", ") || "none"}
 Open leads with no change for 14+ days: ${f.stale}
 Overdue follow-ups: ${f.overdueFollowUps}
 Customers with no activity for 90+ days: ${f.inactiveCustomers}

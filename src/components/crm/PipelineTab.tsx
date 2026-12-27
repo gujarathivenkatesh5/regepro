@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -26,17 +26,17 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { readAllPages } from "@/lib/complete-read";
-import { phoneDigits } from "@/lib/growth-rules";
 import { formatPhoneForWhatsApp } from "@/lib/world-locale";
 import type { PermissionSet } from "@/lib/people-rules";
 import {
-  conversionRate, csvToLeads, findDuplicates, formatMoney, LEAD_SOURCES, LEAD_STAGES, leadScore, LOST_REASONS, pipelineValue, scoreBand,
-  sourceLabel, stageLabel,
+  conversionRate, findDuplicates, formatMoney, LEAD_SOURCES, LEAD_STAGES, leadScore, LOST_REASONS, parseCsv, pipelineValue, scoreBand,
+  sourceLabel, stageLabel, type ImportedLead,
 } from "@/lib/crm-rules";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/components/people/usePeopleRefs";
@@ -47,11 +47,151 @@ import { downloadSampleCsv } from "@/lib/csv-tools";
 
 type Lead = Tables<"leads">;
 const NONE = "__none__";
+const MAX_IMPORT_ROWS = 2000;
+const EMAIL_RE = /^\S+@\S+\.\S+$/;
+
+function dialDigits(phone: string | null | undefined, country?: string | null): string {
+  const raw = (phone ?? "").trim();
+  if (!raw) return "";
+  const rawDigits = raw.replace(/\D/g, "");
+  if (!rawDigits) return "";
+  if (raw.startsWith("+")) {
+    return rawDigits.length >= 7 && rawDigits.length <= 15 ? rawDigits : "";
+  }
+  if (rawDigits.startsWith("00")) {
+    const intl = rawDigits.slice(2);
+    return intl.length >= 7 && intl.length <= 15 ? intl : "";
+  }
+  const stripped = rawDigits.replace(/^0+/, "");
+  if (stripped.length < 7 || stripped.length > 15) return "";
+  const formatted = formatPhoneForWhatsApp(stripped, country).replace(/\D/g, "");
+  return formatted.length >= 7 && formatted.length <= 15 ? formatted : "";
+}
+
+function parseLeadMoney(raw: string): number | null {
+  const s = raw.trim();
+  if (!s) return 0;
+  if (/^\(.*\)$/.test(s) || /^[^\d]*-/.test(s)) return null;
+  let cleaned = s.replace(/[^\d.,]/g, "");
+  if (!cleaned) return 0;
+  const lastComma = cleaned.lastIndexOf(",");
+  const lastDot = cleaned.lastIndexOf(".");
+  if (lastComma > -1 && lastDot > -1) {
+    cleaned =
+      lastComma > lastDot
+        ? cleaned.replace(/\./g, "").replace(",", ".")
+        : cleaned.replace(/,/g, "");
+  } else if (lastComma > -1) {
+    const parts = cleaned.split(",");
+    cleaned = parts.length === 2 && parts[1]!.length <= 2 ? `${parts[0]}.${parts[1]}` : cleaned.replace(/,/g, "");
+  } else if (lastDot > -1) {
+    const parts = cleaned.split(".");
+    if (parts.length > 2) cleaned = cleaned.replace(/\./g, "");
+  }
+  const n = Number(cleaned);
+  if (!Number.isFinite(n) || n < 0 || n >= 1e12) return null;
+  return n;
+}
+
+function parseLeadsCsvLocal(text: string): {
+  leads: ImportedLead[];
+  skipped: number;
+  invalidValue: number;
+  truncated: number;
+  headers: string[];
+} {
+  const [head, ...rows] = parseCsv(text);
+  if (!head) return { leads: [], skipped: 0, invalidValue: 0, truncated: 0, headers: [] };
+  const headers = head.map((x) => x.trim());
+  const h = headers.map((x) => x.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " "));
+  const findCol = (exact: string[], partial: string[], exclude: string[] = []) => {
+    const ok = (x: string) => !exclude.some((ex) => x.includes(ex));
+    const ex = h.findIndex((x) => exact.includes(x));
+    if (ex >= 0) return ex;
+    return h.findIndex((x) => ok(x) && partial.some((p) => x.includes(p)));
+  };
+  const ci = {
+    name: findCol(
+      ["name", "full name", "business", "business name", "company", "company name", "shop", "shop name", "store", "store name", "client", "customer", "lead", "contact name", "contact person", "owner", "title", "organization", "org", "party"],
+      ["business name", "company name", "contact name", "contact person", "shop name", "store name", "full name", "name", "business", "company", "client", "customer", "owner", "organization"],
+      ["email", "phone", "mobile", "number", "whatsapp"],
+    ),
+    phone: findCol(
+      ["phone", "phone number", "mobile", "mobile number", "whatsapp", "whatsapp number", "contact", "contact number", "contact no", "number", "phone no", "mob", "ph", "tel", "telephone", "cell"],
+      ["whatsapp", "mobile", "phone", "telephone", "tel ", "cell", "contact number", "contact no", "number", "mob"],
+      ["name", "person", "email", "mail"],
+    ),
+    email: findCol(["email", "e mail", "email address", "mail"], ["email", "e mail", "mail"]),
+    interest: findCol(
+      ["interest", "interested in", "requirement", "service", "category", "industry", "product", "plan"],
+      ["interest", "requirement", "service", "category", "industry", "product"],
+    ),
+    value: findCol(["value", "deal value", "amount", "budget", "price"], ["value", "amount", "budget", "price"]),
+    source: findCol(["source", "lead source", "channel", "origin"], ["source", "channel", "origin"]),
+  };
+
+  const truncated = Math.max(0, rows.length - MAX_IMPORT_ROWS);
+  const leads: ImportedLead[] = [];
+  let skipped = 0;
+  let invalidValue = 0;
+
+  for (const r of rows.slice(0, MAX_IMPORT_ROWS)) {
+    const get = (i: number) => (i >= 0 ? (r[i] ?? "").trim() : "");
+    const name = get(ci.name).slice(0, 120);
+    let phone = get(ci.phone).slice(0, 30);
+    let email = get(ci.email).trim().toLowerCase().slice(0, 255);
+    if (phone.includes("@") && !email) {
+      email = phone.trim().toLowerCase().slice(0, 255);
+      phone = "";
+    }
+    if (email && !EMAIL_RE.test(email)) email = "";
+    if (!name || (!phone && !email)) {
+      skipped++;
+      continue;
+    }
+    const parsedValue = parseLeadMoney(get(ci.value));
+    if (parsedValue === null) {
+      invalidValue++;
+      skipped++;
+      continue;
+    }
+    leads.push({
+      name,
+      phone,
+      email,
+      interest: get(ci.interest).slice(0, 200),
+      value: parsedValue,
+      source: get(ci.source).slice(0, 60) || "csv_import",
+    });
+  }
+  return { leads, skipped, invalidValue, truncated, headers };
+}
+
+function formatAnswerValue(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "string") return v.trim();
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
+}
+
+type PendingImport = {
+  fresh: ImportedLead[];
+  dup: number;
+  inCsvDup: number;
+  skipped: number;
+  invalidValue: number;
+  truncated: number;
+};
 
 export function PipelineTab({ businessId, perms }: { businessId: string; perms: PermissionSet }) {
   const qc = useQueryClient();
   const acc = crmAccess(perms);
   const refs = useCrmRefs(businessId);
+  const canDrag = acc.manage || acc.own;
   const key = ["leads", businessId];
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: key,
@@ -90,14 +230,69 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   const [expandAllCols, setExpandAllCols] = useState(false);
   const [listLimit, setListLimit] = useState(100);
   const [busyLeadIds, setBusyLeadIds] = useState<Set<string>>(() => new Set());
-  const [open, setOpen] = useState<Lead | "new" | null>(null);
-  const [lostFor, setLostFor] = useState<Lead | null>(null);
+  const [openId, setOpenId] = useState<string | "new" | null>(null);
+  const [lostForId, setLostForId] = useState<string | null>(null);
+  const [otherLostMode, setOtherLostMode] = useState(false);
+  const [customLostReason, setCustomLostReason] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setOpenId(null);
+    setPicked(new Set());
+    setQ("");
+    setSource("all");
+    setStageFilter("all");
+    setWho("all");
+    setColLimits({});
+    setExpandAllCols(false);
+    setListLimit(100);
+    setLostForId(null);
+    setOtherLostMode(false);
+    setCustomLostReason("");
+    setDragId(null);
+    setPendingImport(null);
+    setBulkBusy(false);
+    setImporting(false);
+    setBusyLeadIds(new Set());
+  }, [businessId]);
+
+  useEffect(() => {
+    setPicked(new Set());
+  }, [businessId, q, source, stageFilter, who]);
+
   const leads = data?.leads ?? [];
   const team = refs.data?.team ?? [];
-  const currency = refs.data?.currency ?? "INR";
+  const currency = refs.data?.currency ?? "";
+  const formatAmount = (n: number) => (currency ? formatMoney(n, currency) : n.toFixed(2));
+
+  const openLead = useMemo(
+    () => (openId && openId !== "new" ? leads.find((l) => l.id === openId) ?? null : null),
+    [openId, leads],
+  );
+  const lostFor = useMemo(
+    () => (lostForId ? leads.find((l) => l.id === lostForId) ?? null : null),
+    [lostForId, leads],
+  );
+
+  useEffect(() => {
+    if (!isLoading && openId && openId !== "new" && !openLead) {
+      setOpenId(null);
+    }
+  }, [isLoading, openId, openLead]);
+
+  useEffect(() => {
+    if (!isLoading && lostForId && !lostFor) {
+      setLostForId(null);
+      setOtherLostMode(false);
+      setCustomLostReason("");
+    }
+  }, [isLoading, lostForId, lostFor]);
+
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
@@ -145,7 +340,12 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
 
   async function setStage(l: Lead, status: string, lost_reason = ""): Promise<boolean> {
     if (status === l.status || busyLeadIds.has(l.id)) return false;
-    if (status === "lost" && !lost_reason) { setLostFor(l); return false; }
+    if (status === "lost" && !lost_reason) {
+      setOtherLostMode(false);
+      setCustomLostReason("");
+      setLostForId(l.id);
+      return false;
+    }
     setBusyLeadIds((prev) => {
       const next = new Set(prev);
       next.add(l.id);
@@ -175,17 +375,28 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
 
   async function bulkAssign(staffId: string) {
     const ids = [...picked];
-    if (!ids.length) return;
-    const { error } = await supabase
-      .from("leads")
-      .update({ assigned_staff_id: staffId === NONE ? null : staffId })
-      .eq("business_id", businessId)
-      .in("id", ids);
-    if (error) toast.error(error.message);
-    else {
-      toast.success(`${ids.length} lead(s) assigned`);
-      setPicked(new Set());
-      refresh();
+    if (!ids.length || !staffId || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const { data: updated, error } = await supabase
+        .from("leads")
+        .update({ assigned_staff_id: staffId === NONE ? null : staffId })
+        .eq("business_id", businessId)
+        .in("id", ids)
+        .select("id");
+      if (error) toast.error(error.message);
+      else {
+        const count = updated?.length ?? 0;
+        toast.success(
+          count === ids.length
+            ? `${count} lead(s) assigned`
+            : `${count} of ${ids.length} lead(s) assigned`,
+        );
+        setPicked(new Set());
+        refresh();
+      }
+    } finally {
+      setBulkBusy(false);
     }
   }
 
@@ -201,37 +412,81 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     });
   }
 
-  async function importCsv(file: File) {
+  async function prepareImportCsv(file: File) {
+    if (importing) return;
     if (file.size > 2_000_000) { toast.error("File is too large (max 2 MB)"); return; }
-    const { leads: rowsIn, skipped, headers } = csvToLeads(await file.text());
-    if (!rowsIn.length) {
-      const cols = headers.length ? ` Found columns: ${headers.slice(0, 8).join(", ")}.` : "";
-      toast.error(`No rows with a name/business and a phone, contact, or email were found.${cols}`);
+    let text: string;
+    try {
+      text = await file.text();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not read CSV file.");
       return;
     }
-    const fresh = rowsIn.filter((r) => findDuplicates(r, leads).length === 0);
-    const dup = rowsIn.length - fresh.length;
-    if (!confirm(`Import ${fresh.length} lead(s)? ${dup} duplicate(s) and ${skipped} incomplete row(s) will be skipped.`)) return;
+    const { leads: rowsIn, skipped, invalidValue, truncated, headers } = parseLeadsCsvLocal(text);
+    if (!rowsIn.length) {
+      const cols = headers.length ? ` Found columns: ${headers.slice(0, 8).join(", ")}.` : "";
+      toast.error(`No valid rows with a name/business and a phone, contact, or email were found.${cols}`);
+      return;
+    }
+    const seen: { id: string; name: string; phone: string; email: string }[] = [];
+    const fresh: ImportedLead[] = [];
+    let dup = 0;
+    let inCsvDup = 0;
+    for (let i = 0; i < rowsIn.length; i++) {
+      const r = rowsIn[i]!;
+      if (findDuplicates(r, leads).length > 0) {
+        dup++;
+        continue;
+      }
+      if (findDuplicates(r, seen).length > 0) {
+        inCsvDup++;
+        continue;
+      }
+      seen.push({ id: `csv-${i}`, name: r.name, phone: r.phone, email: r.email });
+      fresh.push(r);
+    }
+    if (fresh.length === 0) {
+      toast.info(
+        `No new leads to import (${dup} existing duplicate(s), ${inCsvDup} in-file duplicate(s), ${skipped} skipped${truncated ? `, ${truncated} beyond 2,000-row limit` : ""}).`,
+      );
+      return;
+    }
+    setPendingImport({ fresh, dup, inCsvDup, skipped, invalidValue, truncated });
+  }
+
+  async function executeImport() {
+    if (!pendingImport || importing) return;
+    const { fresh, dup, inCsvDup, truncated } = pendingImport;
+    setImporting(true);
     let inserted = 0;
     let failed = false;
-    for (let i = 0; i < fresh.length; i += 200) {
-      const batch = fresh.slice(i, i + 200).map((r) => ({ business_id: businessId, ...r }));
-      const { error } = await supabase.from("leads").insert(batch);
-      if (error) {
-        failed = true;
-        toast.error(`Import stopped after ${inserted} lead(s): ${error.message}`);
-        break;
+    try {
+      for (let i = 0; i < fresh.length; i += 200) {
+        const batch = fresh.slice(i, i + 200).map((r) => ({ business_id: businessId, ...r }));
+        const { error } = await supabase.from("leads").insert(batch);
+        if (error) {
+          failed = true;
+          toast.error(`Import stopped after ${inserted} lead(s): ${error.message}`);
+          break;
+        }
+        inserted += batch.length;
       }
-      inserted += batch.length;
+      if (!failed) {
+        const notes: string[] = [];
+        if (dup) notes.push(`${dup} duplicate skipped`);
+        if (inCsvDup) notes.push(`${inCsvDup} in-file duplicate skipped`);
+        if (truncated) notes.push(`${truncated} row(s) past 2,000 limit not imported`);
+        toast.success(`Imported ${inserted} lead(s)${notes.length ? ` (${notes.join(", ")})` : ""}`);
+      }
+      setPendingImport(null);
+      refresh();
+    } finally {
+      setImporting(false);
     }
-    if (!failed) {
-      toast.success(`Imported ${inserted} lead(s)${dup ? ` (${dup} duplicate skipped)` : ""}`);
-    }
-    refresh();
   }
 
   if (error || refs.error) return (
-    <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+    <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
       <span>{(error ?? refs.error) instanceof Error ? (error ?? refs.error)!.message : "Couldn't load leads pipeline."}</span>
       <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
     </div>
@@ -239,13 +494,18 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   if (isLoading || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const pv = pipelineValue(leads);
   const pageName = (id: string | null) => (id ? data?.pages.get(id) ?? "Deleted page" : "");
+  const closeLostDialog = () => {
+    setLostForId(null);
+    setOtherLostMode(false);
+    setCustomLostReason("");
+  };
 
   return (
     <div className="grid min-w-0 gap-4 [&>*]:min-w-0">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Open leads" value={leads.filter((l) => !["won", "lost"].includes(l.status)).length} hint={`${leads.filter((l) => l.status === "new").length} new`} />
-        <Stat label="Pipeline value" value={formatMoney(pv.open, currency)} hint={`Forecast ${formatMoney(pv.weighted, currency)}`} />
-        <Stat label="Won" value={leads.filter((l) => l.status === "won").length} hint={formatMoney(leads.filter((l) => l.status === "won").reduce((a, l) => a + l.value, 0), currency)} />
+        <Stat label="Pipeline value" value={formatAmount(pv.open)} hint={`Forecast ${formatAmount(pv.weighted)}`} />
+        <Stat label="Won" value={leads.filter((l) => l.status === "won").length} hint={formatAmount(leads.filter((l) => l.status === "won").reduce((a, l) => a + l.value, 0))} />
         <Stat label="Conversion" value={`${conversionRate(leads)}%`} hint="Won of closed" />
       </div>
       <SectionCard
@@ -271,11 +531,13 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
             ["Date", "Name", "Phone", "Email", "Interest", "Message", "Source", "Page", "Campaign", "Stage", "Value", "Expected close", "Assigned to", "Score", "Lost reason", "Notes"],
             rows.map((l) => [l.created_at, l.name, l.phone, l.email, l.interest, l.message, sourceLabel(l.source), pageName(l.landing_page_id), l.campaign, stageLabel(l.status), l.value, l.expected_close ?? "", teamName(team, l.assigned_staff_id), leadScore(l), l.lost_reason, l.notes]))}><Download className="size-4" /> CSV</Button>
           {acc.manage && <>
-            <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" aria-label="Import leads from CSV" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importCsv(f); e.target.value = ""; }} />
+            <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" aria-label="Import leads from CSV" onChange={(e) => { const f = e.target.files?.[0]; if (f) void prepareImportCsv(f); e.target.value = ""; }} />
             <Button size="sm" variant="ghost" onClick={() => downloadSampleCsv("crmLeads")}><Download className="size-4" /> Sample CSV</Button>
-            <Button size="sm" variant="glass" onClick={() => fileRef.current?.click()}><Upload className="size-4" /> Import CSV</Button>
+            <Button size="sm" variant="glass" disabled={importing} onClick={() => fileRef.current?.click()}>
+              {importing ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Import CSV
+            </Button>
           </>}
-          {(acc.manage || acc.own) && <Button size="sm" variant="hero" onClick={() => setOpen("new")}><Plus className="size-4" /> New lead</Button>}
+          {(acc.manage || acc.own) && <Button size="sm" variant="hero" onClick={() => setOpenId("new")}><Plus className="size-4" /> New lead</Button>}
         </>}
       >
         <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_180px_200px]">
@@ -333,15 +595,22 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                   className={cn(
                     "flex w-[min(82vw,18rem)] shrink-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-secondary/20 p-2.5 sm:w-72",
                     stageFilter !== "all" && "w-full sm:w-full",
-                    dragId && "border-dashed",
+                    canDrag && dragId && "border-dashed",
                   )}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => { const l = leads.find((x) => x.id === dragId); setDragId(null); if (l) void setStage(l, st.value); }}
+                  onDragOver={(e) => {
+                    if (canDrag && dragId) e.preventDefault();
+                  }}
+                  onDrop={() => {
+                    if (!canDrag) { setDragId(null); return; }
+                    const l = leads.find((x) => x.id === dragId);
+                    setDragId(null);
+                    if (l) void setStage(l, st.value);
+                  }}
                 >
                   <div className="mb-2 flex min-w-0 items-center justify-between gap-2 px-1 text-sm">
                     <span className="truncate font-semibold">{st.label}</span>
                     <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                      {col.length} · {formatMoney(col.reduce((a, l) => a + l.value, 0), currency)}
+                      {col.length} · {formatAmount(col.reduce((a, l) => a + l.value, 0))}
                     </span>
                   </div>
                   <ul className="flex max-h-[68vh] min-w-0 flex-col gap-2 overflow-y-auto overflow-x-hidden pr-0.5">
@@ -351,11 +620,13 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                         l={l}
                         team={team}
                         currency={currency}
-                        canMarkContacted={(acc.manage || acc.own) && l.status === "new"}
+                        canDrag={canDrag}
+                        canMarkContacted={canDrag && l.status === "new"}
                         busy={busyLeadIds.has(l.id)}
                         onMarkContacted={() => void setStage(l, "contacted")}
-                        onOpen={() => setOpen(l)}
+                        onOpen={() => setOpenId(l.id)}
                         onDrag={() => setDragId(l.id)}
+                        onDragEnd={() => setDragId(null)}
                       />
                     ))}
                   </ul>
@@ -420,6 +691,8 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                     <SimpleSelect
                       id="bulk-assign"
                       value=""
+                      placeholder="Assign to…"
+                      disabled={bulkBusy}
                       onChange={bulkAssign}
                       className="w-44"
                       options={[
@@ -431,6 +704,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                       type="button"
                       size="sm"
                       variant="ghost"
+                      disabled={bulkBusy}
                       className="h-8 text-xs"
                       onClick={() => setPicked(new Set())}
                     >
@@ -460,24 +734,24 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                     <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-hidden rounded-xl border border-border bg-secondary/30 p-3 transition-colors hover:border-primary/50 sm:flex-row sm:items-center">
                       <button
                         type="button"
-                        onClick={() => setOpen(l)}
+                        onClick={() => setOpenId(l.id)}
                         className="min-w-0 flex-1 text-left"
                       >
                         <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-                          <span className="min-w-0 break-words font-medium text-foreground">{l.name}</span>
+                          <span className="min-w-0 break-words [overflow-wrap:anywhere] font-medium text-foreground">{l.name}</span>
                           <span className="min-w-0 truncate text-xs text-muted-foreground">
                             {l.phone || l.email} · {sourceLabel(l.source)} · {teamName(team, l.assigned_staff_id)} · {new Date(l.created_at).toLocaleDateString()}
                           </span>
                         </div>
                         {(l.interest || l.message) && (
-                          <p className="mt-1 line-clamp-1 break-words text-xs text-muted-foreground">
+                          <p className="mt-1 line-clamp-1 break-words [overflow-wrap:anywhere] text-xs text-muted-foreground">
                             {[l.interest, l.message].filter(Boolean).join(" — ")}
                           </p>
                         )}
                       </button>
                       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                         <ScoreBadge l={l} />
-                        {l.value > 0 && <Badge variant="outline">{formatMoney(l.value, currency)}</Badge>}
+                        {l.value > 0 && <Badge variant="outline">{formatAmount(l.value)}</Badge>}
                         <Badge
                           variant={l.status === "new" ? "default" : "secondary"}
                           className={cn(l.status === "contacted" && "border-success/40 bg-success/10 text-success")}
@@ -485,7 +759,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                           {l.status === "contacted" && <CheckCircle2 className="mr-1 size-3" />}
                           {stageLabel(l.status)}
                         </Badge>
-                        {(acc.manage || acc.own) && l.status === "new" && (
+                        {canDrag && l.status === "new" && (
                           <Button
                             type="button"
                             size="sm"
@@ -535,16 +809,104 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
         )}
       </SectionCard>
 
-      {open && <LeadDialog businessId={businessId} lead={open === "new" ? null : open} leads={leads} acc={acc} pageName={pageName} onClose={() => setOpen(null)} onSaved={refresh} onStage={setStage} />}
+      {(openId === "new" || openLead) && (
+        <LeadDialog
+          key={openId === "new" ? `new-${businessId}` : `${businessId}-${openLead!.id}`}
+          businessId={businessId}
+          lead={openId === "new" ? null : openLead}
+          leads={leads}
+          acc={acc}
+          busyStage={openLead ? busyLeadIds.has(openLead.id) : false}
+          pageName={pageName}
+          onClose={() => setOpenId(null)}
+          onSaved={refresh}
+          onStage={setStage}
+        />
+      )}
 
-      <Dialog open={!!lostFor} onOpenChange={(o) => !o && setLostFor(null)}>
+      <Dialog open={!!lostFor} onOpenChange={(o) => !o && closeLostDialog()}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Why was {lostFor?.name} lost?</DialogTitle><DialogDescription>This helps you see patterns in the sales reports.</DialogDescription></DialogHeader>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {LOST_REASONS.map((r) => <Button key={r} variant="glass" onClick={() => { const l = lostFor!; setLostFor(null); void setStage(l, "lost", r); }}>{r}</Button>)}
-          </div>
+          <DialogHeader>
+            <DialogTitle>Why was {lostFor?.name} lost?</DialogTitle>
+            <DialogDescription>This helps you see patterns in the sales reports.</DialogDescription>
+          </DialogHeader>
+          {otherLostMode ? (
+            <form
+              className="grid gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = customLostReason.trim();
+                if (!trimmed || !lostFor) {
+                  toast.error("Enter a brief reason");
+                  return;
+                }
+                const target = lostFor;
+                closeLostDialog();
+                void setStage(target, "lost", `Other: ${trimmed}`);
+              }}
+            >
+              <div className="grid gap-1.5">
+                <Label htmlFor="lost-custom-reason">Reason</Label>
+                <Input
+                  id="lost-custom-reason"
+                  maxLength={200}
+                  placeholder="Describe why the deal was lost…"
+                  value={customLostReason}
+                  onChange={(e) => setCustomLostReason(e.target.value)}
+                  autoFocus
+                />
+              </div>
+              <DialogFooter className="gap-2">
+                <Button type="button" variant="ghost" onClick={() => setOtherLostMode(false)}>Back</Button>
+                <Button type="submit" variant="destructive">Mark lost</Button>
+              </DialogFooter>
+            </form>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {LOST_REASONS.map((r) => (
+                <Button
+                  key={r}
+                  variant="glass"
+                  onClick={() => {
+                    if (r === "Other") {
+                      setOtherLostMode(true);
+                      return;
+                    }
+                    const target = lostFor!;
+                    closeLostDialog();
+                    void setStage(target, "lost", r);
+                  }}
+                >
+                  {r}
+                </Button>
+              ))}
+            </div>
+          )}
         </DialogContent>
       </Dialog>
+
+      <ConfirmActionDialog
+        open={!!pendingImport}
+        onOpenChange={(o) => !o && !importing && setPendingImport(null)}
+        title={pendingImport ? `Import ${pendingImport.fresh.length} lead(s)?` : "Import leads?"}
+        {...(pendingImport
+          ? {
+              description:
+                [
+                  pendingImport.dup ? `${pendingImport.dup} existing duplicate(s) skipped.` : "",
+                  pendingImport.inCsvDup ? `${pendingImport.inCsvDup} duplicate row(s) inside this file skipped.` : "",
+                  pendingImport.skipped ? `${pendingImport.skipped} incomplete/invalid row(s) skipped.` : "",
+                  pendingImport.invalidValue ? `(${pendingImport.invalidValue} had negative or invalid deal values.)` : "",
+                  pendingImport.truncated ? `Warning: ${pendingImport.truncated} row(s) beyond the 2,000-row limit will NOT be imported.` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ") || "All rows passed duplicate and format checks.",
+            }
+          : {})}
+        confirmLabel="Import leads"
+        busy={importing}
+        onConfirm={executeImport}
+      />
     </div>
   );
 }
@@ -560,31 +922,40 @@ function LeadCard({
   l,
   team,
   currency,
+  canDrag,
   canMarkContacted,
   busy,
   onMarkContacted,
   onOpen,
   onDrag,
+  onDragEnd,
 }: {
   l: Lead;
   team: { id: string; full_name: string }[];
   currency: string;
+  canDrag: boolean;
   canMarkContacted: boolean;
   busy: boolean;
   onMarkContacted: () => void;
   onOpen: () => void;
   onDrag: () => void;
+  onDragEnd: () => void;
 }) {
   return (
-    <li draggable onDragStart={onDrag} className="min-w-0 max-w-full">
+    <li
+      draggable={canDrag}
+      onDragStart={canDrag ? onDrag : undefined}
+      onDragEnd={onDragEnd}
+      className="min-w-0 max-w-full"
+    >
       <div className="w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-2.5 text-left text-sm transition-colors hover:border-primary/50">
         <button type="button" onClick={onOpen} className="block w-full min-w-0 text-left">
-          <p className="line-clamp-2 break-words font-medium leading-snug text-foreground">{l.name}</p>
+          <p className="line-clamp-2 break-words [overflow-wrap:anywhere] font-medium leading-snug text-foreground">{l.name}</p>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{l.interest || l.phone || l.email}</p>
           <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-1.5 text-xs">
             <div className="flex flex-wrap items-center gap-1">
               <ScoreBadge l={l} />
-              {l.value > 0 && <span className="tabular-nums text-foreground">{formatMoney(l.value, currency)}</span>}
+              {l.value > 0 && <span className="tabular-nums text-foreground">{currency ? formatMoney(l.value, currency) : l.value.toFixed(2)}</span>}
             </div>
             <span className="max-w-[110px] truncate text-muted-foreground">{teamName(team, l.assigned_staff_id)}</span>
           </div>
@@ -607,77 +978,187 @@ function LeadCard({
   );
 }
 
-function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, onStage }: {
-  businessId: string; lead: Lead | null; leads: Lead[]; acc: ReturnType<typeof crmAccess>; pageName: (id: string | null) => string;
+type LeadFormState = {
+  name: string;
+  phone: string;
+  email: string;
+  interest: string;
+  notes: string;
+  value: string;
+  expected_close: string;
+  source: string;
+  assigned: string;
+  branch: string;
+  consent: boolean;
+};
+
+function initialLeadForm(lead: Lead | null): LeadFormState {
+  return {
+    name: lead?.name ?? "",
+    phone: lead?.phone ?? "",
+    email: lead?.email ?? "",
+    interest: lead?.interest ?? "",
+    notes: lead?.notes ?? "",
+    value: lead ? String(lead.value || "") : "",
+    expected_close: lead?.expected_close ?? "",
+    source: lead?.source ?? "manual",
+    assigned: lead?.assigned_staff_id ?? NONE,
+    branch: lead?.branch_id ?? NONE,
+    consent: lead?.consent ?? false,
+  };
+}
+
+function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose, onSaved, onStage }: {
+  businessId: string; lead: Lead | null; leads: Lead[]; acc: ReturnType<typeof crmAccess>; busyStage: boolean; pageName: (id: string | null) => string;
   onClose: () => void; onSaved: () => void; onStage: (l: Lead, s: string) => Promise<boolean>;
 }) {
   const refs = useCrmRefs(businessId);
   const team = refs.data?.team ?? [];
   const branches = refs.data?.branches ?? [];
-  const [f, setF] = useState(() => ({
-    name: lead?.name ?? "", phone: lead?.phone ?? "", email: lead?.email ?? "", interest: lead?.interest ?? "", notes: lead?.notes ?? "",
-    value: lead ? String(lead.value || "") : "", expected_close: lead?.expected_close ?? "", source: lead?.source ?? "manual",
-    assigned: lead?.assigned_staff_id ?? NONE, branch: lead?.branch_id ?? NONE, consent: lead?.consent ?? false,
-  }));
+  const [f, setF] = useState<LeadFormState>(() => initialLeadForm(lead));
+  const [savedSnapshot, setSavedSnapshot] = useState<string>(() => JSON.stringify(initialLeadForm(lead)));
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [converting, setConverting] = useState(false);
+  const [pendingDiscard, setPendingDiscard] = useState<
+    { kind: "close" } | { kind: "convert" } | { kind: "stage"; status: string } | null
+  >(null);
+
+  const isDirty = JSON.stringify(f) !== savedSnapshot;
   const {
     data: customers = [],
+    isLoading: customersLoading,
     error: dupCheckError,
     refetch: refetchDupCustomers,
   } = useQuery({
     queryKey: ["crm-dup-customers", businessId],
     queryFn: async () =>
-      readAllPages<{ id: string; name: string; phone: string; email: string }>((from, to) =>
+      readAllPages<{ id: string; name: string; phone: string; email: string; status: string }>((from, to) =>
         supabase
           .from("customers")
-          .select("id, name, phone, email")
+          .select("id, name, phone, email, status")
           .eq("business_id", businessId)
           .order("id")
           .range(from, to),
       ),
   });
-  const dups = [...findDuplicates({ phone: f.phone, email: f.email, ...(lead ? { id: lead.id } : {}) }, leads).map((d) => `lead “${d.name}” (${stageLabel(d.status)})`),
-    ...findDuplicates({ phone: f.phone, email: f.email }, customers).filter((c) => c.id !== lead?.customer_id).map((d) => `customer “${d.name}”`)];
+  const linkedCustomer = lead?.customer_id
+    ? customers.find((c) => c.id === lead.customer_id) ?? null
+    : null;
+  const linkedCustomerDnc = linkedCustomer?.status === "do_not_contact";
+  const waitingForLinkedStatus = Boolean(lead?.customer_id && (customersLoading || dupCheckError));
+  const dial = lead ? dialDigits(lead.phone, refs.data?.country) : "";
+
+  const dups = [...findDuplicates({ phone: f.phone, email: f.email.trim(), ...(lead ? { id: lead.id } : {}) }, leads).map((d) => `lead “${d.name}” (${stageLabel(d.status)})`),
+    ...findDuplicates({ phone: f.phone, email: f.email.trim() }, customers).filter((c) => c.id !== lead?.customer_id).map((d) => `customer “${d.name}”`)];
   const canEdit = !lead || acc.manage || acc.own;
+  const actionBusy = busy || deleting || converting || busyStage;
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    if (actionBusy) return;
     if (!f.name.trim()) { toast.error("Enter a name"); return; }
     if (!f.phone.trim() && !f.email.trim()) { toast.error("Enter a phone number or email"); return; }
-    if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) { toast.error("Enter a valid email or leave it empty"); return; }
-    const value = Number(f.value || 0);
-    if (!(value >= 0)) { toast.error("Value must be a positive number"); return; }
+    const trimmedEmail = f.email.trim();
+    if (trimmedEmail && !EMAIL_RE.test(trimmedEmail)) { toast.error("Enter a valid email or leave it empty"); return; }
+    const rawVal = f.value.trim();
+    const value = rawVal === "" ? 0 : Number(rawVal);
+    if (!Number.isFinite(value) || value < 0 || value >= 1e12) {
+      toast.error("Deal value must be a valid number between 0 and 999,999,999,999");
+      return;
+    }
     const values = {
-      name: f.name.trim(), phone: f.phone.trim(), email: f.email.trim().toLowerCase(), interest: f.interest.trim(), notes: f.notes.trim(),
+      name: f.name.trim(), phone: f.phone.trim(), email: trimmedEmail.toLowerCase(), interest: f.interest.trim(), notes: f.notes.trim(),
       value, expected_close: f.expected_close || null, source: f.source, consent: f.consent,
       ...(acc.manage ? { assigned_staff_id: f.assigned === NONE ? null : f.assigned, branch_id: f.branch === NONE ? null : f.branch } : {}),
     };
     setBusy(true);
-    const res = lead
-      ? await supabase.from("leads").update(values).eq("id", lead.id).eq("business_id", businessId)
-      : await supabase.from("leads").insert({ ...values, business_id: businessId });
-    setBusy(false);
-    if (res.error) { toast.error(res.error.message); return; }
-    toast.success(lead ? "Saved" : "Lead added");
-    onSaved();
-    if (!lead) onClose();
+    try {
+      const res = lead
+        ? await supabase.from("leads").update(values).eq("id", lead.id).eq("business_id", businessId)
+        : await supabase.from("leads").insert({ ...values, business_id: businessId });
+      if (res.error) { toast.error(res.error.message); return; }
+      toast.success(lead ? "Saved" : "Lead added");
+      setSavedSnapshot(JSON.stringify(f));
+      onSaved();
+      if (!lead) onClose();
+    } finally {
+      setBusy(false);
+    }
   }
-  async function convert() {
-    if (!lead || converting) return;
+
+  async function performConvert() {
+    if (!lead || converting || busy || deleting) return;
     setConverting(true);
     try {
       const { error } = await supabase.rpc("convert_lead_to_customer", { _lead_id: lead.id });
-      if (error) toast.error(errorText(error)); else { toast.success("Marked as won and saved as a customer"); onSaved(); onClose(); }
+      if (error) toast.error(errorText(error));
+      else { toast.success("Marked as won and saved as a customer"); onSaved(); onClose(); }
     } finally {
       setConverting(false);
     }
   }
-  async function remove() {
-    if (!lead || !confirm(`Delete the lead ${lead.name}? Its history is deleted too.`)) return;
-    const { error } = await supabase.from("leads").delete().eq("id", lead.id).eq("business_id", businessId);
-    if (error) toast.error(error.message); else { onSaved(); onClose(); }
+
+  async function confirmRemove() {
+    if (!lead || deleting || busy || converting) return;
+    setDeleting(true);
+    try {
+      const { error } = await supabase.from("leads").delete().eq("id", lead.id).eq("business_id", businessId);
+      if (error) toast.error(error.message);
+      else {
+        setConfirmDelete(false);
+        onSaved();
+        onClose();
+      }
+    } finally {
+      setDeleting(false);
+    }
   }
+
+  const requestClose = () => {
+    if (actionBusy) return;
+    if (isDirty) {
+      setPendingDiscard({ kind: "close" });
+      return;
+    }
+    onClose();
+  };
+
+  const requestConvert = () => {
+    if (actionBusy) return;
+    if (isDirty) {
+      setPendingDiscard({ kind: "convert" });
+      return;
+    }
+    void performConvert();
+  };
+
+  const requestStageChange = (status: string) => {
+    if (!lead || actionBusy || status === lead.status) return;
+    if (isDirty) {
+      setPendingDiscard({ kind: "stage", status });
+      return;
+    }
+    void onStage(lead, status);
+  };
+
+  const answerEntries: [string, string][] = lead
+    ? (
+        [
+          ["Message", lead.message],
+          ["Page", pageName(lead.landing_page_id)],
+          ["Campaign", lead.campaign],
+          ["Preferred contact", lead.preferred_contact],
+          ["Preferred time", lead.preferred_time],
+          ...(lead.answers && typeof lead.answers === "object" && !Array.isArray(lead.answers)
+            ? Object.entries(lead.answers as Record<string, unknown>).map(
+                ([k, v]) => [k, formatAnswerValue(v)] as [string, string],
+              )
+            : []),
+        ] as [string, string][]
+      ).filter(([, v]) => Boolean(v))
+    : [];
 
   const details = (
     <form id="lead-form" onSubmit={save} className="grid gap-3 sm:grid-cols-2">
@@ -686,7 +1167,7 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
       ))}
       <div className="grid gap-1.5"><Label htmlFor="ld-value">Deal value</Label><Input id="ld-value" inputMode="decimal" disabled={!canEdit} value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} /></div>
       <div className="grid gap-1.5"><Label htmlFor="ld-close">Expected close</Label><Input id="ld-close" type="date" disabled={!canEdit} value={f.expected_close} onChange={(e) => setF({ ...f, expected_close: e.target.value })} /></div>
-      <SimpleSelect id="ld-source" label="Source" value={f.source} onChange={(v) => setF({ ...f, source: v })} options={[...new Set([f.source, ...LEAD_SOURCES])].map((s) => ({ value: s, label: sourceLabel(s) }))} />
+      <SimpleSelect id="ld-source" label="Source" disabled={!canEdit} value={f.source} onChange={(v) => setF({ ...f, source: v })} options={[...new Set([f.source, ...LEAD_SOURCES])].map((s) => ({ value: s, label: sourceLabel(s) }))} />
       {acc.manage && <SimpleSelect id="ld-assign" label="Assigned to" value={f.assigned} onChange={(v) => setF({ ...f, assigned: v })} options={[{ value: NONE, label: refs.data?.autoAssign && !lead ? "Automatic (round robin)" : "Nobody" }, ...team.map((t) => ({ value: t.id, label: t.full_name }))]} />}
       {acc.manage && branches.length > 0 && <SimpleSelect id="ld-branch" label="Branch" value={f.branch} onChange={(v) => setF({ ...f, branch: v })} options={[{ value: NONE, label: "Any branch" }, ...branches.map((b) => ({ value: b.id, label: b.name }))]} />}
       <label className="flex items-center gap-2 self-end text-sm"><Checkbox checked={f.consent} disabled={!canEdit} onCheckedChange={(c) => setF({ ...f, consent: !!c })} /> Agreed to be contacted</label>
@@ -698,7 +1179,7 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/45 bg-warning-container/60 px-2.5 py-2 text-xs text-foreground sm:col-span-2"
         >
           <span>
-            Couldn&apos;t check existing customers for duplicates: {errorText(dupCheckError)}
+            Couldn&apos;t check existing customers for duplicates or opt-out status: {errorText(dupCheckError)}
           </span>
           <Button
             type="button"
@@ -711,10 +1192,13 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
           </Button>
         </div>
       )}
-      {lead && (lead.message || lead.landing_page_id || lead.preferred_contact) && (
-        <dl className="grid grid-cols-[130px_1fr] gap-x-3 gap-y-1 rounded-lg bg-secondary/30 p-3 text-sm sm:col-span-2">
-          {([["Message", lead.message], ["Page", pageName(lead.landing_page_id)], ["Campaign", lead.campaign], ["Preferred contact", lead.preferred_contact], ["Preferred time", lead.preferred_time], ...Object.entries((lead.answers as Record<string, string>) ?? {})] as [string, string][]).filter(([, v]) => v).map(([k, v]) => (
-            <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="whitespace-pre-wrap">{String(v)}</dd></div>
+      {lead && answerEntries.length > 0 && (
+        <dl className="grid grid-cols-1 gap-x-3 gap-y-1.5 rounded-lg bg-secondary/30 p-3 text-sm sm:col-span-2 sm:grid-cols-[140px_minmax(0,1fr)]">
+          {answerEntries.map(([k, v], idx) => (
+            <div key={`ans-${idx}-${k}`} className="contents">
+              <dt className="break-words text-muted-foreground">{k}</dt>
+              <dd className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{v}</dd>
+            </div>
           ))}
         </dl>
       )}
@@ -722,34 +1206,28 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
   );
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && requestClose()}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle>{lead ? lead.name : "New lead"}</DialogTitle>
+          <DialogTitle className="break-words [overflow-wrap:anywhere]">{lead ? lead.name : "New lead"}</DialogTitle>
           <DialogDescription>{lead ? `${sourceLabel(lead.source)} · added ${new Date(lead.created_at).toLocaleString()} · ${teamName(team, lead.assigned_staff_id)}` : "Add an enquiry from a call, walk-in, WhatsApp or referral."}</DialogDescription>
         </DialogHeader>
         {lead && (
           <div className="flex flex-wrap items-center gap-2">
             <SimpleSelect
               id="ld-stage"
+              disabled={!canEdit || actionBusy}
               value={lead.status}
-              onChange={(v) => {
-                if (v === "lost") {
-                  void onStage(lead, v);
-                  return;
-                }
-                void onStage(lead, v).then((ok) => {
-                  if (ok !== false) onClose();
-                });
-              }}
+              onChange={requestStageChange}
               className="w-44"
               options={LEAD_STAGES.map((s) => ({ value: s.value, label: s.label }))}
             />
-            {lead.status === "lost" && lead.lost_reason && <Badge variant="outline">Lost: {lead.lost_reason}</Badge>}
-            {phoneDigits(lead.phone) && <Button asChild variant="glass" size="sm"><a href={`tel:+${phoneDigits(lead.phone)}`}><Phone /> Call</a></Button>}
-            {phoneDigits(lead.phone) && <Button asChild variant="glass" size="sm"><a href={`https://wa.me/${formatPhoneForWhatsApp(lead.phone, refs.data?.country)}`} target="_blank" rel="noreferrer"><MessageCircle /> WhatsApp</a></Button>}
-            {lead.email && <Button asChild variant="glass" size="sm"><a href={`mailto:${lead.email}`}><Mail /> Email</a></Button>}
-            {canEdit && <Button size="sm" variant="secondary" disabled={converting || busy} onClick={convert}>{converting ? <Loader2 className="animate-spin" /> : <UserCheck />} {lead.customer_id ? "Mark won" : "Won → save as customer"}</Button>}
+            {lead.status === "lost" && lead.lost_reason && <Badge variant="outline" className="break-words">Lost: {lead.lost_reason}</Badge>}
+            {linkedCustomerDnc && <Badge variant="destructive">Customer marked Do not contact</Badge>}
+            {!linkedCustomerDnc && !waitingForLinkedStatus && dial && <Button asChild variant="glass" size="sm"><a href={`tel:+${dial}`}><Phone /> Call</a></Button>}
+            {!linkedCustomerDnc && !waitingForLinkedStatus && dial && <Button asChild variant="glass" size="sm"><a href={`https://wa.me/${dial}`} target="_blank" rel="noreferrer"><MessageCircle /> WhatsApp</a></Button>}
+            {!linkedCustomerDnc && !waitingForLinkedStatus && lead.email && <Button asChild variant="glass" size="sm"><a href={`mailto:${lead.email}`}><Mail /> Email</a></Button>}
+            {canEdit && <Button size="sm" variant="secondary" disabled={actionBusy} onClick={requestConvert}>{converting ? <Loader2 className="animate-spin" /> : <UserCheck />} {lead.customer_id ? "Mark won" : "Won → save as customer"}</Button>}
           </div>
         )}
         {lead ? (
@@ -766,20 +1244,62 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
                 businessId={businessId}
                 leadId={lead.id}
                 scope="record"
-                phone={lead.phone}
-                recipientEmail={lead.email}
+                phone={linkedCustomerDnc ? null : lead.phone}
+                recipientEmail={linkedCustomerDnc ? null : lead.email}
                 recipientName={lead.name}
-                hasConsent={lead.consent}
+                hasConsent={linkedCustomerDnc ? false : lead.consent}
                 canEdit={canEdit}
+                linkedCustomerDnc={linkedCustomerDnc}
+                recordUpdatedAt={lead.updated_at}
               />
             </TabsContent>
           </Tabs>
         ) : details}
         <DialogFooter className="gap-2">
-          {lead && acc.manage && <Button variant="ghost" className="mr-auto text-destructive" onClick={remove}><Trash2 /> Delete</Button>}
-          <Button variant="ghost" onClick={onClose}>Close</Button>
-          {canEdit && <Button type="submit" form="lead-form" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} {lead ? "Save" : "Add lead"}</Button>}
+          {lead && acc.manage && <Button variant="ghost" className="mr-auto text-destructive" disabled={actionBusy} onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>}
+          <Button variant="ghost" disabled={actionBusy} onClick={requestClose}>Close</Button>
+          {canEdit && <Button type="submit" form="lead-form" variant="hero" disabled={actionBusy}>{busy && <Loader2 className="animate-spin" />} {lead ? "Save" : "Add lead"}</Button>}
         </DialogFooter>
+
+        <ConfirmActionDialog
+          open={confirmDelete}
+          onOpenChange={(o) => !o && !deleting && setConfirmDelete(false)}
+          title={lead ? `Delete the lead ${lead.name}?` : "Delete lead?"}
+          description="Its history is deleted too. This cannot be undone."
+          confirmLabel="Delete"
+          destructive
+          busy={deleting}
+          onConfirm={confirmRemove}
+        />
+
+        <ConfirmActionDialog
+          open={!!pendingDiscard}
+          onOpenChange={(o) => !o && setPendingDiscard(null)}
+          title="Discard unsaved changes?"
+          description={
+            pendingDiscard?.kind === "convert"
+              ? "You have unsaved edits on this lead. Converting now will discard those edits."
+              : pendingDiscard?.kind === "stage"
+                ? "You have unsaved edits on this lead. Changing stage now will discard those edits."
+                : "You have unsaved edits on this lead. Closing now will discard them."
+          }
+          confirmLabel="Discard & continue"
+          destructive
+          onConfirm={() => {
+            const action = pendingDiscard;
+            setPendingDiscard(null);
+            if (!action) return;
+            setF(initialLeadForm(lead));
+            setSavedSnapshot(JSON.stringify(initialLeadForm(lead)));
+            if (action.kind === "close") {
+              onClose();
+            } else if (action.kind === "convert") {
+              void performConvert();
+            } else if (action.kind === "stage" && lead) {
+              void onStage(lead, action.status);
+            }
+          }}
+        />
       </DialogContent>
     </Dialog>
   );

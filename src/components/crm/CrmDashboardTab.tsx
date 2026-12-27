@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, CalendarClock, Check, Loader2 } from "lucide-react";
@@ -13,20 +13,34 @@ import { supabase } from "@/integrations/supabase/client";
 import { readAllPages } from "@/lib/complete-read";
 import { ALL_COUNTRY_OPTIONS } from "@/lib/world-locale";
 import type { PermissionSet } from "@/lib/people-rules";
-import { activityLabel, followUpBucket, formatMoney, isOpen, pipelineValue, stageLabel, targetProgress } from "@/lib/crm-rules";
+import { activityLabel, followUpBucket, formatMoney, isOpen, localDateYmd, pipelineValue, roundMoney, stageLabel, targetProgress } from "@/lib/crm-rules";
 import { CustomerDeletePolicySetting } from "./CustomerDeletePolicySetting";
 import { CrmCustomPromptCard } from "./CrmCustomPromptCard";
 import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
 
 const CURRENCIES = [...new Set(["INR", "USD", "AED", "EUR", "GBP", "SGD", "AUD", ...ALL_COUNTRY_OPTIONS.map((c) => c.currency)])].sort();
 
+function formatQuoteTotals(quotes: { total: number | string; currency: string | null }[], fallbackCurrency: string): string {
+  const byCur = new Map<string, number>();
+  for (const q of quotes) {
+    const cur = (q.currency || fallbackCurrency).toUpperCase();
+    byCur.set(cur, roundMoney((byCur.get(cur) ?? 0) + Number(q.total)));
+  }
+  if (byCur.size === 0) return formatMoney(0, fallbackCurrency);
+  return [...byCur.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([cur, amt]) => formatMoney(amt, cur))
+    .join(" · ");
+}
+
 export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: { businessId: string; perms: PermissionSet; myStaffId?: string | null; onGo: (tab: "leads" | "customers" | "quotes") => void }) {
   const qc = useQueryClient();
   const acc = crmAccess(perms);
   const refs = useCrmRefs(businessId);
-  const month = new Date().toISOString().slice(0, 7);
+  const timezone = refs.data?.timezone;
+  const month = localDateYmd(new Date(), timezone).slice(0, 7);
   const { data, error, isLoading, refetch } = useQuery({
-    queryKey: ["crm-followups", businessId],
+    queryKey: ["crm-followups", businessId, month],
     queryFn: async () => {
       const [acts, leads, customers, quotes, targets] = await Promise.all([
         readAllPages((from, to) =>
@@ -56,16 +70,23 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
             .order("id")
             .range(from, to),
         ),
-        supabase.from("quotations").select("id, status, total").eq("business_id", businessId).eq("status", "sent"),
+        readAllPages<{ id: string; status: string; total: number; currency: string }>((from, to) =>
+          supabase
+            .from("quotations")
+            .select("id, status, total, currency")
+            .eq("business_id", businessId)
+            .eq("status", "sent")
+            .order("id")
+            .range(from, to),
+        ),
         supabase.from("sales_targets").select("staff_id, amount").eq("business_id", businessId).eq("month", month),
       ]);
-      if (quotes.error) throw quotes.error;
       if (targets.error) throw targets.error;
       return {
         acts,
         leads: leads.map((l) => ({ ...l, value: Number(l.value) })),
         customers,
-        quotes: quotes.data ?? [],
+        quotes,
         targets: targets.data ?? [],
       };
     },
@@ -74,8 +95,23 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
   const [bucketLimits, setBucketLimits] = useState<Record<string, number>>({});
   const [showAllStale, setShowAllStale] = useState(false);
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
+  const [settingsBusy, setSettingsBusy] = useState(false);
   const [completing, setCompleting] = useState<{ id: string; label: string } | null>(null);
   const [outcomeText, setOutcomeText] = useState("");
+
+  useEffect(() => {
+    setCompleting(null);
+    setOutcomeText("");
+    setMine(!!myStaffId && !acc.seeAll);
+    setBucketLimits({});
+    setShowAllStale(false);
+    setBusyIds(new Set());
+    setSettingsBusy(false);
+  }, [businessId, myStaffId, acc.seeAll]);
+
+  const customerMap = useMemo(() => new Map((data?.customers ?? []).map((c) => [c.id, c.name])), [data?.customers]);
+  const leadMap = useMemo(() => new Map((data?.leads ?? []).map((l) => [l.id, l.name])), [data?.leads]);
+
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
     void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
@@ -87,13 +123,20 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
     const targetId = completing.id;
     setBusyIds((prev) => new Set(prev).add(targetId));
     try {
-      const { error } = await supabase
+      const { data: updated, error } = await supabase
         .from("crm_activities")
         .update({ done_at: new Date().toISOString(), outcome: outcomeText.trim().slice(0, 300) })
         .eq("id", targetId)
-        .eq("business_id", businessId);
-      if (error) toast.error(error.message);
-      else {
+        .eq("business_id", businessId)
+        .select("id");
+      if (error) {
+        toast.error(error.message);
+      } else if (!updated?.length) {
+        toast.error("This follow-up was already removed or you no longer have access.");
+        setCompleting(null);
+        setOutcomeText("");
+        refresh();
+      } else {
         toast.success(`Marked "${completing.label}" done`);
         setCompleting(null);
         setOutcomeText("");
@@ -107,9 +150,51 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
       });
     }
   }
+
   async function saveSettings(patch: { auto_assign?: boolean; currency?: string }) {
-    const { error } = await supabase.from("crm_settings").upsert({ business_id: businessId, auto_assign: refs.data?.autoAssign ?? false, currency: refs.data?.currency ?? "INR", ...patch });
-    if (error) toast.error(error.message); else { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["crm-refs", businessId] }); }
+    if (!refs.data || settingsBusy) return;
+    if (patch.currency !== undefined && !/^[A-Z]{3}$/.test(patch.currency)) {
+      toast.error("Choose a valid 3-letter currency code");
+      return;
+    }
+    setSettingsBusy(true);
+    try {
+      const upd = await supabase
+        .from("crm_settings")
+        .update(patch)
+        .eq("business_id", businessId)
+        .select("business_id");
+      if (upd.error) {
+        toast.error(upd.error.message);
+        return;
+      }
+      if (!upd.data?.length) {
+        const ins = await supabase
+          .from("crm_settings")
+          .insert({
+            business_id: businessId,
+            auto_assign: patch.auto_assign ?? refs.data.autoAssign,
+            currency: patch.currency ?? refs.data.currency,
+          })
+          .select("business_id");
+        if (ins.error) {
+          toast.error(ins.error.message);
+          return;
+        }
+        if (!ins.data?.length) {
+          toast.error("Couldn't save settings for this business.");
+          return;
+        }
+      }
+      toast.success("Saved");
+      void qc.invalidateQueries({ queryKey: ["crm-refs", businessId] });
+      if (patch.currency !== undefined) {
+        void qc.invalidateQueries({ queryKey: ["business-locale", businessId] });
+        void qc.invalidateQueries({ queryKey: ["quotations", businessId] });
+      }
+    } finally {
+      setSettingsBusy(false);
+    }
   }
 
   if (error || refs.error) return (
@@ -121,11 +206,13 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
   if (isLoading || !data || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const { team, currency } = refs.data;
   const now = new Date();
-  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const today = localDateYmd(now, refs.data.timezone);
   const acts = data.acts.filter((a) => !mine || a.assigned_staff_id === myStaffId);
   const bucket = (b: string) => acts.filter((a) => followUpBucket(a, now, today) === b);
   const whom = (a: { lead_id: string | null; customer_id: string | null }) =>
-    data.customers.find((c) => c.id === a.customer_id)?.name ?? data.leads.find((l) => l.id === a.lead_id)?.name ?? "—";
+    (a.customer_id ? customerMap.get(a.customer_id) : undefined) ??
+    (a.lead_id ? leadMap.get(a.lead_id) : undefined) ??
+    "—";
   const pv = pipelineValue(data.leads);
   const wonMonth = data.leads.filter((l) => l.status === "won" && l.won_at?.slice(0, 7) === month);
   const wonValue = wonMonth.reduce((a, l) => a + l.value, 0);
@@ -140,7 +227,14 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
         <Stat label="Overdue follow-ups" value={bucket("overdue").length} hint={`${bucket("today").length} due today`} />
         <Stat label="Open pipeline" value={formatMoney(pv.open, currency)} hint={`Forecast ${formatMoney(pv.weighted, currency)}`} />
         <Stat label="Won this month" value={formatMoney(wonValue, currency)} hint={bizTarget ? `${targetProgress(wonValue, bizTarget)}% of ${formatMoney(bizTarget, currency)} target` : `${wonMonth.length} deal(s)`} />
-        <Stat label="Quotes waiting" value={data.quotes.length} hint={formatMoney(data.quotes.reduce((a, q) => a + Number(q.total), 0), currency)} />
+        <button
+          type="button"
+          onClick={() => onGo("quotes")}
+          className="grid min-w-0 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Open quotations waiting for answer"
+        >
+          <Stat label="Quotes waiting" value={data.quotes.length} hint={formatQuoteTotals(data.quotes, currency)} />
+        </button>
       </div>
       {myStaffId && myTarget > 0 && (
         <SectionCard title="My target this month">
@@ -209,7 +303,19 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
       {stale.length > 0 && (
         <SectionCard title="Leads going cold" description="Open leads with no stage change for 14 days or more.">
           <ul className="flex flex-wrap gap-2">
-            {(showAllStale ? stale : stale.slice(0, 30)).map((l) => <li key={l.id}><Badge variant="outline" className="cursor-pointer" onClick={() => onGo("leads")}>{l.name} · {stageLabel(l.status)}</Badge></li>)}
+            {(showAllStale ? stale : stale.slice(0, 30)).map((l) => (
+              <li key={l.id} className="max-w-full">
+                <button
+                  type="button"
+                  onClick={() => onGo("leads")}
+                  className="max-w-full rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Badge variant="outline" className="max-w-full cursor-pointer truncate hover:bg-secondary">
+                    {l.name} · {stageLabel(l.status)}
+                  </Badge>
+                </button>
+              </li>
+            ))}
           </ul>
           {stale.length > 30 && (
             <Button type="button" variant="ghost" size="sm" className="mt-2 h-7 text-xs" onClick={() => setShowAllStale((v) => !v)}>
@@ -223,11 +329,29 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
         <SectionCard title="Sales settings">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="flex items-start gap-3 text-sm">
-              <Switch className="mt-0.5 shrink-0" checked={refs.data.autoAssign} onCheckedChange={(v) => saveSettings({ auto_assign: v })} aria-label="Auto-assign new leads" />
-              <span className="min-w-0"><span className="font-medium">Auto-assign new leads (round robin)</span><br /><span className="text-muted-foreground">Unassigned leads go in turn to active team members whose role can “work on leads assigned to them” (same branch when set).</span></span>
+              <Switch
+                className="mt-0.5 shrink-0"
+                disabled={settingsBusy}
+                checked={refs.data.autoAssign}
+                onCheckedChange={(v) => void saveSettings({ auto_assign: v })}
+                aria-label="Auto-assign new leads"
+              />
+              <span className="min-w-0">
+                <span className="font-medium">Auto-assign new leads (round robin)</span>
+                <br />
+                <span className="text-muted-foreground">Unassigned leads go in turn to active team members whose role can “work on leads assigned to them” (same branch when set).</span>
+              </span>
             </label>
+            <SimpleSelect
+              id="crm-cur"
+              label="Currency"
+              disabled={settingsBusy}
+              value={currency}
+              onChange={(v) => void saveSettings({ currency: v })}
+              className="max-w-[220px]"
+              options={[...new Set([currency, ...CURRENCIES])].map((c) => ({ value: c, label: c }))}
+            />
             <CustomerDeletePolicySetting businessId={businessId} />
-            <SimpleSelect id="crm-cur" label="Currency" value={currency} onChange={(v) => saveSettings({ currency: v })} className="max-w-[200px]" options={[...new Set([currency, ...CURRENCIES])].map((c) => ({ value: c, label: c }))} />
           </div>
         </SectionCard>
       )}

@@ -1,8 +1,14 @@
 import { formatMoneyIntl } from "./world-locale";
 import { parseCsvRows } from "./csv-tools";
+import { localDateYmd, roundMoney } from "./ops-rules";
+export { localDateYmd, roundMoney };
 // Stage 3 CRM rules: pipeline stages, lead score, duplicates, quotation totals, follow-up buckets and sales reports.
 // The database applies the same quotation maths (quotations_calc) — change both together.
 // Covered by src/test/crm-rules.test.ts.
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const MAX_LEAD_VALUE = 1e12;
+export const MAX_CSV_LEAD_ROWS = 2000;
 
 export const LEAD_STAGES = [
   { value: "new", label: "New", probability: 0.05 },
@@ -79,7 +85,7 @@ export function leadScore(l: ScoredLead, now: Date = new Date()): number {
   if (l.status === "lost") return 0;
   let s = 0;
   if (phoneKey(l.phone).length >= 7) s += 20;
-  if (l.email.includes("@")) s += 10;
+  if (EMAIL_RE.test(l.email.trim())) s += 10;
   if (l.consent) s += 10;
   if (l.source === "referral" || l.source === "walk_in") s += 15;
   else if (l.source === "phone_call" || l.source === "whatsapp") s += 10;
@@ -99,20 +105,32 @@ export function scoreBand(score: number): "hot" | "warm" | "cold" {
 
 // ---------- Quotations ----------
 export type QuoteItem = { name: string; description?: string; qty: number; price: number; tax: number };
-const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 /** Same maths as the database: discount is spread over the lines, tax is charged after discount. */
 export function quoteTotals(items: QuoteItem[], discount: number) {
   let subtotal = 0;
   let taxRaw = 0;
   for (const it of items) {
-    const line = r2(it.qty * it.price);
+    const qty = Number.isFinite(it.qty) ? Math.max(0, it.qty) : 0;
+    const price = Number.isFinite(it.price) ? Math.max(0, it.price) : 0;
+    const rate = Number.isFinite(it.tax) ? Math.max(0, it.tax) : 0;
+    const line = roundMoney(qty * price);
     subtotal += line;
-    taxRaw += (line * it.tax) / 100;
+    taxRaw += (line * rate) / 100;
   }
-  subtotal = r2(subtotal);
-  const d = Math.min(Math.max(0, discount), subtotal);
-  const tax = subtotal > 0 ? r2((taxRaw * (subtotal - d)) / subtotal) : 0;
-  return { subtotal, discount: d, tax, total: r2(subtotal - d + tax), discountTooHigh: discount > subtotal };
+  subtotal = roundMoney(subtotal);
+  const rawDiscount = Number.isFinite(discount) ? Math.max(0, discount) : 0;
+  const d = Math.min(rawDiscount, subtotal);
+  const tax = subtotal > 0 ? roundMoney((taxRaw * (subtotal - d)) / subtotal) : 0;
+  return { subtotal, discount: d, tax, total: roundMoney(subtotal - d + tax), discountTooHigh: rawDiscount > subtotal };
+}
+
+/** Parse a user-entered decimal strictly (strips US thousands commas; rejects NaN, negative, scientific or malformed values). */
+export function parseStrictDecimal(raw: string): number | null {
+  const s = raw.trim().replace(/,/g, "");
+  if (!s) return null;
+  if (!/^\d+(\.\d+)?$|^\.\d+$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
 }
 
 export function formatMoney(n: number, currency = "INR"): string {
@@ -121,12 +139,14 @@ export function formatMoney(n: number, currency = "INR"): string {
 
 // ---------- Follow-ups ----------
 export type FollowUp = { due_at: string | null; done_at: string | null };
-/** overdue: due before now; today: later today (local date of `now`); upcoming: after today. Done items are ignored. */
-export function followUpBucket(f: FollowUp, now: Date = new Date(), today: string = now.toISOString().slice(0, 10)): "overdue" | "today" | "upcoming" | null {
+/** overdue: due before now; today: later today (local date of `now` or `today`); upcoming: after today. Done and invalid dates are ignored. */
+export function followUpBucket(f: FollowUp, now: Date = new Date(), today?: string): "overdue" | "today" | "upcoming" | null {
   if (!f.due_at || f.done_at) return null;
   const due = Date.parse(f.due_at);
+  if (Number.isNaN(due)) return null;
   if (due < now.getTime()) return "overdue";
-  return f.due_at.slice(0, 10) <= today ? "today" : "upcoming";
+  const todayStr = today ?? localDateYmd(now);
+  return localDateYmd(new Date(due)) <= todayStr ? "today" : "upcoming";
 }
 
 // ---------- Reports ----------
@@ -148,7 +168,7 @@ export function pipelineValue(leads: { status: string; value: number }[]) {
     open += l.value;
     weighted += l.value * stageProbability(l.status);
   }
-  return { open: r2(open), weighted: r2(weighted) };
+  return { open: roundMoney(open), weighted: roundMoney(weighted) };
 }
 
 /** Sum of won value per month ("YYYY-MM") using won_at. */
@@ -157,34 +177,58 @@ export function wonByMonth(leads: ReportLead[], months: string[]): Record<string
   for (const l of leads) {
     if (l.status !== "won" || !l.won_at) continue;
     const m = l.won_at.slice(0, 7);
-    if (m in out) out[m] = r2((out[m] ?? 0) + l.value);
+    if (m in out) out[m] = roundMoney((out[m] ?? 0) + l.value);
   }
   return out;
 }
 
 export type GroupRow = { key: string; leads: number; won: number; lost: number; wonValue: number; conversion: number };
 export function groupLeads(leads: ReportLead[], by: (l: ReportLead) => string): GroupRow[] {
-  const map = new Map<string, ReportLead[]>();
+  const map = new Map<string, { leads: number; won: number; lost: number; wonValue: number }>();
   for (const l of leads) {
     const k = by(l);
-    map.set(k, [...(map.get(k) ?? []), l]);
+    let acc = map.get(k);
+    if (!acc) {
+      acc = { leads: 0, won: 0, lost: 0, wonValue: 0 };
+      map.set(k, acc);
+    }
+    acc.leads += 1;
+    if (l.status === "won") {
+      acc.won += 1;
+      acc.wonValue += l.value;
+    } else if (l.status === "lost") {
+      acc.lost += 1;
+    }
   }
   return [...map.entries()]
-    .map(([key, ls]) => ({
-      key,
-      leads: ls.length,
-      won: ls.filter((l) => l.status === "won").length,
-      lost: ls.filter((l) => l.status === "lost").length,
-      wonValue: r2(ls.filter((l) => l.status === "won").reduce((a, l) => a + l.value, 0)),
-      conversion: conversionRate(ls),
-    }))
+    .map(([key, acc]) => {
+      const closed = acc.won + acc.lost;
+      return {
+        key,
+        leads: acc.leads,
+        won: acc.won,
+        lost: acc.lost,
+        wonValue: roundMoney(acc.wonValue),
+        conversion: closed ? Math.round((acc.won / closed) * 1000) / 10 : 0,
+      };
+    })
     .sort((a, b) => b.wonValue - a.wonValue || b.leads - a.leads);
 }
 
-export function lastMonths(n: number, from: Date = new Date()): string[] {
+export function lastMonths(n: number, from: Date = new Date(), timeZone?: string): string[] {
+  let y = from.getFullYear();
+  let m = from.getMonth();
+  if (timeZone) {
+    const ymd = localDateYmd(from, timeZone);
+    const [yy, mm] = ymd.split("-").map(Number);
+    if (yy && mm) {
+      y = yy;
+      m = mm - 1;
+    }
+  }
   const out: string[] = [];
   for (let i = n - 1; i >= 0; i--) {
-    const d = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() - i, 1));
+    const d = new Date(Date.UTC(y, m - i, 1));
     out.push(d.toISOString().slice(0, 7));
   }
   return out;
@@ -192,7 +236,8 @@ export function lastMonths(n: number, from: Date = new Date()): string[] {
 
 /** Percentage of a target reached (0 when no target). */
 export function targetProgress(won: number, target: number): number {
-  return target > 0 ? Math.min(999, Math.round((won / target) * 100)) : 0;
+  if (!Number.isFinite(won) || !Number.isFinite(target) || target <= 0) return 0;
+  return Math.min(999, Math.max(0, Math.round((won / target) * 100)));
 }
 
 // ---------- CSV import ----------
@@ -201,11 +246,77 @@ export function parseCsv(text: string): string[][] {
   return parseCsvRows(text).rows;
 }
 
+/** Parse a currency/numeric cell handling US thousands commas, European decimal commas, negatives and malformed values. */
+function parseCsvMoney(raw: string): number | null {
+  const s0 = raw.trim();
+  if (!s0) return 0;
+  // Parenthesised accounting negative e.g. "(500)"
+  if (/^\(.*\)$/.test(s0)) return null;
+  const stripped = s0
+    .replace(/^(?:rs\.?|inr|usd|eur|gbp|aed|sgd|aud|cad|nzd|chf|jpy|myr|sar|qar|omr|kwd|bhd|[₹$€£¥])\s*/i, "")
+    .replace(/\s*(?:rs\.?|inr|usd|eur|gbp|aed|sgd|aud|cad|nzd|chf|jpy|myr|sar|qar|omr|kwd|bhd|[₹$€£¥])$/i, "")
+    .replace(/\s+/g, "");
+  if (!stripped) return 0;
+  if (/[^0-9.,+-]/.test(stripped)) return null;
+  let s = stripped;
+  if (s.startsWith("-")) return null;
+  if (s.startsWith("+")) s = s.slice(1);
+  if (!s || /[+-]/.test(s)) return null;
+  const hasDot = s.includes(".");
+  const hasComma = s.includes(",");
+  let normalized = s;
+  if (hasDot && hasComma) {
+    const lastDot = s.lastIndexOf(".");
+    const lastComma = s.lastIndexOf(",");
+    if (lastComma > lastDot) {
+      // European format: 1.000,50 -> 1000.50
+      if (!/^\d{1,3}(\.\d{3})*,\d+$/.test(s)) return null;
+      normalized = s.replace(/\./g, "").replace(",", ".");
+    } else {
+      // US/UK or Indian format: 1,200.50 / 12,34,567.89 -> 1200.50 / 1234567.89
+      if (!/^\d{1,3}(,\d{3})*(\.\d+)?$/.test(s) && !/^\d{1,2}(,\d{2})*,\d{3}(\.\d+)?$/.test(s)) return null;
+      normalized = s.replace(/,/g, "");
+    }
+  } else if (hasComma) {
+    const commas = s.match(/,/g)?.length ?? 0;
+    if (commas === 1) {
+      const [intPart = "", decPart = ""] = s.split(",");
+      if (!intPart && !decPart) return null;
+      normalized = decPart.length === 3 && intPart.length >= 1 && intPart.length <= 3
+        ? `${intPart}${decPart}`
+        : `${intPart}.${decPart}`;
+    } else {
+      if (!/^\d{1,3}(,\d{3})+$/.test(s) && !/^\d{1,2}(,\d{2})*,\d{3}$/.test(s)) return null;
+      normalized = s.replace(/,/g, "");
+    }
+  } else if (hasDot) {
+    if ((s.match(/\./g)?.length ?? 0) > 1) return null;
+  }
+  if (!/^\d+(\.\d+)?$|^\.\d+$/.test(normalized)) return null;
+  const n = Number(normalized);
+  if (!Number.isFinite(n) || n < 0 || n >= MAX_LEAD_VALUE) return null;
+  return n;
+}
+
+function normalizeLeadSource(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_")
+    .replace(/[^a-z0-9_]/g, "")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "")
+    .slice(0, 60);
+  return cleaned || "csv_import";
+}
+
 export type ImportedLead = { name: string; phone: string; email: string; interest: string; value: number; source: string };
-/** Maps a CSV (first row = headers) to leads; recognises common name/business/contact/phone/mobile/email/interest/value/source headers. */
-export function csvToLeads(text: string): { leads: ImportedLead[]; skipped: number; headers: string[] } {
+export type ParsedLeadsCsv = { leads: ImportedLead[]; skipped: number; skippedInvalid: number; truncated: boolean; headers: string[] };
+
+/** Maps a CSV (first row = headers) to leads with truncation and invalid-row reporting. */
+export function parseLeadsCsv(text: string): ParsedLeadsCsv {
   const [head, ...rows] = parseCsv(text);
-  if (!head) return { leads: [], skipped: 0, headers: [] };
+  if (!head) return { leads: [], skipped: 0, skippedInvalid: 0, truncated: false, headers: [] };
   const headers = head.map((x) => x.trim());
   const h = headers.map((x) => x.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " "));
   const findCol = (exact: string[], partial: string[], exclude: string[] = []) => {
@@ -233,21 +344,47 @@ export function csvToLeads(text: string): { leads: ImportedLead[]; skipped: numb
     value: findCol(["value", "deal value", "amount", "budget", "price"], ["value", "amount", "budget", "price"]),
     source: findCol(["source", "lead source", "channel", "origin"], ["source", "channel", "origin"]),
   };
+  const truncated = rows.length > MAX_CSV_LEAD_ROWS;
   const leads: ImportedLead[] = [];
   let skipped = 0;
-  for (const r of rows.slice(0, 2000)) {
+  let skippedInvalid = 0;
+  for (const r of rows.slice(0, MAX_CSV_LEAD_ROWS)) {
     const get = (i: number) => (i >= 0 ? (r[i] ?? "").trim() : "");
     const name = get(ci.name).slice(0, 120);
     let phone = get(ci.phone).slice(0, 30);
-    let email = get(ci.email).slice(0, 255);
+    let email = get(ci.email).trim().toLowerCase().slice(0, 255);
     // Support combined "contact" columns where some rows hold an email address instead of a phone number
     if (phone.includes("@") && !email) {
-      email = phone.slice(0, 255);
+      email = phone.trim().toLowerCase().slice(0, 255);
       phone = "";
     }
-    if (!name || (!phone && !email)) { skipped++; continue; }
-    const v = Number(get(ci.value).replace(/[^\d.]/g, ""));
-    leads.push({ name, phone, email, interest: get(ci.interest).slice(0, 200), value: Number.isFinite(v) ? v : 0, source: get(ci.source).slice(0, 60) || "csv_import" });
+    const hadInvalidEmail = !!email && !EMAIL_RE.test(email);
+    if (hadInvalidEmail) email = "";
+    if (!name || (!phone && !email)) {
+      skipped++;
+      if (hadInvalidEmail && name && !phone) skippedInvalid++;
+      continue;
+    }
+    const parsedValue = parseCsvMoney(get(ci.value));
+    if (parsedValue === null) {
+      skipped++;
+      skippedInvalid++;
+      continue;
+    }
+    leads.push({
+      name,
+      phone,
+      email,
+      interest: get(ci.interest).slice(0, 200),
+      value: parsedValue,
+      source: normalizeLeadSource(get(ci.source)),
+    });
   }
+  return { leads, skipped, skippedInvalid, truncated, headers };
+}
+
+/** Backwards-compatible wrapper over `parseLeadsCsv`. */
+export function csvToLeads(text: string): { leads: ImportedLead[]; skipped: number; headers: string[] } {
+  const { leads, skipped, headers } = parseLeadsCsv(text);
   return { leads, skipped, headers };
 }

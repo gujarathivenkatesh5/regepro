@@ -362,16 +362,17 @@ function WorkPage() {
       )}
       {current === "crm" && (
         <CrmDashboardTab
+          key={w.business_id}
           businessId={w.business_id}
           perms={perms}
           myStaffId={w.staff_id}
           onGo={(t) => navigate({ search: { view: t }, replace: true, resetScroll: false })}
         />
       )}
-      {current === "leads" && <PipelineTab businessId={w.business_id} perms={perms} />}
-      {current === "customers" && <CustomersTab businessId={w.business_id} perms={perms} />}
-      {current === "quotes" && <QuotationsTab businessId={w.business_id} perms={perms} />}
-      {current === "reports" && <SalesReportsTab businessId={w.business_id} perms={perms} />}
+      {current === "leads" && <PipelineTab key={w.business_id} businessId={w.business_id} perms={perms} />}
+      {current === "customers" && <CustomersTab key={w.business_id} businessId={w.business_id} perms={perms} />}
+      {current === "quotes" && <QuotationsTab key={w.business_id} businessId={w.business_id} perms={perms} />}
+      {current === "reports" && <SalesReportsTab key={w.business_id} businessId={w.business_id} perms={perms} myStaffId={w.staff_id} />}
       {current === "my_tasks" && (
         <TasksTab
           businessId={w.business_id}

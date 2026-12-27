@@ -12,17 +12,20 @@ export function useCrmRefs(businessId: string) {
         supabase.rpc("crm_team", { _business_id: businessId }),
         supabase.from("branches").select("id, name").eq("business_id", businessId).eq("is_active", true).order("position"),
         supabase.from("crm_settings").select("*").eq("business_id", businessId).maybeSingle(),
-        supabase.from("businesses").select("country").eq("id", businessId).maybeSingle(),
+        supabase.from("businesses").select("country, timezone").eq("id", businessId).maybeSingle(),
       ]);
       if (team.error) throw team.error;
       if (branches.error) throw branches.error;
       if (settings.error) throw settings.error;
+      if (biz.error) throw biz.error;
+      const loc = countryLocale(biz.data?.country);
       return {
         team: team.data ?? [],
         branches: branches.data ?? [],
-        currency: settings.data?.currency?.trim() || countryLocale(biz.data?.country).currency,
+        currency: settings.data?.currency?.trim() || loc.currency,
         autoAssign: settings.data?.auto_assign ?? false,
         country: biz.data?.country ?? "",
+        timezone: biz.data?.timezone?.trim() || loc.timezone,
       };
     },
   });

@@ -1,3 +1,5 @@
+import { localDateYmd, roundMoney } from "./ops-rules";
+
 // Quote helpers: the business's own price list (from its products, menu, booking services and studio packages — no invented prices),
 // discount maths and conversion rules. Tested in src/test/quote-rules.test.ts.
 export type PriceItem = { name: string; description: string; price: number; unit: string; tax: number | null; productId: string | null; source: "product" | "menu" | "service" | "package" };
@@ -19,11 +21,27 @@ export function findPrice(list: PriceItem[], name: string): PriceItem | undefine
   return k ? list.find((p) => p.name.toLowerCase() === k) : undefined;
 }
 
+/** True when a percentage discount exceeds 100%. */
+export function discountPercentTooHigh(type: "amount" | "percent", value: number): boolean {
+  return type === "percent" && Number.isFinite(value) && value > 100;
+}
+
+/** Discount amount and validation flag from a type + value (same rule as the database). */
+export function calcQuoteDiscount(
+  subtotal: number,
+  type: "amount" | "percent",
+  value: number,
+): { amount: number; discountPercentTooHigh: boolean } {
+  const raw = Number(value);
+  const v = Number.isFinite(raw) ? Math.max(0, raw) : 0;
+  const tooHigh = discountPercentTooHigh(type, v);
+  const amount = type === "percent" ? roundMoney((subtotal * Math.min(v, 100)) / 100) : roundMoney(v);
+  return { amount, discountPercentTooHigh: tooHigh };
+}
+
 /** Discount amount from a type + value (same rule as the database). */
 export function discountAmount(subtotal: number, type: "amount" | "percent", value: number): number {
-  const v = Math.max(0, Number(value) || 0);
-  if (type === "percent") return Math.round(subtotal * Math.min(v, 100)) / 100;
-  return v;
+  return calcQuoteDiscount(subtotal, type, value).amount;
 }
 
 export function canConvertToInvoice(q: { status: string; invoice_id: string | null }): boolean {
@@ -35,6 +53,6 @@ export function quoteShareUrl(origin: string, token: string): string {
 }
 
 /** Customers may answer only a sent, unexpired quote. */
-export function canCustomerDecide(q: { status: string; valid_until: string | null }, today = new Date().toISOString().slice(0, 10)): boolean {
+export function canCustomerDecide(q: { status: string; valid_until: string | null }, today: string = localDateYmd()): boolean {
   return q.status === "sent" && (!q.valid_until || q.valid_until >= today);
 }

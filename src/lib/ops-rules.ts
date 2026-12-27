@@ -3,15 +3,59 @@
 // automation_condition_ok); these mirrors drive previews and are covered by src/test/ops-rules.test.ts.
 
 export type LineItem = { product_id?: string; name: string; hsn?: string; qty: number; price: number; tax: number };
-const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Decimal-safe currency rounding (2 decimal places, half-away-from-zero) without unscaled Number.EPSILON drift. */
+export function roundMoney(n: number): number {
+  if (!Number.isFinite(n) || n === 0) return 0;
+  const sign = n < 0 ? -1 : 1;
+  const abs = Math.abs(n);
+  const str = String(abs);
+  if (!str.includes("e") && !str.includes("E")) {
+    const shifted = Number(`${str}e2`);
+    if (Number.isFinite(shifted)) {
+      return (sign * Math.floor(shifted + 0.5)) / 100 || 0;
+    }
+  }
+  return (sign * Math.floor(abs * 100 + 0.5 + 1e-12)) / 100 || 0;
+}
+
+/** Calendar date ("YYYY-MM-DD") in the given time zone or the runtime's local time zone (not UTC). */
+export function localDateYmd(d: Date = new Date(), timeZone?: string): string {
+  if (timeZone) {
+    try {
+      const parts = Object.fromEntries(
+        new Intl.DateTimeFormat("en-CA", {
+          timeZone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        })
+          .formatToParts(d)
+          .map((p) => [p.type, p.value]),
+      );
+      if (parts["year"] && parts["month"] && parts["day"]) {
+        return `${parts["year"]}-${parts["month"]}-${parts["day"]}`;
+      }
+    } catch {
+      // fall through to runtime local date
+    }
+  }
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+const r2 = roundMoney;
 
 export function lineTotals(items: LineItem[]): { subtotal: number; tax: number } {
   let subtotal = 0;
   let tax = 0;
   for (const i of items) {
-    const line = r2(i.qty * i.price);
+    const qty = Number.isFinite(i.qty) ? i.qty : 0;
+    const price = Number.isFinite(i.price) ? i.price : 0;
+    const rate = Number.isFinite(i.tax) ? i.tax : 0;
+    const line = r2(qty * price);
     subtotal += line;
-    tax += (line * i.tax) / 100;
+    tax += (line * rate) / 100;
   }
   return { subtotal: r2(subtotal), tax: r2(tax) };
 }
@@ -21,13 +65,14 @@ export type InvoiceTotals = { subtotal: number; discount: number; taxable: numbe
 /** GST split: same state → CGST + SGST (half each, SGST takes the rounding), other state → IGST. Tax is charged after discount. */
 export function invoiceTotals(items: LineItem[], discount: number, interstate: boolean): InvoiceTotals {
   const { subtotal, tax: rawTax } = lineTotals(items);
-  const d = Math.max(0, discount || 0);
+  const rawDiscount = Number.isFinite(discount) ? Math.max(0, discount) : 0;
+  const d = Math.min(rawDiscount, subtotal);
   const taxable = r2(Math.max(0, subtotal - d));
   const tax = subtotal > 0 ? r2((rawTax * taxable) / subtotal) : 0;
   const cgst = interstate ? 0 : r2(tax / 2);
   return {
     subtotal, discount: d, taxable, tax, cgst, sgst: interstate ? 0 : r2(tax - cgst), igst: interstate ? tax : 0,
-    total: r2(taxable + tax), discountTooHigh: d > subtotal,
+    total: r2(taxable + tax), discountTooHigh: rawDiscount > subtotal,
   };
 }
 

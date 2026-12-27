@@ -48,7 +48,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { SimpleSelect } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import { CrmCustomPromptInline, useCrmCustomPrompt } from "./CrmCustomPromptCard";
-import { PlaybookPreview, splitEmailDraft } from "./PlaybookPreview";
+import {
+  copyTextSafely,
+  MAX_OUTBOUND_URL_LEN,
+  PlaybookPreview,
+  splitEmailDraft,
+} from "./PlaybookPreview";
 import { useCrmRefs } from "./useCrmRefs";
 import { analyzeCrmRecord, crmAssist } from "@/lib/crm.functions";
 import { formatPhoneForWhatsApp } from "@/lib/world-locale";
@@ -214,6 +219,32 @@ function saveDecorative(businessId: string, items: readonly CrmDecorativeOption[
   }
 }
 
+const MAX_UNSAVED_FOCUS_NOTE = 8000;
+const MAX_REFINE_DRAFT_LEN = 8000;
+const NO_SPACE_SCRIPT_RE =
+  /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u0e00-\u0e7f\u0e80-\u0eff\u1780-\u17ff\u1000-\u109f]/g;
+
+function hashText(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+function formatDraftLength(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "0 chars";
+  const chars = Array.from(trimmed).length;
+  const noSpaceCount = trimmed.match(NO_SPACE_SCRIPT_RE)?.length ?? 0;
+  if (noSpaceCount > 0 && noSpaceCount >= chars * 0.25) {
+    return `${chars} chars`;
+  }
+  const words = trimmed.split(/\s+/).length;
+  return `${words} ${words === 1 ? "word" : "words"} · ${chars} chars`;
+}
+
 function taskLabel(id: CrmTask): string {
   return CRM_TASKS.find((t) => t.id === id)?.label ?? id;
 }
@@ -242,6 +273,8 @@ export function AiPanel({
   recipientEmail,
   recipientName,
   hasConsent,
+  linkedCustomerDnc,
+  recordUpdatedAt,
   canEdit = false,
 }: {
   businessId: string;
@@ -251,8 +284,10 @@ export function AiPanel({
   phone?: string | null;
   recipientEmail?: string | null;
   recipientName?: string | null;
-  hasConsent?: boolean;
-  canEdit?: boolean;
+  hasConsent?: boolean | undefined;
+  linkedCustomerDnc?: boolean | undefined;
+  recordUpdatedAt?: string | undefined;
+  canEdit?: boolean | undefined;
 }) {
   const uid = useId();
   const qc = useQueryClient();
@@ -263,6 +298,9 @@ export function AiPanel({
   const reqIdRef = useRef(0);
   const inFlightKeyRef = useRef<string | null>(null);
   const cacheRef = useRef<Map<string, CachedResult>>(new Map());
+  const recordKey = `${businessId}:${leadId ?? ""}:${customerId ?? ""}:${scope}`;
+  const recordKeyRef = useRef(recordKey);
+  recordKeyRef.current = recordKey;
 
   const defaultSelected: CrmTask[] = scope === "business" ? ["pipeline"] : ["whatsapp_intro"];
   const [selectedTasks, setSelectedTasks] = useState<CrmTask[]>(defaultSelected);
@@ -297,6 +335,7 @@ export function AiPanel({
     inFlightKeyRef.current = null;
     setBusy(false);
     setBusyRefine(null);
+    setSavingNote(false);
     setOut("");
     setLastTasks([]);
     setFromCache(false);
@@ -343,11 +382,28 @@ export function AiPanel({
     sharedPrompt.loaded &&
     Boolean(sharedPrompt.query.data) &&
     (draftInstructions !== savedInstructions || draftContext !== savedContext);
-  const unsavedNote = promptTextChanged
-    ? [draftInstructions, draftContext].filter(Boolean).join("\n").slice(0, 3200)
+  const rawUnsavedNote = promptTextChanged
+    ? [draftInstructions, draftContext].filter(Boolean).join("\n")
     : "";
+  const unsavedNoteTruncated = rawUnsavedNote.length > MAX_UNSAVED_FOCUS_NOTE;
+  const unsavedNote = unsavedNoteTruncated
+    ? rawUnsavedNote.slice(0, MAX_UNSAVED_FOCUS_NOTE)
+    : rawUnsavedNote;
 
   const hasRecord = scope === "record" && Boolean(leadId || customerId);
+  const prevRecordSyncRef = useRef({ key: recordKey, updatedAt: recordUpdatedAt });
+  useEffect(() => {
+    const prev = prevRecordSyncRef.current;
+    prevRecordSyncRef.current = { key: recordKey, updatedAt: recordUpdatedAt };
+    if (prev.key === recordKey && prev.updatedAt !== recordUpdatedAt && hasRecord) {
+      setAnalysisOverride(null);
+      setIntelOverride(null);
+      void qc.invalidateQueries({
+        queryKey: ["crm-ai-diag", businessId, leadId ?? null, customerId ?? null],
+      });
+    }
+  }, [recordKey, recordUpdatedAt, hasRecord, qc, businessId, leadId, customerId]);
+
   const diagQ = useQuery({
     queryKey: ["crm-ai-diag", businessId, leadId ?? null, customerId ?? null],
     enabled: hasRecord,
@@ -364,6 +420,9 @@ export function AiPanel({
 
   const intel = intelOverride ?? diagQ.data?.intelligence ?? null;
   const analysis = analysisOverride ?? diagQ.data?.analysis ?? null;
+  const isDoNotContact = Boolean(linkedCustomerDnc) || intel?.outreachPhase === "do_not_contact";
+  const dncCheckPending = scope === "record" && (diagQ.isLoading || Boolean(diagQ.error));
+  const outboundBlocked = isDoNotContact || dncCheckPending;
 
   const sortedLastKey = [...lastTasks].sort().join(",");
 
@@ -374,6 +433,10 @@ export function AiPanel({
       businessId,
       leadId ?? "",
       customerId ?? "",
+      recordUpdatedAt ?? "",
+      hasConsent === true ? "1" : hasConsent === false ? "0" : "",
+      isDoNotContact ? "dnc" : "",
+      intel?.outreachPhase ?? "",
       [...tasks].sort().join(","),
       language,
       framework,
@@ -492,11 +555,26 @@ export function AiPanel({
   }
 
   async function refine(mode: CrmRefineMode) {
+    if (isDoNotContact) {
+      toast.error("Do Not Contact is active — outreach drafts cannot be refined.");
+      return;
+    }
     if (!out.trim() || !lastTasks.length) return;
-    const dedupeKey = `refine:${sortedLastKey}:${mode}:${out.length}:${out.slice(0, 64)}`;
+    if (out.length > MAX_REFINE_DRAFT_LEN) {
+      toast.error(
+        `Draft is ${out.length.toLocaleString()} characters — trim it below ${MAX_REFINE_DRAFT_LEN.toLocaleString()} characters before refining.`,
+      );
+      return;
+    }
+    const dedupeKey = `refine:${sortedLastKey}:${mode}:${out.length}:${hashText(out)}`;
     if (inFlightKeyRef.current === dedupeKey) return;
     inFlightKeyRef.current = dedupeKey;
 
+    const targetCacheKey = buildCacheKey(lastTasks);
+    const recordList =
+      scope === "record"
+        ? (lastTasks.filter((t): t is RecordTask => t !== "pipeline") as RecordTask[])
+        : undefined;
     const reqId = ++reqIdRef.current;
     setBusy(true);
     setBusyRefine(mode);
@@ -507,12 +585,16 @@ export function AiPanel({
         data: {
           businessId,
           task: lastTasks[0]!,
+          ...(recordList && recordList.length > 0 ? { selectedTasks: recordList } : {}),
           language,
           style,
           decorative: effectiveDecorative,
           length,
           goal,
           framework,
+          callQuestionMode: sharedPrompt.draft.callQuestionMode,
+          callQuestionCount: sharedPrompt.draft.callQuestionCount,
+          callCustomQuestions: sharedPrompt.draft.callCustomQuestions.trim(),
           refineMode: mode,
           currentDraft: out,
           ...(unsavedNote ? { focusNote: unsavedNote } : {}),
@@ -525,6 +607,12 @@ export function AiPanel({
       setResultView(/^##\s+/m.test(r.text) ? "preview" : "edit");
       if (r.analysis) setAnalysisOverride(r.analysis);
       if (r.intelligence) setIntelOverride(r.intelligence);
+      cacheRef.current.set(targetCacheKey, {
+        text: r.text,
+        tasks: [...lastTasks],
+        ...(r.analysis ? { analysis: r.analysis } : {}),
+        ...(r.intelligence ? { intelligence: r.intelligence } : {}),
+      });
     } catch (e) {
       if (reqId !== reqIdRef.current) return;
       const msg = errorText(e);
@@ -541,6 +629,7 @@ export function AiPanel({
 
   async function saveDraftAsNote() {
     if (!out.trim() || (!leadId && !customerId) || savingNote) return;
+    const reqRecordKey = recordKey;
     setSavingNote(true);
     try {
       const title =
@@ -548,9 +637,15 @@ export function AiPanel({
           ? `Custom Playbook (${lastTasks.length}): ${lastTasks.map((t) => taskLabel(t)).join(", ")}`
           : taskLabel(lastTasks[0] ?? "whatsapp_intro");
       const rawNote = `[AI Draft · ${title} · ${language}]\n${out.trim()}`;
-      const truncated = rawNote.length > 2000;
+      const codePoints = Array.from(rawNote);
+      const truncated = codePoints.length > 2000;
       const summary = truncated
-        ? `${rawNote.slice(0, rawNote.lastIndexOf("\n", 1960) > 1200 ? rawNote.lastIndexOf("\n", 1960) : 1960).trim()}\n… [trimmed to 2,000 chars]`
+        ? (() => {
+            const head = codePoints.slice(0, 1960).join("");
+            const lastNl = head.lastIndexOf("\n");
+            const trimmed = lastNl > 1200 ? head.slice(0, lastNl).trim() : head.trim();
+            return `${trimmed}\n… [trimmed to 2,000 chars]`;
+          })()
         : rawNote;
       const { error } = await supabase.from("crm_activities").insert({
         business_id: businessId,
@@ -562,9 +657,14 @@ export function AiPanel({
         done_at: new Date().toISOString(),
       });
       if (error) throw error;
+      if (recordKeyRef.current === reqRecordKey) {
+        setAnalysisOverride(null);
+        setIntelOverride(null);
+      }
       void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
       void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
       void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-ai-diag", businessId] });
       if (truncated) {
         toast.info("Saved trimmed note (2,000 char CRM limit) — use Copy for the full text.");
       } else {
@@ -573,7 +673,7 @@ export function AiPanel({
     } catch (e) {
       toast.error(errorText(e));
     } finally {
-      setSavingNote(false);
+      if (recordKeyRef.current === reqRecordKey) setSavingNote(false);
     }
   }
 
@@ -582,18 +682,30 @@ export function AiPanel({
   const draftTasks = useMemo(() => scopedTasks.filter((t) => t.group === "drafts"), [scopedTasks]);
 
   const waDigits = phone ? formatPhoneForWhatsApp(phone, refs.data?.country) : "";
-  const isDoNotContact = intel?.outreachPhase === "do_not_contact";
   const playbookSections = useMemo(() => parsePlaybookSections(out), [out]);
   const isStructuredPlaybook = playbookSections.length > 0;
   const waSection = playbookSections.find((s) => s.kind === "whatsapp");
   const emailSection = playbookSections.find((s) => s.kind === "email");
   const singleEmailMode = !isStructuredPlaybook && lastTasks.length === 1 && lastTasks[0] === "email";
-  const allLastWhatsapp = lastTasks.length > 0 && lastTasks.every((t) => isRecordWhatsappTask(t));
+  const allLastWhatsapp =
+    lastTasks.length > 0 && lastTasks.every((t) => t !== "sequence" && isRecordWhatsappTask(t));
   const selectedUsesOutreach = selectedTasks.some((t) => isRecordOutreachTask(t));
   const isNonEnglish = language !== "English" && language !== "Indian English";
 
+  const selectedKeySorted = [...selectedTasks].sort().join(",");
   const selectedCacheKey = selectedTasks.length ? buildCacheKey(selectedTasks) : "";
   const selectedHasCached = Boolean(selectedCacheKey && cacheRef.current.has(selectedCacheKey));
+  const selectedAlreadyShowing = Boolean(
+    out &&
+      selectedTasks.length > 0 &&
+      lastTasks.length > 0 &&
+      selectedKeySorted === sortedLastKey,
+  );
+  const canRestoreCached = selectedHasCached && !selectedAlreadyShowing;
+  const viewingDifferentTask = Boolean(
+    out && lastTasks.length > 0 && selectedTasks.length > 0 && selectedKeySorted !== sortedLastKey,
+  );
+  const retryTasks = lastTasks.length > 0 ? lastTasks : selectedTasks;
   const activeTitle =
     selectedTasks.length > 1
       ? `Custom playbook (${selectedTasks.length})`
@@ -637,7 +749,7 @@ export function AiPanel({
   }, [scope, isDoNotContact, selectedUsesOutreach, selectedTasks, hasConsent, intel]);
 
   const placeholders = useMemo(() => (out ? extractDraftPlaceholders(out) : []), [out]);
-  const words = out.trim() ? out.trim().split(/\s+/).length : 0;
+  const lengthLabel = useMemo(() => formatDraftLength(out), [out]);
   const lineCount = out.split("\n").length;
 
   return (
@@ -851,30 +963,59 @@ export function AiPanel({
                 : "Runs only when you click Generate."}
             </p>
           )}
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="hero"
-          disabled={busy || selectedTasks.length === 0}
-          onClick={() => void go(selectedTasks, selectedHasCached)}
-          className="h-9 shrink-0 gap-1.5 px-4 text-xs font-semibold sm:text-[13px]"
-        >
-          {busy && !busyRefine ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : selectedHasCached ? (
-            <RefreshCw className="size-3.5" />
-          ) : (
-            <Sparkles className="size-3.5" />
+          {promptTextChanged && (
+            <p role="status" className="mt-1 flex items-center gap-1 text-[11px] text-foreground/85">
+              <AlertTriangle className="size-3 shrink-0 text-warning" aria-hidden />
+              <span>
+                {!rawUnsavedNote
+                  ? "Unsaved shared prompt cleared — your previously saved prompt still applies until you click Save."
+                  : unsavedNoteTruncated
+                    ? "Unsaved shared prompt edits exceed 8,000 chars — only the first 8,000 chars are sent until saved."
+                    : "Unsaved shared prompt edits will be sent with this run alongside saved settings."}
+              </span>
+            </p>
           )}
-          {busy && !busyRefine
-            ? "Generating…"
-            : selectedHasCached
-              ? "Regenerate"
-              : selectedTasks.length > 1
-                ? `Generate playbook (${selectedTasks.length})`
-                : "Generate"}
-        </Button>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="hero"
+            disabled={busy || selectedTasks.length === 0}
+            onClick={() => void go(selectedTasks, selectedHasCached && selectedAlreadyShowing)}
+            className="h-9 shrink-0 gap-1.5 px-4 text-xs font-semibold sm:text-[13px]"
+          >
+            {busy && !busyRefine ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : selectedAlreadyShowing && selectedHasCached ? (
+              <RefreshCw className="size-3.5" />
+            ) : (
+              <Sparkles className="size-3.5" />
+            )}
+            {busy && !busyRefine
+              ? "Generating…"
+              : canRestoreCached
+                ? "Load cached"
+                : selectedHasCached
+                  ? "Regenerate"
+                  : selectedTasks.length > 1
+                    ? `Generate playbook (${selectedTasks.length})`
+                    : "Generate"}
+          </Button>
+          {canRestoreCached && !busy && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={selectedTasks.length === 0}
+              onClick={() => void go(selectedTasks, true)}
+              className="h-8 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+            >
+              <RefreshCw className="size-3" />
+              Regenerate
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Collapsible Row 1: Language, Style & Formatting Options */}
@@ -1013,15 +1154,21 @@ export function AiPanel({
       <CrmCustomPromptInline state={sharedPrompt} />
 
       {/* Collapsible Row 3: Attributes analysed (matches screenshot) */}
-      {hasRecord && (analysis?.items.length || intel || diagQ.error) ? (
+      {hasRecord && (diagQ.isLoading || analysis?.items.length || intel || diagQ.error) ? (
         <details className="group overflow-hidden rounded-xl border border-border bg-background/80">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
             <span className="flex min-w-0 items-center gap-1.5">
-              <ScanSearch className="size-3.5 shrink-0 text-primary" aria-hidden />
+              {diagQ.isLoading && !analysis && !intel ? (
+                <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-hidden />
+              ) : (
+                <ScanSearch className="size-3.5 shrink-0 text-primary" aria-hidden />
+              )}
               <span className="truncate">
-                {diagQ.error
-                  ? "Attributes analysed (retry needed)"
-                  : `Attributes analysed (${analysis?.items.length ?? 0})${analysis?.recipient.label ? ` · ${analysis.recipient.label}` : ""}`}
+                {diagQ.isLoading && !analysis && !intel
+                  ? "Attributes analysed (loading…)"
+                  : diagQ.error
+                    ? "Attributes analysed (retry needed)"
+                    : `Attributes analysed (${analysis?.items.length ?? 0})${analysis?.recipient.label ? ` · ${analysis.recipient.label}` : ""}`}
               </span>
             </span>
             <ChevronDown
@@ -1030,6 +1177,9 @@ export function AiPanel({
             />
           </summary>
           <div className="grid gap-3 border-t border-border/70 p-3 text-xs">
+            {diagQ.isLoading && !analysis && !intel ? (
+              <p className="text-muted-foreground">Analysing record attributes…</p>
+            ) : null}
             {diagQ.error && !intel ? (
               <div className="flex flex-wrap items-center justify-between gap-2 text-destructive">
                 <span>{errorText(diagQ.error)}</span>
@@ -1093,8 +1243,8 @@ export function AiPanel({
             size="sm"
             variant="outline"
             className="h-7 shrink-0 text-xs"
-            disabled={selectedTasks.length === 0}
-            onClick={() => void go(selectedTasks, true)}
+            disabled={retryTasks.length === 0}
+            onClick={() => void go(retryTasks, true)}
           >
             Try again
           </Button>
@@ -1152,10 +1302,24 @@ export function AiPanel({
                 </div>
               )}
               <span className="text-xs tabular-nums text-muted-foreground">
-                {words} words
+                {lengthLabel}
               </span>
             </div>
           </div>
+
+          {viewingDifferentTask && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center gap-1.5 rounded-lg border border-warning/45 bg-warning-container/60 px-3 py-2 text-xs text-foreground"
+            >
+              <Info className="size-3.5 shrink-0 text-warning" aria-hidden />
+              <span>
+                Showing draft for <strong>{resultTitle}</strong> — click{" "}
+                <strong>{canRestoreCached ? "Load cached" : "Generate"}</strong> above to switch to{" "}
+                <strong>{activeTitle}</strong>.
+              </span>
+            </div>
+          )}
 
           {placeholders.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-warning/45 bg-warning-container/70 px-3 py-2 text-xs text-foreground">
@@ -1174,7 +1338,8 @@ export function AiPanel({
               sections={playbookSections}
               waDigits={waDigits}
               recipientEmail={recipientEmail}
-              doNotContact={isDoNotContact}
+              doNotContact={outboundBlocked}
+              isDoNotContact={isDoNotContact}
             />
           ) : (
             <Textarea
@@ -1189,7 +1354,7 @@ export function AiPanel({
             />
           )}
 
-          {scope === "record" && (
+          {scope === "record" && !isDoNotContact && (
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               <span className="mr-0.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 <Wand2 className="size-3 shrink-0" aria-hidden /> Refine:
@@ -1218,12 +1383,7 @@ export function AiPanel({
               size="sm"
               variant="secondary"
               className="h-9 text-xs font-medium"
-              onClick={() => {
-                void navigator.clipboard.writeText(out).then(
-                  () => toast.success("Copied"),
-                  () => toast.error("Could not copy"),
-                );
-              }}
+              onClick={() => copyTextSafely(out, "Copied", "Could not copy")}
             >
               <Copy className="size-3.5" /> Copy
             </Button>
@@ -1244,34 +1404,78 @@ export function AiPanel({
                 Save note
               </Button>
             )}
-            {!isDoNotContact && waDigits && (waSection || !isStructuredPlaybook) && (
-              <Button
-                asChild
-                size="sm"
-                variant={allLastWhatsapp || waSection ? "hero" : "outline"}
-                className="h-9 text-xs font-medium"
-              >
-                <a
-                  href={`https://wa.me/${waDigits}?text=${encodeURIComponent(waSection ? waSection.body : out)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <MessageCircle className="size-3.5" /> WhatsApp
-                </a>
-              </Button>
-            )}
-            {!isDoNotContact && recipientEmail?.trim() && (emailSection || singleEmailMode) && (() => {
-              const parts = splitEmailDraft(emailSection ? emailSection.body : out);
-              return (
-                <Button asChild size="sm" variant="outline" className="h-9 text-xs font-medium">
-                  <a
-                    href={`mailto:${encodeURIComponent(recipientEmail.trim())}?subject=${encodeURIComponent(parts.subject)}&body=${encodeURIComponent(parts.body)}`}
+            {!outboundBlocked &&
+              waDigits &&
+              (waSection || (!isStructuredPlaybook && allLastWhatsapp)) &&
+              (() => {
+                const waBody = waSection ? waSection.body : out;
+                const waUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(waBody)}`;
+                if (waUrl.length > MAX_OUTBOUND_URL_LEN) {
+                  return (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={allLastWhatsapp || waSection ? "hero" : "outline"}
+                      className="h-9 text-xs font-medium"
+                      onClick={() =>
+                        toast.warning(
+                          "This message is too long for a direct WhatsApp link (over 2,000 characters encoded). Click Copy and paste it into WhatsApp.",
+                        )
+                      }
+                    >
+                      <MessageCircle className="size-3.5" /> WhatsApp
+                    </Button>
+                  );
+                }
+                return (
+                  <Button
+                    asChild
+                    size="sm"
+                    variant={allLastWhatsapp || waSection ? "hero" : "outline"}
+                    className="h-9 text-xs font-medium"
                   >
-                    <Mail className="size-3.5" /> Email
-                  </a>
-                </Button>
-              );
-            })()}
+                    <a href={waUrl} target="_blank" rel="noopener noreferrer">
+                      <MessageCircle className="size-3.5" /> WhatsApp
+                    </a>
+                  </Button>
+                );
+              })()}
+            {!outboundBlocked &&
+              recipientEmail?.trim() &&
+              (emailSection || singleEmailMode) &&
+              (() => {
+                const parts = splitEmailDraft(emailSection ? emailSection.body : out);
+                const mailUrl = `mailto:${encodeURIComponent(recipientEmail.trim())}?subject=${encodeURIComponent(parts.subject)}&body=${encodeURIComponent(parts.body)}`;
+                if (mailUrl.length > MAX_OUTBOUND_URL_LEN) {
+                  return (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-9 text-xs font-medium"
+                      onClick={() =>
+                        toast.warning(
+                          "This email is too long for a direct email link (over 2,000 characters encoded). Click Copy and paste it into your email app.",
+                        )
+                      }
+                    >
+                      <Mail className="size-3.5" /> Email
+                    </Button>
+                  );
+                }
+                return (
+                  <Button asChild size="sm" variant="outline" className="h-9 text-xs font-medium">
+                    <a href={mailUrl}>
+                      <Mail className="size-3.5" /> Email
+                    </a>
+                  </Button>
+                );
+              })()}
+            {!isDoNotContact && dncCheckPending && (waSection || (!isStructuredPlaybook && allLastWhatsapp) || emailSection || singleEmailMode) && (
+              <span className="text-[11px] text-muted-foreground">
+                {diagQ.error ? "Contact status check failed — retry above before sending" : "Checking contact status…"}
+              </span>
+            )}
             <Button
               type="button"
               size="sm"

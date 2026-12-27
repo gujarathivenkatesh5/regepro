@@ -32,21 +32,63 @@ const SECTION_META: Record<PlaybookSectionKind, { Icon: IconComp; tone: string; 
   checklist: { Icon: CheckSquare, tone: "border-primary/25 bg-secondary/25", tag: "Action checklist" },
 };
 
+export const MAX_OUTBOUND_URL_LEN = 2000;
+
+export function copyTextSafely(text: string, successMsg: string, errorMsg: string) {
+  if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+    toast.error(errorMsg);
+    return;
+  }
+  try {
+    void navigator.clipboard.writeText(text).then(
+      () => toast.success(successMsg),
+      () => toast.error(errorMsg),
+    );
+  } catch {
+    toast.error(errorMsg);
+  }
+}
+
 const LOCALIZED_SUBJECT_RE =
-  /^(?:subject|विषय|విషయం|பொருள்|ವಿಷಯ|വിഷയം|বিষয়|বিষয়|વિષય|asunto|objet|betreff|assunto|oggetto)\s*:\s*(.+)$/i;
+  /^(?:\*{1,2})?(?:subject|विषय|విషయం|பொருள்|ವಿಷಯ|വിഷയം|বিষয়|বিষয়|વિષય|ਵਿਸ਼ਾ|ਵਿਸ਼ਾ|ବିଷୟ|موضوع|тема|subjek|onderwerp|konu|temat|asunto|objet|betreff|assunto|oggetto|件名|주제|主题|主題)(?:(?:\*{1,2})?\s*:|:\s*(?:\*{1,2})?)\s*(.+)$/i;
+
+const COMPLIANCE_HEADING_RE =
+  /compliance|do[\s-]+not[\s-]+contact|\bdnc\b|opt[\s-]?out|suppression|contact hold|अनुपालन|संपर्क न करें|సంప్రదించవద్దు|தொடர்பு கொள்ள வேண்டாம்|ಸಂಪರ್ಕಿಸಬೇಡಿ|ബന്ധപ്പെടരുത്|যোগাযোগ করবেন না|સંપર્ક ન કરો|ਸੰਪਰਕ ਨਾ ਕਰੋ|ଯୋଗାଯୋଗ କରନ୍ତୁ ନାହିଁ|ممنوع التواصل|عدم التواصل|تماس نگیرید|не связываться|no contactar|ne pas contacter|nicht kontaktieren|não contactar|non contattare|jangan hubungi|niet contacteren|iletişime geçmeyin|nie kontaktować/i;
+
+const PLACEHOLDER_TOKEN_SRC =
+  "(?:add\\s+[^\\[\\]\\n]{1,60}|insert\\s+[^\\[\\]\\n]{1,60}|your\\s+[^\\[\\]\\n]{1,60}|price|date|time|link|url|phone|email|discount|offer|amount|schedule|name|slot|testimonial|deadline|rating)";
+
+const TAG_SPLIT_RE = new RegExp(`(\\[(?:Fact|Assumption|Estimate|${PLACEHOLDER_TOKEN_SRC})\\])`, "gi");
+const PLACEHOLDER_EXACT_RE = new RegExp(`^\\[${PLACEHOLDER_TOKEN_SRC}\\]$`, "i");
 
 /** Extracts optional localized `Subject:` line from an email draft so `mailto:` pre-fills subject and body cleanly. */
 export function splitEmailDraft(raw: string): { subject: string; body: string } {
-  const lines = raw.trim().split("\n");
-  const first = (lines[0] ?? "").trim();
+  const cleaned = raw.replace(/^\uFEFF/, "");
+  const lines = cleaned.split(/\r?\n/);
+  const firstIdx = lines.findIndex((line) => line.trim().length > 0);
+  if (firstIdx < 0) return { subject: "", body: "" };
+
+  let first = lines[firstIdx]!.trim();
+  if (/^\*\*(.+)\*\*$/.test(first)) {
+    first = first.slice(2, -2).trim();
+  } else if (/^\*([^*]+)\*$/.test(first)) {
+    first = first.slice(1, -1).trim();
+  }
+
   const m = LOCALIZED_SUBJECT_RE.exec(first);
-  if (!m) return { subject: "", body: raw.trim() };
-  const rest = lines.slice(1).join("\n").trim();
-  return { subject: (m[1] ?? "").trim(), body: rest || raw.trim() };
+  if (!m) return { subject: "", body: cleaned.trim() };
+  let subject = (m[1] ?? "").trim();
+  if (/^\*\*(.+)\*\*$/.test(subject)) {
+    subject = subject.slice(2, -2).trim();
+  } else if (/^\*([^*]+)\*$/.test(subject)) {
+    subject = subject.slice(1, -1).trim();
+  }
+  const rest = lines.slice(firstIdx + 1).join("\n").trim();
+  return { subject, body: rest || cleaned.trim() };
 }
 
 function renderTaggedText(text: string) {
-  const tokens = text.split(/(\[(?:Fact|Assumption|Estimate|add [^\]]{1,60}|insert [^\]]{1,60}|your [^\]]{1,60})\])/gi);
+  const tokens = text.split(TAG_SPLIT_RE);
   return tokens.map((part, idx) => {
     if (!part) return null;
     if (/^\[Fact\]$/i.test(part)) {
@@ -70,7 +112,7 @@ function renderTaggedText(text: string) {
         </Badge>
       );
     }
-    if (/^\[(?:add|insert|your)\s+[^\]]+\]$/i.test(part)) {
+    if (PLACEHOLDER_EXACT_RE.test(part)) {
       return (
         <Badge key={idx} variant="outline" className="mx-0.5 border-dashed border-warning/60 bg-warning-container/60 px-1.5 py-0 align-middle font-mono text-[10px] text-foreground">
           {part}
@@ -88,7 +130,7 @@ function SectionBody({ body }: { body: string }) {
       {lines.map((line, i) => {
         const trimmed = line.trim();
         if (!trimmed) return <div key={i} className="h-2" />;
-        const bullet = /^[•\-]\s+(.*)$/.exec(trimmed);
+        const bullet = /^[•\-*]\s+(.*)$/.exec(trimmed);
         if (bullet) {
           return (
             <div key={i} className="flex items-start gap-2.5 pl-0.5">
@@ -123,18 +165,23 @@ export function PlaybookPreview({
   waDigits,
   recipientEmail,
   doNotContact,
+  isDoNotContact,
 }: {
   sections: PlaybookSection[];
   waDigits: string;
   recipientEmail?: string | null | undefined;
   doNotContact: boolean;
+  isDoNotContact?: boolean | undefined;
 }) {
+  const blocked = Boolean(doNotContact || isDoNotContact);
+  const dncConfirmed = isDoNotContact ?? doNotContact;
+
   return (
     <div className="grid gap-3">
       {sections.map((section, idx) => {
-        const lowerHeading = section.heading.toLowerCase();
         const isComplianceHold =
-          lowerHeading.includes("compliance") || lowerHeading.includes("do not contact");
+          COMPLIANCE_HEADING_RE.test(section.heading) ||
+          (dncConfirmed && (section.kind === "whatsapp" || section.kind === "email"));
         const meta = isComplianceHold
           ? {
               Icon: ShieldAlert,
@@ -144,10 +191,17 @@ export function PlaybookPreview({
           : SECTION_META[section.kind];
         const Icon = meta.Icon;
         const canSendWa =
-          !doNotContact && !isComplianceHold && section.kind === "whatsapp" && Boolean(waDigits);
+          !blocked && !isComplianceHold && section.kind === "whatsapp" && Boolean(waDigits);
         const canSendEmail =
-          !doNotContact && !isComplianceHold && section.kind === "email" && Boolean(recipientEmail?.trim());
+          !blocked && !isComplianceHold && section.kind === "email" && Boolean(recipientEmail?.trim());
         const emailParts = canSendEmail ? splitEmailDraft(section.body) : null;
+        const waUrl = canSendWa
+          ? `https://wa.me/${waDigits}?text=${encodeURIComponent(section.body)}`
+          : "";
+        const mailUrl =
+          canSendEmail && emailParts
+            ? `mailto:${encodeURIComponent(recipientEmail!.trim())}?subject=${encodeURIComponent(emailParts.subject)}&body=${encodeURIComponent(emailParts.body)}`
+            : "";
 
         return (
           <section
@@ -190,36 +244,62 @@ export function PlaybookPreview({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-7 gap-1 px-2 text-[11px]"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(section.body).then(
-                      () => toast.success(`Copied "${section.heading}"`),
-                      () => toast.error("Could not copy section"),
-                    );
-                  }}
+                  className="h-8 min-h-8 gap-1 px-2.5 text-[11px]"
+                  onClick={() =>
+                    copyTextSafely(
+                      section.body,
+                      `Copied "${section.heading}"`,
+                      "Could not copy section",
+                    )
+                  }
                 >
                   <Copy className="size-3" /> Copy
                 </Button>
-                {canSendWa && (
-                  <Button asChild size="sm" variant="hero" className="h-7 gap-1 px-2.5 text-[11px]">
-                    <a
-                      href={`https://wa.me/${waDigits}?text=${encodeURIComponent(section.body)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                {canSendWa &&
+                  (waUrl.length > MAX_OUTBOUND_URL_LEN ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="hero"
+                      className="h-8 min-h-8 gap-1 px-2.5 text-[11px]"
+                      onClick={() =>
+                        toast.warning(
+                          "This message is too long for a direct WhatsApp link (over 2,000 characters encoded). Click Copy and paste it into WhatsApp.",
+                        )
+                      }
                     >
                       <MessageCircle className="size-3" /> Send WhatsApp
-                    </a>
-                  </Button>
-                )}
-                {canSendEmail && emailParts && (
-                  <Button asChild size="sm" variant="secondary" className="h-7 gap-1 px-2.5 text-[11px]">
-                    <a
-                      href={`mailto:${encodeURIComponent(recipientEmail!.trim())}?subject=${encodeURIComponent(emailParts.subject)}&body=${encodeURIComponent(emailParts.body)}`}
+                    </Button>
+                  ) : (
+                    <Button asChild size="sm" variant="hero" className="h-8 min-h-8 gap-1 px-2.5 text-[11px]">
+                      <a href={waUrl} target="_blank" rel="noopener noreferrer">
+                        <MessageCircle className="size-3" /> Send WhatsApp
+                      </a>
+                    </Button>
+                  ))}
+                {canSendEmail &&
+                  emailParts &&
+                  (mailUrl.length > MAX_OUTBOUND_URL_LEN ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-8 min-h-8 gap-1 px-2.5 text-[11px]"
+                      onClick={() =>
+                        toast.warning(
+                          "This email is too long for a direct email link (over 2,000 characters encoded). Click Copy and paste it into your email app.",
+                        )
+                      }
                     >
                       <Mail className="size-3" /> Open Email
-                    </a>
-                  </Button>
-                )}
+                    </Button>
+                  ) : (
+                    <Button asChild size="sm" variant="secondary" className="h-8 min-h-8 gap-1 px-2.5 text-[11px]">
+                      <a href={mailUrl}>
+                        <Mail className="size-3" /> Open Email
+                      </a>
+                    </Button>
+                  ))}
               </div>
             </div>
             <SectionBody body={section.body} />

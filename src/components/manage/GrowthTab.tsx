@@ -641,7 +641,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
         </TabsContent>
 
         <TabsContent value="followups" className="mt-0 grid gap-4">
-          <ReadyFollowUpsPanel businessId={businessId} />
+          <ReadyFollowUpsPanel key={businessId} businessId={businessId} />
         </TabsContent>
       </Tabs>
     </div>

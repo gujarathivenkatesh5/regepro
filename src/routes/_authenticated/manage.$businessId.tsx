@@ -1046,18 +1046,18 @@ function ManagePage() {
                         initialTemplate={template}
                       />
                     )}
-                    {current === "leads" && <PipelineTab businessId={businessId} perms={OWNER} />}
+                    {current === "leads" && <PipelineTab key={businessId} businessId={businessId} perms={OWNER} />}
                     {current === "crm" && (
-                      <CrmDashboardTab businessId={businessId} perms={OWNER} onGo={(t) => go(t)} />
+                      <CrmDashboardTab key={businessId} businessId={businessId} perms={OWNER} onGo={(t) => go(t)} />
                     )}
                     {current === "customers" && (
-                      <CustomersTab businessId={businessId} perms={OWNER} />
+                      <CustomersTab key={businessId} businessId={businessId} perms={OWNER} />
                     )}
                     {current === "quotes" && (
-                      <QuotationsTab businessId={businessId} perms={OWNER} />
+                      <QuotationsTab key={businessId} businessId={businessId} perms={OWNER} />
                     )}
                     {current === "sales_reports" && (
-                      <SalesReportsTab businessId={businessId} perms={OWNER} />
+                      <SalesReportsTab key={businessId} businessId={businessId} perms={OWNER} />
                     )}
                     {current === "content" && <ContentTab businessId={businessId} />}
                     {current === "links" && (

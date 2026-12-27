@@ -72,6 +72,7 @@ export function resolveFollowUpContactState(
   activities: readonly FollowUpActivityLike[],
   nowMs: number,
   leadStatus?: string,
+  leadStageChangedAt?: string | null,
 ): FollowUpContactState | null {
   const cutoffMs = nowMs - FOLLOW_UP_WINDOW_DAYS[sourceTag] * 86_400_000;
   let best: { ms: number; state: FollowUpContactState } | null = null;
@@ -102,13 +103,27 @@ export function resolveFollowUpContactState(
   if (best) return best.state;
 
   // If a lead was moved to "contacted" from Pipeline & Leads directly (without a queue marker),
-  // reflect that individual lead as contacted without needing a duplicate row.
+  // use its real stage_changed_at timestamp instead of fabricating `nowMs`.
   if (sourceTag === "lead_followup" && leadStatus && leadStatus !== "new") {
-    return {
-      contactedAt: new Date(nowMs).toISOString(),
-      contactedChannel: "manual",
-      contactedActivityId: null,
-    };
+    const validStageAt =
+      leadStageChangedAt && Number.isFinite(Date.parse(leadStageChangedAt))
+        ? leadStageChangedAt
+        : null;
+    if (validStageAt) {
+      return {
+        contactedAt: validStageAt,
+        contactedChannel: "manual",
+        contactedActivityId: null,
+      };
+    }
+    if (leadStageChangedAt === undefined) {
+      return {
+        contactedAt: "",
+        contactedChannel: "manual",
+        contactedActivityId: null,
+      };
+    }
+    return null;
   }
 
   return null;

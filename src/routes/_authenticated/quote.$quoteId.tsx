@@ -1,10 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Printer } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/db";
 import { supabase } from "@/integrations/supabase/client";
-import { formatMoney, type QuoteItem } from "@/lib/crm-rules";
+import { formatMoney, roundMoney, type QuoteItem } from "@/lib/crm-rules";
+import { localeForCurrency } from "@/lib/world-locale";
+
+type SavedQuoteItem = QuoteItem & { unit?: string };
+
+const STATUS_LABEL: Record<string, string> = {
+  draft: "Draft",
+  sent: "Sent",
+  accepted: "Accepted",
+  rejected: "Rejected",
+  expired: "Expired",
+};
 
 export const Route = createFileRoute("/_authenticated/quote/$quoteId")({
   staticData: { sitemap: false },
@@ -31,7 +43,11 @@ function QuotePrint() {
       if (qErr) throw qErr;
       if (!q) return null;
       const [b, c, l] = await Promise.all([
-        supabase.from("businesses").select("name, location, phone, logo_url, business_email").eq("id", q.business_id).maybeSingle(),
+        supabase
+          .from("businesses")
+          .select("name, location, address, city, state, postal_code, gstin, phone, logo_url, business_email")
+          .eq("id", q.business_id)
+          .maybeSingle(),
         q.customer_id ? supabase.from("customers").select("name, phone, email, company, address").eq("id", q.customer_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
         q.lead_id ? supabase.from("leads").select("name, phone, email").eq("id", q.lead_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
       ]);
@@ -50,7 +66,9 @@ function QuotePrint() {
   );
   if (!data) return <div className="p-10 text-center">This quotation isn't available to you.</div>;
   const { q, b, to } = data;
-  const items = (q.items as QuoteItem[]) ?? [];
+  const items = (q.items as SavedQuoteItem[]) ?? [];
+  const locale = localeForCurrency(q.currency || "INR");
+  const fullAddress = [b?.address, b?.city, b?.state, b?.postal_code].filter(Boolean).join(", ") || b?.location || "";
   return (
     <div className="min-h-screen bg-background py-8 print:bg-card print:py-0">
       <div className="mx-auto mb-4 flex max-w-3xl justify-end px-4 print:hidden">
@@ -61,12 +79,18 @@ function QuotePrint() {
           <div className="min-w-0">
             {b?.logo_url && <img src={b.logo_url} alt="" className="mb-2 h-12 w-auto" />}
             <h1 className="text-xl font-bold">{b?.name}</h1>
-            <p className="text-sm text-muted-foreground">{[b?.location, b?.phone, b?.business_email].filter(Boolean).join(" · ")}</p>
+            <p className="text-sm text-muted-foreground">{[fullAddress, b?.phone, b?.business_email].filter(Boolean).join(" · ")}</p>
+            {b?.gstin && <p className="text-xs text-muted-foreground">GSTIN: {b.gstin}</p>}
           </div>
           <div className="text-right">
-            <p className="text-2xl font-bold">Quotation</p>
+            <div className="flex items-center justify-end gap-2">
+              <p className="text-2xl font-bold">Quotation</p>
+              <Badge variant={q.status === "accepted" ? "default" : "secondary"}>
+                {STATUS_LABEL[q.status] ?? q.status}
+              </Badge>
+            </div>
             <p className="font-mono">{q.number}</p>
-            <p className="text-sm text-muted-foreground">Date {new Date(q.created_at).toLocaleDateString()}</p>
+            <p className="text-sm text-muted-foreground">Date {new Date(q.created_at).toLocaleDateString(locale)}</p>
             {q.valid_until && <p className="text-sm text-muted-foreground">Valid until {q.valid_until}</p>}
           </div>
         </header>
@@ -77,17 +101,17 @@ function QuotePrint() {
             <p className="text-muted-foreground">{[to.company, to.address, to.phone, to.email].filter(Boolean).join(" · ")}</p>
           </section>
         )}
-        {q.title && <h2 className="mt-6 font-semibold">{q.title}</h2>}
+        {q.title && <h2 className="mt-6 break-words font-semibold">{q.title}</h2>}
         <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[540px] tabular-nums text-sm">
           <thead className="border-b border-border text-left text-xs text-muted-foreground"><tr><th className="py-2">Item</th><th className="py-2 text-right">Qty</th><th className="py-2 text-right">Price</th><th className="py-2 text-right">Tax</th><th className="py-2 text-right">Amount</th></tr></thead>
           <tbody>
             {items.map((i, n) => (
               <tr key={n} className="border-b border-border/60 align-top">
                 <td className="py-2">{i.name}{i.description && <p className="text-xs text-muted-foreground">{i.description}</p>}</td>
-                <td className="py-2 text-right">{i.qty}</td>
+                <td className="py-2 text-right">{i.qty}{i.unit ? ` ${i.unit}` : ""}</td>
                 <td className="py-2 text-right">{formatMoney(i.price, q.currency)}</td>
                 <td className="py-2 text-right">{i.tax}%</td>
-                <td className="py-2 text-right">{formatMoney(Math.round(i.qty * i.price * 100) / 100, q.currency)}</td>
+                <td className="py-2 text-right">{formatMoney(roundMoney(i.qty * i.price), q.currency)}</td>
               </tr>
             ))}
           </tbody>

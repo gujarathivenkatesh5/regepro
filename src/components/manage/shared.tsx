@@ -60,6 +60,8 @@ export function SimpleSelect({
   onChange,
   options,
   className,
+  disabled,
+  placeholder,
 }: {
   id: string;
   label?: string;
@@ -67,13 +69,15 @@ export function SimpleSelect({
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
   className?: string;
+  disabled?: boolean;
+  placeholder?: string;
 }) {
   return (
     <div className={`grid min-w-0 content-start gap-1.5 ${className ?? ""}`}>
       {label && <Label htmlFor={id}>{label}</Label>}
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger id={id} aria-label={label}>
-          <SelectValue />
+      <Select value={value} onValueChange={onChange} disabled={disabled}>
+        <SelectTrigger id={id} aria-label={label} disabled={disabled}>
+          <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent>
           {options.map((o) => (

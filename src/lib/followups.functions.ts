@@ -20,6 +20,7 @@ import {
   type FollowUpSourceTag,
 } from "@/lib/followups-rules";
 import { asUntypedDb } from "@/lib/untyped-db";
+import { countryLocale, localeForCurrency } from "@/lib/world-locale";
 
 const bid = z.string().regex(BUSINESS_ID_RE);
 
@@ -31,6 +32,7 @@ export type FollowUpChannel = {
 export type FollowUpSegmentItem = {
   id: string;
   name: string;
+  company?: string;
   phone: string;
   detail: string;
   daysValue: number;
@@ -80,9 +82,11 @@ type RpcCaller = {
 type CustomerRow = {
   id: string;
   name: string;
+  company: string | null;
   phone: string | null;
   phone_key: string | null;
   email: string | null;
+  status: string | null;
   consent_whatsapp: boolean | null;
   consent_sms: boolean | null;
   created_at: string;
@@ -111,6 +115,9 @@ type LeadRow = {
   interest: string | null;
   status: string;
   consent: boolean;
+  preferred_contact: string | null;
+  customer_id: string | null;
+  stage_changed_at: string | null;
   created_at: string;
 };
 
@@ -158,27 +165,87 @@ function isOptedOut(
   return false;
 }
 
-function daysUntilNextBirthday(birthdayIso: string | null, todayUtc: Date): number | null {
+function datePartsInZone(date: Date, timeZone: string): { year: number; month0: number; day: number } {
+  let fmt: Intl.DateTimeFormat;
+  try {
+    fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  } catch {
+    fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "UTC",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  }
+  const parts = fmt.formatToParts(date);
+  const year = Number(parts.find((p) => p.type === "year")?.value);
+  const month = Number(parts.find((p) => p.type === "month")?.value);
+  const day = Number(parts.find((p) => p.type === "day")?.value);
+  return { year, month0: month - 1, day };
+}
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+function birthdayUtcMs(year: number, month0: number, day: number): number {
+  // Celebrate Feb 29 birthdays on Feb 28 in non-leap years instead of rolling over to Mar 1.
+  if (month0 === 1 && day === 29 && !isLeapYear(year)) {
+    return Date.UTC(year, 1, 28);
+  }
+  return Date.UTC(year, month0, day);
+}
+
+function daysUntilNextBirthday(
+  birthdayIso: string | null,
+  today: Date,
+  timeZone: string,
+): number | null {
   if (!birthdayIso) return null;
   const m = /^\d{4}-(\d{2})-(\d{2})/.exec(birthdayIso.trim());
   if (!m) return null;
-  const month = Number(m[1]) - 1;
+  const month0 = Number(m[1]) - 1;
   const day = Number(m[2]);
-  if (month < 0 || month > 11 || day < 1 || day > 31) return null;
-  const start = Date.UTC(todayUtc.getUTCFullYear(), todayUtc.getUTCMonth(), todayUtc.getUTCDate());
-  let candidate = Date.UTC(todayUtc.getUTCFullYear(), month, day);
+  if (month0 < 0 || month0 > 11 || day < 1 || day > 31) return null;
+  const maxDays = month0 === 1 ? 29 : new Date(Date.UTC(2024, month0 + 1, 0)).getUTCDate();
+  if (day > maxDays) return null;
+  const nowParts = datePartsInZone(today, timeZone);
+  const start = Date.UTC(nowParts.year, nowParts.month0, nowParts.day);
+  let candidate = birthdayUtcMs(nowParts.year, month0, day);
   if (candidate < start) {
-    candidate = Date.UTC(todayUtc.getUTCFullYear() + 1, month, day);
+    candidate = birthdayUtcMs(nowParts.year + 1, month0, day);
   }
   const diffDays = Math.round((candidate - start) / 86_400_000);
   return diffDays >= 0 && diffDays <= 7 ? diffDays : null;
 }
 
-function formatMonthDay(birthdayIso: string): string {
+function formatMonthDay(birthdayIso: string, locale: string): string {
   const m = /^\d{4}-(\d{2})-(\d{2})/.exec(birthdayIso.trim());
   if (!m) return birthdayIso;
   const d = new Date(Date.UTC(2024, Number(m[1]) - 1, Number(m[2])));
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  try {
+    return d.toLocaleDateString(locale, { month: "short", day: "numeric", timeZone: "UTC" });
+  } catch {
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  }
+}
+
+function leadChannelsFor(preferredContact: string | null | undefined): FollowUpChannel {
+  const pref = (preferredContact ?? "").trim().toLowerCase();
+  if (!pref || pref === "any" || pref === "either") {
+    return { whatsapp: true, sms: true };
+  }
+  const mentionsWhatsapp = /whats\s*app|\bwa\b/.test(pref);
+  const mentionsSms = /\bsms\b|\btext\b|\bmessage\b/.test(pref);
+  if (mentionsWhatsapp || mentionsSms) {
+    return { whatsapp: mentionsWhatsapp, sms: mentionsSms };
+  }
+  return { whatsapp: false, sms: false };
 }
 
 async function resolveBusinessClient(
@@ -218,6 +285,7 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
 
     const [
       bizRes,
+      crmSettingsRes,
       bookingRes,
       customers,
       visits,
@@ -228,12 +296,13 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       programs,
       markerActivities,
     ] = await Promise.all([
-      db.from("businesses").select("name").eq("id", data.businessId).maybeSingle(),
+      db.from("businesses").select("name, country, timezone").eq("id", data.businessId).maybeSingle(),
+      db.from("crm_settings").select("currency").eq("business_id", data.businessId).maybeSingle(),
       bookingRpc.rpc("booking_page", { _business_id: data.businessId }),
       readAllPages<CustomerRow>((from, to) =>
         db
           .from<CustomerRow>("customers")
-          .select("id, name, phone, phone_key, email, consent_whatsapp, consent_sms, created_at")
+          .select("id, name, company, phone, phone_key, email, status, consent_whatsapp, consent_sms, created_at")
           .eq("business_id", data.businessId)
           .order("id")
           .range(from, to),
@@ -249,7 +318,7 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       readAllPages<LeadRow>((from, to) =>
         db
           .from<LeadRow>("leads")
-          .select("id, name, phone, phone_key, email, interest, status, consent, created_at")
+          .select("id, name, phone, phone_key, email, interest, status, consent, preferred_contact, customer_id, stage_changed_at, created_at")
           .eq("business_id", data.businessId)
           .in("status", ["new", "contacted"])
           .order("id")
@@ -306,7 +375,16 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       ),
     ]);
 
-    const businessName = String((bizRes.data as { name?: string } | null)?.name ?? "Our Business");
+    if (bizRes.error) throw new Error(bizRes.error.message);
+    if (crmSettingsRes.error) throw new Error(crmSettingsRes.error.message);
+    if (bookingRes.error) throw new Error(bookingRes.error.message);
+
+    const bizData = bizRes.data as { name?: string; country?: string; timezone?: string } | null;
+    const bizLocaleInfo = countryLocale(bizData?.country);
+    const savedCurrency = String((crmSettingsRes.data as { currency?: string } | null)?.currency ?? "").trim();
+    const businessLocale = savedCurrency ? localeForCurrency(savedCurrency) : bizLocaleInfo.locale;
+    const businessTimeZone = (bizData?.timezone ?? "").trim() || bizLocaleInfo.timezone;
+    const businessName = String(bizData?.name ?? "Our Business");
 
     const optOutExact = new Set<string>();
     const optOutDigits = new Set<string>();
@@ -350,6 +428,31 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       }
     }
 
+    const suppressedCustomerIds = new Set<string>();
+    const countedSuppressedCustomerIds = new Set<string>();
+    const countedSuppressedContacts = new Set<string>();
+    const recordSuppressedContact = (
+      phoneVal: string | null | undefined,
+      emailVal: string | null | undefined,
+    ) => {
+      const em = normalizeEmail(emailVal);
+      if (em) countedSuppressedContacts.add(`e:${em}`);
+      const d = digitsOnly(phoneVal);
+      if (d) {
+        countedSuppressedContacts.add(`p:${d.length >= 10 ? d.slice(-10) : d}`);
+      }
+    };
+    const isAlreadyCountedContact = (
+      phoneVal: string | null | undefined,
+      emailVal: string | null | undefined,
+    ) => {
+      const em = normalizeEmail(emailVal);
+      if (em && countedSuppressedContacts.has(`e:${em}`)) return true;
+      const d = digitsOnly(phoneVal);
+      if (d && countedSuppressedContacts.has(`p:${d.length >= 10 ? d.slice(-10) : d}`)) return true;
+      return false;
+    };
+
     let suppressedOptOuts = 0;
     const lapsedAll: FollowUpSegmentItem[] = [];
     const birthdaysAll: FollowUpSegmentItem[] = [];
@@ -357,29 +460,47 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
     for (const c of customers) {
       const con = consentByCustomer.get(c.id);
       const phone = (c.phone ?? "").trim();
+      const status = (c.status ?? "").trim().toLowerCase();
       const contactOptedOut =
+        status === "do_not_contact" ||
         Boolean(con?.opted_out_at) ||
         isOptedOut(optOutExact, optOutDigits, phone || c.phone_key, c.email);
       if (contactOptedOut) {
-        suppressedOptOuts += 1;
-        continue;
+        suppressedCustomerIds.add(c.id);
       }
+      if (status === "inactive") continue;
       if (!digitsOnly(phone)) continue;
 
       const canWhatsapp = c.consent_whatsapp === true || con?.promo_whatsapp === true;
       const canSms = c.consent_sms === true || con?.promo_sms === true;
       if (!canWhatsapp && !canSms) continue;
 
-      const cMarkers = customerMarkers.get(c.id) ?? [];
-
       const lastVisitMs = lastVisitByCustomer.get(c.id);
       const referenceMs = lastVisitMs ?? Date.parse(c.created_at);
-      if (Number.isFinite(referenceMs) && referenceMs <= lapsedCutoffMs) {
+      const isLapsed = Number.isFinite(referenceMs) && referenceMs <= lapsedCutoffMs;
+      const daysLeft = daysUntilNextBirthday(con?.birthday ?? null, now, businessTimeZone);
+      const isBirthday = daysLeft !== null && Boolean(con?.birthday);
+      if (!isLapsed && !isBirthday) continue;
+
+      if (contactOptedOut) {
+        if (!isAlreadyCountedContact(phone || c.phone_key, c.email)) {
+          suppressedOptOuts += 1;
+          countedSuppressedCustomerIds.add(c.id);
+          recordSuppressedContact(phone || c.phone_key, c.email);
+        }
+        continue;
+      }
+
+      const cMarkers = customerMarkers.get(c.id) ?? [];
+      const company = c.company?.trim() || undefined;
+
+      if (isLapsed) {
         const daysAgo = Math.max(30, Math.floor((nowMs - referenceMs) / 86_400_000));
         const contactState = resolveFollowUpContactState("winback", c.id, cMarkers, nowMs);
         lapsedAll.push({
           id: c.id,
           name: c.name || "Customer",
+          ...(company ? { company } : {}),
           phone,
           detail: lastVisitMs
             ? `Last visit ${daysAgo}d ago`
@@ -387,27 +508,25 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
           daysValue: daysAgo,
           channels: { whatsapp: canWhatsapp, sms: canSms },
           sourceTag: "winback",
-          contactedAt: contactState?.contactedAt ?? null,
+          contactedAt: contactState?.contactedAt || null,
           contactedChannel: contactState?.contactedChannel ?? null,
           contactedActivityId: contactState?.contactedActivityId ?? null,
         });
       }
 
-      const daysLeft = daysUntilNextBirthday(con?.birthday ?? null, now);
-      if (daysLeft !== null && con?.birthday) {
+      if (isBirthday && daysLeft !== null && con?.birthday) {
         const contactState = resolveFollowUpContactState("birthday", c.id, cMarkers, nowMs);
+        const formattedDay = formatMonthDay(con.birthday, businessLocale);
         birthdaysAll.push({
           id: c.id,
           name: c.name || "Customer",
+          ...(company ? { company } : {}),
           phone,
-          detail:
-            daysLeft === 0
-              ? `Today (${formatMonthDay(con.birthday)})`
-              : `In ${daysLeft}d (${formatMonthDay(con.birthday)})`,
+          detail: daysLeft === 0 ? `Today (${formattedDay})` : `In ${daysLeft}d (${formattedDay})`,
           daysValue: daysLeft,
           channels: { whatsapp: canWhatsapp, sms: canSms },
           sourceTag: "birthday",
-          contactedAt: contactState?.contactedAt ?? null,
+          contactedAt: contactState?.contactedAt || null,
           contactedChannel: contactState?.contactedChannel ?? null,
           contactedActivityId: contactState?.contactedActivityId ?? null,
         });
@@ -417,32 +536,50 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
     const leadsAll: FollowUpSegmentItem[] = [];
     for (const l of leads) {
       const phone = (l.phone ?? "").trim();
-      if (isOptedOut(optOutExact, optOutDigits, phone || l.phone_key, l.email)) {
-        suppressedOptOuts += 1;
-        continue;
-      }
       if (!l.consent || !digitsOnly(phone)) continue;
       const createdMs = Date.parse(l.created_at);
       if (!Number.isFinite(createdMs) || createdMs > leadCutoffMs) continue;
-      const hoursAgo = Math.floor((nowMs - createdMs) / 3_600_000);
-      const daysAgo = Math.floor(hoursAgo / 24);
+
+      const leadOptedOut =
+        Boolean(l.customer_id && suppressedCustomerIds.has(l.customer_id)) ||
+        isOptedOut(optOutExact, optOutDigits, phone || l.phone_key, l.email);
+      if (leadOptedOut) {
+        const linkedAlreadyCounted = Boolean(
+          l.customer_id && countedSuppressedCustomerIds.has(l.customer_id),
+        );
+        if (!linkedAlreadyCounted && !isAlreadyCountedContact(phone || l.phone_key, l.email)) {
+          suppressedOptOuts += 1;
+          if (l.customer_id) countedSuppressedCustomerIds.add(l.customer_id);
+          recordSuppressedContact(phone || l.phone_key, l.email);
+        }
+        continue;
+      }
+
       const contactState = resolveFollowUpContactState(
         "lead_followup",
         l.id,
         leadMarkers.get(l.id) ?? [],
         nowMs,
         l.status,
+        l.stage_changed_at ?? null,
       );
+      if (l.status !== "new" && !contactState) continue;
+
+      const channels = leadChannelsFor(l.preferred_contact);
+      const hoursAgo = Math.floor((nowMs - createdMs) / 3_600_000);
+      const daysAgo = Math.floor(hoursAgo / 24);
+      const prefLabel = (l.preferred_contact ?? "").trim();
+      const prefNote = !channels.whatsapp && !channels.sms && prefLabel ? ` · Prefers ${prefLabel}` : "";
       leadsAll.push({
         id: l.id,
         name: l.name || "Lead",
         phone,
-        detail: `${daysAgo >= 2 ? `${daysAgo}d` : `${hoursAgo}h`} ago${l.interest ? ` · ${l.interest}` : ""}`,
+        detail: `${daysAgo >= 2 ? `${daysAgo}d` : `${hoursAgo}h`} ago${l.interest ? ` · ${l.interest}` : ""}${prefNote}`,
         daysValue: hoursAgo,
-        channels: { whatsapp: true, sms: true },
+        channels,
         sourceTag: "lead_followup",
         leadStatus: l.status,
-        contactedAt: contactState?.contactedAt ?? null,
+        contactedAt: contactState?.contactedAt || null,
         contactedChannel: contactState?.contactedChannel ?? null,
         contactedActivityId: contactState?.contactedActivityId ?? null,
       });
@@ -542,12 +679,13 @@ export const markFollowUpContacted = createServerFn({ method: "POST" })
       );
       if (already) {
         if (isLead && targetRow.status === "new") {
-          await db
+          const { error: leadErr } = await db
             .from("leads")
             .update({ status: "contacted" })
             .eq("id", data.targetId)
             .eq("business_id", data.businessId)
             .eq("status", "new");
+          if (leadErr) throw new Error(leadErr.message);
         }
         return {
           targetId: data.targetId,

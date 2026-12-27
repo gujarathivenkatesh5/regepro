@@ -26,7 +26,14 @@ import { ProviderCatalog } from "@/components/ai/ProviderCatalog";
 import { SmartConfigHelper } from "@/components/shared/SmartConfigHelper";
 import { STATUS_LABEL, authLabel, integrationStatus, keyHint, keyLooksWrong } from "@/lib/ai-catalog";
 import { addMyAiKey, deleteMyGateway, myBusinessAi, removeMyAiKey, rotateMyAiKey, saveMyAiLimits, saveMyAiMode, saveMyAiStrategy, saveMyFeatureRoute, saveMyGateway, testMyAiKey, updateMyAiKey } from "@/lib/ai-owner.functions";
-import { CRM_CONTEXT_MAX_LEN, CRM_PROMPT_MAX_LEN } from "@/lib/crm-prompts";
+import {
+  CRM_CONTEXT_MAX_LEN,
+  CRM_LEGACY_CONTEXT_MAX_LEN,
+  CRM_LEGACY_PROMPT_MAX_LEN,
+  CRM_PROMPT_MAX_LEN,
+  packCrmPromptColumns,
+  unpackCrmPromptColumns,
+} from "@/lib/crm-prompts";
 
 const sel = "h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm";
 const blankGateway = { id: "", name: "", protocol: "openai" as "openai" | "anthropic" | "gemini" | "custom", base_url: "https://", auth_header: "bearer" as "bearer" | "x-api-key" | "api-key" | "none", timeout_ms: 45000, max_retries: 1, default_model: "" };
@@ -246,7 +253,22 @@ function TaskSettingsEditor({ businessId }: { businessId: string }) {
 
 function TaskSettingRow({ businessId, feature, label, setting }: { businessId: string; feature: (typeof AI_FEATURES)[number]["id"]; label: string; setting: AiTaskSettingRow | null }) {
   const qc = useQueryClient();
-  const saved = useMemo(() => ({ enabled: setting?.enabled ?? true, instructions: setting?.instructions ?? "", context: setting?.business_context ?? "", tone: setting?.tone ?? "", language: setting?.language ?? "", outputFormat: setting?.output_format ?? "", temperature: setting?.temperature == null ? "" : String(setting.temperature), maxTokens: setting?.max_tokens == null ? "" : String(setting.max_tokens) }), [setting]);
+  const saved = useMemo(() => {
+    const crmBundle =
+      feature === "crm"
+        ? unpackCrmPromptColumns(setting?.instructions, setting?.business_context)
+        : null;
+    return {
+      enabled: setting?.enabled ?? true,
+      instructions: crmBundle ? crmBundle.instructions : (setting?.instructions ?? ""),
+      context: crmBundle ? crmBundle.businessContext : (setting?.business_context ?? ""),
+      tone: feature === "crm" ? "" : (setting?.tone ?? ""),
+      language: feature === "crm" ? "" : (setting?.language ?? ""),
+      outputFormat: feature === "crm" ? "" : (setting?.output_format ?? ""),
+      temperature: setting?.temperature == null ? "" : String(setting.temperature),
+      maxTokens: setting?.max_tokens == null ? "" : String(setting.max_tokens),
+    };
+  }, [feature, setting]);
   const [draft, setDraft, markSaved] = useSavedDraft(`${businessId}:${feature}`, EMPTY_TASK_FORM, saved);
   const { enabled, instructions, context, tone, language, outputFormat, temperature, maxTokens } = draft;
   const setEnabled = (enabled: boolean) => setDraft((value) => ({ ...value, enabled }));
@@ -267,23 +289,73 @@ function TaskSettingRow({ businessId, feature, label, setting }: { businessId: s
     const tokens = maxTokens.trim() ? Number(maxTokens) : null;
     if (temp !== null && (!Number.isFinite(temp) || temp < 0 || temp > 2)) { toast.error("Temperature must be from 0 to 2."); return; }
     if (tokens !== null && (!Number.isInteger(tokens) || tokens < 1 || tokens > 16384)) { toast.error("Output tokens must be from 1 to 16,384."); return; }
-    const values = {
-      business_id: businessId,
-      feature,
-      enabled,
-      instructions: instructions.trim().slice(0, insMax),
-      business_context: context.trim().slice(0, ctxMax),
-      tone,
-      language,
-      output_format: outputFormat,
-      temperature: temp,
-      max_tokens: tokens,
-      updated_at: new Date().toISOString(),
-    };
+    let finalInstructions = instructions.trim().slice(0, insMax);
+    let finalContext = context.trim().slice(0, ctxMax);
+    const crmBundle =
+      feature === "crm"
+        ? unpackCrmPromptColumns(setting?.instructions, setting?.business_context)
+        : null;
+    if (crmBundle) {
+      const packed = packCrmPromptColumns({
+        instructions,
+        businessContext: context,
+        callQuestionMode: crmBundle.callQuestionMode,
+        callQuestionCount: crmBundle.callQuestionCount,
+        callCustomQuestions: crmBundle.callCustomQuestions,
+      });
+      if (packed.tooLong) {
+        toast.error(`CRM AI settings exceed the maximum allowed size by ${packed.overflow} characters.`);
+        return;
+      }
+      finalInstructions = packed.instructions;
+      finalContext = packed.businessContext;
+    }
+
+    const persistValues = (ins: string, ctx: string) =>
+      supabase.from("business_ai_task_settings").upsert(
+        {
+          business_id: businessId,
+          feature,
+          enabled,
+          instructions: ins,
+          business_context: ctx,
+          tone: feature === "crm" ? "" : tone,
+          language: feature === "crm" ? "" : language,
+          output_format: feature === "crm" ? "" : outputFormat,
+          temperature: temp,
+          max_tokens: tokens,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "business_id,feature" },
+      );
+
     setBusy(true);
-    const result = await supabase
-      .from("business_ai_task_settings")
-      .upsert(values, { onConflict: "business_id,feature" });
+    let result = await persistValues(finalInstructions, finalContext);
+    if (
+      crmBundle &&
+      result.error &&
+      (result.error.code === "23514" || /check constraint|char_length/i.test(result.error.message))
+    ) {
+      const legacyPacked = packCrmPromptColumns(
+        {
+          instructions,
+          businessContext: context,
+          callQuestionMode: crmBundle.callQuestionMode,
+          callQuestionCount: crmBundle.callQuestionCount,
+          callCustomQuestions: crmBundle.callCustomQuestions,
+        },
+        { instructionsMax: CRM_LEGACY_PROMPT_MAX_LEN, contextMax: CRM_LEGACY_CONTEXT_MAX_LEN },
+      );
+      if (!legacyPacked.tooLong) {
+        result = await persistValues(legacyPacked.instructions, legacyPacked.businessContext);
+      } else {
+        setBusy(false);
+        toast.error(
+          `Your database still enforces legacy character limits (instructions ≤ ${CRM_LEGACY_PROMPT_MAX_LEN}, context ≤ ${CRM_LEGACY_CONTEXT_MAX_LEN}; ${legacyPacked.overflow} chars over).`,
+        );
+        return;
+      }
+    }
     setBusy(false);
     if (result.error) { toast.error(errorMessage(result.error)); return; }
     markSaved(draft);
@@ -303,9 +375,15 @@ function TaskSettingRow({ businessId, feature, label, setting }: { businessId: s
     {ownerOnlyFields && <div className="grid gap-3 md:grid-cols-2">
       <div className="grid gap-1.5"><Label htmlFor={`ai-context-${feature}`}>Business context</Label><Textarea id={`ai-context-${feature}`} rows={2} maxLength={ctxMax} value={context} onChange={(e) => setContext(e.target.value)} placeholder="Owner-provided facts relevant to this task" /></div>
       <div className="grid gap-1.5"><Label htmlFor={`ai-instructions-${feature}`}>Additional instructions</Label><Textarea id={`ai-instructions-${feature}`} rows={2} maxLength={insMax} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Must not override the task's factual or safety rules" /></div>
-      <div className="grid gap-1.5"><Label htmlFor={`ai-tone-${feature}`}>Default tone</Label><select id={`ai-tone-${feature}`} className={sel} value={tone} onChange={(e) => setTone(e.target.value)}><option value="">Use task default</option>{["Friendly", "Professional", "Warm", "Concise", "Formal", "Conversational"].map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
-      <div className="grid gap-1.5"><Label htmlFor={`ai-language-${feature}`}>Default language</Label><select id={`ai-language-${feature}`} className={sel} value={language} onChange={(e) => setLanguage(e.target.value)}><option value="">Use task default</option>{["English", "Hindi", "Telugu", "Tamil", "Kannada", "Marathi", "Bengali", "Gujarati"].map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
-      <div className="grid gap-1.5"><Label htmlFor={`ai-format-${feature}`}>Output format</Label><select id={`ai-format-${feature}`} className={sel} value={outputFormat} onChange={(e) => setOutputFormat(e.target.value)}><option value="">Use task default</option>{["Plain text", "Bullets", "Short paragraphs", "JSON"].map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
+      {feature === "crm" ? (
+        <p className="text-xs text-muted-foreground md:col-span-2">CRM AI uses its own per-draft tone, language, and output format controls inside the CRM assistant panel. Saved call script question settings are preserved automatically when you save here.</p>
+      ) : (
+        <>
+          <div className="grid gap-1.5"><Label htmlFor={`ai-tone-${feature}`}>Default tone</Label><select id={`ai-tone-${feature}`} className={sel} value={tone} onChange={(e) => setTone(e.target.value)}><option value="">Use task default</option>{["Friendly", "Professional", "Warm", "Concise", "Formal", "Conversational"].map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
+          <div className="grid gap-1.5"><Label htmlFor={`ai-language-${feature}`}>Default language</Label><select id={`ai-language-${feature}`} className={sel} value={language} onChange={(e) => setLanguage(e.target.value)}><option value="">Use task default</option>{["English", "Hindi", "Telugu", "Tamil", "Kannada", "Marathi", "Bengali", "Gujarati"].map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
+          <div className="grid gap-1.5"><Label htmlFor={`ai-format-${feature}`}>Output format</Label><select id={`ai-format-${feature}`} className={sel} value={outputFormat} onChange={(e) => setOutputFormat(e.target.value)}><option value="">Use task default</option>{["Plain text", "Bullets", "Short paragraphs", "JSON"].map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
+        </>
+      )}
     </div>}
     <div className="flex flex-wrap items-end gap-2">
       <div className="grid gap-1.5"><Label htmlFor={`ai-temp-${feature}`}>Temperature</Label><Input id={`ai-temp-${feature}`} type="number" min="0" max="2" step="0.1" inputMode="decimal" className="w-32" value={temperature} onChange={(e) => setTemperature(e.target.value)} placeholder="Provider default" /></div>

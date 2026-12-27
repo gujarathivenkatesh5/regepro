@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -54,12 +54,30 @@ function buildTargetUrl(
   return `${origin}${basePath}${sep}src=${sourceTag}`;
 }
 
+function dialDigits(phone: string | null | undefined, country?: string | null): string {
+  const raw = (phone ?? "").trim();
+  if (!raw) return "";
+  const rawDigits = raw.replace(/\D/g, "");
+  if (!rawDigits) return "";
+  if (raw.startsWith("+")) {
+    return rawDigits.length >= 7 && rawDigits.length <= 15 ? rawDigits : "";
+  }
+  if (rawDigits.startsWith("00")) {
+    const intl = rawDigits.slice(2);
+    return intl.length >= 7 && intl.length <= 15 ? intl : "";
+  }
+  const stripped = rawDigits.replace(/^0+/, "");
+  if (stripped.length < 7 || stripped.length > 15) return "";
+  const formatted = formatPhoneForWhatsApp(stripped, country).replace(/\D/g, "");
+  return formatted.length >= 7 && formatted.length <= 15 ? formatted : "";
+}
+
 function buildMessage(
   businessName: string,
   item: FollowUpSegmentItem,
   links: FollowUpActionLinks,
 ): string {
-  const recipient = detectRecipientKind(item.name);
+  const recipient = detectRecipientKind(item.name, item.company);
   const first =
     recipient.kind === "business"
       ? `${item.name.trim()} team`
@@ -138,8 +156,15 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("pending");
   const [query, setQuery] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(PAGE_STEP);
-  // Track busy state strictly per (sourceTag:id) row so one click never locks or mutates other rows.
+  // Track busy state strictly per (businessId:sourceTag:id) row so one click never locks or mutates other rows or businesses.
   const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    setSegment("lapsed");
+    setStatusFilter("pending");
+    setQuery("");
+    setVisibleLimit(PAGE_STEP);
+  }, [businessId]);
 
   const queryKey = ["ready-followups", businessId] as const;
   const { data, isLoading, isFetching, error, refetch } = useQuery({
@@ -191,33 +216,35 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
     item: FollowUpSegmentItem,
     contacted: boolean,
     channel: FollowUpContactChannel,
+    targetBusinessId = businessId,
   ) {
-    const rowKey = followUpRowKey(item.sourceTag, item.id);
-    if (busyKeys.has(rowKey)) return;
+    const busyKey = `${targetBusinessId}:${followUpRowKey(item.sourceTag, item.id)}`;
+    if (busyKeys.has(busyKey)) return;
     const itemSegment: SegmentKey =
       item.sourceTag === "winback"
         ? "lapsed"
         : item.sourceTag === "birthday"
           ? "birthdays"
           : "uncontactedLeads";
+    const targetQueryKey = ["ready-followups", targetBusinessId] as const;
 
     setBusyKeys((prev) => {
       const next = new Set(prev);
-      next.add(rowKey);
+      next.add(busyKey);
       return next;
     });
 
     try {
       const res = await markFn({
         data: {
-          businessId,
+          businessId: targetBusinessId,
           sourceTag: item.sourceTag,
           targetId: item.id,
           channel,
           contacted,
         },
       });
-      qc.setQueryData<FollowUpsPayload>(queryKey, (prev) =>
+      qc.setQueryData<FollowUpsPayload>(targetQueryKey, (prev) =>
         prev
           ? patchPayloadItem(prev, itemSegment, item.id, {
               contactedAt: res.contactedAt,
@@ -226,9 +253,9 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
             })
           : prev,
       );
-      void qc.invalidateQueries({ queryKey: ["leads", businessId] });
-      void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
-      void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
+      void qc.invalidateQueries({ queryKey: ["leads", targetBusinessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-followups", targetBusinessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-activities", targetBusinessId] });
       toast.success(
         contacted
           ? `${item.name} marked contacted (${followUpChannelLabel(channel)})`
@@ -239,7 +266,7 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
     } finally {
       setBusyKeys((prev) => {
         const next = new Set(prev);
-        next.delete(rowKey);
+        next.delete(busyKey);
         return next;
       });
     }
@@ -247,11 +274,12 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
 
   function promptMarkAfterSend(item: FollowUpSegmentItem, channel: FollowUpContactChannel) {
     if (item.contactedAt) return;
+    const targetBusinessId = businessId;
     const label = followUpChannelLabel(channel);
     toast(`Opened ${label} for ${item.name}`, {
       action: {
         label: "Mark contacted",
-        onClick: () => void setContacted(item, true, channel),
+        onClick: () => void setContacted(item, true, channel, targetBusinessId),
       },
     });
   }
@@ -387,7 +415,7 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
         {error ? (
           <div
             role="alert"
-            className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"
+            className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"
           >
             <span>{error instanceof Error ? error.message : "Could not load follow-up queue."}</span>
             <Button size="sm" variant="outline" onClick={() => void refetch()}>
@@ -415,13 +443,12 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
             <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
               {displayedItems.map((item) => {
                 const rowKey = followUpRowKey(item.sourceTag, item.id);
-                const isBusy = busyKeys.has(rowKey);
+                const isBusy = busyKeys.has(`${businessId}:${rowKey}`);
                 const isContacted = Boolean(item.contactedAt);
                 const msg = buildMessage(data!.businessName, item, data!.links);
-                const waPhone = formatPhoneForWhatsApp(item.phone, refs.data?.country);
-                const smsPhone = item.phone.replace(/[^\d+]/g, "");
-                const waHref = `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
-                const smsHref = `sms:${smsPhone}?body=${encodeURIComponent(msg)}`;
+                const dial = dialDigits(item.phone, refs.data?.country);
+                const waHref = dial ? `https://wa.me/${dial}?text=${encodeURIComponent(msg)}` : "";
+                const smsHref = dial ? `sms:+${dial}?body=${encodeURIComponent(msg)}` : "";
 
                 return (
                   <li
@@ -455,7 +482,7 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
-                      {item.channels.whatsapp && (
+                      {item.channels.whatsapp && waHref && (
                         <Button
                           asChild
                           size="sm"
@@ -472,7 +499,7 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
                           </a>
                         </Button>
                       )}
-                      {item.channels.sms && (
+                      {item.channels.sms && smsHref && (
                         <Button asChild size="sm" variant="outline" className="h-8 text-xs">
                           <a
                             href={smsHref}

@@ -106,7 +106,11 @@ export function LoyaltyCardsHub({
     void qc.invalidateQueries({ queryKey: ["visit-packs", businessId] });
   };
   async function removeDraft(id: string) {
-    const { error } = await db.from("loyalty_program_drafts").delete().eq("id", id);
+    const { error } = await db
+      .from("loyalty_program_drafts")
+      .delete()
+      .eq("id", id)
+      .eq("business_id", businessId);
     if (error) toast.error(errorMessage(error));
     else {
       toast.success("Draft deleted");
@@ -291,6 +295,7 @@ function CardWizardDialog({
           .from("loyalty_program_drafts")
           .update({ data, step: atStep })
           .eq("id", idRef.current)
+          .eq("business_id", businessId)
           .select("id")
           .single()
       : await db
@@ -350,7 +355,11 @@ function CardWizardDialog({
   }
   async function cancel() {
     if (startedHere.current && idRef.current) {
-      const { error } = await db.from("loyalty_program_drafts").delete().eq("id", idRef.current);
+      const { error } = await db
+        .from("loyalty_program_drafts")
+        .delete()
+        .eq("id", idRef.current)
+        .eq("business_id", businessId);
       if (error) {
         toast.error(`Couldn't delete draft: ${errorMessage(error)}`);
         return;

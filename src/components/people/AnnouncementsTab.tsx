@@ -44,7 +44,7 @@ export function AnnouncementsTab({ businessId, perms, myStaffId }: { businessId:
   const refresh = () => qc.invalidateQueries({ queryKey: key });
 
   if (error || refs.error) return (
-    <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+    <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
       <span>{errorText(error ?? refs.error)}</span>
       <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
     </div>

@@ -9,6 +9,7 @@ import { emailConfigured, enqueueEmail } from "./email.server";
 import { renderBrandedEmailHtml } from "./email-layout";
 import { asUntypedDb, type JsonValue } from "./untyped-db";
 import { readAllPages } from "./complete-read";
+import { countryLocale } from "./world-locale";
 
 type AutomationRuleRow = {
   id: string;
@@ -294,18 +295,22 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
     return summary;
   }
 
-  const businessMetaCache = new Map<string, { name: string; timezone: string }>();
-  const getBusinessMeta = async (businessId: string): Promise<{ name: string; timezone: string }> => {
+  const businessMetaCache = new Map<string, { name: string; timezone: string; currency: string }>();
+  const getBusinessMeta = async (
+    businessId: string,
+  ): Promise<{ name: string; timezone: string; currency: string }> => {
     const cached = businessMetaCache.get(businessId);
     if (cached) return cached;
     const res = await db
-      .from<{ name: string; timezone?: string | null }>("businesses")
-      .select("name, timezone")
+      .from<{ name: string; timezone?: string | null; country?: string | null }>("businesses")
+      .select("name, timezone, country")
       .eq("id", businessId)
       .maybeSingle();
+    const cl = countryLocale(res.data?.country);
     const meta = {
       name: res.data?.name?.trim() || "Our Store",
-      timezone: res.data?.timezone?.trim() || "Asia/Kolkata",
+      timezone: res.data?.timezone?.trim() || cl.timezone,
+      currency: cl.currency.toUpperCase(),
     };
     businessMetaCache.set(businessId, meta);
     return meta;
@@ -1123,6 +1128,8 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
           const shortRef = `${plan.id.replace(/-/g, "").slice(0, 6).toUpperCase()}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
           const invoiceNumber = `REC-${dateCompact}-${shortRef}`;
 
+          const planMeta = await getBusinessMeta(plan.business_id);
+          const billCurrency = (plan.currency || planMeta.currency).toUpperCase();
           const invInsert = await db.from("invoices").insert({
             business_id: plan.business_id,
             number: invoiceNumber,
@@ -1131,7 +1138,7 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
             customer_name: plan.customer_name,
             issue_date: plan.next_bill_date,
             due_date: plan.next_bill_date,
-            currency: (plan.currency || "INR").toUpperCase(),
+            currency: billCurrency,
             subtotal,
             tax_total: taxTotal,
             total,

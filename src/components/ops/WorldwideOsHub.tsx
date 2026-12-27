@@ -697,7 +697,7 @@ function RecurringPanel({ businessId }: { businessId: string }) {
         description="Schedule repeating invoices with multi-currency amounts, tax rates, and overdue dunning windows."
       >
         {q.error && (
-          <div role="alert" className="alert-clear-destructive mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
+          <div role="alert" className="alert-clear-error border mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
             <span>{errorMessage(q.error)}</span>
             <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
           </div>

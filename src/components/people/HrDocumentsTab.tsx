@@ -119,7 +119,7 @@ export function HrDocumentsTab({ businessId }: { businessId: string }) {
 
   if (staffQ.error || docsQ.error) {
     return (
-      <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+      <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
         <span>{errorText(staffQ.error ?? docsQ.error)}</span>
         <Button size="sm" variant="outline" onClick={() => { void staffQ.refetch(); void docsQ.refetch(); }}>Retry</Button>
       </div>

@@ -35,7 +35,7 @@ export function IndustryModuleSetupPanel({
     return (
       <div
         role="alert"
-        className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"
+        className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"
       >
         <span>Could not load industry modules.</span>
         <Button size="sm" variant="outline" onClick={() => void q.refetch()}>

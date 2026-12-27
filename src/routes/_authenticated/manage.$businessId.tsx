@@ -944,7 +944,7 @@ function ManagePage() {
                     </div>
                   );
                 })()}
-                <div className="min-w-0">
+                <div key={businessId} className="min-w-0">
                 {sectionHidden(current, moduleAccess) ? (
                   <FeatureOffNotice />
                 ) : current === "google_profile" && !googleQ.data?.configured ? null : !capAllowed(current) ? (

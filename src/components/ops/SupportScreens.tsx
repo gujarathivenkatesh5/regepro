@@ -136,7 +136,7 @@ function TicketDetail({ businessId, perms, ticket, onBack }: ModuleProps & { tic
     <div className="grid gap-4">
       <div className="flex min-w-0 flex-wrap items-center gap-2"><Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft /> All tickets</Button><h2 className="min-w-0 break-words font-display text-xl font-bold">{[t["number"], t["subject"]].filter(Boolean).map(String).join(" · ") || "Ticket"}</h2><StatusBadge value={String(t["status"] ?? "open")} />{ticketOverdue(t as never) && <StatusBadge value="overdue" />}</div>
       {error && (
-        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+        <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
           <span>{errorMessage(error)}</span>
           <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>

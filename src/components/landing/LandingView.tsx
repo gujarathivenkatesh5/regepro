@@ -36,6 +36,7 @@ export type LandingBusiness = {
   city: string;
   state: string;
   postal_code: string;
+  country?: string | null;
   business_type: string;
   custom_business_type_name: string;
   description: string;
@@ -490,10 +491,10 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
                   <MapPin className="mt-0.5 size-4 text-primary" /> {address}
                 </p>
               )}
-              {business.phone && phoneDigits(business.phone) && (
+              {business.phone && phoneDigits(business.phone, business.country) && (
                 <a
                   className="flex items-center gap-2 hover:underline"
-                  href={preview ? undefined : `tel:+${phoneDigits(business.phone)}`}
+                  href={preview ? undefined : `tel:+${phoneDigits(business.phone, business.country)}`}
                   onClick={() => !preview && onTrack?.("phone_click")}
                 >
                   <Phone className="size-4 text-primary" /> {business.phone}

@@ -285,7 +285,7 @@ export function AiStudioScreen({ businessId, perms }: ModuleProps) {
 const KIND_LABEL: Record<string, string> = { missing_checkout: "Missing check-out", repeated_late: "Often late", impossible_travel: "Location doesn't add up", far_from_site: "Away from workplace", very_long_day: "Very long day" };
 export function AttendanceInsightsScreen({ businessId, timezone }: ModuleProps) {
   const staffName = useStaffNames(businessId);
-  const today = localDateIn(timezone ?? "Asia/Kolkata");
+  const today = localDateIn(timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const from = new Date(Date.parse(`${today}T12:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10);
   const { data, isLoading, error } = useQuery({ queryKey: ["att-insights", businessId, today], queryFn: async () => {
     const { data: rows, error: e } = await db.from("attendance_records").select("id, staff_id, work_date, check_in_at, check_out_at, in_lat, in_lng, out_lat, out_lng, flags").eq("business_id", businessId).gte("work_date", from).limit(5000);

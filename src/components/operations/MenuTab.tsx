@@ -165,7 +165,7 @@ export function MenuTab({
         </div>
       </div>
       {error ? (
-        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+        <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
           <span>Could not load menu items.</span>
           <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>

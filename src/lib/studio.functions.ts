@@ -48,6 +48,17 @@ const keywordSchema = z.object({
 });
 const captionsSchema = z.object({ options: draftAiTextList(3, 3, 5000) });
 
+const sumByCurrency = (rows: Record<string, unknown>[], k: string, fallbackCur: string) => {
+  const byCur = new Map<string, number>();
+  for (const r of rows) {
+    const cur = String(r["currency"] || fallbackCur || "UNSPECIFIED").toUpperCase();
+    byCur.set(cur, (byCur.get(cur) ?? 0) + Number(r[k] ?? 0));
+  }
+  return [...byCur.entries()]
+    .map(([c, v]) => (c === "UNSPECIFIED" ? v.toFixed(0) : `${c} ${v.toFixed(0)}`))
+    .join(", ");
+};
+
 async function facts(sb: Sb, id: string, a: StudioAssistant, currency = ""): Promise<string[]> {
   const f: string[] = [];
   const money = (v: number) => (currency ? `${currency} ${v.toFixed(0)}` : v.toFixed(0));
@@ -56,13 +67,13 @@ async function facts(sb: Sb, id: string, a: StudioAssistant, currency = ""): Pro
 
   if (["business", "bi", "finance"].includes(a)) {
     await tryq(async () => {
-      const { data: inv } = await sb.from("invoices").select("total, balance, status, kind, issue_date").eq("business_id", id).gte("issue_date", d30.slice(0, 10)).neq("status", "void");
+      const { data: inv } = await sb.from("invoices").select("total, balance, status, kind, issue_date, currency").eq("business_id", id).gte("issue_date", d30.slice(0, 10)).neq("status", "void");
       const rows = (inv ?? []) as Record<string, unknown>[];
       const invoiced = rows.filter((r) => r["kind"] === "invoice");
+      const sameCurrency = invoiced.every((r) => !r["currency"] || !currency || String(r["currency"]).toUpperCase() === currency.toUpperCase());
       const totalInv = sum(invoiced, "total");
-      const totalUnpaid = sum(invoiced, "balance");
-      if (rows.length) {
-        f.push(`Last 30 days: ${invoiced.length} invoices worth ${money(totalInv)}, ${money(totalUnpaid)} still unpaid`);
+      if (invoiced.length) {
+        f.push(`Last 30 days: ${invoiced.length} invoices worth ${sumByCurrency(invoiced, "total", currency)}, ${sumByCurrency(invoiced, "balance", currency)} still unpaid`);
       }
       const { data: ex } = await sb.from("expenses").select("amount, category, status").eq("business_id", id).gte("expense_date", d30.slice(0, 10)).in("status", ["approved", "reimbursed"]);
       const exr = (ex ?? []) as Record<string, unknown>[];
@@ -72,7 +83,7 @@ async function facts(sb: Sb, id: string, a: StudioAssistant, currency = ""): Pro
         for (const e of exr) byCat.set(String(e["category"]), (byCat.get(String(e["category"])) ?? 0) + Number(e["amount"]));
         f.push(`Last 30 days expenses ${money(totalEx)}: ${[...byCat].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([c, v]) => `${c} ${money(v)}`).join(", ")}`);
       }
-      if (invoiced.length || exr.length) {
+      if ((invoiced.length || exr.length) && sameCurrency) {
         f.push(`30-day invoiced minus approved expenses: ${money(totalInv - totalEx)}`);
       }
     });
@@ -111,12 +122,12 @@ async function facts(sb: Sb, id: string, a: StudioAssistant, currency = ""): Pro
       if (a === "sales" || a === "business" || a === "bi") {
         const [{ data: acts }, { data: quotes }] = await Promise.all([
           sb.from("crm_activities").select("due_at, done_at").eq("business_id", id).is("done_at", null).not("due_at", "is", null).limit(500),
-          sb.from("quotations").select("status, total").eq("business_id", id).eq("status", "sent").limit(200),
+          sb.from("quotations").select("status, total, currency").eq("business_id", id).eq("status", "sent").limit(200),
         ]);
         const overdue = ((acts ?? []) as { due_at: string }[]).filter((x) => Date.parse(x.due_at) < Date.now()).length;
         if (overdue || (acts ?? []).length) f.push(`Open scheduled follow-ups: ${(acts ?? []).length} (${overdue} overdue)`);
         const qr = (quotes ?? []) as Record<string, unknown>[];
-        if (qr.length) f.push(`Quotations awaiting decision: ${qr.length} worth ${money(sum(qr, "total"))}`);
+        if (qr.length) f.push(`Quotations awaiting decision: ${qr.length} worth ${sumByCurrency(qr, "total", currency)}`);
       }
     });
   }

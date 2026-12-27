@@ -188,11 +188,20 @@ export const CTA_KINDS = [
 export type CtaKind = (typeof CTA_KINDS)[number]["id"];
 export type Cta = { kind: CtaKind; label: string; url?: string };
 
-export type CtaBusiness = { id: string; phone: string; whatsapp: string; maps_direction_link: string; name: string; location: string };
+export type CtaBusiness = { id: string; phone: string; whatsapp: string; maps_direction_link: string; name: string; location: string; country?: string | null };
 
-/** Digits only, Indian 10-digit numbers get 91 in front. Empty when it isn't a phone number. */
-export function phoneDigits(v: string): string {
+/** Digits only with country-aware dialing (falls back to Indian 10-digit default when country is omitted). */
+export function phoneDigits(v: string, country?: string | null): string {
   const d = v.replace(/\D/g, "");
+  if (!d) return "";
+  if (v.trim().startsWith("+")) return d.length >= 7 && d.length <= 15 ? d : "";
+  if (country && country.trim()) {
+    const cleanCountry = country.trim().toLowerCase();
+    const isIndia = cleanCountry === "india" || cleanCountry === "in";
+    if (!isIndia) {
+      return d.length >= 7 && d.length <= 15 ? d : "";
+    }
+  }
   if (d.length === 10) return `91${d}`;
   return d.length >= 11 && d.length <= 15 ? d : "";
 }
@@ -201,13 +210,13 @@ export function phoneDigits(v: string): string {
 export function ctaHref(cta: Cta, b: CtaBusiness): string {
   switch (cta.kind) {
     case "call": {
-      const d = phoneDigits(b.phone);
+      const d = phoneDigits(b.phone, b.country);
       return d ? `tel:+${d}` : "";
     }
     case "whatsapp": {
       const fromNumber = whatsappHref(b.whatsapp);
       if (fromNumber) return fromNumber;
-      const d = phoneDigits(b.phone);
+      const d = phoneDigits(b.phone, b.country);
       return d ? `https://wa.me/${d}` : "";
     }
     case "directions":

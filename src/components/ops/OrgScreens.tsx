@@ -266,7 +266,7 @@ export function IndustryTemplatesScreen({ businessId, perms }: ModuleProps) {
   return (
     <SectionCard title="Industry templates" description="Start fast with departments, services, custom fields and workflows made for your industry. Only missing items are added — nothing you already have is changed. You can run it again any time and edit everything after.">
       {error && (
-        <div role="alert" className="alert-clear-destructive mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+        <div role="alert" className="alert-clear-error border mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
           <span>{errorMessage(error)}</span>
           <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>

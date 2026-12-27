@@ -2,6 +2,7 @@
 // Reuses existing businesses, branches, dining_tables, catalog_items, customer_orders,
 // products, stock_movements, invoices, customers, and staff_members.
 // Zero `any` types; strict server-side authorization and idempotent financial/stock writes.
+import crypto from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -10,6 +11,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { asUntypedDb, type JsonValue } from "./untyped-db";
 import { readAllPages } from "./complete-read";
 import { assertBusinessCapability } from "./industry-capabilities.functions";
+import { countryLocale } from "./world-locale";
 import {
   calculateGstBill,
   computeDrawerVariance,
@@ -1628,7 +1630,7 @@ export const recordPosPayment = createServerFn({ method: "POST" })
       .eq("business_id", data.businessId);
     const rec = reconcilePayments(Number(ord.grand_total || ord.subtotal), allPays.data ?? []);
 
-    await db
+    const ordPayUpd = await db
       .from("customer_orders")
       .update({
         payment_status: rec.paymentStatus,
@@ -1636,9 +1638,10 @@ export const recordPosPayment = createServerFn({ method: "POST" })
       })
       .eq("id", ord.id)
       .eq("business_id", data.businessId);
+    if (ordPayUpd.error) throw new Error(`Could not update order payment status: ${ordPayUpd.error.message}`);
 
     if (ord.table_id) {
-      await db
+      const tblUpd = await db
         .from("dining_tables")
         .update({
           status: rec.paymentStatus === "paid" ? "cleaning" : "payment_pending",
@@ -1646,6 +1649,7 @@ export const recordPosPayment = createServerFn({ method: "POST" })
         })
         .eq("id", ord.table_id)
         .eq("business_id", data.businessId);
+      if (tblUpd.error) throw new Error(`Could not update table status: ${tblUpd.error.message}`);
     }
 
     // Idempotent single-shot recipe stock deduction on full payment
@@ -1706,11 +1710,12 @@ export const recordPosPayment = createServerFn({ method: "POST" })
         }
       }
 
-      await db
+      const invDed = await db
         .from("customer_orders")
         .update({ inventory_deducted_at: new Date().toISOString() })
         .eq("id", ord.id)
         .eq("business_id", data.businessId);
+      if (invDed.error) throw new Error(`Could not record stock deduction state: ${invDed.error.message}`);
     }
 
     // Create linked tax invoice once on full payment if none exists yet, and mirror payments into invoice_payments
@@ -1727,8 +1732,25 @@ export const recordPosPayment = createServerFn({ method: "POST" })
     );
 
     if (rec.paymentStatus === "paid" && !invoiceId) {
+      const [crmSetRes, bizRes] = await Promise.all([
+        db
+          .from<{ currency?: string | null }>("crm_settings")
+          .select("currency")
+          .eq("business_id", data.businessId)
+          .maybeSingle(),
+        db
+          .from<{ country?: string | null }>("businesses")
+          .select("country")
+          .eq("id", data.businessId)
+          .maybeSingle(),
+      ]);
+      const invoiceCurrency =
+        (typeof crmSetRes.data?.currency === "string" && crmSetRes.data.currency.trim()
+          ? crmSetRes.data.currency.trim()
+          : countryLocale(bizRes.data?.country).currency
+        ).toUpperCase();
       const prefix = taxRes.data?.invoice_prefix || "INV";
-      const invNumber = `${prefix}-${ord.order_no}-${String(Date.now()).slice(-4)}`;
+      const invNumber = `${prefix}-${ord.order_no}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
       const invoiceItems = (ord.items ?? []).map((i) => ({
         name: i.name,
         qty: i.qty,
@@ -1749,6 +1771,7 @@ export const recordPosPayment = createServerFn({ method: "POST" })
           business_id: data.businessId,
           number: invNumber,
           kind: "invoice",
+          currency: invoiceCurrency,
           customer_id: ord.customer_id,
           customer_name: ord.customer_name || "Walk-in Customer",
           branch_id: ord.branch_id,
@@ -1766,7 +1789,11 @@ export const recordPosPayment = createServerFn({ method: "POST" })
       if (inv) {
         invoiceId = inv.id;
         createdInvoice = true;
-        const ordInv = await db.from("customer_orders").update({ invoice_id: inv.id }).eq("id", ord.id);
+        const ordInv = await db
+          .from("customer_orders")
+          .update({ invoice_id: inv.id })
+          .eq("id", ord.id)
+          .eq("business_id", data.businessId);
         if (ordInv.error) throw new Error(`Could not link invoice to order: ${ordInv.error.message}`);
       }
     }

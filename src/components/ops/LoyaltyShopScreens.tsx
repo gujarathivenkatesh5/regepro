@@ -55,6 +55,7 @@ import { CustomerVouchers } from "@/components/loyalty/CustomerVouchers";
 import { MediaUploader } from "@/components/media/MediaUploader";
 import { has, useCurrency, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
+import { readAllPages } from "@/lib/complete-read";
 import { loyaltyAccess } from "@/lib/loyalty-access";
 import { limitAwareMessage } from "@/lib/loyalty-stamps";
 import { formatMoney } from "@/lib/crm-rules";
@@ -89,15 +90,25 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
   const { data, error, refetch } = useQuery({
     queryKey: ["loyalty", businessId],
     queryFn: async () => {
-      const [s, pts, cust, led] = await Promise.all([
+      const [s, ptsRows, custRows, led] = await Promise.all([
         db.from("loyalty_settings").select("*").eq("business_id", businessId).maybeSingle(),
-        db.from("customer_points").select("*").eq("business_id", businessId),
-        db
-          .from("customers")
-          .select("id, name, phone")
-          .eq("business_id", businessId)
-          .order("name")
-          .limit(3000),
+        readAllPages<Row>((from, to) =>
+          db
+            .from("customer_points")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("customer_id")
+            .range(from, to),
+        ),
+        readAllPages<{ id: string; name: string; phone: string }>((from, to) =>
+          db
+            .from("customers")
+            .select("id, name, phone")
+            .eq("business_id", businessId)
+            .order("name")
+            .order("id")
+            .range(from, to),
+        ),
         db
           .from("loyalty_ledger")
           .select("*")
@@ -105,11 +116,11 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
           .order("created_at", { ascending: false })
           .limit(200),
       ]);
-      for (const result of [s, pts, cust, led]) if (result.error) throw result.error;
+      for (const result of [s, led]) if (result.error) throw result.error;
       return {
         s: (s.data as Loyalty | null) ?? LDEFAULT,
-        pts: (pts.data ?? []) as Row[],
-        cust: (cust.data ?? []) as { id: string; name: string; phone: string }[],
+        pts: ptsRows,
+        cust: custRows,
         led: (led.data ?? []) as Row[],
       };
     },
@@ -166,7 +177,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
 
   if (error) {
     return (
-      <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+      <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
         <span>{errorMessage(error)}</span>
         <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
       </div>
@@ -911,7 +922,7 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
   return (
     <div className="grid gap-4">
       {error && (
-        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+        <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
           <span>{errorMessage(error)}</span>
           <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>

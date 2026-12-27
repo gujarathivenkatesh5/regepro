@@ -52,7 +52,11 @@ export function VisitPacks({ businessId, canWrite, access, currency }: { busines
   const active = data.packs.filter((k) => packState(k) === "active");
   const sales = data.packs.reduce((a, k) => a + Number(k.price_paid) - Number(k.refunded_amount ?? 0), 0);
   async function toggle(p: Program, on: boolean) {
-    const { error: e } = await db.from("loyalty_programs").update({ active: on }).eq("id", p.id);
+    const { error: e } = await db
+      .from("loyalty_programs")
+      .update({ active: on })
+      .eq("id", p.id)
+      .eq("business_id", businessId);
     if (e) toast.error(errorMessage(e)); else { toast.success(on ? "Pack is on sale again" : "Pack paused — no new sales; sold packs can still be used"); void refresh(); }
   }
   return (

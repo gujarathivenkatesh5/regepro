@@ -77,7 +77,7 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
       </div>
 
       {q.error ? (
-        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+        <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
           <span>Could not load media library.</span>
           <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
         </div>

@@ -73,7 +73,7 @@ function ProjectDetail({ businessId, perms, project, currency, onBack }: ModuleP
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-2"><Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft /> All projects</Button><h2 className="font-display text-xl font-bold">{String(project["name"])}</h2><StatusBadge value={String(project["status"])} /></div>
       {error && (
-        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+        <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
           <span>{errorMessage(error)}</span>
           <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>

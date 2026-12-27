@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { createPromotionOffer, listBusinessPromotions, redeemPromotion, reversePromotion, updatePromotionStatus } from "@/lib/promotion.functions";
 import { formatDiscountLabel, MODULE_PROMOTION_REGISTRY, promotionsToCsv, type DiscountType, type PromotionKind } from "@/lib/promotion-engine";
-import type { ModuleProps } from "./common";
+import { useBusinessLocale, type ModuleProps } from "./common";
 import { PromotionShareActions } from "@/components/shared/PromotionShareActions";
 import { PromotionDetailsDialog } from "@/components/shared/PromotionDetailsDialog";
 import type { Tables } from "@/integrations/supabase/types";
@@ -28,6 +28,8 @@ export function PromotionsScreen({ businessId }: ModuleProps) {
 
 export function BusinessPromotionsPanel({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
+  const bizLocale = useBusinessLocale(businessId);
+  const fmtPaise = (paise: number) => bizLocale.format(paise / 100);
   const createOffer = useServerFn(createPromotionOffer);
   const [details, setDetails] = useState<Tables<"promotion_offers"> | null>(null);
   const [mode, setMode] = useState<"single" | "random" | "sequential">("single");
@@ -143,14 +145,14 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
             {mode !== "single" && <div><Label>Quantity</Label><Input aria-label="Voucher quantity" type="number" min={1} max={1000} value={quantity} onChange={(e) => setQuantity(e.target.value)} /></div>}
             <div><Label>Visibility</Label><Select value={visibility} onValueChange={(v) => setVisibility(v as typeof visibility)}><SelectTrigger aria-label="Business voucher visibility"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="public">Public</SelectItem><SelectItem value="private">Private</SelectItem><SelectItem value="invite_only">Customer-specific</SelectItem></SelectContent></Select></div>
             <div><Label>Assigned customer</Label><Input aria-label="Business assigned customer" value={customer} onChange={(e) => setCustomer(e.target.value)} maxLength={160} /></div>
-            <div><Label>Minimum purchase (₹)</Label><Input aria-label="Business minimum purchase" type="number" min={0} value={minPurchase} onChange={(e) => setMinPurchase(e.target.value)} /></div>
+            <div><Label>Minimum purchase ({bizLocale.symbol})</Label><Input aria-label="Business minimum purchase" type="number" min={0} value={minPurchase} onChange={(e) => setMinPurchase(e.target.value)} /></div>
             <div><Label>Per-customer limit</Label><Input aria-label="Business per-customer limit" type="number" min={1} value={perCustomer} onChange={(e) => setPerCustomer(e.target.value)} /></div>
             <div><Label>Expiry</Label><Input aria-label="Business offer expiry" type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} /></div>
             <div><Label htmlFor="biz-promo-type">Type</Label><Select value={kind} onValueChange={(v) => setKind(v as PromotionKind)}><SelectTrigger id="biz-promo-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="voucher">Voucher</SelectItem><SelectItem value="coupon">Coupon</SelectItem></SelectContent></Select></div>
             <div><Label htmlFor="biz-promo-code">Code</Label><Input id="biz-promo-code" maxLength={24} value={code} onChange={(e) => setCode(e.target.value)} placeholder="SAVE15" /></div>
             <div><Label htmlFor="biz-promo-title">Title</Label><Input id="biz-promo-title" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Weekend 15% Off" /></div>
-            <div><Label htmlFor="biz-promo-discount">Discount</Label><Select value={discountType} onValueChange={(v) => setDiscountType(v as DiscountType)}><SelectTrigger id="biz-promo-discount"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="percent">Percent (%)</SelectItem><SelectItem value="fixed">Fixed (₹)</SelectItem><SelectItem value="free_service">Free service</SelectItem><SelectItem value="bogo">Buy 1 Get 1</SelectItem></SelectContent></Select></div>
-            <div><Label htmlFor="biz-promo-value">{NO_VALUE_TYPES.includes(discountType) ? "Discount value" : discountType === "percent" ? "Percent" : "Amount (₹)"}</Label><Input id="biz-promo-value" type="number" min={0} max={discountType === "percent" ? 100 : undefined} disabled={NO_VALUE_TYPES.includes(discountType)} value={NO_VALUE_TYPES.includes(discountType) ? "0" : discountValue} placeholder={NO_VALUE_TYPES.includes(discountType) ? "Applied automatically" : undefined} onChange={(e) => setDiscountValue(e.target.value)} /></div>
+            <div><Label htmlFor="biz-promo-discount">Discount</Label><Select value={discountType} onValueChange={(v) => setDiscountType(v as DiscountType)}><SelectTrigger id="biz-promo-discount"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="percent">Percent (%)</SelectItem><SelectItem value="fixed">Fixed ({bizLocale.symbol})</SelectItem><SelectItem value="free_service">Free service</SelectItem><SelectItem value="bogo">Buy 1 Get 1</SelectItem></SelectContent></Select></div>
+            <div><Label htmlFor="biz-promo-value">{NO_VALUE_TYPES.includes(discountType) ? "Discount value" : discountType === "percent" ? "Percent" : `Amount (${bizLocale.symbol})`}</Label><Input id="biz-promo-value" type="number" min={0} max={discountType === "percent" ? 100 : undefined} disabled={NO_VALUE_TYPES.includes(discountType)} value={NO_VALUE_TYPES.includes(discountType) ? "0" : discountValue} placeholder={NO_VALUE_TYPES.includes(discountType) ? "Applied automatically" : undefined} onChange={(e) => setDiscountValue(e.target.value)} /></div>
             <div><Label htmlFor="biz-promo-max">Max Uses</Label><Input id="biz-promo-max" type="number" min={1} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} /></div>
             <div className="sm:col-span-3"><Button onClick={() => createMut.mutate()} disabled={createMut.isPending}>{createMut.isPending ? "Creating…" : "Create Offer"}</Button></div>
           </CardContent>
@@ -188,18 +190,18 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); redeemMut.mutate(); }}>
           <div><Label htmlFor="redeem-code">Offer code</Label><Input id="redeem-code" required maxLength={60} value={sale.code} onChange={(event) => setSale({ ...sale, code: event.target.value })} /></div>
           <div><Label htmlFor="redeem-customer">Customer email or phone</Label><Input id="redeem-customer" required minLength={3} maxLength={160} value={sale.customer} onChange={(event) => setSale({ ...sale, customer: event.target.value })} /></div>
-          <div><Label htmlFor="redeem-amount">Sale amount (₹)</Label><Input id="redeem-amount" required type="number" min={0} step="0.01" value={sale.amount} onChange={(event) => setSale({ ...sale, amount: event.target.value })} /></div>
+          <div><Label htmlFor="redeem-amount">Sale amount ({bizLocale.symbol})</Label><Input id="redeem-amount" required type="number" min={0} step="0.01" value={sale.amount} onChange={(event) => setSale({ ...sale, amount: event.target.value })} /></div>
           <div><Label htmlFor="redeem-reference">Sale reference</Label><Input id="redeem-reference" required maxLength={120} value={sale.reference} onChange={(event) => setSale({ ...sale, reference: event.target.value })} /></div>
           <div><Label htmlFor="redeem-module">Sale category</Label><Select value={sale.module} onValueChange={(module) => setSale({ ...sale, module })}><SelectTrigger id="redeem-module"><SelectValue /></SelectTrigger><SelectContent>{MODULE_PROMOTION_REGISTRY.filter((module) => ["services", "shop", "bookings", "invoices", "loyalty"].includes(module.key)).map((module) => <SelectItem key={module.key} value={module.key}>{module.name}</SelectItem>)}</SelectContent></Select></div>
           <div className="self-end"><Button type="submit" disabled={redeemMut.isPending}>{redeemMut.isPending ? "Recording…" : "Record redemption"}</Button></div>
         </form>
-        {receipt && <p role="status" className="text-sm">Discount ₹{(receipt.discount / 100).toLocaleString("en-IN")} · Final amount ₹{(receipt.final / 100).toLocaleString("en-IN")}</p>}
+        {receipt && <p role="status" className="text-sm">Discount {fmtPaise(receipt.discount)} · Final amount {fmtPaise(receipt.final)}</p>}
       </section>}
       <section className="space-y-2">
         <h3 className="text-base font-semibold">Redemption history ({data.redemptions.length})</h3>
         {(() => {
           const codeByOffer = new Map(data.offers.map((o) => [o.id, o.code]));
-          return data.redemptions.length === 0 ? <p className="text-sm text-muted-foreground">No redemptions recorded.</p> : <div className="max-h-96 overflow-auto divide-y divide-border">{data.redemptions.map((redemption) => <div key={redemption.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><div><p className="font-medium">{codeByOffer.get(redemption.offer_id) ? <span className="font-mono mr-2">{codeByOffer.get(redemption.offer_id)}</span> : null}{redemption.reference} · ₹{(redemption.discount_paise / 100).toLocaleString("en-IN")} off</p><p className="text-muted-foreground">{redemption.customer_key} · {redemption.status}</p></div>{data.canManage && redemption.status === "applied" && <Button variant="outline" size="sm" disabled={reverseMut.isPending} onClick={() => reverseMut.mutate(redemption.id)}>Reverse</Button>}</div>)}</div>;
+          return data.redemptions.length === 0 ? <p className="text-sm text-muted-foreground">No redemptions recorded.</p> : <div className="max-h-96 overflow-auto divide-y divide-border">{data.redemptions.map((redemption) => <div key={redemption.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><div><p className="font-medium">{codeByOffer.get(redemption.offer_id) ? <span className="font-mono mr-2">{codeByOffer.get(redemption.offer_id)}</span> : null}{redemption.reference} · {fmtPaise(redemption.discount_paise)} off</p><p className="text-muted-foreground">{redemption.customer_key} · {redemption.status}</p></div>{data.canManage && redemption.status === "applied" && <Button variant="outline" size="sm" disabled={reverseMut.isPending} onClick={() => reverseMut.mutate(redemption.id)}>Reverse</Button>}</div>)}</div>;
         })()}
       </section>
     </div>

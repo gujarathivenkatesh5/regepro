@@ -16,7 +16,7 @@ function Rating({ value }: { value: number | null }) {
 /** Staff scorecard. With `onlyStaffId` it shows just that person's numbers ("My performance"). */
 export function StaffPerformanceTab({ businessId, timezone, onlyStaffId }: { businessId: string; timezone: string; onlyStaffId?: string }) {
   const [period, setPeriod] = useState<PerfPeriod>("this_month");
-  const range = perfRange(period, localDateIn(timezone || "Asia/Kolkata"));
+  const range = perfRange(period, localDateIn(timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"));
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["staff-performance", businessId, range.from, range.to],
     queryFn: async () => {

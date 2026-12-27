@@ -232,7 +232,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
       description="Two-factor physical workplace verification: registered NFC tag + one-time challenge token AND fresh, accurate GPS inside the authorized branch geofence."
     >
       {q.error && (
-        <div role="alert" className="alert-clear-destructive mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
+        <div role="alert" className="alert-clear-error border mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
           <span>{q.error instanceof Error ? q.error.message : "Could not load NFC attendance data."}</span>
           <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
         </div>

@@ -837,23 +837,38 @@ function PoEditor({
       ...(status ? { status } : {}),
     };
     setBusy(true);
-    const res = po
-      ? await db.from("purchase_orders").update(values).eq("id", po.id)
-      : await db.from("purchase_orders").insert({ ...values, business_id: businessId });
-    setBusy(false);
-    if (res.error) {
-      toast.error(errorMessage(res.error));
-      return;
+    try {
+      const res = po
+        ? await db
+            .from("purchase_orders")
+            .update(values)
+            .eq("id", po.id)
+            .eq("business_id", businessId)
+            .select("id")
+        : await db
+            .from("purchase_orders")
+            .insert({ ...values, business_id: businessId })
+            .select("id");
+      if (res.error) {
+        toast.error(errorMessage(res.error));
+        return;
+      }
+      if (!res.data || res.data.length === 0) {
+        toast.error("This purchase order no longer exists or you no longer have access to update it.");
+        return;
+      }
+      toast.success(
+        status === "ordered"
+          ? "Order placed"
+          : status === "received"
+            ? "Received — stock added"
+            : "Saved",
+      );
+      onSaved();
+      onClose();
+    } finally {
+      setBusy(false);
     }
-    toast.success(
-      status === "ordered"
-        ? "Order placed"
-        : status === "received"
-          ? "Received — stock added"
-          : "Saved",
-    );
-    onSaved();
-    onClose();
   }
   async function requestApproval() {
     if (!po || busy) return;
@@ -870,15 +885,21 @@ function PoEditor({
   async function cancel() {
     if (!po || busy || !confirm(`Cancel ${po.number}?`)) return;
     setBusy(true);
-    const { error } = await db
-      .from("purchase_orders")
-      .update({ status: "cancelled" })
-      .eq("id", po.id);
-    setBusy(false);
-    if (error) toast.error(errorMessage(error));
-    else {
-      onSaved();
-      onClose();
+    try {
+      const { data, error } = await db
+        .from("purchase_orders")
+        .update({ status: "cancelled" })
+        .eq("id", po.id)
+        .eq("business_id", businessId)
+        .select("id");
+      if (error) toast.error(errorMessage(error));
+      else if (!data || data.length === 0) toast.error("This purchase order could not be cancelled.");
+      else {
+        onSaved();
+        onClose();
+      }
+    } finally {
+      setBusy(false);
     }
   }
   const ro = !canWrite;

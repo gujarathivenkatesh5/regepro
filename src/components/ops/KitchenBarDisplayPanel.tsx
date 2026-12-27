@@ -452,7 +452,7 @@ export function KitchenBarDisplayPanel({
       </div>
 
       {q.error && (
-        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
+        <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
           <span>{q.error instanceof Error ? q.error.message : "Could not load kitchen/bar tickets."}</span>
           <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
         </div>

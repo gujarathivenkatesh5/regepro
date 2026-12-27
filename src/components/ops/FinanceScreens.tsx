@@ -480,6 +480,7 @@ function InvoiceEditor({
   onNew: (i: Invoice) => void;
 }) {
   const products = useProducts(businessId);
+  const docCurrency = invoice?.currency || currency;
   const locked = !!invoice && invoice.status !== "draft";
   const [rows, setRows] = useState<ItemRow[]>(() => toItemRows(invoice?.items));
   const [f, setF] = useState(() => ({
@@ -534,29 +535,51 @@ function InvoiceEditor({
       notes: f.notes.trim(),
       terms: f.terms.trim(),
       items,
-      currency,
+      currency: docCurrency,
       ...(issue ? { status: "issued" } : {}),
     };
     setBusy(true);
-    const res = invoice
-      ? await db.from("invoices").update(values).eq("id", invoice.id)
-      : await db.from("invoices").insert({ ...values, business_id: businessId });
-    setBusy(false);
-    if (res.error) {
-      toast.error(errorMessage(res.error));
-      return;
+    try {
+      const res = invoice
+        ? await db
+            .from("invoices")
+            .update(values)
+            .eq("id", invoice.id)
+            .eq("business_id", businessId)
+            .select("id")
+        : await db
+            .from("invoices")
+            .insert({ ...values, business_id: businessId })
+            .select("id");
+      if (res.error) {
+        toast.error(errorMessage(res.error));
+        return;
+      }
+      if (!res.data || res.data.length === 0) {
+        toast.error("This invoice no longer exists or you no longer have access to update it.");
+        return;
+      }
+      toast.success(issue ? "Invoice issued" : "Saved as draft");
+      onSaved();
+      onClose();
+    } finally {
+      setBusy(false);
     }
-    toast.success(issue ? "Invoice issued" : "Saved as draft");
-    onSaved();
-    onClose();
   }
   async function setStatus(status: string) {
     if (!invoice) return;
     if (status === "void" && !confirm(`Void ${invoice.number}? Stock taken out by it is put back.`))
       return;
-    const { error } = await db.from("invoices").update({ status }).eq("id", invoice.id);
+    const { data, error } = await db
+      .from("invoices")
+      .update({ status })
+      .eq("id", invoice.id)
+      .eq("business_id", businessId)
+      .select("id");
     if (error) toast.error(errorMessage(error));
-    else {
+    else if (!data || data.length === 0) {
+      toast.error("This invoice could not be updated.");
+    } else {
       toast.success("Updated");
       onSaved();
       onClose();
@@ -591,9 +614,16 @@ function InvoiceEditor({
   }
   async function remove() {
     if (!invoice || !confirm(`Delete draft ${invoice.number}?`)) return;
-    const { error } = await db.from("invoices").delete().eq("id", invoice.id);
+    const { data, error } = await db
+      .from("invoices")
+      .delete()
+      .eq("id", invoice.id)
+      .eq("business_id", businessId)
+      .select("id");
     if (error) toast.error(errorMessage(error));
-    else {
+    else if (!data || data.length === 0) {
+      toast.error("This draft could not be deleted.");
+    } else {
       onSaved();
       onClose();
     }
@@ -711,7 +741,7 @@ function InvoiceEditor({
           rows={rows}
           onChange={setRows}
           products={products.data ?? []}
-          currency={currency}
+          currency={docCurrency}
           readOnly={ro}
         />
         <div className="grid gap-3 sm:grid-cols-2">
@@ -741,32 +771,32 @@ function InvoiceEditor({
           </div>
           <dl className="grid grid-cols-2 gap-1 self-start rounded-xl bg-secondary/40 p-3 text-sm">
             <dt>Subtotal</dt>
-            <dd className="text-right">{formatMoney(t.subtotal, currency)}</dd>
+            <dd className="text-right">{formatMoney(t.subtotal, docCurrency)}</dd>
             <dt>Discount</dt>
             <dd className={t.discountTooHigh ? "text-right text-destructive" : "text-right"}>
-              − {formatMoney(t.discount, currency)}
+              − {formatMoney(t.discount, docCurrency)}
             </dd>
             {f.interstate ? (
               <>
                 <dt>IGST</dt>
-                <dd className="text-right">{formatMoney(t.igst, currency)}</dd>
+                <dd className="text-right">{formatMoney(t.igst, docCurrency)}</dd>
               </>
             ) : (
               <>
                 <dt>CGST</dt>
-                <dd className="text-right">{formatMoney(t.cgst, currency)}</dd>
+                <dd className="text-right">{formatMoney(t.cgst, docCurrency)}</dd>
                 <dt>SGST</dt>
-                <dd className="text-right">{formatMoney(t.sgst, currency)}</dd>
+                <dd className="text-right">{formatMoney(t.sgst, docCurrency)}</dd>
               </>
             )}
             <dt className="font-semibold">Total</dt>
-            <dd className="text-right font-semibold">{formatMoney(t.total, currency)}</dd>
+            <dd className="text-right font-semibold">{formatMoney(t.total, docCurrency)}</dd>
             {invoice && invoice.status !== "draft" && (
               <>
                 <dt>Paid</dt>
-                <dd className="text-right">{formatMoney(Number(invoice.amount_paid), currency)}</dd>
+                <dd className="text-right">{formatMoney(Number(invoice.amount_paid), docCurrency)}</dd>
                 <dt>Balance</dt>
-                <dd className="text-right">{formatMoney(Number(invoice.balance), currency)}</dd>
+                <dd className="text-right">{formatMoney(Number(invoice.balance), docCurrency)}</dd>
               </>
             )}
           </dl>
@@ -781,7 +811,7 @@ function InvoiceEditor({
                     {String(p["paid_on"])} · {String(p["method"])}
                     {p["reference"] ? ` · ${String(p["reference"])}` : ""}
                   </span>
-                  <span>{formatMoney(Number(p["amount"]), currency)}</span>
+                  <span>{formatMoney(Number(p["amount"]), docCurrency)}</span>
                 </li>
               ))}
             </ul>

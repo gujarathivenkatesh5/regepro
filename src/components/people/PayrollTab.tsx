@@ -256,7 +256,7 @@ export function PayrollTab({ businessId }: { businessId: string }) {
           </div>
         }>
         {staffQ.error || profilesQ.error || runQ.error ? (
-          <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+          <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
             <span>{errorText(staffQ.error ?? profilesQ.error ?? runQ.error)}</span>
             <Button size="sm" variant="outline" onClick={() => { void staffQ.refetch(); void profilesQ.refetch(); void runQ.refetch(); }}>Retry</Button>
           </div>

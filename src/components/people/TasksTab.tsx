@@ -54,11 +54,11 @@ export function TasksTab({ businessId, perms, timezone, myStaffId, myName }: { b
   const [person, setPerson] = useState(ALL);
   const [edit, setEdit] = useState<Task | "new" | null>(null);
   const [open, setOpen] = useState<Task | null>(null);
-  const today = localDateIn(timezone || "Asia/Kolkata");
+  const today = localDateIn(timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const refresh = () => qc.invalidateQueries({ queryKey: key });
 
   if (error || refs.error || team.error) return (
-    <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+    <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
       <span>{errorText(error ?? refs.error ?? team.error)}</span>
       <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); void team.refetch(); }}>Retry</Button>
     </div>

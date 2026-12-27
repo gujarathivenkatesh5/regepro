@@ -383,7 +383,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
       </div>
 
       {error && (
-        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+        <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
           <span>Growth analytics could not be loaded.</span>
           <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>

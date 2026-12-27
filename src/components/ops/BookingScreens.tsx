@@ -46,7 +46,7 @@ export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
     <div className="grid gap-4">
       <SectionCard title="Day calendar" description="Appointments for the chosen day, one column per staff member, room or piece of equipment."
         actions={<><Button size="icon" variant="ghost" aria-label="Previous day" onClick={() => shift(-1)}><ChevronLeft /></Button><Input type="date" aria-label="Day" className="w-40" value={day} onChange={(e) => setDay(e.target.value)} /><Button size="icon" variant="ghost" aria-label="Next day" onClick={() => shift(1)}><ChevronRight /></Button></>}>
-        {error ? <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : !data ? <div className="h-24 animate-pulse rounded-xl bg-secondary/40" /> : data.appts.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No appointments on this day.</p> : (
+        {error ? <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : !data ? <div className="h-24 animate-pulse rounded-xl bg-secondary/40" /> : data.appts.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No appointments on this day.</p> : (
           <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.max(1, cols.length)}, minmax(180px, 1fr))`, overflowX: "auto" }}>
             {cols.map((c) => (
               <div key={c.id || "none"} className="grid content-start gap-2">
@@ -143,7 +143,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
   }, [businessId]);
   const v = s ?? data ?? null;
   const [busy, setBusy] = useState(false);
-  if (error) return <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
+  if (error) return <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (!v) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const set = (p: Partial<Settings>) => setS({ ...v, ...p });
   async function save() {
@@ -254,7 +254,7 @@ export function QueueScreen({ businessId, perms }: ModuleProps) {
     <div className="grid gap-4">
       <SectionCard title="Queue tokens" description="Customers scan the QR or open the link to take a token. Put the token screen on a TV."
         actions={<><Button asChild size="sm" variant="glass"><a href={`/queue/${businessId}`} target="_blank" rel="noreferrer"><ExternalLink /> Take-a-token page</a></Button><Button asChild size="sm" variant="glass"><a href={`/queue/${businessId}/board`} target="_blank" rel="noreferrer"><ExternalLink /> Token screen</a></Button></>}>
-        {error ? <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : !data ? <div className="h-24 animate-pulse rounded-xl bg-secondary/40" /> : data.counters.length === 0 ? <p className="text-sm text-muted-foreground">Add a counter below to start.</p> : (
+        {error ? <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : !data ? <div className="h-24 animate-pulse rounded-xl bg-secondary/40" /> : data.counters.length === 0 ? <p className="text-sm text-muted-foreground">Add a counter below to start.</p> : (
           <div className="grid gap-3 md:grid-cols-2">
             {data.counters.filter((c) => c["active"]).map((c) => {
               const mine = data.tokens.filter((t) => t["counter_id"] === c.id);

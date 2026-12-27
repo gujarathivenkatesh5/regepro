@@ -298,7 +298,7 @@ export function StampPassSuite({
   return (
     <div className="grid gap-4">
       {q.error && (
-        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+        <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
           <span>{q.error instanceof Error ? q.error.message : "Could not load loyalty studio."}</span>
           <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
         </div>
@@ -1860,10 +1860,12 @@ export function StampPassSuite({
                                 },
                               });
                               if (/^#[0-9a-f]{6}$/i.test(designColor) && designColor !== activeDesignProg.color) {
-                                await db
+                                const { error: colorErr } = await db
                                   .from("loyalty_programs")
                                   .update({ color: designColor })
-                                  .eq("id", activeDesignProg.id);
+                                  .eq("id", activeDesignProg.id)
+                                  .eq("business_id", businessId);
+                                if (colorErr) throw colorErr;
                               }
                               saveLocalCardDesign(activeDesignProg.id, {
                                 icon: designIcon,

@@ -115,7 +115,7 @@ export function SeoAuditScreen({ businessId, perms }: ModuleProps) {
         )}
       </SectionCard>
       {auditsErr && (
-        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+        <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
           <span>{errorMessage(auditsErr)}</span>
           <Button size="sm" variant="outline" onClick={() => void refetchAudits()}>Retry</Button>
         </div>

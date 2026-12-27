@@ -72,7 +72,7 @@ export function RoomsTab({ businessId }: { businessId: string }) {
     onSuccess: invalidate,
     onError: (e) => toast.error(errMsg(e)),
   });
-  if (error) return <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>Could not load rooms and reservations.</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
+  if (error) return <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>Could not load rooms and reservations.</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (isLoading || !data) return <p className="text-muted-foreground">Loading…</p>;
   const days = Array.from({ length: 14 }, (_, i) =>
     new Date(Date.parse(`${from}T00:00:00Z`) + i * 86400000).toISOString().slice(0, 10),

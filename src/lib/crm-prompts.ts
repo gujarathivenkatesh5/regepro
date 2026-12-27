@@ -70,9 +70,16 @@ export const CALL_SCRIPT_QUESTION_MODES = [
 ] as const;
 export type CallScriptQuestionMode = (typeof CALL_SCRIPT_QUESTION_MODES)[number]["id"];
 
-export const CRM_PROMPT_MAX_LEN = 2000;
-export const CRM_CONTEXT_MAX_LEN = 1200;
+export const CRM_LEGACY_PROMPT_MAX_LEN = 2000;
+export const CRM_LEGACY_CONTEXT_MAX_LEN = 1200;
+export const CRM_PROMPT_MAX_LEN = 20000;
+export const CRM_CONTEXT_MAX_LEN = 12000;
+export const CRM_CALL_QUESTIONS_MAX_LEN = 4000;
+export const CRM_MAX_CUSTOM_QUESTIONS = 25;
+export const CRM_MAX_CALL_QUESTION_COUNT = 15;
 const CALL_SCRIPT_MARKER = "--- Call Script Settings ---";
+
+const normalizeNewlines = (value: string) => value.replace(/\r\n?/g, "\n");
 
 export type CrmPromptBundle = {
   instructions: string;
@@ -93,7 +100,7 @@ const VALID_CALL_MODE_SET = new Set<string>(CALL_SCRIPT_QUESTION_MODES.map((m) =
 
 /** Splits a single column string into clean user text + merged call script settings (if marker present). */
 export function parseCrmPromptBundle(raw: string | null | undefined): CrmPromptBundle {
-  const text = typeof raw === "string" ? raw : "";
+  const text = typeof raw === "string" ? normalizeNewlines(raw) : "";
   const idx = text.lastIndexOf(CALL_SCRIPT_MARKER);
   if (idx === -1) {
     return {
@@ -120,7 +127,7 @@ export function parseCrmPromptBundle(raw: string | null | undefined): CrmPromptB
       const mMax = /^Max questions:\s*(\d+)$/i.exec(line);
       if (mMax) {
         const n = Number(mMax[1]);
-        if (Number.isInteger(n) && n >= 0 && n <= 5) callQuestionCount = n;
+        if (Number.isInteger(n) && n >= 0 && n <= CRM_MAX_CALL_QUESTION_COUNT) callQuestionCount = n;
         continue;
       }
       if (/^Questions:$/i.test(line)) {
@@ -135,7 +142,7 @@ export function parseCrmPromptBundle(raw: string | null | undefined): CrmPromptB
     instructions,
     callQuestionMode,
     callQuestionCount,
-    callCustomQuestions: customLines.join("\n").slice(0, 800),
+    callCustomQuestions: customLines.join("\n").slice(0, CRM_CALL_QUESTIONS_MAX_LEN),
   };
 }
 
@@ -146,18 +153,18 @@ export function formatCrmPromptBundle(bundle: CrmPromptBundle): {
   tooLong: boolean;
   maxLen: number;
 } {
-  const cleanIns = bundle.instructions.trim();
+  const cleanIns = normalizeNewlines(bundle.instructions).trim();
   const cleanMode: CallScriptQuestionMode = VALID_CALL_MODE_SET.has(bundle.callQuestionMode)
     ? bundle.callQuestionMode
     : "auto";
   const cleanCount = Number.isInteger(bundle.callQuestionCount)
-    ? Math.min(5, Math.max(0, bundle.callQuestionCount))
+    ? Math.min(CRM_MAX_CALL_QUESTION_COUNT, Math.max(0, bundle.callQuestionCount))
     : 2;
-  const cleanQuestions = bundle.callCustomQuestions
-    .split(/\r?\n/)
+  const cleanQuestions = normalizeNewlines(bundle.callCustomQuestions)
+    .split("\n")
     .map((l) => l.trim().replace(/^[-•]\s*/, ""))
     .filter(Boolean)
-    .slice(0, 6)
+    .slice(0, CRM_MAX_CUSTOM_QUESTIONS)
     .join("\n");
 
   const isDefault = cleanMode === "auto" && cleanCount === 2 && !cleanQuestions;
@@ -203,20 +210,25 @@ export function unpackCrmPromptColumns(
 }
 
 /**
- * Packs instructions, extra context, and call script settings across both DB columns
- * (`business_ai_task_settings.instructions` <= 2000, `business_context` <= 1200) with NO artificial
- * combined 2000-char limit and zero schema migration. Prefers `business_context` for call settings so
- * `instructions` keeps its full 2000-char space, falling back to `instructions` if context is full.
+ * Packs instructions, extra context, and call script settings across `instructions` and
+ * `business_context` (defaulting to expanded app ceilings `CRM_PROMPT_MAX_LEN` / `CRM_CONTEXT_MAX_LEN`,
+ * or pass legacy `2000` / `1200` limits when falling back for unmigrated DB CHECK constraints).
+ * Prefers `business_context` for call settings so `instructions` stays clean and full.
  */
-export function packCrmPromptColumns(input: CrmPromptColumns): {
+export function packCrmPromptColumns(
+  input: CrmPromptColumns,
+  limits?: { instructionsMax?: number; contextMax?: number },
+): {
   instructions: string;
   businessContext: string;
   callBlock: string;
   tooLong: boolean;
   overflow: number;
 } {
-  const cleanIns = input.instructions.trim();
-  const cleanCtx = input.businessContext.trim();
+  const instructionsMax = limits?.instructionsMax ?? CRM_PROMPT_MAX_LEN;
+  const contextMax = limits?.contextMax ?? CRM_CONTEXT_MAX_LEN;
+  const cleanIns = normalizeNewlines(input.instructions).trim();
+  const cleanCtx = normalizeNewlines(input.businessContext).trim();
   const { callBlock } = formatCrmPromptBundle({
     instructions: "",
     callQuestionMode: input.callQuestionMode,
@@ -224,22 +236,22 @@ export function packCrmPromptColumns(input: CrmPromptColumns): {
     callCustomQuestions: input.callCustomQuestions,
   });
 
-  if (cleanIns.length > CRM_PROMPT_MAX_LEN) {
+  if (cleanIns.length > instructionsMax) {
     return {
       instructions: cleanIns,
       businessContext: cleanCtx,
       callBlock,
       tooLong: true,
-      overflow: cleanIns.length - CRM_PROMPT_MAX_LEN,
+      overflow: cleanIns.length - instructionsMax,
     };
   }
-  if (cleanCtx.length > CRM_CONTEXT_MAX_LEN) {
+  if (cleanCtx.length > contextMax) {
     return {
       instructions: cleanIns,
       businessContext: cleanCtx,
       callBlock,
       tooLong: true,
-      overflow: cleanCtx.length - CRM_CONTEXT_MAX_LEN,
+      overflow: cleanCtx.length - contextMax,
     };
   }
   if (!callBlock) {
@@ -247,19 +259,16 @@ export function packCrmPromptColumns(input: CrmPromptColumns): {
   }
 
   const ctxWithCall = [cleanCtx, callBlock].filter(Boolean).join("\n\n");
-  if (ctxWithCall.length <= CRM_CONTEXT_MAX_LEN) {
+  if (ctxWithCall.length <= contextMax) {
     return { instructions: cleanIns, businessContext: ctxWithCall, callBlock, tooLong: false, overflow: 0 };
   }
 
   const insWithCall = [cleanIns, callBlock].filter(Boolean).join("\n\n");
-  if (insWithCall.length <= CRM_PROMPT_MAX_LEN) {
+  if (insWithCall.length <= instructionsMax) {
     return { instructions: insWithCall, businessContext: cleanCtx, callBlock, tooLong: false, overflow: 0 };
   }
 
-  const needed = Math.min(
-    ctxWithCall.length - CRM_CONTEXT_MAX_LEN,
-    insWithCall.length - CRM_PROMPT_MAX_LEN,
-  );
+  const needed = Math.min(ctxWithCall.length - contextMax, insWithCall.length - instructionsMax);
   return { instructions: cleanIns, businessContext: cleanCtx, callBlock, tooLong: true, overflow: needed };
 }
 
@@ -1039,12 +1048,12 @@ function goalInstruction(goal: CrmDraftGoal): string {
 
 function callScriptQuestionInstructions(f: RecordFacts): string {
   const mode: CallScriptQuestionMode = f.callQuestionMode ?? "auto";
-  const count = Math.min(5, Math.max(0, Math.round(f.callQuestionCount ?? 2)));
-  const customLines = (f.callCustomQuestions ?? "")
-    .split(/\r?\n/)
+  const count = Math.min(CRM_MAX_CALL_QUESTION_COUNT, Math.max(0, Math.round(f.callQuestionCount ?? 2)));
+  const customLines = normalizeNewlines(f.callCustomQuestions ?? "")
+    .split("\n")
     .map((l) => l.trim().replace(/^[-•*\d.)]+\s*/, ""))
     .filter(Boolean)
-    .slice(0, 6);
+    .slice(0, CRM_MAX_CUSTOM_QUESTIONS);
 
   if (mode === "none" || (count === 0 && mode !== "custom_only")) {
     return "Do NOT include any discovery or qualifying questions — stick to a warm opening, 1-sentence intro tied to our real services, and a polite wrap-up.";
@@ -1057,7 +1066,7 @@ function callScriptQuestionInstructions(f: RecordFacts): string {
     if (!customLines.length) {
       return "Do NOT invent discovery questions (custom-only mode selected with no questions provided). Keep the script to a warm opening, brief intro, and polite wrap-up.";
     }
-    return `Ask ONLY these exact custom questions (translate naturally if the output language is not English; do NOT add extra questions):\n${customLines.map((q) => `- """${quote(q, 200)}"""`).join("\n")}`;
+    return `Ask ONLY these exact custom questions (translate naturally if the output language is not English; do NOT add extra questions):\n${customLines.map((q) => `- """${quote(q, 400)}"""`).join("\n")}`;
   }
 
   const focusMap: Record<Exclude<CallScriptQuestionMode, "none" | "custom_only">, string> = {
@@ -1072,7 +1081,7 @@ function callScriptQuestionInstructions(f: RecordFacts): string {
   };
 
   const customBlock = customLines.length
-    ? `Include these custom questions first (translate naturally if output language is not English):\n${customLines.map((q) => `- """${quote(q, 200)}"""`).join("\n")}\n`
+    ? `Include these custom questions first (translate naturally if output language is not English):\n${customLines.map((q) => `- """${quote(q, 400)}"""`).join("\n")}\n`
     : "";
   const extraCount = Math.max(0, count - customLines.length);
   if (customLines.length && extraCount === 0) {

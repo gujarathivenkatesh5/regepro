@@ -22,6 +22,17 @@ describe("business AI task settings", () => {
     expect(prompt).toContain("Main task: do not invent facts.");
   });
 
+  it("preserves long CRM instructions and business context beyond the old 2000/1200 caps", () => {
+    const longCtx = `CTX-${"b".repeat(1500)}-END`;
+    const longIns = `INS-${"a".repeat(2500)}-END`;
+    const prompt = applyAiTaskPreferences("Main task.", {
+      business_context: longCtx,
+      instructions: longIns,
+    });
+    expect(prompt).toContain(longCtx);
+    expect(prompt).toContain(longIns);
+  });
+
   it("keeps provider overrides within the stored temperature and token limits", () => {
     expect(aiGenerationOverrides({ temperature: 0, max_tokens: 1200 })).toEqual({ temperature: 0, maxTokens: 1200 });
     expect(aiGenerationOverrides({ temperature: 2.5, max_tokens: 0 })).toEqual({});

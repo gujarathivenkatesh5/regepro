@@ -23,9 +23,15 @@ import {
   buildRecordPrompt,
   buildRefinePrompt,
   CALL_SCRIPT_QUESTION_MODES,
+  CRM_CALL_QUESTIONS_MAX_LEN,
+  CRM_CONTEXT_MAX_LEN,
   CRM_DECORATIVE_ITEMS,
   CRM_DRAFT_STYLES,
   CRM_GOALS,
+  CRM_LEGACY_CONTEXT_MAX_LEN,
+  CRM_LEGACY_PROMPT_MAX_LEN,
+  CRM_MAX_CALL_QUESTION_COUNT,
+  CRM_PROMPT_MAX_LEN,
   CRM_REFINE_MODES,
   CRM_SALES_FRAMEWORKS,
   CRM_TASKS,
@@ -548,8 +554,8 @@ export const saveCrmCustomPrompt = createServerFn({ method: "POST" })
     z
       .object({
         businessId: z.string().regex(BUSINESS_ID_RE),
-        businessContext: z.string().max(1200).default(""),
-        instructions: z.string().max(2000).default(""),
+        businessContext: z.string().max(CRM_CONTEXT_MAX_LEN).default(""),
+        instructions: z.string().max(CRM_PROMPT_MAX_LEN).default(""),
         callQuestionMode: z
           .enum(
             CALL_SCRIPT_QUESTION_MODES.map((m) => m.id) as [
@@ -558,8 +564,8 @@ export const saveCrmCustomPrompt = createServerFn({ method: "POST" })
             ],
           )
           .default("auto"),
-        callQuestionCount: z.number().int().min(0).max(5).default(2),
-        callCustomQuestions: z.string().max(800).default(""),
+        callQuestionCount: z.number().int().min(0).max(CRM_MAX_CALL_QUESTION_COUNT).default(2),
+        callCustomQuestions: z.string().max(CRM_CALL_QUESTIONS_MAX_LEN).default(""),
       })
       .parse(d),
   )
@@ -576,7 +582,7 @@ export const saveCrmCustomPrompt = createServerFn({ method: "POST" })
     }> => {
       const userId = (context as { user?: { id?: string } }).user?.id;
       await requirePermission(context.supabase, data.businessId, "crm.manage", userId);
-      const packed = packCrmPromptColumns({
+      let packed = packCrmPromptColumns({
         instructions: data.instructions,
         businessContext: data.businessContext,
         callQuestionMode: data.callQuestionMode,
@@ -585,7 +591,7 @@ export const saveCrmCustomPrompt = createServerFn({ method: "POST" })
       });
       if (packed.tooLong) {
         throw new Error(
-          `Database column limit reached (${packed.overflow} chars over storage space across instructions + extra context). Shorten either instructions, extra context, or custom call questions.`,
+          `Shared CRM settings exceed the maximum allowed size by ${packed.overflow} characters.`,
         );
       }
       const nowIso = new Date().toISOString();
@@ -599,24 +605,51 @@ export const saveCrmCustomPrompt = createServerFn({ method: "POST" })
         .maybeSingle();
       if (readErr) throw new Error("Couldn't check existing CRM AI settings.");
 
-      const writeRes = existing
-        ? await supabaseAdmin
-            .from("business_ai_task_settings")
-            .update({
-              business_context: packed.businessContext,
-              instructions: packed.instructions,
+      const persistPacked = async (cols: { instructions: string; businessContext: string }) =>
+        existing
+          ? supabaseAdmin
+              .from("business_ai_task_settings")
+              .update({
+                business_context: cols.businessContext,
+                instructions: cols.instructions,
+                updated_at: nowIso,
+              })
+              .eq("business_id", data.businessId)
+              .eq("feature", "crm")
+          : supabaseAdmin.from("business_ai_task_settings").insert({
+              business_id: data.businessId,
+              feature: "crm",
+              enabled: true,
+              business_context: cols.businessContext,
+              instructions: cols.instructions,
               updated_at: nowIso,
-            })
-            .eq("business_id", data.businessId)
-            .eq("feature", "crm")
-        : await supabaseAdmin.from("business_ai_task_settings").insert({
-            business_id: data.businessId,
-            feature: "crm",
-            enabled: true,
-            business_context: packed.businessContext,
-            instructions: packed.instructions,
-            updated_at: nowIso,
-          });
+            });
+
+      let writeRes = await persistPacked(packed);
+      if (
+        writeRes.error &&
+        (writeRes.error.code === "23514" || /check constraint|char_length/i.test(writeRes.error.message))
+      ) {
+        // Fallback for databases that still keep the legacy 2000 / 1200 CHECK constraints.
+        const legacyPacked = packCrmPromptColumns(
+          {
+            instructions: data.instructions,
+            businessContext: data.businessContext,
+            callQuestionMode: data.callQuestionMode,
+            callQuestionCount: data.callQuestionCount,
+            callCustomQuestions: data.callCustomQuestions,
+          },
+          { instructionsMax: CRM_LEGACY_PROMPT_MAX_LEN, contextMax: CRM_LEGACY_CONTEXT_MAX_LEN },
+        );
+        if (!legacyPacked.tooLong) {
+          packed = legacyPacked;
+          writeRes = await persistPacked(packed);
+        } else {
+          throw new Error(
+            `Your database still enforces legacy character limits (instructions ≤ ${CRM_LEGACY_PROMPT_MAX_LEN}, extra context ≤ ${CRM_LEGACY_CONTEXT_MAX_LEN}; ${legacyPacked.overflow} chars over). Remove the two char_length CHECK constraints on public.business_ai_task_settings to lift this limit permanently.`,
+          );
+        }
+      }
       if (writeRes.error) throw new Error(`Couldn't save CRM custom prompt: ${writeRes.error.message}`);
       const saved = unpackCrmPromptColumns(packed.instructions, packed.businessContext);
       return {
@@ -701,7 +734,7 @@ export const crmAssist = createServerFn({ method: "POST" })
             CRM_SALES_FRAMEWORKS.map((f) => f.id) as [CrmSalesFramework, ...CrmSalesFramework[]],
           )
           .default("auto"),
-        focusNote: z.string().max(3200).optional(),
+        focusNote: z.string().max(8000).optional(),
         callQuestionMode: z
           .enum(
             CALL_SCRIPT_QUESTION_MODES.map((m) => m.id) as [
@@ -710,8 +743,8 @@ export const crmAssist = createServerFn({ method: "POST" })
             ],
           )
           .optional(),
-        callQuestionCount: z.number().int().min(0).max(5).optional(),
-        callCustomQuestions: z.string().max(800).optional(),
+        callQuestionCount: z.number().int().min(0).max(CRM_MAX_CALL_QUESTION_COUNT).optional(),
+        callCustomQuestions: z.string().max(CRM_CALL_QUESTIONS_MAX_LEN).optional(),
         refineMode: z
           .enum(CRM_REFINE_MODES.map((m) => m.id) as [CrmRefineMode, ...CrmRefineMode[]])
           .optional(),

@@ -12,6 +12,8 @@ import {
   CRM_INDUSTRY_PACKS,
   CRM_LENGTHS,
   CRM_REFINE_MODES,
+  CRM_LEGACY_CONTEXT_MAX_LEN,
+  CRM_LEGACY_PROMPT_MAX_LEN,
   CRM_TASK_CATEGORIES,
   CRM_TASKS,
   detectRecipientKind,
@@ -286,33 +288,62 @@ describe("crm-prompts", () => {
       callCustomQuestions: "Which service slot works best?\nPreferred branch?",
     });
 
-    // Rejects combined text exceeding 2,000 chars.
-    const overflow = formatCrmPromptBundle({
-      instructions: "x".repeat(1980),
+    // Expanded limits allow full instructions (2000+) + full context (1200+) + call questions (413+ chars) with zero artificial block.
+    const manyQuestions = Array.from({ length: 8 }, (_, i) => `Custom question #${i + 1}: ${"detail ".repeat(14)}?`).join("\n");
+    const expanded = packCrmPromptColumns({
+      instructions: "A".repeat(2000),
+      businessContext: "B".repeat(1200),
       callQuestionMode: "custom_only",
-      callQuestionCount: 1,
-      callCustomQuestions: "Which date works best?",
+      callQuestionCount: 8,
+      callCustomQuestions: manyQuestions,
     });
-    expect(overflow.tooLong).toBe(true);
+    expect(expanded.tooLong).toBe(false);
+    expect(expanded.instructions.length).toBe(2000);
+    expect(unpackCrmPromptColumns(expanded.instructions, expanded.businessContext)).toEqual({
+      instructions: "A".repeat(2000),
+      businessContext: "B".repeat(1200),
+      callQuestionMode: "custom_only",
+      callQuestionCount: 8,
+      callCustomQuestions: manyQuestions.trim().split("\n").map((l) => l.trim()).join("\n"),
+    });
 
-    // Smart 2-column packing saves 2400+ chars across instructions + business_context with zero migration.
-    const packed = packCrmPromptColumns({
-      instructions: "A".repeat(1990),
-      businessContext: "Open 9am-9pm daily.",
-      callQuestionMode: "custom_only",
-      callQuestionCount: 3,
-      callCustomQuestions: "Which service are you interested in?\nWhen is a good time to visit?\nAny special requests?",
+    // Normalizes CRLF line endings so Windows/copied text never inflates character counts.
+    const crlfPacked = packCrmPromptColumns({
+      instructions: "Line 1\r\nLine 2",
+      businessContext: "Hours 9-9\r\nClosed Sunday",
+      callQuestionMode: "auto",
+      callQuestionCount: 2,
+      callCustomQuestions: "",
     });
-    expect(packed.tooLong).toBe(false);
-    expect(packed.instructions.length).toBe(1990);
-    expect(packed.businessContext.length).toBeLessThanOrEqual(1200);
-    expect(unpackCrmPromptColumns(packed.instructions, packed.businessContext)).toEqual({
-      instructions: "A".repeat(1990),
-      businessContext: "Open 9am-9pm daily.",
-      callQuestionMode: "custom_only",
-      callQuestionCount: 3,
-      callCustomQuestions: "Which service are you interested in?\nWhen is a good time to visit?\nAny special requests?",
-    });
+    expect(crlfPacked.instructions).toBe("Line 1\nLine 2");
+    expect(crlfPacked.businessContext).toBe("Hours 9-9\nClosed Sunday");
+
+    // Legacy 2000/1200 packing still works as DB-constraint fallback and reports overflow when both legacy columns are full.
+    const legacyFit = packCrmPromptColumns(
+      {
+        instructions: "A".repeat(1990),
+        businessContext: "Open 9am-9pm daily.",
+        callQuestionMode: "custom_only",
+        callQuestionCount: 3,
+        callCustomQuestions: "Which service are you interested in?\nWhen is a good time to visit?\nAny special requests?",
+      },
+      { instructionsMax: CRM_LEGACY_PROMPT_MAX_LEN, contextMax: CRM_LEGACY_CONTEXT_MAX_LEN },
+    );
+    expect(legacyFit.tooLong).toBe(false);
+    expect(legacyFit.instructions.length).toBe(1990);
+    expect(legacyFit.businessContext.length).toBeLessThanOrEqual(CRM_LEGACY_CONTEXT_MAX_LEN);
+
+    const bothLegacyFull = packCrmPromptColumns(
+      {
+        instructions: "A".repeat(1990),
+        businessContext: "B".repeat(1190),
+        callQuestionMode: "custom_only",
+        callQuestionCount: 2,
+        callCustomQuestions: "Which date works best?",
+      },
+      { instructionsMax: CRM_LEGACY_PROMPT_MAX_LEN, contextMax: CRM_LEGACY_CONTEXT_MAX_LEN },
+    );
+    expect(bothLegacyFull.tooLong).toBe(true);
 
     // Legacy rows stored in `instructions` still unpack cleanly.
     const legacyUnpacked = unpackCrmPromptColumns(formatted.serialized, "Store hours 10am-8pm.");
@@ -320,15 +351,14 @@ describe("crm-prompts", () => {
     expect(legacyUnpacked.businessContext).toBe("Store hours 10am-8pm.");
     expect(legacyUnpacked.callQuestionMode).toBe("booking");
 
-    // True overflow across both columns still reports clearly.
-    const bothFull = packCrmPromptColumns({
-      instructions: "A".repeat(1990),
-      businessContext: "B".repeat(1190),
+    // Format helper also accepts >2000 chars without falsely rejecting.
+    const longFormatted = formatCrmPromptBundle({
+      instructions: "x".repeat(2500),
       callQuestionMode: "custom_only",
-      callQuestionCount: 2,
+      callQuestionCount: 1,
       callCustomQuestions: "Which date works best?",
     });
-    expect(bothFull.tooLong).toBe(true);
+    expect(longFormatted.tooLong).toBe(false);
   });
 
   it("covers broad industries, task categories, call modes, and goals with zero duplicates", () => {

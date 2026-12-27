@@ -20,9 +20,11 @@ import { errorText } from "@/components/people/usePeopleRefs";
 import { getCrmCustomPrompt, saveCrmCustomPrompt } from "@/lib/crm.functions";
 import {
   CALL_SCRIPT_QUESTION_MODES,
+  CRM_CALL_QUESTIONS_MAX_LEN,
   CRM_CONTEXT_MAX_LEN,
+  CRM_MAX_CALL_QUESTION_COUNT,
+  CRM_MAX_CUSTOM_QUESTIONS,
   CRM_PROMPT_MAX_LEN,
-  packCrmPromptColumns,
   type CallScriptQuestionMode,
 } from "@/lib/crm-prompts";
 import { cn } from "@/lib/utils";
@@ -87,7 +89,7 @@ function toggleRuleInline(
 function toggleQuestionLine(
   current: string,
   question: string,
-  maxLen = 800,
+  maxLen = CRM_CALL_QUESTIONS_MAX_LEN,
 ): { next: string; error?: string } {
   const lines = current
     .split(/\r?\n/)
@@ -98,8 +100,11 @@ function toggleQuestionLine(
     lines.splice(idx, 1);
     return { next: lines.join("\n") };
   }
-  if (lines.length >= 6) {
-    return { next: current, error: "Up to 6 custom call questions can be saved." };
+  if (lines.length >= CRM_MAX_CUSTOM_QUESTIONS) {
+    return {
+      next: current,
+      error: `Up to ${CRM_MAX_CUSTOM_QUESTIONS} custom call questions can be saved.`,
+    };
   }
   const next = [...lines, question].join("\n");
   if (next.length > maxLen) {
@@ -179,19 +184,6 @@ export function useCrmCustomPrompt(businessId: string) {
   );
 
   async function save(next: CrmPromptDraft = draft) {
-    const check = packCrmPromptColumns({
-      instructions: next.instructions,
-      businessContext: next.businessContext,
-      callQuestionMode: next.callQuestionMode,
-      callQuestionCount: next.callQuestionCount,
-      callCustomQuestions: next.callCustomQuestions,
-    });
-    if (check.tooLong) {
-      toast.error(
-        `Please shorten by ${check.overflow} characters to fit the database storage limit.`,
-      );
-      return;
-    }
     const targetBusinessId = businessId;
     setSaving(true);
     try {
@@ -202,7 +194,7 @@ export function useCrmCustomPrompt(businessId: string) {
           instructions: next.instructions.trim().slice(0, CRM_PROMPT_MAX_LEN),
           callQuestionMode: next.callQuestionMode,
           callQuestionCount: next.callQuestionCount,
-          callCustomQuestions: next.callCustomQuestions.trim().slice(0, 800),
+          callCustomQuestions: next.callCustomQuestions.trim().slice(0, CRM_CALL_QUESTIONS_MAX_LEN),
         },
       });
       if (bizRef.current === targetBusinessId) {
@@ -327,14 +319,16 @@ function MergedPromptFields({
               <Label htmlFor={`${uid}-ctx`} className={compact ? "text-xs" : undefined}>
                 Shared extra context (optional)
               </Label>
-              <span className="text-[10px] tabular-nums text-muted-foreground">
-                {state.draft.businessContext.length}/1200
-              </span>
+              {state.draft.businessContext.length > 0 && (
+                <span className="text-[10px] tabular-nums text-muted-foreground">
+                  {state.draft.businessContext.length} chars
+                </span>
+              )}
             </div>
             <Textarea
               id={`${uid}-ctx`}
               rows={compact ? 2 : 3}
-              maxLength={1200}
+              maxLength={CRM_CONTEXT_MAX_LEN}
               placeholder="Offerings, timings, branches, service areas, policies, booking links, or key FAQs..."
               value={state.draft.businessContext}
               onChange={(e) =>
@@ -382,9 +376,9 @@ function MergedPromptFields({
                   callQuestionCount: Number(v),
                 }))
               }
-              options={["0", "1", "2", "3", "4", "5"].map((n) => ({
-                value: n,
-                label: n === "0" ? "0 (none)" : n,
+              options={Array.from({ length: CRM_MAX_CALL_QUESTION_COUNT + 1 }, (_, i) => ({
+                value: String(i),
+                label: i === 0 ? "0 (none)" : String(i),
               }))}
             />
           </div>
@@ -393,16 +387,18 @@ function MergedPromptFields({
             <div className="grid gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <Label htmlFor={`${uid}-call-qs`} className="text-xs">
-                  Custom questions (optional, one per line · {customLineCount}/6)
+                  Custom questions (optional, one per line{customLineCount > 0 ? ` · ${customLineCount} added` : ""})
                 </Label>
-                <span className="text-[10px] tabular-nums text-muted-foreground">
-                  {state.draft.callCustomQuestions.length}/800
-                </span>
+                {state.draft.callCustomQuestions.length > 0 && (
+                  <span className="text-[10px] tabular-nums text-muted-foreground">
+                    {state.draft.callCustomQuestions.length} chars
+                  </span>
+                )}
               </div>
               <Textarea
                 id={`${uid}-call-qs`}
                 rows={compact ? 3 : 4}
-                maxLength={800}
+                maxLength={CRM_CALL_QUESTIONS_MAX_LEN}
                 placeholder="Write only questions relevant to your business & customers (one per line)."
                 value={state.draft.callCustomQuestions}
                 onChange={(e) =>
@@ -422,7 +418,11 @@ function MergedPromptFields({
                       disabled={state.saving}
                       aria-pressed={present}
                       onClick={() => {
-                        const res = toggleQuestionLine(state.draft.callCustomQuestions, q, 800);
+                        const res = toggleQuestionLine(
+                          state.draft.callCustomQuestions,
+                          q,
+                          CRM_CALL_QUESTIONS_MAX_LEN,
+                        );
                         if (res.error) toast.warning(res.error);
                         else state.setDraft((d) => ({ ...d, callCustomQuestions: res.next }));
                       }}

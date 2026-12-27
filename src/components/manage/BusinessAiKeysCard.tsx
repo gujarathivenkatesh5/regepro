@@ -26,6 +26,7 @@ import { ProviderCatalog } from "@/components/ai/ProviderCatalog";
 import { SmartConfigHelper } from "@/components/shared/SmartConfigHelper";
 import { STATUS_LABEL, authLabel, integrationStatus, keyHint, keyLooksWrong } from "@/lib/ai-catalog";
 import { addMyAiKey, deleteMyGateway, myBusinessAi, removeMyAiKey, rotateMyAiKey, saveMyAiLimits, saveMyAiMode, saveMyAiStrategy, saveMyFeatureRoute, saveMyGateway, testMyAiKey, updateMyAiKey } from "@/lib/ai-owner.functions";
+import { CRM_CONTEXT_MAX_LEN, CRM_PROMPT_MAX_LEN } from "@/lib/crm-prompts";
 
 const sel = "h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm";
 const blankGateway = { id: "", name: "", protocol: "openai" as "openai" | "anthropic" | "gemini" | "custom", base_url: "https://", auth_header: "bearer" as "bearer" | "x-api-key" | "api-key" | "none", timeout_ms: 45000, max_retries: 1, default_model: "" };
@@ -258,6 +259,9 @@ function TaskSettingRow({ businessId, feature, label, setting }: { businessId: s
   const setMaxTokens = (maxTokens: string) => setDraft((value) => ({ ...value, maxTokens }));
   const [busy, setBusy] = useState(false);
 
+  const insMax = feature === "crm" ? CRM_PROMPT_MAX_LEN : 2000;
+  const ctxMax = feature === "crm" ? CRM_CONTEXT_MAX_LEN : 1200;
+
   async function save() {
     const temp = temperature.trim() ? Number(temperature) : null;
     const tokens = maxTokens.trim() ? Number(maxTokens) : null;
@@ -267,8 +271,8 @@ function TaskSettingRow({ businessId, feature, label, setting }: { businessId: s
       business_id: businessId,
       feature,
       enabled,
-      instructions: instructions.trim().slice(0, 2000),
-      business_context: context.trim().slice(0, 1200),
+      instructions: instructions.trim().slice(0, insMax),
+      business_context: context.trim().slice(0, ctxMax),
       tone,
       language,
       output_format: outputFormat,
@@ -297,8 +301,8 @@ function TaskSettingRow({ businessId, feature, label, setting }: { businessId: s
       <label className="flex items-center gap-2 text-xs"><Switch className="shrink-0" checked={enabled} onCheckedChange={setEnabled} aria-label={`Enable ${label}`} />Enabled</label>
     </div>
     {ownerOnlyFields && <div className="grid gap-3 md:grid-cols-2">
-      <div className="grid gap-1.5"><Label htmlFor={`ai-context-${feature}`}>Business context</Label><Textarea id={`ai-context-${feature}`} rows={2} maxLength={1200} value={context} onChange={(e) => setContext(e.target.value)} placeholder="Owner-provided facts relevant to this task" /></div>
-      <div className="grid gap-1.5"><Label htmlFor={`ai-instructions-${feature}`}>Additional instructions</Label><Textarea id={`ai-instructions-${feature}`} rows={2} maxLength={2000} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Must not override the task's factual or safety rules" /></div>
+      <div className="grid gap-1.5"><Label htmlFor={`ai-context-${feature}`}>Business context</Label><Textarea id={`ai-context-${feature}`} rows={2} maxLength={ctxMax} value={context} onChange={(e) => setContext(e.target.value)} placeholder="Owner-provided facts relevant to this task" /></div>
+      <div className="grid gap-1.5"><Label htmlFor={`ai-instructions-${feature}`}>Additional instructions</Label><Textarea id={`ai-instructions-${feature}`} rows={2} maxLength={insMax} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Must not override the task's factual or safety rules" /></div>
       <div className="grid gap-1.5"><Label htmlFor={`ai-tone-${feature}`}>Default tone</Label><select id={`ai-tone-${feature}`} className={sel} value={tone} onChange={(e) => setTone(e.target.value)}><option value="">Use task default</option>{["Friendly", "Professional", "Warm", "Concise", "Formal", "Conversational"].map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
       <div className="grid gap-1.5"><Label htmlFor={`ai-language-${feature}`}>Default language</Label><select id={`ai-language-${feature}`} className={sel} value={language} onChange={(e) => setLanguage(e.target.value)}><option value="">Use task default</option>{["English", "Hindi", "Telugu", "Tamil", "Kannada", "Marathi", "Bengali", "Gujarati"].map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
       <div className="grid gap-1.5"><Label htmlFor={`ai-format-${feature}`}>Output format</Label><select id={`ai-format-${feature}`} className={sel} value={outputFormat} onChange={(e) => setOutputFormat(e.target.value)}><option value="">Use task default</option>{["Plain text", "Bullets", "Short paragraphs", "JSON"].map((value) => <option key={value} value={value}>{value}</option>)}</select></div>

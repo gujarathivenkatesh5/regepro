@@ -32,8 +32,8 @@ export function applyAiTaskPreferences(prompt: string, settings: AiTaskPromptSet
     ["Tone preference", clean(settings.tone, 80)],
     ["Language preference", clean(settings.language, 80)],
     ["Output format preference", clean(settings.output_format, 120)],
-    ["Owner-provided business context", clean(settings.business_context, 1200)],
-    ["Additional owner instructions", clean(settings.instructions, 2000)],
+    ["Owner-provided business context", clean(settings.business_context, 12000)],
+    ["Additional owner instructions", clean(settings.instructions, 20000)],
   ].filter((entry) => entry[1]);
 
   if (preferences.length === 0) return prompt;

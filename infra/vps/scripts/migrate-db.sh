@@ -288,6 +288,10 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/38-advanced
   echo "[migrate] Applying geofence & loyalty automation log retention keys patch..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/38-advanced-log-retention-keys.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/39-lift-ai-task-settings-limits.sql" ]]; then
+  echo "[migrate] Lifting legacy char_length CHECK constraints on business_ai_task_settings..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/39-lift-ai-task-settings-limits.sql" >/dev/null
+fi
 if [[ "${DRY_RUN}" == "false" ]]; then
   echo "[migrate] Reloading PostgREST schema cache..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';" >/dev/null || true

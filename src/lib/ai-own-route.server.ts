@@ -27,41 +27,43 @@ export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pic
   const providerDefaults: Record<string, string | null> = {};
   for (const p of provRows) providerDefaults[p.id] = p.default_model;
   const allowedIds = new Set(provRows.map((p) => p.id));
-  const tests = await readAllPages<{
-    model_id: string;
-    key_id: string;
-    test_status: string;
-    last_ttft_ms: number | null;
-    avg_latency_ms: number | null;
-    last_latency_ms: number | null;
-  }>((from, to) =>
-    db
-      .from<{
-        model_id: string;
-        key_id: string;
-        test_status: string;
-        last_ttft_ms: number | null;
-        avg_latency_ms: number | null;
-        last_latency_ms: number | null;
-      }>("ai_model_key_tests")
-      .select("model_id,key_id,test_status,last_ttft_ms,avg_latency_ms,last_latency_ms")
-      .eq("business_id", businessId)
-      .eq("scope", "business")
-      .order("key_id")
-      .order("model_id")
-      .range(from, to),
-  );
-  const activeKeys = await readAllPages<{ id: string }>((from, to) =>
-    db
-      .from<{ id: string }>("ai_provider_keys")
-      .select("id")
-      .eq("business_id", businessId)
-      .eq("scope", "business")
-      .eq("active", true)
-      .eq("last_test_ok", true)
-      .order("id")
-      .range(from, to),
-  );
+  const [tests, activeKeys] = await Promise.all([
+    readAllPages<{
+      model_id: string;
+      key_id: string;
+      test_status: string;
+      last_ttft_ms: number | null;
+      avg_latency_ms: number | null;
+      last_latency_ms: number | null;
+    }>((from, to) =>
+      db
+        .from<{
+          model_id: string;
+          key_id: string;
+          test_status: string;
+          last_ttft_ms: number | null;
+          avg_latency_ms: number | null;
+          last_latency_ms: number | null;
+        }>("ai_model_key_tests")
+        .select("model_id,key_id,test_status,last_ttft_ms,avg_latency_ms,last_latency_ms")
+        .eq("business_id", businessId)
+        .eq("scope", "business")
+        .order("key_id")
+        .order("model_id")
+        .range(from, to),
+    ),
+    readAllPages<{ id: string }>((from, to) =>
+      db
+        .from<{ id: string }>("ai_provider_keys")
+        .select("id")
+        .eq("business_id", businessId)
+        .eq("scope", "business")
+        .eq("active", true)
+        .eq("last_test_ok", true)
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
   const keyIds = new Set(activeKeys.map((k) => k.id));
   const bestSpeedByModel = new Map<string, number>();
   for (const t of tests) {
@@ -117,14 +119,18 @@ export async function verifyOneOwnModel(db: Db, businessId: string, keyId: strin
   const existing = await db.from("ai_model_key_tests").select("model_id").eq("key_id", keyId).eq("business_id", businessId).eq("test_status", "ok").limit(1);
   if (existing.error || (existing.data ?? []).length) return null;
   const [models, provider] = await Promise.all([
-    db.from("ai_models").select("id, model_id, status, model_type").eq("provider_id", providerId).eq("status", "enabled").order("model_id").limit(200),
-    db.from("ai_providers").select("default_model").eq("id", providerId).maybeSingle(),
+    db.from("ai_models").select("id, model_id, status, model_type").eq("provider_id", providerId).in("status", ["enabled", "pending", "discovered"]).order("model_id").limit(200),
+    db.from("ai_providers").select("default_model, business_owned").eq("id", providerId).maybeSingle(),
   ]);
   if (models.error) return null;
-  const preferred = (provider.data as { default_model?: string | null } | null)?.default_model ?? null;
-  const candidates = ((models.data ?? []) as { id: string; model_id: string; model_type: string | null }[])
-    .filter((m) => isTextGenerationModelType(m.model_type) && modelAllowedForBusiness(access, m.model_id))
+  const provInfo = provider.data as { default_model?: string | null; business_owned?: boolean | null } | null;
+  const preferred = provInfo?.default_model ?? null;
+  const isOwnGateway = Boolean(provInfo?.business_owned);
+  const candidates = ((models.data ?? []) as { id: string; model_id: string; status: string; model_type: string | null }[])
+    .filter((m) => (m.status === "enabled" || isOwnGateway) && isTextGenerationModelType(m.model_type) && modelAllowedForBusiness(access, m.model_id))
     .sort((a, b) => {
+      const enabledDiff = Number(b.status === "enabled") - Number(a.status === "enabled");
+      if (enabledDiff !== 0) return enabledDiff;
       const sa = speedHintScore(a.model_id);
       const sb = speedHintScore(b.model_id);
       if (sa !== sb) return sa - sb;

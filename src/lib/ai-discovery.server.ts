@@ -25,10 +25,15 @@ export async function reconcileMissingDiscoveredModels(db: Db, providerId: strin
     (from, to) => db.from("ai_models").select("id,model_id,status").eq("provider_id", providerId).order("id").range(from, to),
   );
   const missing = existing.filter((m) => (m.status === "discovered" || m.status === "pending") && !live.has(m.model_id));
+  const chunks: string[][] = [];
   for (let offset = 0; offset < missing.length; offset += 40) {
-    const batch = missing.slice(offset, offset + 40).map((m) => m.id);
-    const r = await db.from("ai_models").update({ status: "disabled" }).in("id", batch);
-    if (r.error) throw new Error("Missing models could not be disabled.");
+    chunks.push(missing.slice(offset, offset + 40).map((m) => m.id));
+  }
+  for (let i = 0; i < chunks.length; i += 4) {
+    await Promise.all(chunks.slice(i, i + 4).map(async (batch) => {
+      const r = await db.from("ai_models").update({ status: "disabled" }).in("id", batch);
+      if (r.error) throw new Error("Missing models could not be disabled.");
+    }));
   }
   return missing.length;
 }
@@ -111,23 +116,26 @@ export async function refreshAllKeyScopes(db: Db, limit = 20) {
   keys.sort((a, b) => (a.last_discovered_at ?? "").localeCompare(b.last_discovered_at ?? "") || a.id.localeCompare(b.id));
   let models = 0;
   const errors: { provider: string; error: string }[] = [];
-  for (const key of keys.slice(0, limit)) {
-    if (key.business_id) {
-      const business = await db.from("businesses").select("account_status").eq("id", key.business_id).single();
-      if (business.error || business.data?.account_status !== "active") {
-        await db.from("ai_provider_keys").update({ last_discovered_at: new Date().toISOString(), discovery_status: "paused" }).eq("id", key.id);
-        continue;
+  const target = keys.slice(0, limit);
+  for (let i = 0; i < target.length; i += 4) {
+    await Promise.all(target.slice(i, i + 4).map(async (key) => {
+      if (key.business_id) {
+        const business = await db.from("businesses").select("account_status").eq("id", key.business_id).single();
+        if (business.error || business.data?.account_status !== "active") {
+          await db.from("ai_provider_keys").update({ last_discovered_at: new Date().toISOString(), discovery_status: "paused" }).eq("id", key.id);
+          return;
+        }
       }
-    }
-    try {
-      const result = await discoverSavedKey(db, key.id, key.business_id);
-      models += result.models;
-      if (!result.ok) errors.push({ provider: key.id, error: result.error });
-    } catch (error) {
-      const message = redactErrorText(error instanceof Error ? error.message : "Discovery failed").slice(0, 500);
-      await db.from("ai_provider_keys").update({ last_discovered_at: new Date().toISOString(), discovery_status: "failed", discovery_error: message }).eq("id", key.id);
-      errors.push({ provider: key.id, error: message });
-    }
+      try {
+        const result = await discoverSavedKey(db, key.id, key.business_id);
+        models += result.models;
+        if (!result.ok) errors.push({ provider: key.id, error: result.error });
+      } catch (error) {
+        const message = redactErrorText(error instanceof Error ? error.message : "Discovery failed").slice(0, 500);
+        await db.from("ai_provider_keys").update({ last_discovered_at: new Date().toISOString(), discovery_status: "failed", discovery_error: message }).eq("id", key.id);
+        errors.push({ provider: key.id, error: message });
+      }
+    }));
   }
   return { providers: Math.min(keys.length, limit), added: models, errors };
 }

@@ -62,13 +62,15 @@ export async function stepModelRun(db: Db, actor: string, businessId: string | n
   const j = await load(db, actor, businessId, id);
   if (j.status !== "pending") return progress(j);
   if (j.next_offset === j.items.length) {
-    const { models, keys } = await eligible(db, businessId, j.provider_id);
+    const [{ models, keys }, tests] = await Promise.all([
+      eligible(db, businessId, j.provider_id),
+      readAllPages<{ key_id: string; model_id: string; test_status: string }>((from, to) => {
+        let q = db.from("ai_model_key_tests").select("key_id,model_id,test_status").eq("scope", businessId ? "business" : "platform").order("key_id").order("model_id");
+        q = businessId ? q.eq("business_id", businessId) : q.is("business_id", null);
+        return q.range(from, to);
+      }),
+    ]);
     const eligibleItems = modelRunItems(models, keys, access);
-    const tests = await readAllPages<{ key_id: string; model_id: string; test_status: string }>((from, to) => {
-      let q = db.from("ai_model_key_tests").select("key_id,model_id,test_status").eq("scope", businessId ? "business" : "platform").order("key_id").order("model_id");
-      q = businessId ? q.eq("business_id", businessId) : q.is("business_id", null);
-      return q.range(from, to);
-    });
     // Assignment uses only successful results for exact model/key pairs in this run, not another tenant or stale shared flags.
     const successful = new Set(tests.filter((t) => t.test_status === "ok").map((t) => `${t.model_id}:${t.key_id}`));
     const snapshot = new Set(j.items.map((i) => `${i.model_id}:${i.key_id}`));
@@ -103,16 +105,19 @@ export async function stepModelRun(db: Db, actor: string, businessId: string | n
 
 /** Annotate shared catalogue rows using only this scope's actual key-specific tests. */
 export async function scopedModelRows<T extends { id?: string; provider_id: string; model_id: string; test_status?: string; test_error?: string | null; last_tested_at?: string | null }>(db: Db, models: T[], businessId: string | null): Promise<T[]> {
-  const tests = await readAllPages<{ key_id: string; model_id: string; test_status: string; test_error: string | null; tested_at: string | null }>((from, to) => {
-    let q = db.from("ai_model_key_tests").select("key_id,model_id,test_status,test_error,tested_at").eq("scope", businessId ? "business" : "platform").order("key_id").order("model_id");
-    q = businessId ? q.eq("business_id", businessId) : q.is("business_id", null);
-    return q.range(from, to);
-  });
-  const keys = await readAllPages<{ id: string }>((from, to) => {
-    let q = db.from("ai_provider_keys").select("id").eq("scope", businessId ? "business" : "platform").eq("active", true).order("id");
-    q = businessId ? q.eq("business_id", businessId) : q.is("business_id", null);
-    return q.range(from, to);
-  });
+  if (!models.length) return models;
+  const [tests, keys] = await Promise.all([
+    readAllPages<{ key_id: string; model_id: string; test_status: string; test_error: string | null; tested_at: string | null }>((from, to) => {
+      let q = db.from("ai_model_key_tests").select("key_id,model_id,test_status,test_error,tested_at").eq("scope", businessId ? "business" : "platform").order("key_id").order("model_id");
+      q = businessId ? q.eq("business_id", businessId) : q.is("business_id", null);
+      return q.range(from, to);
+    }),
+    readAllPages<{ id: string }>((from, to) => {
+      let q = db.from("ai_provider_keys").select("id").eq("scope", businessId ? "business" : "platform").eq("active", true).order("id");
+      q = businessId ? q.eq("business_id", businessId) : q.is("business_id", null);
+      return q.range(from, to);
+    }),
+  ]);
   const active = new Set(keys.map((k) => k.id));
   return models.map((m) => {
     const matches = tests.filter((t) => t.model_id === m.id && active.has(t.key_id)).sort((a, b) => (a.test_status === "ok" ? -1 : 0) - (b.test_status === "ok" ? -1 : 0) || (b.tested_at ?? "").localeCompare(a.tested_at ?? ""));

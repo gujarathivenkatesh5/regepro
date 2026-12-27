@@ -12,16 +12,41 @@ const DNS_RESOLVERS = [
   (host: string, type: string) => `https://dns.google/resolve?name=${encodeURIComponent(host)}&type=${type}`,
 ];
 
+// Bounded in-memory cache of validated PUBLIC hostnames only (never caches private IPs or failures).
+const PUBLIC_HOST_CACHE_TTL_MS = 5 * 60_000;
+const PUBLIC_HOST_CACHE_MAX = 256;
+const publicHostCache = new Map<string, number>();
+
+function dnsSignalWithTimeout(parent: AbortSignal | undefined, ms = 3000): { signal: AbortSignal; cleanup: () => void } {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(new Error("DNS lookup timeout")), ms);
+  const onParent = () => ac.abort(parent?.reason);
+  if (parent) {
+    if (parent.aborted) ac.abort(parent.reason);
+    else parent.addEventListener("abort", onParent, { once: true });
+  }
+  return {
+    signal: ac.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      parent?.removeEventListener("abort", onParent);
+    },
+  };
+}
+
 /** One lookup service's answer, or null when that service could not be reached at all. */
-async function lookup(host: string, type: string, signal?: AbortSignal): Promise<{ Status?: number; Answer?: { type: number; data: string }[] } | null> {
+async function lookup(host: string, type: string, parentSignal?: AbortSignal): Promise<{ Status?: number; Answer?: { type: number; data: string }[] } | null> {
   for (const url of DNS_RESOLVERS) {
+    const { signal, cleanup } = dnsSignalWithTimeout(parentSignal, 3000);
     try {
-      const r = await fetch(url(host, type), { headers: { accept: "application/dns-json" }, redirect: "manual", ...(signal ? { signal } : {}) });
+      const r = await fetch(url(host, type), { headers: { accept: "application/dns-json" }, redirect: "manual", signal });
       if (!r.ok) continue;
       return (await r.json()) as { Status?: number; Answer?: { type: number; data: string }[] };
     } catch (e) {
-      if (signal?.aborted) throw e;
+      if (parentSignal?.aborted) throw e;
       // Try the next lookup service: one unreachable resolver must not block every AI call.
+    } finally {
+      cleanup();
     }
   }
   return null;
@@ -29,10 +54,13 @@ async function lookup(host: string, type: string, signal?: AbortSignal): Promise
 
 export async function assertPublicHost(host: string, signal?: AbortSignal): Promise<void> {
   if (/^[\d.]+$/.test(host) || host.includes(":")) return; // literal IPs already checked by safeEndpoint
+  const key = host.toLowerCase().replace(/\.$/, "");
+  const cachedUntil = publicHostCache.get(key);
+  if (cachedUntil && cachedUntil > Date.now()) return;
+  const results = await Promise.all([lookup(host, "A", signal), lookup(host, "AAAA", signal)]);
   let foundAddress = false;
   let unreachable = false;
-  for (const type of ["A", "AAAA"]) {
-    const j = await lookup(host, type, signal);
+  for (const j of results) {
     if (!j) { unreachable = true; continue; }
     if (j.Status !== undefined && j.Status !== 0 && j.Status !== 3) throw new Error("Address not allowed: host lookup failed");
     for (const a of j.Answer ?? []) {
@@ -41,7 +69,14 @@ export async function assertPublicHost(host: string, signal?: AbortSignal): Prom
       if (ipIsPrivate(a.data)) throw new Error("Address not allowed: it points to a private network");
     }
   }
-  if (foundAddress) return;
+  if (foundAddress) {
+    if (publicHostCache.size >= PUBLIC_HOST_CACHE_MAX) {
+      const oldest = publicHostCache.keys().next().value;
+      if (oldest) publicHostCache.delete(oldest);
+    }
+    publicHostCache.set(key, Date.now() + PUBLIC_HOST_CACHE_TTL_MS);
+    return;
+  }
   // Lookup services unreachable: official provider API hosts are public, anything else stays refused.
   if (unreachable && isKnownProviderHost(host)) return;
   if (unreachable) throw new Error("Address check unavailable: host lookup service unreachable");

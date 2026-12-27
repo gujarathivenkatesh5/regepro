@@ -70,28 +70,33 @@ type ProviderFull = import("./ai-providers.server").ProviderRow & { catalogue_on
 async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: { task: string; feature: string; businessId: string | null; branchId: string | null; keyGroup: string; fallback: boolean; fallbackReason: FallbackReason | null; strategy: string; requestId: string; generation: AiGenerationOverrides; access: BusinessAiAccess | null; onError: (kind: string) => void; onProviderStart: () => void; onProviderRejected: () => void; stream?: AiStreamHooks | undefined; singleAttempt?: boolean; hasMoreTargets?: boolean }): Promise<string | null> {
   if (ctx.stream?.signal?.aborted) throw new AiStop("Stopped.");
   if (ctx.access && (!providerAllowedForBusiness(ctx.access, t.providerId) || !modelAllowedForBusiness(ctx.access, t.model) || !capabilityAllowedForBusiness(ctx.access, "text"))) return null;
-  const { data: provider } = await db.from("ai_providers").select("*").eq("id", t.providerId).is("deleted_at", null).maybeSingle() as { data: ProviderFull | null };
+  let q = db.from("ai_provider_keys").select("*").eq("provider_id", t.providerId).eq("scope", t.scope);
+  q = t.scope === "business" ? q.eq("business_id", ctx.businessId) : q.is("business_id", null);
+  const [provRes, modelRes, keysRes] = await Promise.all([
+    db.from("ai_providers").select("*").eq("id", t.providerId).is("deleted_at", null).maybeSingle() as PromiseLike<{ data: ProviderFull | null }>,
+    db.from<{
+      id: string;
+      status: string | null;
+      test_status: string | null;
+      tested_key_id: string | null;
+      model_type: string | null;
+      price_in_per_m: number | null;
+      price_out_per_m: number | null;
+    }>("ai_models").select("id, status, test_status, tested_key_id, model_type, price_in_per_m, price_out_per_m").eq("provider_id", t.providerId).eq("model_id", t.model).maybeSingle(),
+    q,
+  ]);
+  const provider = provRes.data;
   // Platform keys need the admin's (test-gated) activation; a business's own tested keys may use any connectable
   // platform provider, while business gateways must be verified.
   if (!provider || provider.catalogue_only || isCircuitOpen(provider.circuit_open_until)) { ctx.onError("provider_inactive"); return null; }
   if (!provider.active && (t.scope === "platform" || (provider as ProviderFull & { business_owned?: boolean }).business_owned)) { ctx.onError("provider_inactive"); return null; }
   // Approval gate: only admin-approved models run, for platform and business keys alike.
-  const { data: m } = await db.from<{
-    id: string;
-    status: string | null;
-    test_status: string | null;
-    tested_key_id: string | null;
-    model_type: string | null;
-    price_in_per_m: number | null;
-    price_out_per_m: number | null;
-  }>("ai_models").select("id, status, test_status, tested_key_id, model_type, price_in_per_m, price_out_per_m").eq("provider_id", t.providerId).eq("model_id", t.model).maybeSingle();
+  const m = modelRes.data;
   if (!m || !modelApproved(m.status) || !isTextGenerationModelType(m.model_type)) { ctx.onError("unverified"); return null; }
   const { decryptSecret, monthKey } = await import("./ai-crypto");
   const { providerGenerateFull, providerStreamFull, ProviderResponseFailure } = await import("./ai-providers.server");
   const month = monthKey(); const day = todayKey();
-  let q = db.from("ai_provider_keys").select("*").eq("provider_id", t.providerId).eq("scope", t.scope);
-  q = t.scope === "business" ? q.eq("business_id", ctx.businessId) : q.is("business_id", null);
-  const { data: keyRows, error: keyError } = await q;
+  const { data: keyRows, error: keyError } = keysRes;
   if (keyError) throw new AiStop("AI key status could not be checked. Please try again later.");
   let testsQuery = db.from("ai_model_key_tests").select("key_id,test_status,excluded_until").eq("model_id", m.id).eq("scope", t.scope);
   testsQuery = t.scope === "business" ? testsQuery.eq("business_id", ctx.businessId) : testsQuery.is("business_id", null);

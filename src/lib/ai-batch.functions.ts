@@ -4,7 +4,8 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { hasPlatformPermOrMaster } from "./admin-perms.server";
+import { hasPlatformPermOrMaster, isMasterAdmin } from "./admin-perms.server";
+import { redactErrorText } from "./ai-hub-rules";
 import { readAllPages } from "./complete-read";
 
 const scopeSchema = z.object({ businessId: z.string().regex(BUSINESS_ID_RE).optional() });
@@ -13,23 +14,29 @@ type Scope = z.infer<typeof scopeSchema>;
 type Context = { supabase: SupabaseClient<Database>; userId: string };
 
 async function authorized(context: Context, scope: Scope) {
-  if (scope.businessId) {
-    const permission = await context.supabase.rpc("can_manage_business", { _business_id: scope.businessId });
-    if (permission.error || !permission.data) throw new Error("Business access denied.");
-    for (const capability of ["view", "keys", "bulk_import"]) {
-      const result = await context.supabase.rpc("business_ai_hub_allowed", { _business_id: scope.businessId, _permission: capability });
-      if (result.error || !result.data) throw new Error("Key import permission denied.");
+  const master = await isMasterAdmin(context);
+  const bizId = scope.businessId;
+  if (bizId) {
+    if (!master) {
+      const [permission, ...caps] = await Promise.all([
+        context.supabase.rpc("can_manage_business", { _business_id: bizId }),
+        ...(["view", "keys", "bulk_import"] as const).map((capability) =>
+          context.supabase.rpc("business_ai_hub_allowed", { _business_id: bizId, _permission: capability }),
+        ),
+      ]);
+      if (permission.error || !permission.data) throw new Error("Business access denied.");
+      if (caps.some((result) => result.error || !result.data)) throw new Error("Key import permission denied.");
     }
-  } else {
+  } else if (!master) {
     if (!(await hasPlatformPermOrMaster(context, "ai.manage"))) throw new Error("Admin AI access denied.");
   }
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  if (scope.businessId) {
-    const access = await supabaseAdmin.from("business_ai_access").select("allow_byok").eq("business_id", scope.businessId).maybeSingle();
+  if (bizId && !master) {
+    const access = await supabaseAdmin.from("business_ai_access").select("allow_byok").eq("business_id", bizId).maybeSingle();
     if (access.error || access.data?.allow_byok !== true) throw new Error("Own API keys are not enabled for this business.");
     const { loadModePolicy } = await import("./ai-access-policy.server");
     const { ownKeysAllowedByPolicy } = await import("./ai-access-modes");
-    if (!ownKeysAllowedByPolicy((await loadModePolicy(supabaseAdmin as never, scope.businessId)).enabled)) throw new Error("Own API keys (BYOK and Hybrid) are switched off for this account by the administrator.");
+    if (!ownKeysAllowedByPolicy((await loadModePolicy(supabaseAdmin as never, bizId)).enabled)) throw new Error("Own API keys (BYOK and Hybrid) are switched off for this account by the administrator.");
   }
   return supabaseAdmin;
 }
@@ -88,22 +95,29 @@ export const uploadAiBatch = createServerFn({ method: "POST" }).middleware([requ
     const { fingerprintAiKey, encryptImportedAiKey } = await import("./ai-key-import.server");
     const { decryptSecret } = await import("./ai-crypto");
     // Backfill only un-fingerprinted existing credentials in the same scope; no plaintext is persisted.
-    for (const id of new Set(data.items.map((item) => item.providerId))) {
+    const uniqueProviderIds = [...new Set(data.items.map((item) => item.providerId))];
+    await Promise.all(uniqueProviderIds.map(async (id) => {
       await provider(db, data, id);
       const keys = await readAllPages((from, to) => {
         let query = db.from("ai_provider_keys").select("id, ciphertext, iv").eq("provider_id", id).is("fingerprint", null).order("id");
         query = data.businessId ? query.eq("business_id", data.businessId).eq("scope", "business") : query.eq("scope", "platform").is("business_id", null);
         return query.range(from, to);
       });
-      for (const key of keys) {
-        const fingerprint = await fingerprintAiKey(await decryptSecret(key.ciphertext, key.iv, secret), secret);
-        const r = await db.from("ai_provider_keys").update({ fingerprint }).eq("id", key.id);
-        if (r.error && r.error.code !== "23505") throw new Error("Existing duplicates could not be checked safely.");
+      for (let i = 0; i < keys.length; i += 10) {
+        await Promise.all(keys.slice(i, i + 10).map(async (key) => {
+          const fingerprint = await fingerprintAiKey(await decryptSecret(key.ciphertext, key.iv, secret), secret);
+          const r = await db.from("ai_provider_keys").update({ fingerprint }).eq("id", key.id);
+          if (r.error && r.error.code !== "23505") throw new Error("Existing duplicates could not be checked safely.");
+        }));
       }
-    }
-    const records = [];
-    for (const [index, item] of data.items.entries()) {
-      records.push({ job_id: data.jobId, row_number: data.offset + index, provider_id: item.providerId, label: item.label, ...await encryptImportedAiKey(item.key, secret) });
+    }));
+    const records: Array<{ job_id: string; row_number: number; provider_id: string; label: string; ciphertext: string; iv: string; last4: string; fingerprint: string }> = new Array(data.items.length);
+    for (let i = 0; i < data.items.length; i += 10) {
+      const slice = data.items.slice(i, i + 10);
+      await Promise.all(slice.map(async (item, j) => {
+        const index = i + j;
+        records[index] = { job_id: data.jobId, row_number: data.offset + index, provider_id: item.providerId, label: item.label, ...await encryptImportedAiKey(item.key, secret) };
+      }));
     }
     const r = await db.from("ai_key_batch_records").upsert(records, { onConflict: "job_id,row_number", ignoreDuplicates: true });
     if (r.error) throw new Error("The encrypted import chunk could not be saved.");
@@ -147,6 +161,8 @@ export const testAiBatchCandidate = createServerFn({ method: "POST" }).middlewar
       const protocol = z.enum(["openai", "anthropic", "gemini", "custom"]).parse(p.protocol);
       const extra_headers = z.record(z.string(), z.string()).parse(p.extra_headers ?? {});
       const models = await providerModels({ ...p, protocol, extra_headers }, data.key);
-      return { ok: true, models: models.length };
-    } catch { return { ok: false, models: 0 }; }
+      return { ok: true, models: models.length, error: "" };
+    } catch (e) {
+      return { ok: false, models: 0, error: redactErrorText(e instanceof Error ? e.message : String(e)).slice(0, 200) };
+    }
   });

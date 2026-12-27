@@ -12,7 +12,7 @@ import { actOnAiBatch, aiBatchHistory, aiBatchProviders, startAiBatch, testAiBat
 import { parseAiKeyImport, type ParsedAiKey } from "@/lib/ai-key-import";
 import { maskKey } from "@/lib/ai-features";
 
-type Preview = ParsedAiKey & { id: number; providerId: string; selected: boolean; test: "Untested" | "Connected" | "Failed" };
+type Preview = ParsedAiKey & { id: number; providerId: string; selected: boolean; test: "Untested" | "Connected" | "Failed"; testError?: string };
 const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 
 /** Shared scoped importer. Raw input lives only in memory until encrypted ingestion finishes. */
@@ -45,14 +45,35 @@ export function AiBulkImport({ businessId }: { businessId?: string }) {
   }
 
   async function testRows(selected: Preview[]) {
+    const queue = selected.filter((r) => Boolean(r.providerId));
+    if (!queue.length) {
+      toast.info("Map a provider for at least one row before testing.");
+      return;
+    }
     setBusy(true);
+    let passed = 0;
+    let failed = 0;
     try {
-      for (const row of selected) {
-        if (!row.providerId) continue;
-        const result = await test({ data: { ...scope, providerId: row.providerId, label: row.label, key: row.key } });
-        change(row.id, { test: result.ok ? "Connected" : "Failed" });
-        if (!result.ok) { toast.error(`Connection test failed for ${row.label}; remaining tests were stopped.`); break; }
+      for (let i = 0; i < queue.length; i += 4) {
+        const batch = queue.slice(i, i + 4);
+        await Promise.all(batch.map(async (row) => {
+          try {
+            const result = await test({ data: { ...scope, providerId: row.providerId, label: row.label, key: row.key } });
+            if (result.ok) {
+              passed++;
+              change(row.id, { test: "Connected", testError: "" });
+            } else {
+              failed++;
+              change(row.id, { test: "Failed", testError: ("error" in result && result.error) ? String(result.error) : "Connection failed" });
+            }
+          } catch (e) {
+            failed++;
+            change(row.id, { test: "Failed", testError: e instanceof Error ? e.message.slice(0, 140) : "Connection failed" });
+          }
+        }));
       }
+      if (failed === 0) toast.success(`${passed} key(s) connected successfully.`);
+      else toast.warning(`${passed} connected · ${failed} failed (review errors in the table).`);
     } catch { toast.error("Connection testing could not be completed."); }
     finally { setBusy(false); }
   }
@@ -101,7 +122,7 @@ export function AiBulkImport({ businessId }: { businessId?: string }) {
       {issues.length > 0 && <p className="text-sm text-destructive">{issues.slice(0, 20).join(" · ")}</p>}
       {rows.length > 0 && <>
         <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => void testRows(rows.filter((row) => row.selected))}><RefreshCw /> Test selected</Button><Button variant="outline" disabled={busy} onClick={() => void testRows(rows)}>Test all</Button><Button variant="hero" disabled={busy || rows.some((row) => !row.providerId || !row.label.trim())} onClick={() => void ingest()}>{busy ? <Loader2 className="animate-spin" /> : <FileUp />} {jobId ? "Resume upload" : "Confirm import"}</Button></div>
-        <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-sm tabular-nums"><thead className="text-left text-muted-foreground"><tr><th>Select</th><th>Provider</th><th>Label</th><th>Credential</th><th>Validation</th><th>Connection</th><th /></tr></thead><tbody>{shownRows.map((row) => <tr key={row.id} className="border-t border-border"><td><Checkbox aria-label={`Select row ${row.id + 1}`} checked={row.selected} onCheckedChange={(checked) => change(row.id, { selected: !!checked })} /></td><td><select aria-label={`Provider row ${row.id + 1}`} className={selectClass} disabled={busy || !!jobId} value={row.providerId} onChange={(e) => change(row.id, { providerId: e.target.value, test: "Untested" })}><option value="">Choose provider</option>{choices.map((provider) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}</select></td><td><Input aria-label={`Label row ${row.id + 1}`} disabled={busy || !!jobId} value={row.label} maxLength={80} onChange={(e) => change(row.id, { label: e.target.value })} /></td><td>{maskKey(row.key.slice(-4))}</td><td>{row.providerId && row.label.trim() ? "Valid" : "Mapping needed"}</td><td>{row.test}</td><td><Button variant="ghost" size="icon" aria-label={`Remove row ${row.id + 1}`} disabled={busy || !!jobId} onClick={() => setRows((old) => old.filter((item) => item.id !== row.id))}><Trash2 /></Button></td></tr>)}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-sm tabular-nums"><thead className="text-left text-muted-foreground"><tr><th>Select</th><th>Provider</th><th>Label</th><th>Credential</th><th>Validation</th><th>Connection</th><th /></tr></thead><tbody>{shownRows.map((row) => <tr key={row.id} className="border-t border-border"><td><Checkbox aria-label={`Select row ${row.id + 1}`} checked={row.selected} onCheckedChange={(checked) => change(row.id, { selected: !!checked })} /></td><td><select aria-label={`Provider row ${row.id + 1}`} className={selectClass} disabled={busy || !!jobId} value={row.providerId} onChange={(e) => change(row.id, { providerId: e.target.value, test: "Untested" })}><option value="">Choose provider</option>{choices.map((provider) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}</select></td><td><Input aria-label={`Label row ${row.id + 1}`} disabled={busy || !!jobId} value={row.label} maxLength={80} onChange={(e) => change(row.id, { label: e.target.value })} /></td><td>{maskKey(row.key.slice(-4))}</td><td>{row.providerId && row.label.trim() ? "Valid" : "Mapping needed"}</td><td>{row.test}{row.testError ? <span className="block max-w-[200px] truncate text-[11px] text-destructive" title={row.testError}>{row.testError}</span> : null}</td><td><Button variant="ghost" size="icon" aria-label={`Remove row ${row.id + 1}`} disabled={busy || !!jobId} onClick={() => setRows((old) => old.filter((item) => item.id !== row.id))}><Trash2 /></Button></td></tr>)}</tbody></table></div>
         <div className="flex items-center gap-3 text-sm tabular-nums"><Button variant="outline" disabled={previewPage === 0} onClick={() => setPreviewPage((page) => page - 1)}>Previous</Button><span>{rows.length} rows · {progress} securely uploaded</span><Button variant="outline" disabled={(previewPage + 1) * 50 >= rows.length} onClick={() => setPreviewPage((page) => page + 1)}>Next</Button></div>
       </>}
     </div>}

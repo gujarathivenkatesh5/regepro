@@ -281,7 +281,11 @@ export const rotateMyAiKey = createServerFn({ method: "POST" }).middleware([requ
       return { id: data.keyId };
     }, (saved) => discoverSavedKey(supabaseAdmin, saved.id, data.businessId));
     await audit(db, context, data.businessId, "ai_key.business_rotate", { last4: e.last4 });
-    return { ok: true, discoveryUnsupported: !result.discovery.ok, discoveryError: result.discovery.ok ? "" : `Key replaced and inactive. ${result.discovery.error}`, verifiedModel: null, autoModel: await syncOwnDefaultModel(db, context, data.businessId) };
+    let verifiedModel: string | null = null;
+    if (result.discovery.ok) {
+      verifiedModel = await checkOwnModel(db, data.businessId, data.keyId, k.provider_id);
+    }
+    return { ok: true, discoveryUnsupported: !result.discovery.ok, discoveryError: result.discovery.ok ? "" : `Key replaced and inactive. ${result.discovery.error}`, verifiedModel, autoModel: await syncOwnDefaultModel(db, context, data.businessId) };
   });
 
 export const removeMyAiKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])

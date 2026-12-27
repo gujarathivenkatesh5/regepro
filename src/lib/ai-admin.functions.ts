@@ -147,6 +147,38 @@ export const deleteAiProvider = createServerFn({ method: "POST" }).middleware([r
     return { ok: true };
   });
 
+async function verifyOnePlatformModel(db: AdminDb, keyId: string, providerId: string): Promise<string | null> {
+  try {
+    const existing = await db.from("ai_model_key_tests").select("model_id").eq("key_id", keyId).is("business_id", null).eq("scope", "platform").eq("test_status", "ok").limit(1);
+    if (existing.error || (existing.data ?? []).length) return null;
+    const [models, prov] = await Promise.all([
+      db.from("ai_models").select("id, model_id, status, model_type").eq("provider_id", providerId).in("status", ["enabled", "pending", "discovered"]).order("model_id").limit(200),
+      db.from("ai_providers").select("default_model").eq("id", providerId).maybeSingle(),
+    ]);
+    if (models.error) return null;
+    const preferred = (prov.data as { default_model?: string | null } | null)?.default_model ?? null;
+    const rank = (id: string) => {
+      const m = id.toLowerCase();
+      if (m.includes("flash-lite") || m.includes("nano")) return 0;
+      if (m.includes("flash") || m.includes("mini") || m.includes("haiku") || m.includes("instant")) return 1;
+      if (m.includes("pro") || m.includes("opus") || m.includes("thinking")) return 3;
+      return 2;
+    };
+    const candidates = ((models.data ?? []) as { id: string; model_id: string; status: string; model_type: string | null }[])
+      .filter((m) => m.model_type === "text" || m.model_type === "reasoning" || m.model_type === "code")
+      .sort((a, b) => (Number(b.status === "enabled") - Number(a.status === "enabled")) || (rank(a.model_id) - rank(b.model_id)) || (Number(b.model_id === preferred) - Number(a.model_id === preferred)));
+    const { runModelTest } = await import("./ai-model-test.server");
+    for (const m of candidates.slice(0, 2)) {
+      const r = await runModelTest(db, m.id, keyId, { businessId: null, scope: "platform" });
+      if (r.ok) return r.model;
+      if (r.errorKind && ["auth", "quota", "rate", "blocked"].includes(r.errorKind)) return null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export const addAiKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ providerId: z.string().uuid(), label: z.string().trim().min(1).max(80), key: z.string().trim().min(8).max(500), priority: z.number().int().min(0).max(100), monthlyLimit: z.number().int().positive().nullable(), role: z.enum(["primary", "backup"]).default("primary") }).parse(d))
   .handler(async ({ data, context }) => {
@@ -158,9 +190,10 @@ export const addAiKey = createServerFn({ method: "POST" }).middleware([requireSu
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { discoverSavedKey } = await import("./ai-discovery.server");
     const { saveKeyThenDiscover } = await import("./ai-key-save.server");
-    await saveKeyThenDiscover(async () => check(await db.from("ai_provider_keys").insert({ provider_id: data.providerId, label: data.label, priority: data.priority, monthly_limit: data.monthlyLimit, role: data.role, scope: "platform", business_id: null, active: false, last_test_ok: null, ...e }).select("id").single()) as { id: string }, (saved) => discoverSavedKey(supabaseAdmin, saved.id, null));
+    const result = await saveKeyThenDiscover(async () => check(await db.from("ai_provider_keys").insert({ provider_id: data.providerId, label: data.label, priority: data.priority, monthly_limit: data.monthlyLimit, role: data.role, scope: "platform", business_id: null, active: false, last_test_ok: null, ...e }).select("id").single()) as { id: string }, (saved) => discoverSavedKey(supabaseAdmin, saved.id, null));
+    const verifiedModel = result.discovery.ok ? await verifyOnePlatformModel(db, result.saved.id, data.providerId) : null;
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_key.platform_add", details: { label: data.label, last4: e.last4, role: data.role } });
-    return { ok: true };
+    return { ok: true, discovery: result.discovery, verifiedModel };
   });
 
 export const updateAiKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
@@ -207,7 +240,8 @@ export const testAiKey = createServerFn({ method: "POST" }).middleware([requireS
       const { saveDiscoveredModels } = await import("./ai-discovery.server");
       await saveDiscoveredModels(supabaseAdmin, p.id, models);
       check(await db.from("ai_provider_keys").update({ discovery_status: "ok", last_discovered_at: testedAt, discovery_error: null, discovered_model_count: models.length }).eq("id", data.id).eq("scope", "platform"));
-      return { ok: true, models: models.length, error: "" };
+      const verifiedModel = await verifyOnePlatformModel(db, data.id, k.provider_id);
+      return { ok: true, models: models.length, verifiedModel, error: "" };
     } catch (e) {
       const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
       const testedAt = new Date().toISOString();
@@ -242,8 +276,9 @@ export const rotateAiKey = createServerFn({ method: "POST" }).middleware([requir
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { discoverSavedKey } = await import("./ai-discovery.server");
     const { saveKeyThenDiscover } = await import("./ai-key-save.server");
-    await saveKeyThenDiscover(async () => ({ id: data.id }), (saved) => discoverSavedKey(supabaseAdmin, saved.id, null));
-    return { ok: true };
+    const result = await saveKeyThenDiscover(async () => ({ id: data.id }), (saved) => discoverSavedKey(supabaseAdmin, saved.id, null));
+    const verifiedModel = result.discovery.ok ? await verifyOnePlatformModel(db, data.id, keyRow.provider_id) : null;
+    return { ok: true, discovery: result.discovery, verifiedModel };
   });
 
 export const addAiModel = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])

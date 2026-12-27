@@ -1009,10 +1009,7 @@ export function AiPanel({
       </details>
 
       {/* Collapsible Row 2: Shared prompt & call questions */}
-      <CrmCustomPromptInline
-        state={sharedPrompt}
-        defaultOpen={selectedHasCall && scope === "record"}
-      />
+      <CrmCustomPromptInline state={sharedPrompt} />
 
       {/* Collapsible Row 3: Attributes analysed (matches screenshot) */}
       {hasRecord && (analysis?.items.length || intel || diagQ.error) ? (

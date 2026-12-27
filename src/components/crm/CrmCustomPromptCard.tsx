@@ -572,12 +572,10 @@ function ReadOnlyPromptView({ state }: { state: ReturnType<typeof useCrmCustomPr
 /** Compact unified CRM Custom Prompt + Call Script Questions panel embedded inside every CRM AI Assistant. */
 export function CrmCustomPromptInline({
   state,
-  defaultOpen = false,
 }: {
   state: ReturnType<typeof useCrmCustomPrompt>;
-  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(false);
 
   if (state.query.error) {
     return (
@@ -599,8 +597,8 @@ export function CrmCustomPromptInline({
 
   return (
     <details
-      open={open || state.dirty || defaultOpen}
-      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
       className="group overflow-hidden rounded-xl border border-border bg-secondary/15"
     >
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-xs font-medium text-foreground hover:bg-secondary/35 [&::-webkit-details-marker]:hidden">

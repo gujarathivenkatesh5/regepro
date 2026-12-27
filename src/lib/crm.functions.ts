@@ -56,8 +56,10 @@ import {
   groupLeads,
   isOpen,
   leadScore,
+  LEAD_ENTITY_CUSTOM_KEYS,
   phoneKey,
   pipelineValue,
+  readLeadEntityInfo,
   scoreBand,
   sourceLabel,
   stageLabel,
@@ -329,15 +331,25 @@ async function loadRecordFacts(opts: {
           .join(" · ")
       : undefined;
 
+    const leadEntity = readLeadEntityInfo(l.custom);
+    const resolvedCompany = leadEntity.businessName || linkedCust?.company || "";
+    const resolvedCategory = leadEntity.businessCategory || linkedCust?.category || "";
+    const flattenedCustom = flattenRecordJson(l.custom) ?? {};
+    const rawCustomAttrs = Object.fromEntries(
+      Object.entries(flattenedCustom).filter(
+        ([k]) => !LEAD_ENTITY_CUSTOM_KEYS.has(k.toLowerCase()),
+      ),
+    );
+
     return {
       business,
       actor,
       currency,
       kind: "lead",
       name: l.name,
-      ...(linkedCust?.company ? { company: linkedCust.company } : {}),
+      ...(resolvedCompany ? { company: resolvedCompany } : {}),
       ...(linkedCust?.code ? { customerCode: linkedCust.code } : {}),
-      ...(linkedCust?.category ? { category: linkedCust.category } : {}),
+      ...(resolvedCategory ? { category: resolvedCategory } : {}),
       ...(linkedCust?.address ? { address: linkedCust.address } : {}),
       ...(linkedCust?.tags?.length ? { tags: linkedCust.tags } : {}),
       ...(existingCustomerStatus ? { existingCustomerStatus } : {}),
@@ -371,7 +383,7 @@ async function loadRecordFacts(opts: {
       ...(leadFeedbackSummary ? { feedbackSummary: leadFeedbackSummary } : {}),
       ...(linkedCustomerSummary ? { linkedCustomerSummary } : {}),
       formAnswers: flattenRecordJson(l.answers),
-      customAttributes: flattenRecordJson(l.custom),
+      customAttributes: rawCustomAttrs,
       activities: activityList.map((a) => ({
         when: a.created_at.slice(0, 10),
         kind: a.kind,

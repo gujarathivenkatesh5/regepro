@@ -8,11 +8,13 @@ import {
   lastMonths,
   leadScore,
   MAX_CSV_LEAD_ROWS,
+  mergeLeadEntityCustom,
   parseCsv,
   parseLeadsCsv,
   phoneKey,
   pipelineValue,
   quoteTotals,
+  readLeadEntityInfo,
   roundMoney,
   targetProgress,
   wonByMonth,
@@ -206,5 +208,27 @@ describe("CSV import", () => {
     const bigParsed = parseLeadsCsv(bigRows);
     expect(bigParsed.truncated).toBe(true);
     expect(bigParsed.leads).toHaveLength(MAX_CSV_LEAD_ROWS);
+  });
+});
+
+describe("flexible lead business/entity fields", () => {
+  it("reads, merges, normalizes aliases, clears, and preserves unrelated custom keys", () => {
+    expect(readLeadEntityInfo(null)).toEqual({ businessName: "", businessCategory: "" });
+    expect(
+      readLeadEntityInfo({ company: "Littlebaby Studioz", business_type: "Baby photography" }),
+    ).toEqual({ businessName: "Littlebaby Studioz", businessCategory: "Baby photography" });
+
+    const merged = mergeLeadEntityCustom(
+      { company: "Old Name", category: "Old Cat", referral_note: "VIP friend" },
+      { businessName: "Littlebaby Studioz", businessCategory: "Baby photography" },
+    );
+    expect(merged).toEqual({
+      referral_note: "VIP friend",
+      business_name: "Littlebaby Studioz",
+      business_category: "Baby photography",
+    });
+
+    const cleared = mergeLeadEntityCustom(merged, { businessName: "", businessCategory: "" });
+    expect(cleared).toEqual({ referral_note: "VIP friend" });
   });
 });

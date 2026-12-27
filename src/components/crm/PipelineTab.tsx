@@ -30,12 +30,14 @@ import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
-import type { Tables } from "@/integrations/supabase/types";
+import type { Json, Tables } from "@/integrations/supabase/types";
 import { readAllPages } from "@/lib/complete-read";
 import { formatPhoneForWhatsApp } from "@/lib/world-locale";
 import type { PermissionSet } from "@/lib/people-rules";
 import {
-  conversionRate, findDuplicates, formatMoney, LEAD_SOURCES, LEAD_STAGES, leadScore, LOST_REASONS, parseCsv, pipelineValue, scoreBand,
+  conversionRate, findDuplicates, formatMoney, LEAD_BUSINESS_CATEGORY_MAX_LEN,
+  LEAD_BUSINESS_NAME_MAX_LEN, LEAD_SOURCES, LEAD_STAGES, leadScore, LOST_REASONS,
+  mergeLeadEntityCustom, parseCsv, pipelineValue, readLeadEntityInfo, scoreBand,
   sourceLabel, stageLabel, type ImportedLead,
 } from "@/lib/crm-rules";
 import { cn } from "@/lib/utils";
@@ -305,15 +307,17 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
 
   const baseRows = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return leads.filter(
-      (l) =>
+    return leads.filter((l) => {
+      const ent = readLeadEntityInfo(l.custom);
+      return (
         (source === "all" || l.source === source) &&
         (who === "all" || (who === NONE ? !l.assigned_staff_id : l.assigned_staff_id === who)) &&
         (!s ||
-          [l.name, l.phone, l.email, l.interest, l.message, l.notes].some((x) =>
+          [l.name, ent.businessName, ent.businessCategory, l.phone, l.email, l.interest, l.message, l.notes].some((x) =>
             x.toLowerCase().includes(s),
-          )),
-    );
+          ))
+      );
+    });
   }, [leads, q, source, who]);
 
   const rows = useMemo(
@@ -528,8 +532,11 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
             </Button>
           )}
           <Button size="sm" variant="glass" disabled={!rows.length} onClick={() => downloadCsv(`leads_${businessId}.csv`,
-            ["Date", "Name", "Phone", "Email", "Interest", "Message", "Source", "Page", "Campaign", "Stage", "Value", "Expected close", "Assigned to", "Score", "Lost reason", "Notes"],
-            rows.map((l) => [l.created_at, l.name, l.phone, l.email, l.interest, l.message, sourceLabel(l.source), pageName(l.landing_page_id), l.campaign, stageLabel(l.status), l.value, l.expected_close ?? "", teamName(team, l.assigned_staff_id), leadScore(l), l.lost_reason, l.notes]))}><Download className="size-4" /> CSV</Button>
+            ["Date", "Name", "Business name", "Business category", "Phone", "Email", "Interest", "Message", "Source", "Page", "Campaign", "Stage", "Value", "Expected close", "Assigned to", "Score", "Lost reason", "Notes"],
+            rows.map((l) => {
+              const ent = readLeadEntityInfo(l.custom);
+              return [l.created_at, l.name, ent.businessName, ent.businessCategory, l.phone, l.email, l.interest, l.message, sourceLabel(l.source), pageName(l.landing_page_id), l.campaign, stageLabel(l.status), l.value, l.expected_close ?? "", teamName(team, l.assigned_staff_id), leadScore(l), l.lost_reason, l.notes];
+            }))}><Download className="size-4" /> CSV</Button>
           {acc.manage && <>
             <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" aria-label="Import leads from CSV" onChange={(e) => { const f = e.target.files?.[0]; if (f) void prepareImportCsv(f); e.target.value = ""; }} />
             <Button size="sm" variant="ghost" onClick={() => downloadSampleCsv("crmLeads")}><Download className="size-4" /> Sample CSV</Button>
@@ -743,9 +750,16 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                             {l.phone || l.email} · {sourceLabel(l.source)} · {teamName(team, l.assigned_staff_id)} · {new Date(l.created_at).toLocaleDateString()}
                           </span>
                         </div>
-                        {(l.interest || l.message) && (
+                        {(l.interest || l.message || readLeadEntityInfo(l.custom).businessName || readLeadEntityInfo(l.custom).businessCategory) && (
                           <p className="mt-1 line-clamp-1 break-words [overflow-wrap:anywhere] text-xs text-muted-foreground">
-                            {[l.interest, l.message].filter(Boolean).join(" — ")}
+                            {(() => {
+                              const ent = readLeadEntityInfo(l.custom);
+                              const entityTag = [
+                                ent.businessName && ent.businessName.toLowerCase() !== l.name.toLowerCase() ? ent.businessName : "",
+                                ent.businessCategory,
+                              ].filter(Boolean).join(" · ");
+                              return [entityTag, l.interest, l.message].filter(Boolean).join(" — ");
+                            })()}
                           </p>
                         )}
                       </button>
@@ -951,6 +965,16 @@ function LeadCard({
       <div className="w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-2.5 text-left text-sm transition-colors hover:border-primary/50">
         <button type="button" onClick={onOpen} className="block w-full min-w-0 text-left">
           <p className="line-clamp-2 break-words [overflow-wrap:anywhere] font-medium leading-snug text-foreground">{l.name}</p>
+          {(() => {
+            const ent = readLeadEntityInfo(l.custom);
+            const meta = [
+              ent.businessName && ent.businessName.toLowerCase() !== l.name.toLowerCase() ? ent.businessName : "",
+              ent.businessCategory,
+            ].filter(Boolean).join(" · ");
+            return meta ? (
+              <p className="mt-0.5 truncate text-[11px] font-medium text-primary/90">{meta}</p>
+            ) : null;
+          })()}
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{l.interest || l.phone || l.email}</p>
           <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-1.5 text-xs">
             <div className="flex flex-wrap items-center gap-1">
@@ -980,6 +1004,8 @@ function LeadCard({
 
 type LeadFormState = {
   name: string;
+  business_name: string;
+  business_category: string;
   phone: string;
   email: string;
   interest: string;
@@ -993,8 +1019,11 @@ type LeadFormState = {
 };
 
 function initialLeadForm(lead: Lead | null): LeadFormState {
+  const ent = readLeadEntityInfo(lead?.custom);
   return {
     name: lead?.name ?? "",
+    business_name: ent.businessName,
+    business_category: ent.businessCategory,
     phone: lead?.phone ?? "",
     email: lead?.email ?? "",
     interest: lead?.interest ?? "",
@@ -1071,6 +1100,10 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
     const values = {
       name: f.name.trim(), phone: f.phone.trim(), email: trimmedEmail.toLowerCase(), interest: f.interest.trim(), notes: f.notes.trim(),
       value, expected_close: f.expected_close || null, source: f.source, consent: f.consent,
+      custom: mergeLeadEntityCustom(lead?.custom, {
+        businessName: f.business_name,
+        businessCategory: f.business_category,
+      }) as NonNullable<Json>,
       ...(acc.manage ? { assigned_staff_id: f.assigned === NONE ? null : f.assigned, branch_id: f.branch === NONE ? null : f.branch } : {}),
     };
     setBusy(true);
@@ -1092,9 +1125,32 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
     if (!lead || converting || busy || deleting) return;
     setConverting(true);
     try {
-      const { error } = await supabase.rpc("convert_lead_to_customer", { _lead_id: lead.id });
-      if (error) toast.error(errorText(error));
-      else { toast.success("Marked as won and saved as a customer"); onSaved(); onClose(); }
+      const { data: customerId, error } = await supabase.rpc("convert_lead_to_customer", { _lead_id: lead.id });
+      if (error) { toast.error(errorText(error)); return; }
+      const ent = readLeadEntityInfo(lead.custom);
+      if (customerId && (ent.businessName || ent.businessCategory)) {
+        const custRes = await supabase
+          .from("customers")
+          .select("company, category")
+          .eq("id", customerId)
+          .eq("business_id", businessId)
+          .maybeSingle();
+        if (!custRes.error && custRes.data) {
+          const patch: { company?: string; category?: string } = {};
+          if (ent.businessName && !custRes.data.company?.trim()) patch.company = ent.businessName;
+          if (ent.businessCategory && !custRes.data.category?.trim()) patch.category = ent.businessCategory;
+          if (patch.company || patch.category) {
+            await supabase
+              .from("customers")
+              .update(patch)
+              .eq("id", customerId)
+              .eq("business_id", businessId);
+          }
+        }
+      }
+      toast.success("Marked as won and saved as a customer");
+      onSaved();
+      onClose();
     } finally {
       setConverting(false);
     }
@@ -1162,7 +1218,40 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
 
   const details = (
     <form id="lead-form" onSubmit={save} className="grid gap-3 sm:grid-cols-2">
-      {([["name", "Name *", 120], ["phone", "Phone", 30], ["email", "Email", 255], ["interest", "Interested in", 200]] as const).map(([k, label, max]) => (
+      <div className="grid gap-1.5">
+        <Label htmlFor="ld-name">Name (person or business) *</Label>
+        <Input id="ld-name" maxLength={120} disabled={!canEdit} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="ld-phone">Phone</Label>
+        <Input id="ld-phone" maxLength={30} disabled={!canEdit} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="ld-biz-name">Business / entity name (optional)</Label>
+        <Input
+          id="ld-biz-name"
+          maxLength={LEAD_BUSINESS_NAME_MAX_LEN}
+          disabled={!canEdit}
+          placeholder="e.g. Littlebaby Studioz (leave blank for individuals)"
+          value={f.business_name}
+          onChange={(e) => setF({ ...f, business_name: e.target.value })}
+        />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="ld-biz-cat">Business category / type (optional)</Label>
+        <Input
+          id="ld-biz-cat"
+          maxLength={LEAD_BUSINESS_CATEGORY_MAX_LEN}
+          disabled={!canEdit}
+          placeholder="e.g. Baby photography, Clinic, Salon, Individual"
+          value={f.business_category}
+          onChange={(e) => setF({ ...f, business_category: e.target.value })}
+        />
+      </div>
+      <p className="-mt-1 text-[11px] text-muted-foreground sm:col-span-2">
+        All business fields are optional — fill them in when a lead represents a business or shop so AI drafts match their entity and industry.
+      </p>
+      {([["email", "Email", 255], ["interest", "Interested in", 200]] as const).map(([k, label, max]) => (
         <div key={k} className="grid gap-1.5"><Label htmlFor={`ld-${k}`}>{label}</Label><Input id={`ld-${k}`} maxLength={max} disabled={!canEdit} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></div>
       ))}
       <div className="grid gap-1.5"><Label htmlFor="ld-value">Deal value</Label><Input id="ld-value" inputMode="decimal" disabled={!canEdit} value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} /></div>

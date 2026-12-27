@@ -388,3 +388,68 @@ export function csvToLeads(text: string): { leads: ImportedLead[]; skipped: numb
   const { leads, skipped, headers } = parseLeadsCsv(text);
   return { leads, skipped, headers };
 }
+
+export const LEAD_BUSINESS_NAME_MAX_LEN = 120;
+export const LEAD_BUSINESS_CATEGORY_MAX_LEN = 60;
+export const LEAD_ENTITY_CUSTOM_KEYS = new Set([
+  "business_name",
+  "business_category",
+  "company",
+  "category",
+  "businessname",
+  "businesscategory",
+  "business_type",
+  "businesstype",
+]);
+
+function readCustomString(obj: Record<string, unknown>, keys: readonly string[]): string {
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === "string" && val.trim()) return val.trim();
+  }
+  return "";
+}
+
+/** Reads optional flexible business/entity metadata stored in `leads.custom` (works for individual or business leads). */
+export function readLeadEntityInfo(custom: unknown): {
+  businessName: string;
+  businessCategory: string;
+} {
+  if (!custom || typeof custom !== "object" || Array.isArray(custom)) {
+    return { businessName: "", businessCategory: "" };
+  }
+  const obj = custom as Record<string, unknown>;
+  return {
+    businessName: readCustomString(obj, ["business_name", "company", "businessName"]).slice(
+      0,
+      LEAD_BUSINESS_NAME_MAX_LEN,
+    ),
+    businessCategory: readCustomString(obj, [
+      "business_category",
+      "category",
+      "businessCategory",
+      "business_type",
+      "businessType",
+    ]).slice(0, LEAD_BUSINESS_CATEGORY_MAX_LEN),
+  };
+}
+
+/** Merges optional `business_name` and `business_category` into `leads.custom` while preserving unrelated keys. */
+export function mergeLeadEntityCustom(
+  existing: unknown,
+  info: { businessName: string; businessCategory: string },
+): Record<string, string | number | boolean | null> {
+  const base: Record<string, unknown> =
+    existing && typeof existing === "object" && !Array.isArray(existing)
+      ? { ...(existing as Record<string, unknown>) }
+      : {};
+  // Normalize away alias keys so clearing/updating never leaves stale values behind.
+  for (const k of Object.keys(base)) {
+    if (LEAD_ENTITY_CUSTOM_KEYS.has(k.toLowerCase())) delete base[k];
+  }
+  const bn = info.businessName.trim().slice(0, LEAD_BUSINESS_NAME_MAX_LEN);
+  const bc = info.businessCategory.trim().slice(0, LEAD_BUSINESS_CATEGORY_MAX_LEN);
+  if (bn) base["business_name"] = bn;
+  if (bc) base["business_category"] = bc;
+  return base as Record<string, string | number | boolean | null>;
+}

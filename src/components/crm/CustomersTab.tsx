@@ -120,7 +120,7 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
     return customers.filter((c) => (status === "all" || c.status === status) && (tag === "all" || c.tags.includes(tag))
-      && (!s || [c.name, c.phone, c.email, c.company, c.code, c.notes, ...c.tags].some((x) => x.toLowerCase().includes(s))));
+      && (!s || [c.name, c.phone, c.email, c.company, c.category, c.code, c.notes, ...c.tags].some((x) => x.toLowerCase().includes(s))));
   }, [customers, q, status, tag]);
   const team = refs.data?.team ?? [];
   const branches = refs.data?.branches ?? [];
@@ -172,7 +172,7 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
                       <span className="shrink-0 font-mono text-xs text-muted-foreground">{c.code}</span>
                       {c.status !== "active" && <Badge variant={c.status === "vip" ? "default" : "secondary"} className="shrink-0">{STATUS[c.status] ?? c.status}</Badge>}
                     </div>
-                    <p className="truncate text-xs text-muted-foreground">{[c.phone, c.email, c.company].filter(Boolean).join(" · ")}</p>
+                    <p className="truncate text-xs text-muted-foreground">{[c.phone, c.email, c.company, c.category].filter(Boolean).join(" · ")}</p>
                     <p className="truncate text-xs text-muted-foreground">{teamName(team, c.assigned_staff_id)}{c.tags.length ? ` · ${c.tags.join(", ")}` : ""}</p>
                   </button>
                 </li>
@@ -352,7 +352,7 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
 
   const details = (
     <form id="cust-form" onSubmit={save} className="grid gap-3 sm:grid-cols-2">
-      {([["name", "Name *", 120], ["phone", "Phone", 30], ["email", "Email", 255], ["company", "Company", 120], ["address", "Address", 300], ["category", "Category (e.g. Regular, Wholesale)", 60], ["tags", "Tags (comma separated)", 400]] as const).map(([k, label, max]) => (
+      {([["name", "Name (person or business) *", 120], ["phone", "Phone", 30], ["email", "Email", 255], ["company", "Business / entity name (optional)", 120], ["address", "Address", 300], ["category", "Business category / type (optional)", 60], ["tags", "Tags (comma separated)", 400]] as const).map(([k, label, max]) => (
         <div key={k} className="grid gap-1.5">
           <Label htmlFor={`cu-${k}`}>{label}</Label>
           <Input id={`cu-${k}`} maxLength={max} disabled={!canEdit} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />

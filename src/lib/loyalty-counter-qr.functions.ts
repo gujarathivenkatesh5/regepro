@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { LOYALTY_KEYS } from "@/lib/loyalty-access";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { asUntypedDb } from "@/lib/untyped-db";
 import {
@@ -64,8 +65,13 @@ async function requireManager(
   const [adminRes, mgrRes, permRes, loyaltyManageRes, viewAsRes] = await Promise.all([
     client.rpc("has_role", { _user_id: userId, _role: "admin" }),
     client.rpc("can_manage_business", { _business_id: businessId }),
-    client.rpc("has_business_permission", { _business_id: businessId, _permission: perm }),
-    perm !== "loyalty.manage"
+    perm === "loyalty.view"
+      ? client.rpc("has_any_business_permission", {
+          _business_id: businessId,
+          _permissions: [...LOYALTY_KEYS],
+        })
+      : client.rpc("has_business_permission", { _business_id: businessId, _permission: perm }),
+    perm !== "loyalty.manage" && perm !== "loyalty.view"
       ? client.rpc("has_business_permission", {
           _business_id: businessId,
           _permission: "loyalty.manage",

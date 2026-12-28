@@ -184,7 +184,12 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
     );
   }
   if (!data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
-  const s = edit ?? data.s;
+  const rawS = edit ?? data.s;
+  const s: Loyalty = {
+    ...LDEFAULT,
+    ...rawS,
+    tiers: Array.isArray(rawS.tiers) ? rawS.tiers : LDEFAULT.tiers,
+  };
   const cn = new Map(data.cust.map((c) => [c.id, c.name]));
   async function save() {
     if (saving) return;
@@ -326,8 +331,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
 
       {/* Tabbed Workspace */}
       <Tabs value={tab} onValueChange={setTab} className="space-y-4">
-        <div className="overflow-x-auto pb-1">
-          <TabsList className="inline-flex h-auto min-w-full justify-start gap-1 rounded-xl border border-border bg-card p-1.5 sm:min-w-0">
+        <TabsList className="flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1.5">
             <TabsTrigger
               value="overview"
               className="gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
@@ -376,8 +380,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
             >
               <Settings2 className="size-3.5" /> Points &amp; Tiers
             </TabsTrigger>
-          </TabsList>
-        </div>
+        </TabsList>
 
         {/* OVERVIEW & ACCESS */}
         <TabsContent value="overview" className="mt-0 space-y-4">

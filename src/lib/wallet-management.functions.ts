@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { LOYALTY_KEYS } from "./loyalty-access";
 import { BUSINESS_ID_RE } from "./business-id";
 import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { readAllPages } from "./complete-read";
@@ -70,10 +71,16 @@ async function requireWalletAccess(
     };
   }
   if (opts.businessId) {
-    const allowed = await client.rpc("has_business_permission", {
-      _business_id: opts.businessId,
-      _permission: opts.mode === "view" ? "loyalty.view" : "loyalty.manage",
-    });
+    const allowed =
+      opts.mode === "view"
+        ? await client.rpc("has_any_business_permission", {
+            _business_id: opts.businessId,
+            _permissions: [...LOYALTY_KEYS],
+          })
+        : await client.rpc("has_business_permission", {
+            _business_id: opts.businessId,
+            _permission: "loyalty.manage",
+          });
     const canManageLoyalty = await client.rpc("has_business_permission", {
       _business_id: opts.businessId,
       _permission: "loyalty.manage",

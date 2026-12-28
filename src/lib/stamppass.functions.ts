@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { LOYALTY_KEYS } from "@/lib/loyalty-access";
 import {
   generateLoyaltyCode,
   guessCsvMapping,
@@ -194,14 +195,20 @@ async function requireBusinessManager(
   supabase: SupabaseClient<Database>,
   businessId: string,
   perm: string = "loyalty.manage",
+  knownUserId?: string,
 ) {
   const isWrite = perm !== "loyalty.view";
-  const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
+  const userId = knownUserId || (await supabase.auth.getUser()).data.user?.id || "";
   const [canBiz, isAdmin, hasPerm, hasManage, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
-    supabase.rpc("has_business_permission", { _business_id: businessId, _permission: perm }),
-    perm !== "loyalty.manage"
+    perm === "loyalty.view"
+      ? supabase.rpc("has_any_business_permission", {
+          _business_id: businessId,
+          _permissions: [...LOYALTY_KEYS],
+        })
+      : supabase.rpc("has_business_permission", { _business_id: businessId, _permission: perm }),
+    perm !== "loyalty.manage" && perm !== "loyalty.view"
       ? supabase.rpc("has_business_permission", {
           _business_id: businessId,
           _permission: "loyalty.manage",
@@ -239,14 +246,17 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId, "loyalty.view");
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.view", context.userId);
     const db = await dbAdmin();
-    await db
+    const initAuto = await db
       .from("loyalty_automation_settings")
       .upsert(
         { business_id: data.businessId },
         { onConflict: "business_id", ignoreDuplicates: true },
       );
+    if (initAuto.error) {
+      console.error("[getStampPassSuite] automation init failed", initAuto.error.message);
+    }
 
     const [stampProgs, spinProgs, spinCards, chalProgs, chalCards, gifts, auto, tx, enhRes, bizRes, stampCardsRes] =
       await Promise.all([
@@ -309,6 +319,23 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId)
         .limit(1000),
     ]);
+
+    const firstErr = [
+      stampProgs.error,
+      spinProgs.error,
+      spinCards.error,
+      chalProgs.error,
+      chalCards.error,
+      gifts.error,
+      auto.error,
+      tx.error,
+      enhRes.error,
+      bizRes.error,
+      stampCardsRes.error,
+    ].find(Boolean);
+    if (firstErr) {
+      throw new Error(`Couldn't load Stamp & Pass Suite: ${firstErr.message}`);
+    }
 
     const nowMs = Date.now();
     const dayMs = 86_400_000;

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { LOYALTY_KEYS } from "./loyalty-access";
 import { BUSINESS_ID_RE } from "./business-id";
 import { readAllPages } from "./complete-read";
 import { chunkIds } from "./chunk";
@@ -104,18 +105,14 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
       passes: BusinessWalletPassRow[];
     }> => {
       const client = context.supabase as unknown as Client;
-      const [canView, canManage, canBiz] = await Promise.all([
-        client.rpc("has_business_permission", {
+      const [canView, canBiz] = await Promise.all([
+        client.rpc("has_any_business_permission", {
           _business_id: data.businessId,
-          _permission: "loyalty.view",
-        }),
-        client.rpc("has_business_permission", {
-          _business_id: data.businessId,
-          _permission: "loyalty.manage",
+          _permissions: [...LOYALTY_KEYS],
         }),
         client.rpc("can_manage_business", { _business_id: data.businessId }),
       ]);
-      if (canView.data !== true && canManage.data !== true && canBiz.data !== true) {
+      if (canView.data !== true && canBiz.data !== true) {
         throw new Error("You don't have permission to view Wallet passes for this business.");
       }
 

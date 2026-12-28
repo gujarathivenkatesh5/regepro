@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { LOYALTY_KEYS } from "@/lib/loyalty-access";
 import { asUntypedDb, type JsonValue } from "./untyped-db";
 import { chunkIds } from "./chunk";
 import { readAllPages } from "./complete-read";
@@ -317,14 +318,20 @@ async function requireBusinessManager(
   supabase: SupabaseClient<Database>,
   businessId: string,
   perm: string = "loyalty.manage",
+  knownUserId?: string,
 ) {
   const isWrite = perm !== "loyalty.view";
-  const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
+  const userId = knownUserId || (await supabase.auth.getUser()).data.user?.id || "";
   const [canBiz, isAdmin, hasPerm, hasManage, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
-    supabase.rpc("has_business_permission", { _business_id: businessId, _permission: perm }),
-    perm !== "loyalty.manage"
+    perm === "loyalty.view"
+      ? supabase.rpc("has_any_business_permission", {
+          _business_id: businessId,
+          _permissions: [...LOYALTY_KEYS],
+        })
+      : supabase.rpc("has_business_permission", { _business_id: businessId, _permission: perm }),
+    perm !== "loyalty.manage" && perm !== "loyalty.view"
       ? supabase.rpc("has_business_permission", {
           _business_id: businessId,
           _permission: "loyalty.manage",
@@ -358,7 +365,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId, "loyalty.view");
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.view", context.userId);
     const db = await dbAdmin();
     const now = Date.now();
     const d7 = new Date(now - 7 * 86_400_000).toISOString();
@@ -1709,7 +1716,7 @@ export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId, "loyalty.view");
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.view", context.userId);
     const db = await dbAdmin();
     const [branchRes, zoneRes, campRes, consentRes, autoRes] = await Promise.all([
       db

@@ -31,6 +31,10 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
   const bizLocale = useBusinessLocale(businessId);
   const fmtPaise = (paise: number) => bizLocale.format(paise / 100);
   const createOffer = useServerFn(createPromotionOffer);
+  const listOffers = useServerFn(listBusinessPromotions);
+  const redeemOffer = useServerFn(redeemPromotion);
+  const reverseOffer = useServerFn(reversePromotion);
+  const updateOfferStatus = useServerFn(updatePromotionStatus);
   const [details, setDetails] = useState<Tables<"promotion_offers"> | null>(null);
   const [mode, setMode] = useState<"single" | "random" | "sequential">("single");
   const [quantity, setQuantity] = useState("1");
@@ -51,7 +55,7 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["biz-promotions", businessId],
-    queryFn: () => listBusinessPromotions({ data: { businessId } }),
+    queryFn: () => listOffers({ data: { businessId } }),
   });
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["biz-promotions", businessId] });
@@ -64,7 +68,7 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
       }
       const signature = JSON.stringify(sale);
       if (retry.current?.signature !== signature) retry.current = { signature, key: crypto.randomUUID() };
-      return redeemPromotion({ data: { code: sale.code.trim(), customerKey: sale.customer.trim(), moduleKey: sale.module, orderAmountPaise: Math.round(amountNum * 100), businessId, reference: sale.reference.trim(), idempotencyKey: retry.current.key } });
+      return redeemOffer({ data: { code: sale.code.trim(), customerKey: sale.customer.trim(), moduleKey: sale.module, orderAmountPaise: Math.round(amountNum * 100), businessId, reference: sale.reference.trim(), idempotencyKey: retry.current.key } });
     },
     onSuccess: (result) => {
       if (!result.ok) { toast.error(result.error ?? "Could not redeem this offer."); return; }
@@ -77,7 +81,7 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
     onError: (e: Error) => toast.error(e.message),
   });
   const reverseMut = useMutation({
-    mutationFn: (redemptionId: string) => reversePromotion({ data: { redemptionId, reason: "Business manager corrected this sale redemption" } }),
+    mutationFn: (redemptionId: string) => reverseOffer({ data: { redemptionId, reason: "Business manager corrected this sale redemption" } }),
     onSuccess: (result) => { if (result.ok) { toast.success("Redemption reversed"); void refresh(); } else toast.error(result.error ?? "Could not reverse redemption."); },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -110,7 +114,7 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
 
   const statusMut = useMutation({
     mutationFn: (p: { offerId: string; status?: "active" | "paused" | "revoked"; softDelete?: boolean }) =>
-      updatePromotionStatus({ data: { ...p, businessId } }),
+      updateOfferStatus({ data: { ...p, businessId } }),
     onSuccess: (_r, p) => { toast.success(p.softDelete ? "Offer deleted" : "Offer updated"); refresh(); },
     onError: (e: Error) => toast.error(e.message),
   });

@@ -128,7 +128,7 @@ function TicketDetail({ businessId, perms, ticket, onBack }: ModuleProps & { tic
     if (error) toast.error(errorMessage(error)); else { setBody(""); qc.invalidateQueries({ queryKey: key }); }
   }
   async function setField(patch: Record<string, unknown>) {
-    const { error } = await db.from("support_tickets").update(patch).eq("id", ticket.id);
+    const { error } = await db.from("support_tickets").update(patch).eq("id", ticket.id).eq("business_id", businessId);
     if (error) toast.error(errorMessage(error)); else { qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ["records", "support_tickets", businessId] }); }
   }
   const link = typeof window !== "undefined" ? `${invitationOrigin()}/ticket/${String(t["portal_token"])}` : "";

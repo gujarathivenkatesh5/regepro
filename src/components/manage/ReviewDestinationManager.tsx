@@ -91,7 +91,7 @@ export function ReviewDestinationManager({ businessId, rows, onChanged }: { busi
       enabled: true,
     };
     const result = selected
-      ? await supabase.from("review_platforms").update(values).eq("id", selected.id)
+      ? await supabase.from("review_platforms").update(values).eq("id", selected.id).eq("business_id", businessId)
       : await supabase.from("review_platforms").insert({
         business_id: businessId,
         platform_key: platformKey,
@@ -160,7 +160,7 @@ export function ReviewDestinationManager({ businessId, rows, onChanged }: { busi
           return <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-sm">
             <div className="min-w-0 flex-1 space-y-0.5"><p className="truncate font-medium">{row.display_label || row.name}{branch ? ` · ${branch}` : ""}</p><p className="truncate text-xs text-muted-foreground">{row.direct_review_url || row.profile_url}</p><p className="text-xs text-muted-foreground tabular-nums">{clicksError ? "Click history unavailable" : `${count.opens} open attempts · ${count.legacyClicks} legacy clicks`}</p></div>
             <div className="flex shrink-0 items-center gap-2.5">
-              <Switch checked={row.enabled} className="shrink-0" aria-label={`Show ${row.display_label || row.name}`} onCheckedChange={async (enabled) => { const { error } = await supabase.from("review_platforms").update({ enabled }).eq("id", row.id); if (error) toast.error(errorMessage(error)); else onChanged(); }} />
+              <Switch checked={row.enabled} className="shrink-0" aria-label={`Show ${row.display_label || row.name}`} onCheckedChange={async (enabled) => { const { error } = await supabase.from("review_platforms").update({ enabled }).eq("id", row.id).eq("business_id", businessId); if (error) toast.error(errorMessage(error)); else onChanged(); }} />
               {business?.bid && <Button size="sm" variant="ghost" onClick={() => void createQr(row)}><QrCode /> QR</Button>}
             </div>
           </li>;

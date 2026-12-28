@@ -64,7 +64,7 @@ export function StampCards({ businessId, canWrite, access }: { businessId: strin
         <Stat label="Rewards ready" value={sum("rewards_available")} />
         <Stat label="Rewards used" value={sum("rewards_redeemed")} />
       </div>
-      {(access.earn || access.redeem) && <Counter programs={pmap} onDone={refresh} canStamp={access.earn} canUse={access.redeem} />}
+      {(access.earn || access.redeem) && <Counter businessId={businessId} programs={pmap} onDone={refresh} canStamp={access.earn} canUse={access.redeem} />}
       <SectionCard title="Stamp card programmes" description="Customers scan the join QR, enter their name and mobile, and get a digital card on their phone. No app or login needed." actions={canWrite ? <Button size="sm" variant="hero" onClick={() => setEdit({ ...EMPTY })}><Plus /> New stamp card</Button> : undefined}>
         {data.programs.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No stamp cards yet. Example: "Buy 8 coffees, get 1 free".</p> : (
           <ul className="grid gap-3">{data.programs.map((p) => (
@@ -108,7 +108,7 @@ function ProgramDialog({ businessId, limits, value, onClose, onSaved }: { busine
     const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v || 0)));
     const row = { referral_enabled: f.referral_enabled, referrer_bonus_stamps: clamp(f.referrer_bonus_stamps, 0, maxRb), friend_bonus_stamps: clamp(f.friend_bonus_stamps, 0, maxFb), referral_monthly_limit: clamp(f.referral_monthly_limit, 0, maxRl), name: f.name.trim(), description: f.description.trim(), reward: f.reward.trim(), stamps_required: Math.min(50, Math.max(2, Math.round(f.stamps_required))), cooldown_minutes: Math.min(10080, Math.max(0, Math.round(f.cooldown_minutes))), color: /^#[0-9a-fA-F]{6}$/.test(f.color) ? f.color : "#5574FF", active: f.active };
     setBusy(true);
-    const { error } = f.id ? await db.from("loyalty_programs").update(row).eq("id", f.id) : await db.from("loyalty_programs").insert({ ...row, business_id: businessId });
+    const { error } = f.id ? await db.from("loyalty_programs").update(row).eq("id", f.id).eq("business_id", businessId) : await db.from("loyalty_programs").insert({ ...row, business_id: businessId });
     setBusy(false);
     if (error) toast.error(limitAwareMessage(error, errorMessage)); else { toast.success("Stamp card saved"); onSaved(); onClose(); }
   }
@@ -145,7 +145,7 @@ function ProgramDialog({ businessId, limits, value, onClose, onSaved }: { busine
   );
 }
 
-function Counter({ programs, onDone, canStamp, canUse }: { programs: Map<string, Program>; onDone: () => void; canStamp: boolean; canUse: boolean }) {
+function Counter({ businessId, programs, onDone, canStamp, canUse }: { businessId: string; programs: Map<string, Program>; onDone: () => void; canStamp: boolean; canUse: boolean }) {
   const pushWallet = useServerFn(pushWalletCard);
   const [input, setInput] = useState("");
   const [card, setCard] = useState<Card | null>(null);
@@ -156,7 +156,7 @@ function Counter({ programs, onDone, canStamp, canUse }: { programs: Map<string,
     const code = cardCodeFrom(raw);
     if (!code) { toast.error("That doesn't look like a card code"); return; }
     setBusy(true);
-    const { data, error } = await db.from("loyalty_cards").select("id, program_id, name, phone, code, stamps, total_stamps, rewards_available, rewards_redeemed, last_stamp_at, created_at, frozen_at, frozen_scope").eq("code", code).maybeSingle();
+    const { data, error } = await db.from("loyalty_cards").select("id, program_id, name, phone, code, stamps, total_stamps, rewards_available, rewards_redeemed, last_stamp_at, created_at, frozen_at, frozen_scope").eq("business_id", businessId).eq("code", code).maybeSingle();
     setBusy(false);
     if (error) { toast.error(errorMessage(error)); return; }
     if (!data) { toast.error(loyaltyErrorMessage("card_not_found")); setCard(null); return; }
@@ -260,7 +260,14 @@ function Referrals({ businessId, programs, canWrite }: { businessId: string; pro
   if (!data) return null;
   const count = (st: string) => data.filter((r) => r.status === st).length;
   return (
-    <SectionCard title="Share with a friend" description="Friends who joined through a customer's share link. Newest 200.">
+    <SectionCard
+      title="Share with a friend"
+      description={
+        data.length >= 200
+          ? "Friends who joined through a customer's share link (showing latest 200)."
+          : "Friends who joined through a customer's share link."
+      }
+    >
       <div className="mb-3 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3"><Stat label="Joined, waiting" value={count("pending")} /><Stat label="Rewarded" value={count("rewarded")} /><Stat label="Not counted" value={count("rejected") + count("expired")} /></div>
       {data.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No friend invites yet. Customers see "Share with a friend" on their card.</p> : (
         <ul className="divide-y divide-border text-sm">{data.map((r) => (

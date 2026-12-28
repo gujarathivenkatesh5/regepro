@@ -80,7 +80,7 @@ export function MenuTab({
   });
   const del = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("catalog_items").delete().eq("id", id);
+      const { error } = await supabase.from("catalog_items").delete().eq("id", id).eq("business_id", businessId);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -459,8 +459,8 @@ function TablesSection({ businessId }: { businessId: string }) {
   const update = useMutation({
     mutationFn: async (p: { id: string; is_active?: boolean; remove?: boolean }) => {
       const { error } = p.remove
-        ? await supabase.from("dining_tables").delete().eq("id", p.id)
-        : await supabase.from("dining_tables").update({ is_active: !!p.is_active }).eq("id", p.id);
+        ? await supabase.from("dining_tables").delete().eq("id", p.id).eq("business_id", businessId)
+        : await supabase.from("dining_tables").update({ is_active: !!p.is_active }).eq("id", p.id).eq("business_id", businessId);
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] }),

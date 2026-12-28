@@ -281,11 +281,12 @@ function RoomTypes({
       remove?: boolean;
     }) => {
       const { error } = p.remove
-        ? await supabase.from("room_types").delete().eq("id", p.id)
+        ? await supabase.from("room_types").delete().eq("id", p.id).eq("business_id", businessId)
         : await supabase
             .from("room_types")
             .update((p.patch ?? {}) as never)
-            .eq("id", p.id);
+            .eq("id", p.id)
+            .eq("business_id", businessId);
       if (error)
         throw new Error(
           error.code === "23503"

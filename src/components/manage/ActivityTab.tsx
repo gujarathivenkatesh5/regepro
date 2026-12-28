@@ -33,7 +33,7 @@ export function ActivityTab({ businessId }: { businessId: string }) {
   return (
     <section className="glass rounded-2xl p-5">
       <h3 className="flex items-center gap-2 text-lg font-semibold"><History className="size-5 text-primary" /> Activity log</h3>
-      <p className="text-sm text-muted-foreground">The last 100 changes to this business.</p>
+      <p className="text-sm text-muted-foreground">{data.length >= 100 ? "Showing the latest 100 changes to this business." : "Recent changes to this business."}</p>
       {isLoading ? (
         <div className="mt-4 h-24 animate-pulse rounded-xl bg-muted" />
       ) : error ? (

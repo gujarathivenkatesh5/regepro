@@ -36,7 +36,7 @@ export function ApprovalsScreen({ businessId, perms }: ModuleProps) {
   const [form, setForm] = useState({ kind: "purchase", title: "", amount: "", details: "" }); const [adding, setAdding] = useState(false);
   const reload = () => qc.invalidateQueries({ queryKey: ["approvals", businessId] });
   async function decide(id: string, approve: boolean) { const { error } = await db.rpc("decide_approval", { _id: id, _approve: approve, _note: note[id] ?? "" }); if (error) toast.error(errorMessage(error)); else { toast.success(approve ? "Approved" : "Rejected"); reload(); } }
-  async function cancel(id: string) { const { error } = await db.from("approval_requests").update({ status: "cancelled" }).eq("id", id); if (error) toast.error(errorMessage(error)); else reload(); }
+  async function cancel(id: string) { const { error } = await db.from("approval_requests").update({ status: "cancelled" }).eq("id", id).eq("business_id", businessId); if (error) toast.error(errorMessage(error)); else reload(); }
   async function add() {
     if (!form.title.trim()) return;
     const { data: u } = await supabase.auth.getUser();

@@ -444,7 +444,11 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
 
             <SectionCard
               title="Recent points history"
-              description="Last 200 changes. History is immutable — add a correcting entry instead."
+              description={
+                data.led.length >= 200
+                  ? "Showing latest 200 changes. History is immutable — add a correcting entry instead."
+                  : "History is immutable — add a correcting entry instead."
+              }
             >
               {data.led.length === 0 ? (
                 <p className="py-4 text-center text-sm text-muted-foreground">No activity yet.</p>

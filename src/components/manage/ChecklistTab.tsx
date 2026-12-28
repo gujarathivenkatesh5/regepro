@@ -100,9 +100,9 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
     const other = sectionItems[idx + dir];
     if (!other) return;
     run.mutate(async () => {
-      const a = await supabase.from("checklist_items").update({ position: other.position }).eq("id", item.id);
+      const a = await supabase.from("checklist_items").update({ position: other.position }).eq("id", item.id).eq("business_id", businessId);
       if (a.error) return a;
-      return supabase.from("checklist_items").update({ position: item.position === other.position ? other.position + dir : item.position }).eq("id", other.id);
+      return supabase.from("checklist_items").update({ position: item.position === other.position ? other.position + dir : item.position }).eq("id", other.id).eq("business_id", businessId);
     });
   }
 
@@ -196,13 +196,13 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
             <ul className="divide-y divide-border/60 rounded-xl border border-border/70 bg-surface-alt/30">
               {sectionItems.map((i, idx) => (
                 <li key={i.id} className="flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-sm sm:flex-nowrap">
-                  <Switch checked={i.enabled} className="shrink-0" aria-label={`Show ${i.label}`} onCheckedChange={(v) => run.mutate(() => supabase.from("checklist_items").update({ enabled: v }).eq("id", i.id))} />
+                  <Switch checked={i.enabled} className="shrink-0" aria-label={`Show ${i.label}`} onCheckedChange={(v) => run.mutate(() => supabase.from("checklist_items").update({ enabled: v }).eq("id", i.id).eq("business_id", businessId))} />
                   {editing?.id === i.id ? (
                     <Input className="h-8 min-w-0 flex-1" maxLength={100} value={editing.label} onChange={(e) => setEditing({ id: i.id, label: e.target.value })} aria-label="Option text"
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && editing.label.trim() && !run.isPending) {
                           const next = editing.label.trim();
-                          run.mutate(() => supabase.from("checklist_items").update({ label: next }).eq("id", i.id), { onSuccess: () => setEditing(null) });
+                          run.mutate(() => supabase.from("checklist_items").update({ label: next }).eq("id", i.id).eq("business_id", businessId), { onSuccess: () => setEditing(null) });
                         }
                       }} />
                   ) : (
@@ -215,7 +215,7 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
                     {editing?.id === i.id ? (
                       <Button size="icon" variant="ghost" className="size-8" aria-label="Save" disabled={run.isPending} onClick={() => {
                         const next = editing.label.trim();
-                        if (next) run.mutate(() => supabase.from("checklist_items").update({ label: next }).eq("id", i.id), { onSuccess: () => setEditing(null) });
+                        if (next) run.mutate(() => supabase.from("checklist_items").update({ label: next }).eq("id", i.id).eq("business_id", businessId), { onSuccess: () => setEditing(null) });
                         else setEditing(null);
                       }}><Check /></Button>
                     ) : (
@@ -223,7 +223,7 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
                     )}
                     <Button size="icon" variant="ghost" className="size-8" aria-label="Move up" disabled={run.isPending || idx === 0} onClick={() => move(i, -1)}><ArrowUp /></Button>
                     <Button size="icon" variant="ghost" className="size-8" aria-label="Move down" disabled={run.isPending || idx === sectionItems.length - 1} onClick={() => move(i, 1)}><ArrowDown /></Button>
-                    <Button size="icon" variant="ghost" className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" aria-label={`Delete ${i.label}`} disabled={run.isPending} onClick={() => run.mutate(() => supabase.from("checklist_items").delete().eq("id", i.id))}><Trash2 /></Button>
+                    <Button size="icon" variant="ghost" className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" aria-label={`Delete ${i.label}`} disabled={run.isPending} onClick={() => run.mutate(() => supabase.from("checklist_items").delete().eq("id", i.id).eq("business_id", businessId))}><Trash2 /></Button>
                   </div>
                 </li>
               ))}

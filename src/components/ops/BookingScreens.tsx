@@ -37,7 +37,7 @@ export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
     },
   });
   async function setStatus(row: Row, status: string) {
-    const { error } = await db.from("appointments").update({ status }).eq("id", row.id);
+    const { error } = await db.from("appointments").update({ status }).eq("id", row.id).eq("business_id", businessId);
     if (error) toast.error(errorMessage(error)); else { qc.invalidateQueries({ queryKey: ["appt-day", businessId] }); qc.invalidateQueries({ queryKey: ["records", "appointments", businessId] }); }
   }
   const shift = (n: number) => setDay(dayStr(new Date(new Date(`${day}T12:00:00`).getTime() + n * 86_400_000)));
@@ -247,7 +247,7 @@ export function QueueScreen({ businessId, perms }: ModuleProps) {
     qc.invalidateQueries({ queryKey: ["queue", businessId] });
   }
   async function skip(id: string) {
-    const { error } = await db.from("queue_tokens").update({ status: "skipped" }).eq("id", id);
+    const { error } = await db.from("queue_tokens").update({ status: "skipped" }).eq("id", id).eq("business_id", businessId);
     if (error) toast.error(errorMessage(error)); else qc.invalidateQueries({ queryKey: ["queue", businessId] });
   }
   return (

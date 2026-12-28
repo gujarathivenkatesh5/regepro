@@ -225,7 +225,7 @@ function HolderDialog({ businessId, cardId, canWrite, canCorrect, programs, onCl
                 </div>
               )}
               <div>
-                <h3 className="mb-1 text-sm font-medium">History (newest 100)</h3>
+                <h3 className="mb-1 text-sm font-medium">{data.events.length >= 100 ? "History (latest 100)" : "History"}</h3>
                 {data.events.length === 0 ? <p className="text-sm text-muted-foreground">Nothing recorded yet.</p> : (
                   <ul className="divide-y divide-border text-sm">{data.events.map((e) => (
                     <li key={e.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-1.5">

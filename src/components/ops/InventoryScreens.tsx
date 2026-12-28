@@ -537,7 +537,11 @@ export function StockScreen({ businessId }: ModuleProps) {
       )}
       <SectionCard
         title="Stock ledger"
-        description="Last 500 movements. Movements cannot be edited or deleted — record a correcting adjustment instead."
+        description={
+          data.moves.length >= 500
+            ? "Showing latest 500 movements. Movements cannot be edited or deleted — record a correcting adjustment instead."
+            : "Movements cannot be edited or deleted — record a correcting adjustment instead."
+        }
       >
         {data.moves.length === 0 ? (
           <div className="rounded-lg border border-border/70 bg-surface-alt px-4 py-8 text-center text-sm text-muted-foreground">

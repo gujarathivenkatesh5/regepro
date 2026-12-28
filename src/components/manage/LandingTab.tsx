@@ -42,7 +42,7 @@ export function LandingTab({ business, services, initialTemplate }: { business: 
   if (editing) return <LandingEditor key={editing.id} page={editing} business={business} onClose={() => { setEditId(null); void refresh(); }} onSaved={() => void refresh()} />;
 
   async function setStatus(p: Page, status: "draft" | "published" | "archived") {
-    const { error } = await supabase.from("landing_pages").update({ status, ...(status === "published" ? { published_at: new Date().toISOString() } : {}), ...(status === "archived" ? { archived_at: new Date().toISOString() } : {}) }).eq("id", p.id);
+    const { error } = await supabase.from("landing_pages").update({ status, ...(status === "published" ? { published_at: new Date().toISOString() } : {}), ...(status === "archived" ? { archived_at: new Date().toISOString() } : {}) }).eq("id", p.id).eq("business_id", business.id);
     if (error) { toast.error(friendlyDbError(error)); return; }
     toast.success(status === "published" ? "Published" : status === "archived" ? "Archived" : "Unpublished");
     void refresh();
@@ -61,7 +61,7 @@ export function LandingTab({ business, services, initialTemplate }: { business: 
 
   async function remove(p: Page) {
     if (!window.confirm(`Move "${p.title}" to the Archive & Recycle Center? Its enquiries stay in Leads.`)) return;
-    const { error } = await supabase.from("landing_pages").update({ status: "archived", deleted_at: new Date().toISOString(), deletion_reason: "Removed from Landing Pages" }).eq("id", p.id);
+    const { error } = await supabase.from("landing_pages").update({ status: "archived", deleted_at: new Date().toISOString(), deletion_reason: "Removed from Landing Pages" }).eq("id", p.id).eq("business_id", business.id);
     if (error) { toast.error(friendlyDbError(error)); return; }
     void refresh();
   }

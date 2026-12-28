@@ -75,7 +75,7 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
     const values = { name: t.name, address: t.address, city: t.city, phone: t.phone, maps_link: t.maps_link, opening_hours: t.opening_hours, latitude: lat, longitude: lng, geofence_m: Math.round(radius) };
     setBusy(true);
     const res = editingId
-      ? await supabase.from("branches").update(values).eq("id", editingId)
+      ? await supabase.from("branches").update(values).eq("id", editingId).eq("business_id", businessId)
       : await supabase.from("branches").insert({ ...values, business_id: businessId, position: data?.branches.length ?? 0 });
     setBusy(false);
     if (res.error) { toast.error(res.error.message); return; }
@@ -86,7 +86,7 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
   }
 
   async function toggleBranch(b: Branch) {
-    const { error } = await supabase.from("branches").update({ is_active: !b.is_active }).eq("id", b.id);
+    const { error } = await supabase.from("branches").update({ is_active: !b.is_active }).eq("id", b.id).eq("business_id", businessId);
     if (error) toast.error(error.message); else refresh();
   }
 
@@ -114,7 +114,7 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
   }
 
   async function toggleDepartment(d: Department) {
-    const { error } = await supabase.from("departments").update({ is_active: !d.is_active }).eq("id", d.id);
+    const { error } = await supabase.from("departments").update({ is_active: !d.is_active }).eq("id", d.id).eq("business_id", businessId);
     if (error) toast.error(error.message); else refresh();
   }
 
@@ -127,12 +127,12 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
     setBusy(true);
     if (pendingDelete.kind === "branch") {
       const now = new Date().toISOString();
-      const { error } = await supabase.from("branches").update({ is_active: false, deleted_at: now, deletion_reason: "Removed from Organisation" }).eq("id", pendingDelete.item.id);
+      const { error } = await supabase.from("branches").update({ is_active: false, deleted_at: now, deletion_reason: "Removed from Organisation" }).eq("id", pendingDelete.item.id).eq("business_id", businessId);
       setBusy(false);
       if (error) toast.error(error.message);
       else { toast.success("Branch moved to Archive & Recycle Center"); setPendingDelete(null); refresh(); }
     } else {
-      const { error } = await supabase.from("departments").delete().eq("id", pendingDelete.item.id);
+      const { error } = await supabase.from("departments").delete().eq("id", pendingDelete.item.id).eq("business_id", businessId);
       setBusy(false);
       if (error) toast.error(error.message);
       else { toast.success("Department removed"); setPendingDelete(null); refresh(); }

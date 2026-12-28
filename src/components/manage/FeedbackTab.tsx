@@ -98,7 +98,7 @@ export function FeedbackTab({ businessId }: { businessId: string }) {
 
   const markReviewed = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("feedback").update({ status: "reviewed" }).eq("id", id);
+      const { error } = await supabase.from("feedback").update({ status: "reviewed" }).eq("id", id).eq("business_id", businessId);
       if (error) throw error;
     },
     onSuccess: () => {

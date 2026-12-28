@@ -315,7 +315,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
                     <td className="px-3 py-3 text-right align-middle font-mono text-xs tabular-nums">{data?.scans.get(c.code) ?? 0}</td>
                     <td className="px-3 py-3 text-right align-middle font-mono text-xs tabular-nums">{data?.drafts.get(c.code) ?? 0}</td>
                     <td className="px-3 py-3 text-right align-middle font-mono text-xs tabular-nums">{data?.feedback.get(c.code) ?? 0}</td>
-                    <td className="px-4 py-3 text-center align-middle"><Switch checked={c.active} aria-label={`Active ${c.code}`} onCheckedChange={async (v) => { const { error: failure } = await supabase.from("review_qr_codes").update({ active: v }).eq("id", c.id); if (failure) { toast.error(failure.message); return; } toast.success(v ? "QR switched on" : "QR switched off"); void invalidateBusinessConfig(qc, businessId, ["locations"]); }} /></td>
+                    <td className="px-4 py-3 text-center align-middle"><Switch checked={c.active} aria-label={`Active ${c.code}`} onCheckedChange={async (v) => { const { error: failure } = await supabase.from("review_qr_codes").update({ active: v }).eq("id", c.id).eq("business_id", businessId); if (failure) { toast.error(failure.message); return; } toast.success(v ? "QR switched on" : "QR switched off"); void invalidateBusinessConfig(qc, businessId, ["locations"]); }} /></td>
                     <td className="whitespace-nowrap px-4 py-3 text-right align-middle">
                       <div className="inline-flex items-center gap-1">
                         <Button variant="ghost" size="icon" className="size-8" title="Preview QR" aria-label="Preview QR" onClick={() => setPreviewItem({ label: c.label, code: c.code, url: link })}><Eye className="size-4" /></Button>
@@ -368,7 +368,7 @@ function StaffLinkCell({ qr, team, onSaved }: { qr: Tables<"review_qr_codes">; t
         onChange={async (e) => {
           const id = e.target.value;
           if (!id) return;
-          const { error } = await supabase.from("review_qr_codes").update({ team_member_id: id }).eq("id", qr.id);
+          const { error } = await supabase.from("review_qr_codes").update({ team_member_id: id }).eq("id", qr.id).eq("business_id", qr.business_id);
           if (error) { toast.error(error.message); return; }
           toast.success("Staff QR linked");
           onSaved();
@@ -623,7 +623,7 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
                 {(data?.optOuts ?? []).map((o) => (
                   <li key={o.id} className="flex max-w-full items-center gap-1.5 rounded-pill border border-border bg-card px-3 py-1 text-xs">
                     <span className="min-w-0 break-all">{o.contact}</span>
-                    <button type="button" className="shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${o.contact}`} onClick={async () => { const { error } = await supabase.from("contact_opt_outs").delete().eq("id", o.id); if (error) { toast.error(error.message); return; } void qc.invalidateQueries({ queryKey: key }); }}><Trash2 className="size-3" /></button>
+                    <button type="button" className="shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${o.contact}`} onClick={async () => { const { error } = await supabase.from("contact_opt_outs").delete().eq("id", o.id).eq("business_id", business.id); if (error) { toast.error(error.message); return; } void qc.invalidateQueries({ queryKey: key }); }}><Trash2 className="size-3" /></button>
                   </li>
                 ))}
               </ul>

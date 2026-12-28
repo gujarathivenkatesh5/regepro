@@ -118,12 +118,12 @@ export function AiChatScreen({ businessId, perms }: ModuleProps) {
     setBusy(false);
   }
   async function update(id: string, values: Partial<Pick<ChatConversation, "title" | "pinned" | "archived">>) {
-    const { error } = await db.from("ai_chat_conversations").update(values).eq("id", id);
+    const { error } = await db.from("ai_chat_conversations").update(values).eq("id", id).eq("business_id", businessId);
     if (error) toast.error(errorMessage(error)); else void refreshConvs();
   }
   async function remove(id: string) {
     if (!confirm("Delete this conversation for good?")) return;
-    const { error } = await db.from("ai_chat_conversations").delete().eq("id", id);
+    const { error } = await db.from("ai_chat_conversations").delete().eq("id", id).eq("business_id", businessId);
     if (error) { toast.error(errorMessage(error)); return; }
     if (activeId === id) setActiveId(null);
     void refreshConvs();

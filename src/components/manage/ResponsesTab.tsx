@@ -382,7 +382,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
     const patch: Partial<Review> = { reply_text: text.trim(), reply_status: status, notes, escalated };
     if (status === "approved") { patch.approved_at = now; patch.approved_by = u.user?.id ?? null; }
     if (status === "posted") { patch.posted_at = now; patch.published_via = "manual"; if (!review.approved_at) { patch.approved_at = now; patch.approved_by = u.user?.id ?? null; } }
-    const { error } = await supabase.from("review_inbox").update(patch).eq("id", review.id);
+    const { error } = await supabase.from("review_inbox").update(patch).eq("id", review.id).eq("business_id", review.business_id);
     if (error) { toast.error(error.message); return false; }
     const kind = status === "draft" ? "edited" : status;
     const { error: historyError } = await supabase.from("review_response_history").insert({ review_id: review.id, business_id: review.business_id, kind, response_text: text.trim(), tone, length, language, created_by: u.user?.id ?? null });
@@ -424,7 +424,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
 
   async function remove() {
     if (!window.confirm("Delete this review and its reply history?")) return;
-    const { error } = await supabase.from("review_inbox").delete().eq("id", review.id);
+    const { error } = await supabase.from("review_inbox").delete().eq("id", review.id).eq("business_id", review.business_id);
     if (error) { toast.error(error.message); return; }
     onChanged();
     onClose();

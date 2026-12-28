@@ -1000,7 +1000,7 @@ export function ExpensesScreen({
         toast.error(errorMessage(up.error));
         return;
       }
-      const { error } = await db.from("expenses").update({ receipt_path: path }).eq("id", row.id);
+      const { error } = await db.from("expenses").update({ receipt_path: path }).eq("id", row.id).eq("business_id", businessId);
       setUploading(null);
       if (error) toast.error(errorMessage(error));
       else {
@@ -1022,7 +1022,7 @@ export function ExpensesScreen({
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
   async function decide(row: Row, status: string, reload: () => void) {
-    const { error } = await db.from("expenses").update({ status }).eq("id", row.id);
+    const { error } = await db.from("expenses").update({ status }).eq("id", row.id).eq("business_id", businessId);
     if (error) toast.error(errorMessage(error));
     else {
       toast.success(`Marked ${status}`);

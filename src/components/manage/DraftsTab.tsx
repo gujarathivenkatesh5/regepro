@@ -45,7 +45,7 @@ export function DraftsTab({ businessId }: { businessId: string }) {
 
   const remove = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("review_drafts").delete().eq("id", id);
+      const { error } = await supabase.from("review_drafts").delete().eq("id", id).eq("business_id", businessId);
       if (error) throw error;
     },
     onSuccess: () => {

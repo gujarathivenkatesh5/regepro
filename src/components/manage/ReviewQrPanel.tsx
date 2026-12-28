@@ -162,7 +162,7 @@ export function ReviewQrPanel({ businessId, businessName, setupCompleted, openFo
   const locationCodes = data.codes.filter((c) => c.kind !== "main");
   const printable = data.codes.filter((c) => c.active);
   async function toggle(c: ReviewQr, on: boolean) {
-    const { error: err } = await supabase.from("review_qr_codes").update({ active: on }).eq("id", c.id);
+    const { error: err } = await supabase.from("review_qr_codes").update({ active: on }).eq("id", c.id).eq("business_id", businessId);
     if (err) toast.error(ownMessage(err)); else { toast.success(on ? "QR switched on" : "QR switched off. Scanning it now shows an unavailable message."); refresh(); }
   }
   async function sheet() {

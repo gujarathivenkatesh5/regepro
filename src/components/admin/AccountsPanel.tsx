@@ -319,7 +319,7 @@ function HistoryDialog({ row, onClose }: { row: AccountRow | null; onClose: () =
   return (
     <Dialog open={!!row} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="max-w-2xl">
-        <DialogHeader><DialogTitle>History — {row?.name}</DialogTitle><DialogDescription>Latest 100 recorded events.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>History — {row?.name}</DialogTitle><DialogDescription>{items.length >= 100 ? "Showing latest 100 recorded events." : "Recorded events."}</DialogDescription></DialogHeader>
         <div className="max-h-[60vh] space-y-1 overflow-y-auto text-sm">
           {isLoading && <p className="text-muted-foreground">Loading…</p>}
           {error && <p className="text-destructive">{(error as Error).message}</p>}

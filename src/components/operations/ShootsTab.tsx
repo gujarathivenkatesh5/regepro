@@ -105,7 +105,7 @@ function Packages({ businessId, packages, onChange }: { businessId: string; pack
   });
   const upd = useMutation({
     mutationFn: async (p: { id: string; is_active?: boolean; remove?: boolean }) => {
-      const { error } = p.remove ? await supabase.from("studio_packages").delete().eq("id", p.id) : await supabase.from("studio_packages").update({ is_active: !!p.is_active }).eq("id", p.id);
+      const { error } = p.remove ? await supabase.from("studio_packages").delete().eq("id", p.id).eq("business_id", businessId) : await supabase.from("studio_packages").update({ is_active: !!p.is_active }).eq("id", p.id).eq("business_id", businessId);
       if (error) throw error;
     },
     onSuccess: onChange,
@@ -158,7 +158,7 @@ function ShootDialog({ businessId, shoot, packages, payments, onClose, onChange 
       const row = { business_id: businessId, title: f.title.trim(), client_name: f.client_name.trim(), client_phone: f.client_phone.trim(), client_email: f.client_email.trim(),
         package_id: f.package_id || null, shoot_date: f.shoot_date || null, shoot_time: f.shoot_time.trim(), location: f.location.trim(), status: f.status,
         amount_total: Math.max(0, Number(f.amount_total) || 0), gallery_url: f.gallery_url.trim(), gallery_shared: f.gallery_shared && f.gallery_url.trim() !== "", notes: f.notes.trim() };
-      const { error } = shoot ? await supabase.from("studio_shoots").update(row).eq("id", shoot.id) : await supabase.from("studio_shoots").insert(row);
+      const { error } = shoot ? await supabase.from("studio_shoots").update(row).eq("id", shoot.id).eq("business_id", businessId) : await supabase.from("studio_shoots").insert(row);
       if (error) throw error;
     },
     onSuccess: () => { toast.success("Saved"); onChange(); onClose(); },
@@ -175,7 +175,7 @@ function ShootDialog({ businessId, shoot, packages, payments, onClose, onChange 
   });
   const delPay = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("studio_payments").delete().eq("id", id);
+      const { error } = await supabase.from("studio_payments").delete().eq("id", id).eq("business_id", businessId);
       if (error) throw error;
     },
     onSuccess: onChange,

@@ -49,7 +49,11 @@ export function CustomerVouchers({ businessId, canWrite, canRedeemAtCounter, can
   return (
     <div className="grid gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Personal vouchers issued" value={data.vouchers.length} hint="Newest 200" />
+        <Stat
+          label="Personal vouchers issued"
+          value={data.vouchers.length}
+          {...(data.vouchers.length >= 200 ? { hint: "Showing latest 200" } : {})}
+        />
         <Stat label="Ready to use" value={ready} />
         <Stat label="Uses recorded" value={data.vouchers.reduce((a, v) => a + v.used_count, 0)} />
         <Stat label="Cancelled" value={data.vouchers.filter((v) => v.status === "revoked").length} />
@@ -71,7 +75,7 @@ export function CustomerVouchers({ businessId, canWrite, canRedeemAtCounter, can
         )}
       </SectionCard>
       {issue && <IssueDialog businessId={businessId} templates={data.templates} money={money} onClose={() => setIssue(false)} onIssued={(code) => { setIssue(false); void refresh(); setOpenCode(code); }} />}
-      {openCode && <VoucherDialog code={openCode} canWrite={canWrite} canCorrect={canCorrect} canUse={canRedeemAtCounter} money={money} onClose={() => setOpenCode(null)} onChanged={refresh} />}
+      {openCode && <VoucherDialog businessId={businessId} code={openCode} canWrite={canWrite} canCorrect={canCorrect} canUse={canRedeemAtCounter} money={money} onClose={() => setOpenCode(null)} onChanged={refresh} />}
     </div>
   );
 }
@@ -151,16 +155,16 @@ function IssueDialog({ businessId, templates, money, onClose, onIssued }: { busi
   );
 }
 
-function VoucherDialog({ code, canWrite, canCorrect, canUse, money, onClose, onChanged }: { code: string; canWrite: boolean; canCorrect: boolean; canUse: boolean; money: (n: number) => string; onClose: () => void; onChanged: () => void }) {
+function VoucherDialog({ businessId, code, canWrite, canCorrect, canUse, money, onClose, onChanged }: { businessId: string; code: string; canWrite: boolean; canCorrect: boolean; canUse: boolean; money: (n: number) => string; onClose: () => void; onChanged: () => void }) {
   const qc = useQueryClient();
-  const key = ["customer-voucher", code];
+  const key = ["customer-voucher", businessId, code];
   const { data, error } = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const v = await db.from("customer_vouchers").select(COLS).eq("code", code).maybeSingle();
+      const v = await db.from("customer_vouchers").select(COLS).eq("business_id", businessId).eq("code", code).maybeSingle();
       if (v.error) throw v.error;
       if (!v.data) return null;
-      const e = await db.from("customer_voucher_events").select("id, kind, amount, note, reverses_event_id, created_at").eq("voucher_id", (v.data as CV).id).order("created_at", { ascending: false }).limit(100);
+      const e = await db.from("customer_voucher_events").select("id, kind, amount, note, reverses_event_id, created_at").eq("business_id", businessId).eq("voucher_id", (v.data as CV).id).order("created_at", { ascending: false }).limit(100);
       if (e.error) throw e.error;
       return { v: v.data as CV, events: (e.data ?? []) as CVEvent[] };
     },

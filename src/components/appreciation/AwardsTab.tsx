@@ -82,7 +82,7 @@ export function AwardsTab({ businessId, perms, timezone }: { businessId: string;
   }
   async function remove(a: AwardRow) {
     if (!confirm(`Remove "${a.title || awardLabel(a.award_type)}" from ${a.staff_name}?`)) return;
-    const { error } = await supabase.from("staff_awards").delete().eq("id", a.id);
+    const { error } = await supabase.from("staff_awards").delete().eq("id", a.id).eq("business_id", businessId);
     if (error) toast.error(errorText(error)); else { toast.success("Removed"); qc.invalidateQueries({ queryKey: key }); }
   }
 

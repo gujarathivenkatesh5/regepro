@@ -781,7 +781,7 @@ function RecordDialog(
       .from(p.table)
       .insert({ ...p.defaults, ...final, business_id: p.businessId, ...(p.match ?? {}) });
     const res = p.row
-      ? await db.from(p.table).update(final).eq("id", p.row.id)
+      ? await db.from(p.table).update(final).eq("id", p.row.id).eq("business_id", p.businessId)
       : p.onCreated
         ? await createdInsert.select("*").single()
         : await createdInsert;
@@ -799,7 +799,7 @@ function RecordDialog(
   }
   async function remove() {
     if (!p.row || !confirm("Delete this record?")) return;
-    const { error } = await db.from(p.table).delete().eq("id", p.row.id);
+    const { error } = await db.from(p.table).delete().eq("id", p.row.id).eq("business_id", p.businessId);
     if (error) toast.error(errorMessage(error));
     else {
       toast.success("Deleted");

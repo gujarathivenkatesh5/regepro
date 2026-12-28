@@ -43,7 +43,7 @@ export function OrdersTab({ businessId }: { businessId: string }) {
   });
   const setStatus = useMutation({
     mutationFn: async (p: { id: string; status: OrderStatus }) => {
-      const { error } = await supabase.from("customer_orders").update({ status: p.status }).eq("id", p.id);
+      const { error } = await supabase.from("customer_orders").update({ status: p.status }).eq("id", p.id).eq("business_id", businessId);
       if (error) throw error;
     },
     onSuccess: () => {

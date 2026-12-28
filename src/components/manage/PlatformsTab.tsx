@@ -114,7 +114,7 @@ export function PlatformsTab({
       ...patch,
     };
     const { error } = cur
-      ? await supabase.from("review_platforms").update(row).eq("id", cur.id)
+      ? await supabase.from("review_platforms").update(row).eq("id", cur.id).eq("business_id", businessId)
       : await supabase.from("review_platforms").insert(row);
     if (error) {
       toast.error(
@@ -161,7 +161,7 @@ export function PlatformsTab({
       toast.error("Reviews use this platform — hide it instead");
       return;
     }
-    const { error } = await supabase.from("review_platforms").delete().eq("id", r.id);
+    const { error } = await supabase.from("review_platforms").delete().eq("id", r.id).eq("business_id", businessId);
     if (error) toast.error(error.message);
     else refresh();
   }

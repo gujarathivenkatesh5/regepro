@@ -179,7 +179,7 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
         </SectionCard>}
       </>)}
 
-      {can("logs") && <SectionCard title="Request history (latest 50)">
+      {can("logs") && <SectionCard title={data.logs.length >= 50 ? "Request history (latest 50)" : "Request history"}>
         {data.logs.length === 0 ? <p className="text-sm text-muted-foreground">No AI requests yet.</p> : <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[680px] text-xs tabular-nums"><thead className="text-left text-muted-foreground"><tr><th className="py-1">When</th><th>Feature</th><th>Provider / model</th><th>Result</th><th>Tokens</th><th>Est. cost</th></tr></thead>
           <tbody>{data.logs.map((l) => <tr key={l.id} className="border-t border-border"><td className="py-1">{new Date(l.created_at).toLocaleString()}</td><td>{l.feature}</td><td>{l.provider} / {l.model}</td><td>{l.ok ? "OK" : `Failed (${l.error_kind || "error"})`}</td><td>{(l.input_tokens ?? 0) + (l.output_tokens ?? 0) || "—"}</td><td>{l.est_cost ? `$${Number(l.est_cost).toFixed(4)}` : "—"}</td></tr>)}</tbody></table></div>}
       </SectionCard>}

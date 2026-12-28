@@ -113,7 +113,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
     setBusy(true);
     const values = locationFormValues(form);
     const res = editingId
-      ? await supabase.from("branches").update(values).eq("id", editingId)
+      ? await supabase.from("branches").update(values).eq("id", editingId).eq("business_id", businessId)
       : await supabase.from("branches").insert({ ...values, business_id: businessId, position: all.reduce((m, b) => Math.max(m, b.position), -1) + 1 });
     setBusy(false);
     if (res.error) { toast.error(saveError(res.error)); return; }
@@ -123,7 +123,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
   async function patch(b: Branch, values: Partial<Branch>, done: string) {
     if (busy) return;
     setBusy(true);
-    const { error: err } = await supabase.from("branches").update(values).eq("id", b.id);
+    const { error: err } = await supabase.from("branches").update(values).eq("id", b.id).eq("business_id", businessId);
     setBusy(false);
     if (err) toast.error(saveError(err)); else { toast.success(done); refresh(); }
   }
@@ -136,7 +136,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
     order[i] = other; order[j] = b;
     const changed = order.map((x, position) => ({ x, position })).filter(({ x, position }) => x.position !== position);
     setBusy(true);
-    const results = await Promise.all(changed.map(({ x, position }) => supabase.from("branches").update({ position }).eq("id", x.id)));
+    const results = await Promise.all(changed.map(({ x, position }) => supabase.from("branches").update({ position }).eq("id", x.id).eq("business_id", businessId)));
     setBusy(false);
     const failed = results.find((r) => r.error);
     if (failed?.error) {
@@ -148,7 +148,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
   async function remove(b: Branch) {
     if (busy) return;
     setBusy(true);
-    const { error: err } = await supabase.from("branches").update({ is_active: false, deleted_at: new Date().toISOString(), deletion_reason: "Removed from Locations & Service Areas" }).eq("id", b.id);
+    const { error: err } = await supabase.from("branches").update({ is_active: false, deleted_at: new Date().toISOString(), deletion_reason: "Removed from Locations & Service Areas" }).eq("id", b.id).eq("business_id", businessId);
     setBusy(false);
     if (err) { toast.error(saveError(err)); return; }
     setDeleting(null);

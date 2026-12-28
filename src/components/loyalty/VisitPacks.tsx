@@ -62,7 +62,11 @@ export function VisitPacks({ businessId, canWrite, access, currency }: { busines
   return (
     <div className="grid gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Visit packs sold" value={data.packs.length} hint="Newest 200" />
+        <Stat
+          label="Visit packs sold"
+          value={data.packs.length}
+          {...(data.packs.length >= 200 ? { hint: "Showing latest 200" } : {})}
+        />
         <Stat label="Active packs" value={active.length} />
         <Stat label="Visits used" value={data.packs.reduce((a, k) => a + k.visits_used, 0)} />
         <Stat label="Pack sales (after refunds)" value={money(sales)} />
@@ -77,7 +81,14 @@ export function VisitPacks({ businessId, canWrite, access, currency }: { busines
           </li>
         ))}</ul>
       </SectionCard>
-      <SectionCard title="Sold packs" description="Newest 200. Tap a pack to use visits, undo or refund.">
+      <SectionCard
+        title="Sold packs"
+        description={
+          data.packs.length >= 200
+            ? "Showing latest 200. Tap a pack to use visits, undo or refund."
+            : "Tap a pack to use visits, undo or refund."
+        }
+      >
         {data.packs.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No packs sold yet.</p> : (
           <ul className="divide-y divide-border text-sm">{data.packs.map((k) => {
             const st = packState(k);
@@ -93,7 +104,7 @@ export function VisitPacks({ businessId, canWrite, access, currency }: { busines
         )}
       </SectionCard>
       {sell && <SellDialog programs={data.programs.filter((p) => p.active)} value={sell} money={money} onClose={() => setSell(null)} onSold={(code) => { setSell(null); void refresh(); setOpenCode(code); }} />}
-      {openCode && <PackDialog code={openCode} programs={pmap} canWrite={canWrite} access={access} money={money} onClose={() => setOpenCode(null)} onChanged={refresh}
+      {openCode && <PackDialog businessId={businessId} code={openCode} programs={pmap} canWrite={canWrite} access={access} money={money} onClose={() => setOpenCode(null)} onChanged={refresh}
         onRenew={(k) => { setOpenCode(null); setSell({ programId: k.program_id, name: k.name, phone: k.phone }); }} />}
     </div>
   );
@@ -154,16 +165,16 @@ function SellDialog({ programs, value, money, onClose, onSold }: { programs: Pro
   );
 }
 
-function PackDialog({ code, programs, canWrite, access, money, onClose, onChanged, onRenew }: { code: string; programs: Map<string, Program>; canWrite: boolean; access: LoyaltyAccess; money: (n: number) => string; onClose: () => void; onChanged: () => void; onRenew: (k: Pack) => void }) {
+function PackDialog({ businessId, code, programs, canWrite, access, money, onClose, onChanged, onRenew }: { businessId: string; code: string; programs: Map<string, Program>; canWrite: boolean; access: LoyaltyAccess; money: (n: number) => string; onClose: () => void; onChanged: () => void; onRenew: (k: Pack) => void }) {
   const qc = useQueryClient();
-  const key = ["visit-pack", code];
+  const key = ["visit-pack", businessId, code];
   const { data, error } = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const k = await db.from("loyalty_visit_packs").select(PACK_COLS).eq("code", code).maybeSingle();
+      const k = await db.from("loyalty_visit_packs").select(PACK_COLS).eq("business_id", businessId).eq("code", code).maybeSingle();
       if (k.error) throw k.error;
       if (!k.data) return null;
-      const e = await db.from("loyalty_visit_pack_events").select("id, kind, visits, amount, note, reverses_event_id, created_at").eq("pack_id", (k.data as Pack).id).order("created_at", { ascending: false }).limit(100);
+      const e = await db.from("loyalty_visit_pack_events").select("id, kind, visits, amount, note, reverses_event_id, created_at").eq("business_id", businessId).eq("pack_id", (k.data as Pack).id).order("created_at", { ascending: false }).limit(100);
       if (e.error) throw e.error;
       return { pack: k.data as Pack, events: (e.data ?? []) as PackEvent[] };
     },

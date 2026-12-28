@@ -328,7 +328,7 @@ export function AutomationsScreen({ businessId, perms }: ModuleProps) {
   const [edit, setEdit] = useState<Row | "new" | null>(null);
   const [hideRuns, setHideRuns] = useState(false);
   const reload = () => qc.invalidateQueries({ queryKey: ["automations", businessId] });
-  async function toggle(r: Row, active: boolean) { const { error: e } = await db.from("automations").update({ active }).eq("id", r.id); if (e) toast.error(errorMessage(e)); else reload(); }
+  async function toggle(r: Row, active: boolean) { const { error: e } = await db.from("automations").update({ active }).eq("id", r.id).eq("business_id", businessId); if (e) toast.error(errorMessage(e)); else reload(); }
   const names = new Map((data?.autos ?? []).map((a) => [a.id, String(a["name"])]));
   if (error) return <p className="glass rounded-2xl p-6 text-sm text-destructive">{errorMessage(error)}</p>;
   return (
@@ -343,7 +343,7 @@ export function AutomationsScreen({ businessId, perms }: ModuleProps) {
             </li>))}</ul>
         )}
       </SectionCard>
-      <SectionCard title="Run history" description="Last 50 runs. Kept to prevent duplicate automation runs."
+      <SectionCard title="Run history" description={(data?.runs.length ?? 0) >= 50 ? "Showing latest 50 runs. Kept to prevent duplicate automation runs." : "Kept to prevent duplicate automation runs."}
         actions={<Button size="sm" variant="ghost" onClick={() => setHideRuns((v) => !v)}>{hideRuns ? "Show history" : "Hide history"}</Button>}>
         {hideRuns ? <p className="text-sm text-muted-foreground">Automation run history hidden from view.</p> : (data?.runs ?? []).length === 0 ? <p className="text-sm text-muted-foreground">Nothing has run yet.</p> : <ul className="flex min-w-0 flex-col gap-1 text-sm">{data!.runs.map((r) => <li key={r.id} className="flex min-w-0 flex-wrap justify-between gap-2 border-b border-border/50 py-1"><span className="min-w-0 break-words">{new Date(String(r["created_at"])).toLocaleString()} · {names.get(String(r["automation_id"])) ?? "Automation"} · {String(r["event"] ?? "")}</span>{r["log"] ? <span className="min-w-0 break-words text-muted-foreground">{String(r["log"]).slice(0, 140)}</span> : null}<StatusBadge value={String(r["status"] ?? "unknown")} /></li>)}</ul>}
       </SectionCard>
@@ -364,11 +364,11 @@ function AutomationEditor({ businessId, row, staff, hooks, canWrite, onClose, on
     if (!name.trim() || !acts.length) { toast.error("Give it a name and at least one action"); return; }
     setBusy(true);
     const values = { name: name.trim(), trigger_event: trigger, conditions: conds.filter((c) => c.field.trim()), actions: acts.map((a) => ({ ...a, ...(a.type === "webhook" ? { endpoint_id: a.params["endpoint_id"] } : {}) })) };
-    const res = row ? await db.from("automations").update(values).eq("id", row.id) : await db.from("automations").insert({ ...values, business_id: businessId });
+    const res = row ? await db.from("automations").update(values).eq("id", row.id).eq("business_id", businessId) : await db.from("automations").insert({ ...values, business_id: businessId });
     setBusy(false);
     if (res.error) toast.error(errorMessage(res.error)); else { toast.success("Saved"); onSaved(); onClose(); }
   }
-  async function remove() { if (!row || !confirm("Delete this automation?")) return; const { error } = await db.from("automations").delete().eq("id", row.id); if (error) toast.error(errorMessage(error)); else { onSaved(); onClose(); } }
+  async function remove() { if (!row || !confirm("Delete this automation?")) return; const { error } = await db.from("automations").delete().eq("id", row.id).eq("business_id", businessId); if (error) toast.error(errorMessage(error)); else { onSaved(); onClose(); } }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
@@ -456,7 +456,7 @@ export function ReportsScreen({ businessId, perms }: ModuleProps) {
       {has(perms, "reports.view") && (
         <SectionCard title="Saved reports">
           <div className="mb-3 flex gap-2"><Input aria-label="Report name" placeholder="Name this report" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /><Button variant="glass" onClick={save}><Save /> Save current</Button></div>
-          {saved.error ? <p className="text-sm text-destructive">{errorMessage(saved.error)}</p> : (saved.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None yet.</p> : <ul className="grid gap-1 text-sm">{saved.data!.map((s) => <li key={s.id} className="flex items-center justify-between"><button type="button" className="underline" onClick={() => setCfg(s["config"] as ReportConfig)}>{String(s["name"])}</button><Button size="icon" variant="ghost" aria-label={`Delete ${String(s["name"])}`} onClick={async () => { const { error: delErr } = await db.from("saved_reports").delete().eq("id", s.id); if (delErr) toast.error(errorMessage(delErr)); else qc.invalidateQueries({ queryKey: ["saved-reports", businessId] }); }}><Trash2 /></Button></li>)}</ul>}
+          {saved.error ? <p className="text-sm text-destructive">{errorMessage(saved.error)}</p> : (saved.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None yet.</p> : <ul className="grid gap-1 text-sm">{saved.data!.map((s) => <li key={s.id} className="flex items-center justify-between"><button type="button" className="underline" onClick={() => setCfg(s["config"] as ReportConfig)}>{String(s["name"])}</button><Button size="icon" variant="ghost" aria-label={`Delete ${String(s["name"])}`} onClick={async () => { const { error: delErr } = await db.from("saved_reports").delete().eq("id", s.id).eq("business_id", businessId); if (delErr) toast.error(errorMessage(delErr)); else qc.invalidateQueries({ queryKey: ["saved-reports", businessId] }); }}><Trash2 /></Button></li>)}</ul>}
         </SectionCard>
       )}
     </div>
@@ -483,7 +483,7 @@ export function IntegrationsScreen({ businessId, perms }: ModuleProps) {
   const [label, setLabel] = useState(""); const [leadsWrite, setLeadsWrite] = useState(false); const [shown, setShown] = useState<string | null>(null);
   const [search, setSearch] = useState(""); const [category, setCategory] = useState<string>("All categories");
   async function make() { try { const r = await create({ data: { businessId, label: label || "API key", scopes: leadsWrite ? ["read", "leads.write"] : ["read"] } }); setShown(r.key); setLabel(""); qc.invalidateQueries({ queryKey: ["api-keys", businessId] }); } catch (e) { toast.error(errorMessage(e)); } }
-  async function revoke(id: string) { if (!confirm("Revoke this key? Apps using it will stop working.")) return; const { error } = await db.from("business_api_keys").update({ revoked_at: new Date().toISOString() }).eq("id", id); if (error) toast.error(errorMessage(error)); else qc.invalidateQueries({ queryKey: ["api-keys", businessId] }); }
+  async function revoke(id: string) { if (!confirm("Revoke this key? Apps using it will stop working.")) return; const { error } = await db.from("business_api_keys").update({ revoked_at: new Date().toISOString() }).eq("id", id).eq("business_id", businessId); if (error) toast.error(errorMessage(error)); else qc.invalidateQueries({ queryKey: ["api-keys", businessId] }); }
   const origin = publicOrigin();
   const directory = useMemo(() => searchIntegrations(search, category), [search, category]);
   const liveState = {
@@ -524,7 +524,7 @@ export function IntegrationsScreen({ businessId, perms }: ModuleProps) {
           <ul className="grid gap-1 text-sm">{(keys.data ?? []).map((k) => <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 py-1"><span>{String(k["label"])} · <code>{String(k["prefix"])}…</code> · {(k["scopes"] as string[]).join(", ")}</span><span className="text-xs text-muted-foreground">{k["revoked_at"] ? "revoked" : k["last_used_at"] ? `used ${new Date(String(k["last_used_at"])).toLocaleString()}` : "never used"}</span>{!k["revoked_at"] && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => revoke(k.id)}>Revoke</Button>}</li>)}</ul>
         </SectionCard>
         <WebhookManager businessId={businessId} endpoints={hooks.data ?? []} loading={hooks.isLoading} onChanged={() => { void hooks.refetch(); void qc.invalidateQueries({ queryKey: ["webhook-deliveries", businessId] }); }} />
-        <SectionCard title="Webhook log" description="Last 30 deliveries.">
+        <SectionCard title="Webhook log" description={(deliveries.data?.length ?? 0) >= 30 ? "Showing latest 30 deliveries." : "Recent webhook deliveries."}>
           {deliveries.error ? <p className="text-sm text-destructive">{errorMessage(deliveries.error)}</p> : (deliveries.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None yet.</p> : <ul className="grid gap-1 text-sm">{deliveries.data!.map((d) => <li key={d.id} className="flex justify-between gap-2"><span>{new Date(String(d["created_at"])).toLocaleString()} · {String(d["event"])}</span><StatusBadge value={d["ok"] ? "success" : "failed"} label={String(d["status_code"] ?? "error")} /></li>)}</ul>}
         </SectionCard>
       </> : <p className="text-sm text-muted-foreground">API keys and webhooks need the “Manage API keys and webhooks” permission.</p>}

@@ -112,7 +112,7 @@ export function ContentTab({ businessId }: { businessId: string }) {
                   {CONTENT_TOOLS.find((t) => t.id === s.tool)?.label} · {languageLabel(s.language)} · {new Date(s.created_at).toLocaleDateString()}
                   <span className="ml-auto flex gap-1">
                     <Button variant="ghost" size="icon" aria-label="Copy" onClick={async () => (await copyText(s.output)) && toast.success("Copied")}><Copy /></Button>
-                    <Button variant="ghost" size="icon" aria-label="Delete" onClick={async () => { const { error } = await supabase.from("content_generations").delete().eq("id", s.id); if (error) { toast.error(error.message); return; } void saved.refetch(); }}><Trash2 /></Button>
+                    <Button variant="ghost" size="icon" aria-label="Delete" onClick={async () => { const { error } = await supabase.from("content_generations").delete().eq("id", s.id).eq("business_id", businessId); if (error) { toast.error(error.message); return; } void saved.refetch(); }}><Trash2 /></Button>
                   </span>
                 </div>
                 <p className="whitespace-pre-wrap">{s.output}</p>

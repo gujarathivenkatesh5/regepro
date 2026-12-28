@@ -6,12 +6,21 @@ import { purchaseEligibility, upgradeCreditPaise, type PlanInfo, type Subscripti
 type Admin = SupabaseClient<Database>;
 
 export async function loadSubscription(sa: Admin, businessId: string) {
-  const [{ data: biz }, { data: bp }, { data: planRows }, { data: change }] = await Promise.all([
+  const [
+    { data: biz, error: bizErr },
+    { data: bp, error: bpErr },
+    { data: planRows, error: planErr },
+    { data: change, error: changeErr },
+  ] = await Promise.all([
     sa.from("businesses").select("subscription_status, paid_until").eq("id", businessId).maybeSingle(),
     sa.from("business_plans").select("plan_id, expires_at").eq("business_id", businessId).maybeSingle(),
     sa.from("plans").select("id, position, is_custom, custom_business_id"),
     sa.from("subscription_plan_changes").select("id, to_plan, from_plan, effective_at, created_at").eq("business_id", businessId).eq("status", "scheduled").maybeSingle(),
   ]);
+  if (bizErr) throw new Error(`Couldn't load business subscription status: ${bizErr.message}`);
+  if (bpErr) throw new Error(`Couldn't load current plan: ${bpErr.message}`);
+  if (planErr) throw new Error(`Couldn't load plans: ${planErr.message}`);
+  if (changeErr) throw new Error(`Couldn't load scheduled plan changes: ${changeErr.message}`);
   const plans: PlanInfo[] = (planRows ?? [])
     .filter((p) => !p.is_custom || p.custom_business_id === businessId)
     .map((p) => ({ id: p.id, position: p.position ?? 0, isCustom: !!p.is_custom }));
@@ -31,8 +40,9 @@ export async function checkPurchase(sa: Admin, businessId: string, planId: strin
   let creditPaise = 0;
   if (elig.ok && elig.kind === "upgrade") {
     // Every paid period of the current plan that hasn't ended (current + any queued renewal) earns credit for its unused days.
-    const { data: open } = await sa.from("subscription_payments").select("amount_paise, refunded_paise, period_start, period_end")
+    const { data: open, error: openErr } = await sa.from("subscription_payments").select("amount_paise, refunded_paise, period_start, period_end")
       .eq("business_id", businessId).eq("plan_id", sub.state.planId).eq("status", "paid").gt("period_end", new Date().toISOString()).limit(24);
+    if (openErr) throw new Error(`Couldn't calculate unused plan credit: ${openErr.message}`);
     creditPaise = (open ?? []).reduce((sum, r) => sum + (r.period_start && r.period_end
       ? upgradeCreditPaise({ amountPaise: Math.max(0, r.amount_paise - (r.refunded_paise ?? 0)), periodStart: new Date(r.period_start), periodEnd: new Date(r.period_end) })
       : 0), 0);

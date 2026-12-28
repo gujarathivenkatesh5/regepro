@@ -272,6 +272,7 @@ const CSV_ALIASES: Record<"name" | "email" | "phone" | "birthday" | "balance", s
 
 export function guessCsvMapping(
   headings: string[],
+  sampleRows: readonly string[][] = [],
 ): Record<"name" | "email" | "phone" | "birthday" | "balance", number | null> {
   const norm = headings.map((h) =>
     h
@@ -286,13 +287,49 @@ export function guessCsvMapping(
     }
     return null;
   };
-  return {
+  const out: Record<"name" | "email" | "phone" | "birthday" | "balance", number | null> = {
     name: find(CSV_ALIASES.name),
     email: find(CSV_ALIASES.email),
     phone: find(CSV_ALIASES.phone),
     birthday: find(CSV_ALIASES.birthday),
     balance: find(CSV_ALIASES.balance),
   };
+  // Content-based auto-assignment fallback when headers are unfamiliar or missing.
+  if (sampleRows.length > 0) {
+    const cols = Math.max(headings.length, ...sampleRows.slice(0, 40).map((r) => r.length));
+    const slice = sampleRows.slice(0, 60);
+    const used = new Set(Object.values(out).filter((v): v is number => v !== null));
+    for (let ci = 0; ci < cols; ci++) {
+      if (used.has(ci)) continue;
+      const vals = slice.map((r) => (r[ci] ?? "").trim()).filter((v) => v && !/^(-+|n\/?a|null)$/i.test(v));
+      if (!vals.length) continue;
+      const ratio = (fn: (s: string) => boolean) => vals.filter(fn).length / vals.length;
+      if (out.email === null && ratio((v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) >= 0.5) {
+        out.email = ci;
+        used.add(ci);
+      } else if (out.phone === null && ratio((v) => /^\+?\d[\d\s().-]{6,20}$/.test(v) && v.replace(/\D/g, "").length >= 7) >= 0.5) {
+        out.phone = ci;
+        used.add(ci);
+      } else if (out.birthday === null && ratio((v) => /^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(v)) >= 0.5) {
+        out.birthday = ci;
+        used.add(ci);
+      } else if (out.balance === null && ratio((v) => /^\d{1,5}$/.test(v)) >= 0.6) {
+        out.balance = ci;
+        used.add(ci);
+      }
+    }
+    if (out.name === null) {
+      for (let ci = 0; ci < cols; ci++) {
+        if (used.has(ci)) continue;
+        const vals = slice.map((r) => (r[ci] ?? "").trim()).filter((v) => v && !/^(-+|n\/?a|null)$/i.test(v));
+        if (vals.length > 0 && vals.some((v) => /\p{L}/u.test(v))) {
+          out.name = ci;
+          break;
+        }
+      }
+    }
+  }
+  return out;
 }
 
 export function parseCsvText(raw: string): {

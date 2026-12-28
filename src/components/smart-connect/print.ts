@@ -72,7 +72,7 @@ export function smartCsv(rows: (string | number | null)[][]): string {
 }
 
 export function downloadCsv(name: string, rows: (string | number | null)[][]) {
-  const csv = `\uFEFF${smartCsv(rows)}`;
+  const csv = `\uFEFF${smartCsv(rows).replace(/\n/g, "\r\n")}`;
   const a = document.createElement("a");
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   a.href = url;

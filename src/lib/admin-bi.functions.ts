@@ -105,6 +105,7 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
           .from("businesses")
           .select("id, bid, name, business_type, city, state, district, address, latitude, longitude, account_status, subscription_status, setup_completed, demo_end_date, paid_until, created_at, updated_at")
           .is("deleted_at", null)
+          .is("archived_at", null)
           .order("id")
           .range(from, to),
       ),
@@ -149,6 +150,17 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
       supabaseAdmin.from("review_drafts").select("id", { count: "exact", head: true }),
       supabaseAdmin.from("leads").select("id", { count: "exact", head: true }).is("custom->>_deleted", null),
     ]);
+    const biErr =
+      auditRes.error ??
+      settingsRes.error ??
+      prefRes.error ??
+      lpCount.error ??
+      qrCount.error ??
+      scCount.error ??
+      fbCount.error ??
+      draftCount.error ??
+      leadCount.error;
+    if (biErr) throw new Error(`Couldn't load Master Admin analytics: ${biErr.message}`);
 
     const healthRules: HealthRules = { ...DEFAULT_HEALTH_RULES, ...((settingsRes.data?.health_rules as Partial<HealthRules> | null) ?? {}) };
     const alertRules: AlertRules = { ...DEFAULT_ALERT_RULES, ...((settingsRes.data?.alert_rules as Partial<AlertRules> | null) ?? {}) };

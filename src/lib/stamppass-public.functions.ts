@@ -109,13 +109,19 @@ export type PublicChallengeCard = {
 export const getPublicSpinCard = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ code: codeSchema }).parse(d))
   .handler(async ({ data }): Promise<PublicSpinCard | null> => {
+    const { getRequestIP } = await import("@tanstack/react-start/server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+    const visitor = crypto.createHash("sha256").update(`spin-read:${ip}`).digest("hex");
+    const gate = await supabaseAdmin.rpc("bulk_qr_allow", { _visitor: visitor, _action: "spin-read", _limit: 60, _minutes: 10 });
+    if (gate.error || !gate.data) throw new Error("Too many requests. Please try again shortly.");
     const db = asUntypedDb(supabaseAdmin);
-    const { data: cardRow } = await db
+    const { data: cardRow, error: cardErr } = await db
       .from("loyalty_spin_cards")
       .select("id, program_id, business_id, code, customer_name, visits_balance, total_spins, frozen")
       .eq("code", data.code)
       .maybeSingle();
+    if (cardErr) { console.error("[getPublicSpinCard] card lookup failed", cardErr.message); throw new Error("Couldn't load spin card right now."); }
     if (!cardRow) return null;
     const card = cardRow as {
       id: string;
@@ -308,7 +314,7 @@ export const playPublicSpinWheel = createServerFn({ method: "POST" })
 
     let giftId: string | null = null;
     if (!blank) {
-      const { data: gift } = await db
+      const { data: gift, error: giftErr } = await db
         .from("loyalty_gifts")
         .insert({
           business_id: card.business_id,
@@ -321,10 +327,20 @@ export const playPublicSpinWheel = createServerFn({ method: "POST" })
         })
         .select("id")
         .single();
+      if (giftErr) {
+        console.error("[playPublicSpinWheel] gift insert failed — refunding spin balance", giftErr.message);
+        await db
+          .from("loyalty_spin_cards")
+          .update({ visits_balance: currentBalance, total_spins: Number(card.total_spins ?? 0), updated_at: new Date().toISOString() })
+          .eq("id", card.id)
+          .eq("business_id", card.business_id)
+          .eq("visits_balance", nextBalance);
+        throw new Error("Could not issue your prize right now — your visits were kept. Please try again.");
+      }
       giftId = (gift as { id?: string } | null)?.id ?? null;
     }
 
-    await db.from("loyalty_transactions_ext").insert({
+    const { error: txErr } = await db.from("loyalty_transactions_ext").insert({
       business_id: card.business_id,
       card_kind: "spin",
       card_code: card.code,
@@ -336,6 +352,7 @@ export const playPublicSpinWheel = createServerFn({ method: "POST" })
       idempotency_key: `phone-spin:${card.id}:${crypto.randomUUID()}`,
       meta: { prize_index: picked.index, blank, ...(giftId ? { prize_gift: giftId } : {}) },
     });
+    if (txErr) console.error("[playPublicSpinWheel] tx insert failed", txErr.message);
 
     return {
       prize: picked.prize,
@@ -349,13 +366,19 @@ export const playPublicSpinWheel = createServerFn({ method: "POST" })
 export const getPublicChallengeCard = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ code: codeSchema }).parse(d))
   .handler(async ({ data }): Promise<PublicChallengeCard | null> => {
+    const { getRequestIP } = await import("@tanstack/react-start/server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+    const visitor = crypto.createHash("sha256").update(`chal-read:${ip}`).digest("hex");
+    const gate = await supabaseAdmin.rpc("bulk_qr_allow", { _visitor: visitor, _action: "challenge-read", _limit: 60, _minutes: 10 });
+    if (gate.error || !gate.data) throw new Error("Too many requests. Please try again shortly.");
     const db = asUntypedDb(supabaseAdmin);
-    const { data: cardRow } = await db
+    const { data: cardRow, error: cardErr } = await db
       .from("loyalty_challenge_cards")
       .select("id, program_id, business_id, code, customer_name, balance, completed_count, progress, frozen")
       .eq("code", data.code)
       .maybeSingle();
+    if (cardErr) { console.error("[getPublicChallengeCard] card lookup failed", cardErr.message); throw new Error("Couldn't load challenge card right now."); }
     if (!cardRow) return null;
     const card = cardRow as {
       id: string;
@@ -469,13 +492,20 @@ export const getPublicChallengeCard = createServerFn({ method: "GET" })
 export const redeemPublicGift = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ code: codeSchema, giftId: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
+    const { getRequestIP } = await import("@tanstack/react-start/server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+    const visitor = crypto.createHash("sha256").update(`gift-redeem:${ip}`).digest("hex");
+    const gate = await supabaseAdmin.rpc("bulk_qr_allow", { _visitor: visitor, _action: "gift-redeem", _limit: 20, _minutes: 10 });
+    if (gate.error) throw new Error("Gift redemption is temporarily unavailable.");
+    if (!gate.data) throw new Error("Too many redeem attempts. Please wait a few minutes.");
     const db = asUntypedDb(supabaseAdmin);
-    const { data: cardRow } = await db
+    const { data: cardRow, error: cardErr } = await db
       .from("loyalty_spin_cards")
       .select("id, program_id, business_id, code, frozen")
       .eq("code", data.code)
       .maybeSingle();
+    if (cardErr) throw new Error("Could not verify card right now.");
     if (!cardRow) throw new Error("Card not found.");
     const card = cardRow as { id: string; program_id: string; business_id: string; code: string; frozen?: boolean };
     if (card.frozen) throw new Error("This card is on hold right now.");
@@ -510,7 +540,7 @@ export const redeemPublicGift = createServerFn({ method: "POST" })
     if (error) throw new Error("Could not redeem gift right now.");
     if (!gift) throw new Error("This gift was already used or expired.");
     const g = gift as { id: string; title: string };
-    await db.from("loyalty_transactions_ext").insert({
+    const { error: txErr } = await db.from("loyalty_transactions_ext").insert({
       business_id: card.business_id,
       card_kind: "gift",
       card_code: card.code,
@@ -521,6 +551,7 @@ export const redeemPublicGift = createServerFn({ method: "POST" })
       by_customer_phone: true,
       idempotency_key: `phone-gift:${g.id}`,
     });
+    if (txErr) console.error("[redeemPublicGift] tx insert failed", txErr.message);
     return { ok: true as const, giftId: g.id, title: g.title, redeemedAt: nowIso };
   });
 
@@ -528,13 +559,20 @@ export const redeemPublicGift = createServerFn({ method: "POST" })
 export const redeemPublicChallengeReward = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ code: codeSchema }).parse(d))
   .handler(async ({ data }) => {
+    const { getRequestIP } = await import("@tanstack/react-start/server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+    const visitor = crypto.createHash("sha256").update(`chal-redeem:${ip}`).digest("hex");
+    const gate = await supabaseAdmin.rpc("bulk_qr_allow", { _visitor: visitor, _action: "challenge-redeem", _limit: 20, _minutes: 10 });
+    if (gate.error) throw new Error("Reward redemption is temporarily unavailable.");
+    if (!gate.data) throw new Error("Too many redeem attempts. Please wait a few minutes.");
     const db = asUntypedDb(supabaseAdmin);
-    const { data: cardRow } = await db
+    const { data: cardRow, error: cardErr } = await db
       .from("loyalty_challenge_cards")
       .select("id, program_id, business_id, code, balance, completed_count, frozen")
       .eq("code", data.code)
       .maybeSingle();
+    if (cardErr) throw new Error("Could not verify challenge card right now.");
     if (!cardRow) throw new Error("Challenge card not found.");
     const card = cardRow as { id: string; program_id: string; business_id: string; code: string; balance: number; completed_count?: number; frozen?: boolean };
     if (card.frozen) throw new Error("This card is on hold right now.");
@@ -568,12 +606,13 @@ export const redeemPublicChallengeReward = createServerFn({ method: "POST" })
         updated_at: nowIso,
       })
       .eq("id", card.id)
+      .eq("business_id", card.business_id)
       .gte("balance", targetDays)
       .neq("frozen", true)
       .select("id")
       .maybeSingle();
     if (error || !updated) throw new Error("Reward already claimed or balance changed.");
-    await db.from("loyalty_transactions_ext").insert({
+    const { error: txErr } = await db.from("loyalty_transactions_ext").insert({
       business_id: card.business_id,
       card_kind: "challenge",
       card_code: card.code,
@@ -584,6 +623,7 @@ export const redeemPublicChallengeReward = createServerFn({ method: "POST" })
       by_customer_phone: true,
       idempotency_key: `phone-chal:${card.id}:${crypto.randomUUID()}`,
     });
+    if (txErr) console.error("[redeemPublicChallengeReward] tx insert failed", txErr.message);
     return { ok: true as const, reward: prog.reward ?? "Reward", completedCount: Number(card.completed_count ?? 0) + 1 };
   });
 
@@ -591,13 +631,20 @@ export const redeemPublicChallengeReward = createServerFn({ method: "POST" })
 export const redeemPublicStampReward = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ code: codeSchema }).parse(d))
   .handler(async ({ data }) => {
+    const { getRequestIP } = await import("@tanstack/react-start/server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+    const visitor = crypto.createHash("sha256").update(`stamp-redeem:${ip}`).digest("hex");
+    const gate = await supabaseAdmin.rpc("bulk_qr_allow", { _visitor: visitor, _action: "stamp-redeem", _limit: 20, _minutes: 10 });
+    if (gate.error) throw new Error("Reward redemption is temporarily unavailable.");
+    if (!gate.data) throw new Error("Too many redeem attempts. Please wait a few minutes.");
     const db = asUntypedDb(supabaseAdmin);
-    const { data: cardRow } = await db
+    const { data: cardRow, error: cardErr } = await db
       .from("loyalty_cards")
       .select("id, program_id, business_id, code, rewards_available, rewards_redeemed, frozen_at")
       .eq("code", data.code)
       .maybeSingle();
+    if (cardErr) throw new Error("Could not verify stamp card right now.");
     if (!cardRow) throw new Error("Stamp card not found.");
     const card = cardRow as { id: string; program_id: string; business_id: string; code: string; rewards_available: number; rewards_redeemed: number; frozen_at?: string | null };
     if (card.frozen_at) throw new Error("This card is on hold right now.");
@@ -628,12 +675,13 @@ export const redeemPublicStampReward = createServerFn({ method: "POST" })
         rewards_redeemed: Number(card.rewards_redeemed ?? 0) + 1,
       })
       .eq("id", card.id)
+      .eq("business_id", card.business_id)
       .eq("rewards_available", avail)
       .is("frozen_at", null)
       .select("id")
       .maybeSingle();
     if (error || !updated) throw new Error("Card balance changed. Please refresh.");
-    await Promise.all([
+    const [evRes, txRes] = await Promise.all([
       db.from("loyalty_card_events").insert({
         card_id: card.id,
         business_id: card.business_id,
@@ -653,6 +701,8 @@ export const redeemPublicStampReward = createServerFn({ method: "POST" })
         idempotency_key: `phone-stamp:${card.id}:${crypto.randomUUID()}`,
       }),
     ]);
+    if (evRes.error) console.error("[redeemPublicStampReward] event insert failed", evRes.error.message);
+    if (txRes.error) console.error("[redeemPublicStampReward] tx insert failed", txRes.error.message);
     return {
       ok: true as const,
       rewardsAvailable: avail - 1,

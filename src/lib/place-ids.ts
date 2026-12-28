@@ -66,14 +66,28 @@ export function parsePlaceCsv(text: string, maxRows = 5000): { rows: PlaceCsvRow
   const headers = (rawRows[0] ?? []).map((h) => h.trim());
   const header = headers.map((h) => h.toLowerCase().replace(/[\s-]+/g, "_"));
   const col = (...names: string[]) => header.findIndex((h) => names.includes(h));
-  const pidIdx = col("place_id", "placeid", "google_place_id", "id");
+  let pidIdx = col("place_id", "placeid", "google_place_id", "id");
+  let startRow = 1;
+  // Content-based fallback: detect a column whose values are Google Place IDs (ChIJ... / valid Place ID regex), even without a header.
+  if (pidIdx < 0) {
+    const sample = rawRows.slice(0, 40);
+    const colCount = Math.max(headers.length, ...sample.map((r) => r.length));
+    for (let c = 0; c < colCount; c++) {
+      const vals = sample.map((r) => (r[c] ?? "").trim().replace(/^'/, "")).filter(Boolean);
+      if (vals.length && vals.filter((v) => /^ChIJ[A-Za-z0-9_-]{10,}$/.test(v) || isPlausiblePlaceId(v)).length / vals.length >= 0.6) {
+        pidIdx = c;
+        if (isPlausiblePlaceId((rawRows[0]?.[c] ?? "").trim().replace(/^'/, ""))) startRow = 0;
+        break;
+      }
+    }
+  }
   if (pidIdx < 0) return { rows, errors: [`The first row must include a place_id column. Found: ${headers.slice(0, 8).join(", ") || "none"}`], headers };
-  const labelIdx = col("label", "name", "business", "business_name", "location");
-  const addrIdx = col("address", "formatted_address", "location_address");
-  const latIdx = col("latitude", "lat");
-  const lngIdx = col("longitude", "lng", "lon", "long");
-  const branchIdx = col("branch", "branch_name", "outlet");
-  for (let i = 1; i < rawRows.length; i++) {
+  const labelIdx = startRow === 1 ? col("label", "name", "business", "business_name", "location") : -1;
+  const addrIdx = startRow === 1 ? col("address", "formatted_address", "location_address") : -1;
+  const latIdx = startRow === 1 ? col("latitude", "lat") : -1;
+  const lngIdx = startRow === 1 ? col("longitude", "lng", "lon", "long") : -1;
+  const branchIdx = startRow === 1 ? col("branch", "branch_name", "outlet") : -1;
+  for (let i = startRow; i < rawRows.length; i++) {
     if (rows.length >= maxRows) { errors.push(`Only the first ${maxRows} rows were read`); break; }
     const cells = rawRows[i] ?? [];
     const get = (c: number) => (c >= 0 ? (cells[c] ?? "").trim().replace(/^'/, "") : "");

@@ -437,7 +437,7 @@ export function AiPanel({
           ...(patch.language ? { customerLanguage: patch.language } : {}),
           ...(patch.strategyLanguage ? { strategyLanguage: patch.strategyLanguage } : {}),
         },
-      }).catch(() => {});
+      }).catch((e) => toast.error(`Couldn't save language preference: ${errorText(e)}`));
     }
   }
 
@@ -578,12 +578,18 @@ export function AiPanel({
     setExcludedCustomKeys(p.excludedCustomKeys ?? []);
     setResolvedAmbiguous(p.resolvedAmbiguousFields ?? []);
     if (diagQ.data.quota) setRemainingQuota(diagQ.data.quota.remaining);
-    if (p.customerLanguage && VALID_LANGS.has(p.customerLanguage)) {
-      setPrefs((prev) => ({ ...prev, language: p.customerLanguage as LangId }));
-    }
-    if (p.strategyLanguage && VALID_LANGS.has(p.strategyLanguage)) {
-      setPrefs((prev) => ({ ...prev, strategyLanguage: p.strategyLanguage as LangId }));
-    }
+    const savedBizPrefs = loadSavedAiPrefs(businessId);
+    setPrefs((prev) => ({
+      ...prev,
+      language:
+        p.customerLanguage && VALID_LANGS.has(p.customerLanguage)
+          ? (p.customerLanguage as LangId)
+          : savedBizPrefs.language,
+      strategyLanguage:
+        p.strategyLanguage && VALID_LANGS.has(p.strategyLanguage)
+          ? (p.strategyLanguage as LangId)
+          : savedBizPrefs.strategyLanguage,
+    }));
   }, [diagQ.data, loadedPrefsFor, recordKey]);
 
   const intel = intelOverride ?? diagQ.data?.intelligence ?? null;
@@ -651,6 +657,9 @@ export function AiPanel({
       leadTypeChoice,
       selectedPhone,
       [...excludedCustomKeys].sort().join(","),
+      [...resolvedAmbiguous].sort().join(","),
+      JSON.stringify(b2cInputs),
+      JSON.stringify(b2bInputs),
       customAct?.id ?? "",
       gentleCheckIn ? "g" : "",
       shortSummary ? "s" : "",
@@ -929,8 +938,18 @@ export function AiPanel({
           businessId,
           task: lastTasks[0]!,
           ...(recordList && recordList.length > 0 ? { selectedTasks: recordList } : {}),
+          ...(activeCustomAction && lastCustomActionName === activeCustomAction.name
+            ? { customActionId: activeCustomAction.id }
+            : {}),
           language,
           strategyLanguage,
+          leadTypeOverride: leadTypeChoice,
+          ...(selectedPhone ? { selectedPhone } : {}),
+          ...(excludedCustomKeys.length ? { excludedCustomKeys } : {}),
+          ...(isConsumerResolvedType(resolvedLeadType) ? { b2cExtras: b2cInputs } : {}),
+          ...(isOrgResolvedType(resolvedLeadType) ? { b2bExtras: b2bInputs } : {}),
+          ...(gentleCheckIn ? { gentleCheckIn: true } : {}),
+          ...(shortSummary ? { shortSummary: true } : {}),
           ...(customRequestOnce.trim() ? { customRequestOnce: customRequestOnce.trim() } : {}),
           style,
           decorative: effectiveDecorative,
@@ -1077,6 +1096,8 @@ export function AiPanel({
           ...(b2bInputs.contactPerson !== undefined ? { contactPerson: b2bInputs.contactPerson } : {}),
           ...(b2cInputs.need !== undefined ? { interest: b2cInputs.need } : {}),
           ...(b2cInputs.preferredTime !== undefined ? { preferredTime: b2cInputs.preferredTime } : {}),
+          ...(isConsumerResolvedType(resolvedLeadType) ? { b2cExtras: b2cInputs } : {}),
+          ...(isOrgResolvedType(resolvedLeadType) ? { b2bExtras: b2bInputs } : {}),
         },
       });
       void qc.invalidateQueries({ queryKey: leadId ? ["leads", businessId] : ["customers", businessId] });
@@ -1779,25 +1800,31 @@ export function AiPanel({
               onChangeB2c={(patch) => setB2cInputs((prev) => ({ ...prev, ...patch }))}
               onChangeB2b={(patch) => setB2bInputs((prev) => ({ ...prev, ...patch }))}
               onSelectPhone={(num) => {
+                const prev = selectedPhone;
                 setSelectedPhone(num);
                 if (recordTarget && canEdit) {
                   void savePrefsFn({
                     data: { businessId, ...recordTarget, selectedPhone: num },
-                  }).catch(() => {});
+                  }).catch((e) => {
+                    setSelectedPhone(prev);
+                    toast.error(`Couldn't save selected phone: ${errorText(e)}`);
+                  });
                 }
               }}
               onResolveAmbiguous={(field) => {
+                if (!recordTarget || !canEdit) return;
                 const next = [...new Set([...resolvedAmbiguous, field.toLowerCase()])];
-                setResolvedAmbiguous(next);
-                if (recordTarget && canEdit) {
-                  void savePrefsFn({
-                    data: { businessId, ...recordTarget, resolvedAmbiguousFields: next },
-                  }).then(() => {
+                void savePrefsFn({
+                  data: { businessId, ...recordTarget, resolvedAmbiguousFields: next },
+                })
+                  .then(() => {
+                    setResolvedAmbiguous(next);
                     void qc.invalidateQueries({ queryKey: ["crm-ai-diag", businessId, leadId ?? null, customerId ?? null] });
-                  }).catch(() => {});
-                }
+                  })
+                  .catch((e) => toast.error(`Couldn't mark field corrected: ${errorText(e)}`));
               }}
               onToggleCustomKey={(key) => {
+                const prev = excludedCustomKeys;
                 const next = excludedCustomKeys.includes(key)
                   ? excludedCustomKeys.filter((x) => x !== key)
                   : [...excludedCustomKeys, key];
@@ -1805,7 +1832,10 @@ export function AiPanel({
                 if (recordTarget && canEdit) {
                   void savePrefsFn({
                     data: { businessId, ...recordTarget, excludedCustomKeys: next },
-                  }).catch(() => {});
+                  }).catch((e) => {
+                    setExcludedCustomKeys(prev);
+                    toast.error(`Couldn't save custom field toggle: ${errorText(e)}`);
+                  });
                 }
               }}
               onSaveToCrm={() => void handleSaveEntityToCrm()}
@@ -1890,6 +1920,25 @@ export function AiPanel({
           <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0" />
         </summary>
         <div className="border-t border-border/70 p-3">
+          {(savedMixesQ.isError || customActionsQ.isError) && (
+            <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-2.5 py-2 text-xs text-destructive">
+              <span>
+                Couldn&apos;t load saved mixes or custom actions: {errorText(savedMixesQ.error ?? customActionsQ.error)}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-6 text-[11px]"
+                onClick={() => {
+                  if (savedMixesQ.isError) void savedMixesQ.refetch();
+                  if (customActionsQ.isError) void customActionsQ.refetch();
+                }}
+              >
+                Retry
+              </Button>
+            </div>
+          )}
           <SavedMixesAndCustomActions
             savedMixes={savedMixes}
             customActions={customActions}
@@ -1902,30 +1951,55 @@ export function AiPanel({
               toast.success(`Loaded mix "${mix.name}"`);
             }}
             onSaveMix={async (name) => {
-              await saveMixFn({ data: { businessId, name, tasks: selectedTasks } });
-              void qc.invalidateQueries({ queryKey: ["crm-saved-mixes", businessId] });
-              toast.success(`Saved mix "${name}"`);
+              try {
+                await saveMixFn({ data: { businessId, name, tasks: selectedTasks } });
+                void qc.invalidateQueries({ queryKey: ["crm-saved-mixes", businessId] });
+                toast.success(`Saved mix "${name}"`);
+              } catch (e) {
+                toast.error(`Couldn't save mix: ${errorText(e)}`);
+                throw e;
+              }
             }}
             onRenameMix={async (mix, name) => {
-              await saveMixFn({ data: { businessId, id: mix.id, name, tasks: mix.tasks } });
-              void qc.invalidateQueries({ queryKey: ["crm-saved-mixes", businessId] });
-              toast.success(`Renamed mix to "${name}"`);
+              try {
+                await saveMixFn({ data: { businessId, id: mix.id, name, tasks: mix.tasks } });
+                void qc.invalidateQueries({ queryKey: ["crm-saved-mixes", businessId] });
+                toast.success(`Renamed mix to "${name}"`);
+              } catch (e) {
+                toast.error(`Couldn't rename mix: ${errorText(e)}`);
+                throw e;
+              }
             }}
             onDeleteMix={async (id) => {
-              await deleteMixFn({ data: { businessId, id } });
-              void qc.invalidateQueries({ queryKey: ["crm-saved-mixes", businessId] });
-              toast.success("Mix deleted");
+              try {
+                await deleteMixFn({ data: { businessId, id } });
+                void qc.invalidateQueries({ queryKey: ["crm-saved-mixes", businessId] });
+                toast.success("Mix deleted");
+              } catch (e) {
+                toast.error(`Couldn't delete mix: ${errorText(e)}`);
+                throw e;
+              }
             }}
             onSaveCustomAction={async (input) => {
-              await saveCustomActionFn({ data: { businessId, ...input } });
-              void qc.invalidateQueries({ queryKey: ["crm-custom-actions", businessId] });
-              toast.success(`Saved custom action "${input.name}"`);
+              try {
+                await saveCustomActionFn({ data: { businessId, ...input } });
+                void qc.invalidateQueries({ queryKey: ["crm-custom-actions", businessId] });
+                toast.success(`Saved custom action "${input.name}"`);
+              } catch (e) {
+                toast.error(`Couldn't save custom action: ${errorText(e)}`);
+                throw e;
+              }
             }}
             onDeleteCustomAction={async (id) => {
-              await deleteCustomActionFn({ data: { businessId, id } });
-              if (activeCustomAction?.id === id) setActiveCustomAction(null);
-              void qc.invalidateQueries({ queryKey: ["crm-custom-actions", businessId] });
-              toast.success("Custom action deleted");
+              try {
+                await deleteCustomActionFn({ data: { businessId, id } });
+                if (activeCustomAction?.id === id) setActiveCustomAction(null);
+                void qc.invalidateQueries({ queryKey: ["crm-custom-actions", businessId] });
+                toast.success("Custom action deleted");
+              } catch (e) {
+                toast.error(`Couldn't delete custom action: ${errorText(e)}`);
+                throw e;
+              }
             }}
           />
         </div>
@@ -1945,10 +2019,19 @@ export function AiPanel({
             <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0" />
           </summary>
           <div className="border-t border-border/70 p-3">
+            {draftsQ.isError && (
+              <div role="alert" className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-2.5 py-2 text-xs text-destructive">
+                <span>Couldn&apos;t load draft history: {errorText(draftsQ.error)}</span>
+                <Button type="button" size="sm" variant="outline" className="h-6 text-[11px]" onClick={() => void draftsQ.refetch()}>
+                  Retry
+                </Button>
+              </div>
+            )}
             <DraftHistorySection
               drafts={draftHistory}
               currentRecordUpdatedAt={effectiveUpdatedAt}
               isDnc={isDoNotContact}
+              canEdit={canEdit}
               onLoadDraft={requestLoadDraft}
               onRateDraft={(id, thumb) => void handleRateDraft(id, thumb)}
             />
@@ -1979,7 +2062,13 @@ export function AiPanel({
             variant="outline"
             className="h-7 shrink-0 text-xs"
             disabled={!activeCustomAction && retryTasks.length === 0}
-            onClick={() => requestGenerate(retryTasks, true)}
+            onClick={() =>
+              requestGenerate(
+                activeCustomAction ? [] : retryTasks,
+                true,
+                activeCustomAction ?? undefined,
+              )
+            }
           >
             Try again
           </Button>
@@ -2281,6 +2370,7 @@ export function AiPanel({
                   variant={currentThumb === "up" ? "secondary" : "ghost"}
                   aria-label="Rate draft helpful"
                   aria-pressed={currentThumb === "up"}
+                  disabled={!canEdit}
                   className="h-8 w-8 p-0"
                   onClick={() =>
                     void handleRateDraft(currentDraftId, currentThumb === "up" ? null : "up")
@@ -2294,6 +2384,7 @@ export function AiPanel({
                   variant={currentThumb === "down" ? "secondary" : "ghost"}
                   aria-label="Rate draft needs work"
                   aria-pressed={currentThumb === "down"}
+                  disabled={!canEdit}
                   className="h-8 w-8 p-0"
                   onClick={() =>
                     void handleRateDraft(currentDraftId, currentThumb === "down" ? null : "down")
@@ -2318,6 +2409,9 @@ export function AiPanel({
                 setLastCustomActionName(null);
                 setFromCache(false);
                 setFieldsUsed([]);
+                setCurrentDraftId(null);
+                setCurrentThumb(null);
+                setDraftRecordUpdatedAt("");
               }}
             >
               <X className="size-3.5" /> Clear

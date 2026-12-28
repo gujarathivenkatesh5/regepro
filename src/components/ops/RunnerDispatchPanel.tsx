@@ -341,6 +341,14 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
 
   return (
     <div className="space-y-4">
+      {kotQ.isError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          <span>Couldn&apos;t load KOT status badges.</span>
+          <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void kotQ.refetch()}>
+            Retry
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
           {(

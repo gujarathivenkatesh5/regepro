@@ -161,6 +161,12 @@ export function OverviewTab({
         1,
       )[0];
 
+      const opsWarnings: string[] = [];
+      if (unansweredCountRes.error) opsWarnings.push("unanswered count");
+      if (unansweredRes.error) opsWarnings.push("unanswered reviews");
+      if (cardsCountRes.error) opsWarnings.push("loyalty cards");
+      if (todayStampsRes.error) opsWarnings.push("today's stamps");
+      if (recentLoyaltyRes.error) opsWarnings.push("recent loyalty activity");
       return {
         totalReviews: inboxRows.length,
         avgRating,
@@ -172,6 +178,7 @@ export function OverviewTab({
         recentLoyalty: recentLoyaltyRes.error ? [] : (recentLoyaltyRes.data ?? []),
         totalPraises: praiseRows.length,
         topStaffName: topStaff ? topStaff[0] : null,
+        opsWarnings,
       };
     },
   });
@@ -203,6 +210,18 @@ export function OverviewTab({
 
   return (
     <div className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-6">
+      {(opsQuery.isError || (opsQuery.data?.opsWarnings?.length ?? 0) > 0) && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          <span>
+            {opsQuery.isError
+              ? "Couldn't load live overview stats."
+              : `Some overview metrics couldn't load: ${opsQuery.data!.opsWarnings.join(", ")}.`}
+          </span>
+          <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void opsQuery.refetch()}>
+            Retry
+          </Button>
+        </div>
+      )}
       {/* Stitch Page Header + Quick Actions */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-3.5">

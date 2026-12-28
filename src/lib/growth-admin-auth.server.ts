@@ -43,9 +43,13 @@ export async function userBelongsToBusiness(
     db.from("staff_members").select("id").eq("business_id", businessId).eq("user_id", userId).is("deleted_at", null).limit(1).maybeSingle(),
     db.auth.admin.getUserById(userId),
   ]);
+  if (memberRes.error) throw new Error(`Couldn't verify business membership: ${memberRes.error.message}`);
+  if (staffRes.error) throw new Error(`Couldn't verify staff membership: ${staffRes.error.message}`);
+  if (authRes.error) throw new Error(`Couldn't verify user account: ${authRes.error.message}`);
   if (memberRes.data || staffRes.data) return true;
   const email = authRes.data?.user?.email?.trim().toLowerCase();
   if (!email) return false;
   const ownerRes = await db.from("business_owners").select("id").eq("business_id", businessId).ilike("email", email).limit(1).maybeSingle();
+  if (ownerRes.error) throw new Error(`Couldn't verify business ownership: ${ownerRes.error.message}`);
   return Boolean(ownerRes.data);
 }

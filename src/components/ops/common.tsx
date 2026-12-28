@@ -36,6 +36,9 @@ export function useBusinessLocale(businessId: string): BusinessLocaleInfo {
         db.from("crm_settings").select("currency").eq("business_id", businessId).maybeSingle(),
         db.from("businesses").select("country, timezone").eq("id", businessId).maybeSingle(),
       ]);
+      if (crm.error) console.error("[useBusinessLocale] crm_settings read failed", crm.error.message);
+      if (biz.error) console.error("[useBusinessLocale] businesses read failed", biz.error.message);
+      if (crm.error && biz.error) throw new Error("Couldn't load business currency & locale.");
       const country = String((biz.data as { country?: string } | null)?.country ?? "");
       const timezone = String((biz.data as { timezone?: string } | null)?.timezone ?? "");
       const savedCurrency = (crm.data as { currency?: string } | null)?.currency;

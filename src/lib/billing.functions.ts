@@ -19,18 +19,22 @@ export const startPlanPayment = createServerFn({ method: "POST" })
       context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
       context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
     ]);
+    if (allowed.error) throw new Error(`Couldn't verify business access: ${allowed.error.message}`);
+    if (isMaster.error) throw new Error(`Couldn't verify admin access: ${isMaster.error.message}`);
     if (isMaster.data !== true && !allowed.data) throw new Error("You can't manage this business");
     // Prices come from the admin's plan list in the database (standard plans, or this business's own custom plan).
     const dbPlanId = isPayablePlan(data.plan) ? PAYABLE_PLANS[data.plan] : data.plan;
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
-    const { data: planRow } = await sa.from("plans").select("id, monthly_price, annual_price, status, is_custom, custom_business_id").eq("id", dbPlanId).maybeSingle();
+    const { data: planRow, error: planErr } = await sa.from("plans").select("id, monthly_price, annual_price, status, is_custom, custom_business_id").eq("id", dbPlanId).maybeSingle();
+    if (planErr) throw new Error(`Couldn't load plan pricing: ${planErr.message}`);
     if (!planRow || (planRow.is_custom && planRow.custom_business_id !== data.businessId)) throw new Error("This plan can't be paid online");
     // Eligibility first: no order is created for the same active plan, a lower plan, or a contract account.
     const { checkPurchase } = await import("./subscription.server");
     const { confirmPlanPaymentById } = await import("./billing.server");
     // Another tab may have just paid: settle recent pending orders before deciding.
-    const { data: recentPending } = await sa.from("subscription_payments").select("id, rzp_order_id").eq("business_id", data.businessId).eq("status", "pending")
+    const { data: recentPending, error: pendingErr } = await sa.from("subscription_payments").select("id, rzp_order_id").eq("business_id", data.businessId).eq("status", "pending")
       .not("rzp_order_id", "is", null).gte("created_at", new Date(Date.now() - 24 * 3600_000).toISOString()).limit(5);
+    if (pendingErr) throw new Error(`Couldn't check recent pending orders: ${pendingErr.message}`);
     for (const r of recentPending ?? []) { try { await confirmPlanPaymentById(r.id); } catch { /* checked again by the webhook */ } }
     const check = await checkPurchase(sa, data.businessId, planRow.id);
     if (!check.elig.ok) throw new Error(check.elig.message);
@@ -51,7 +55,8 @@ export const startPlanPayment = createServerFn({ method: "POST" })
     const { razorpay, razorpayEnv } = await import("./razorpay.server");
     const env = razorpayEnv();
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: biz } = await supabaseAdmin.from("businesses").select("name, deleted_at").eq("id", data.businessId).maybeSingle();
+    const { data: biz, error: bizErr } = await supabaseAdmin.from("businesses").select("name, deleted_at").eq("id", data.businessId).maybeSingle();
+    if (bizErr) throw new Error(`Couldn't load business details: ${bizErr.message}`);
     if (!biz) throw new Error("Business not found");
     if (biz.deleted_at) throw new Error("This business is in Deleted items. Restore it before taking a payment.");
     const dbPlan = planRow.id;
@@ -68,8 +73,12 @@ export const startPlanPayment = createServerFn({ method: "POST" })
       autoDiscountPaise: quote.autoDiscountPaise,
       kind,
     });
-    const findExisting = async () => (await supabaseAdmin.from("subscription_payments").select("id, rzp_order_id")
-      .eq("idempotency_key", idempotencyKey).eq("status", "pending").maybeSingle()).data;
+    const findExisting = async () => {
+      const res = await supabaseAdmin.from("subscription_payments").select("id, rzp_order_id")
+        .eq("idempotency_key", idempotencyKey).eq("status", "pending").maybeSingle();
+      if (res.error) throw new Error(`Couldn't check existing pending orders: ${res.error.message}`);
+      return res.data;
+    };
     const existing = await findExisting();
     let paymentId = existing?.id;
     let orderId = existing?.rzp_order_id ?? null;
@@ -131,10 +140,12 @@ export const confirmPlanPayment = createServerFn({ method: "POST" })
   .inputValidator((d: { paymentId: string }) => z.object({ paymentId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     // RLS: the caller can only see payments of businesses they manage.
-    const { data: own } = await context.supabase.from("subscription_payments").select("id, business_id").eq("id", data.paymentId).maybeSingle();
+    const { data: own, error: ownErr } = await context.supabase.from("subscription_payments").select("id, business_id").eq("id", data.paymentId).maybeSingle();
+    if (ownErr) throw new Error(`Couldn't load payment: ${ownErr.message}`);
     if (!own) throw new Error("Payment not found");
     // Viewing a payment is not enough: only someone who manages that business may confirm/capture it.
-    const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: own.business_id });
+    const { data: allowed, error: allowErr } = await context.supabase.rpc("can_manage_business", { _business_id: own.business_id });
+    if (allowErr) throw new Error(`Couldn't verify business access: ${allowErr.message}`);
     if (!allowed) throw new Error("Payment not found");
     const { confirmPlanPaymentById } = await import("./billing.server");
     return confirmPlanPaymentById(data.paymentId);
@@ -156,12 +167,15 @@ export const payablePlans = createServerFn({ method: "POST" })
       context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
       context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
     ]);
+    if (allowed.error) throw new Error(`Couldn't verify business access: ${allowed.error.message}`);
+    if (isMaster.error) throw new Error(`Couldn't verify admin access: ${isMaster.error.message}`);
     if (isMaster.data !== true && !allowed.data) throw new Error("You can't manage this business");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: rows } = await supabaseAdmin
+    const { data: rows, error: rowsErr } = await supabaseAdmin
       .from("plans")
       .select("id, name, description, monthly_price, annual_price, status, is_custom, custom_business_id, trial_days, position, support_level, features, max_staff, max_branches, max_departments, max_ai_drafts_month, max_ai_requests_month, max_bookings_month, max_quotations_month, max_storage_mb, max_businesses, max_agency_clients, max_qr_codes, max_nfc_chips")
       .eq("status", "active").or("monthly_price.gt.0,annual_price.gt.0").order("position");
+    if (rowsErr) throw new Error(`Couldn't load payable plans: ${rowsErr.message}`);
     return ((rows ?? []) as {
       id: string; name: string; description: string; monthly_price: number | null; annual_price: number | null; is_custom: boolean; custom_business_id: string | null; trial_days: number;
       support_level: string; features: string[] | null; max_staff: number | null; max_branches: number | null; max_departments: number | null;
@@ -196,7 +210,8 @@ export const previewPlanPrices = createServerFn({ method: "POST" })
     let first = true;
     for (const item of data.items) {
       const dbPlanId = isPayablePlan(item.plan) ? PAYABLE_PLANS[item.plan] : item.plan;
-      const { data: planRow } = await sa.from("plans").select("id, monthly_price, annual_price, status, is_custom, custom_business_id").eq("id", dbPlanId).maybeSingle();
+      const { data: planRow, error: planErr } = await sa.from("plans").select("id, monthly_price, annual_price, status, is_custom, custom_business_id").eq("id", dbPlanId).maybeSingle();
+      if (planErr) throw new Error(`Couldn't load plan pricing: ${planErr.message}`);
       if (!planRow || (planRow.is_custom && planRow.custom_business_id !== data.businessId)) continue;
       let full = 0; try { full = planChargePaise(planRow, item.months); } catch { continue; }
       if (!full) continue;
@@ -221,6 +236,8 @@ export const subscriptionStatus = createServerFn({ method: "POST" })
       context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
       context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
     ]);
+    if (allowed.error) throw new Error(`Couldn't verify business access: ${allowed.error.message}`);
+    if (isMaster.error) throw new Error(`Couldn't verify admin access: ${isMaster.error.message}`);
     if (isMaster.data !== true && !allowed.data) throw new Error("You can't manage this business");
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const { loadSubscription } = await import("./subscription.server");
@@ -243,6 +260,8 @@ export const scheduleDowngrade = createServerFn({ method: "POST" })
       context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
       context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
     ]);
+    if (allowed.error) throw new Error(`Couldn't verify business access: ${allowed.error.message}`);
+    if (isMaster.error) throw new Error(`Couldn't verify admin access: ${isMaster.error.message}`);
     if (isMaster.data !== true && !allowed.data) throw new Error("You can't manage this business");
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const { loadSubscription } = await import("./subscription.server");
@@ -253,7 +272,8 @@ export const scheduleDowngrade = createServerFn({ method: "POST" })
     const { error } = await sa.from("subscription_plan_changes").insert({ business_id: data.businessId, from_plan: sub.state.planId, to_plan: data.plan,
       effective_at: sub.state.paidUntil?.toISOString() ?? null, requested_by: context.userId });
     if (error) throw new Error(error.code === "23505" ? "A plan change is already scheduled" : error.message);
-    await sa.from("audit_logs").insert({ actor_id: context.userId, business_id: data.businessId, action: "billing.downgrade_scheduled", details: { from: sub.state.planId, to: data.plan, effective_at: sub.state.paidUntil?.toISOString() ?? null } });
+    const { error: auditErr } = await sa.from("audit_logs").insert({ actor_id: context.userId, business_id: data.businessId, action: "billing.downgrade_scheduled", details: { from: sub.state.planId, to: data.plan, effective_at: sub.state.paidUntil?.toISOString() ?? null } });
+    if (auditErr) console.error("[scheduleDowngrade] audit_logs insert failed:", auditErr.message);
     return { ok: true };
   });
 
@@ -265,11 +285,16 @@ export const cancelScheduledChange = createServerFn({ method: "POST" })
       context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
       context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
     ]);
+    if (allowed.error) throw new Error(`Couldn't verify business access: ${allowed.error.message}`);
+    if (isMaster.error) throw new Error(`Couldn't verify admin access: ${isMaster.error.message}`);
     if (isMaster.data !== true && !allowed.data) throw new Error("You can't manage this business");
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const { data: rows, error } = await sa.from("subscription_plan_changes").update({ status: "cancelled", resolved_at: new Date().toISOString(), resolved_by: context.userId })
       .eq("business_id", data.businessId).eq("status", "scheduled").select("id, to_plan");
     if (error) throw new Error(error.message);
-    if (rows?.length) await sa.from("audit_logs").insert({ actor_id: context.userId, business_id: data.businessId, action: "billing.downgrade_cancelled", details: { to: rows[0]?.to_plan } });
+    if (rows?.length) {
+      const { error: auditErr } = await sa.from("audit_logs").insert({ actor_id: context.userId, business_id: data.businessId, action: "billing.downgrade_cancelled", details: { to: rows[0]?.to_plan } });
+      if (auditErr) console.error("[cancelScheduledChange] audit_logs insert failed:", auditErr.message);
+    }
     return { ok: true, cancelled: rows?.length ?? 0 };
   });

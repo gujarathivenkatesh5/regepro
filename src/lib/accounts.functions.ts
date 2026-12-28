@@ -58,22 +58,26 @@ export const setAccountStatus = createServerFn({ method: "POST" })
     if (data.status !== "active" && data.reason.length < 5) throw new Error("Write the reason (at least 5 characters).");
     const [manageAccounts, manageAdmins] = await Promise.all([perm(context, "accounts.manage"), perm(context, "admins.manage")]);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const [{ data: roles }, { data: padmin }] = await Promise.all([
+    const [{ data: roles, error: rolesErr }, { data: padmin, error: padminErr }] = await Promise.all([
       supabaseAdmin.from("user_roles").select("role").eq("user_id", data.userId).eq("role", "admin"),
       supabaseAdmin.from("platform_admins").select("id").eq("user_id", data.userId).eq("active", true),
     ]);
+    if (rolesErr) throw new Error(`Couldn't verify target admin roles: ${rolesErr.message}`);
+    if (padminErr) throw new Error(`Couldn't verify target platform admin status: ${padminErr.message}`);
     const check = canChangePersonStatus({
       actorId: context.userId, targetId: data.userId, actorCanManageAccounts: manageAccounts, actorCanManageAdmins: manageAdmins,
       targetIsMainAdmin: (roles ?? []).length > 0, targetIsPlatformAdmin: (padmin ?? []).length > 0,
     });
     if (!check.ok) throw new Error(check.reason);
+    const { data: before, error: beforeErr } = await supabaseAdmin.from("account_controls").select("status").eq("user_id", data.userId).maybeSingle();
+    if (beforeErr) throw new Error(`Couldn't read the current account status: ${beforeErr.message}`);
     const { error: banErr } = await supabaseAdmin.auth.admin.updateUserById(data.userId, { ban_duration: banDurationFor(data.status) });
     if (banErr) throw new Error("Couldn't update the sign-in status.");
-    const { data: before } = await supabaseAdmin.from("account_controls").select("status").eq("user_id", data.userId).maybeSingle();
     const { error: ctlErr } = await supabaseAdmin.from("account_controls").upsert({ user_id: data.userId, status: data.status, reason: data.reason, changed_by: context.userId, changed_at: new Date().toISOString() });
     if (ctlErr) throw new Error("Sign-in was updated, but the account status couldn't be saved. Please try again.");
-    await supabaseAdmin.from("audit_logs").insert({ actor_id: context.userId, action: "account.status_changed",
+    const { error: auditErr } = await supabaseAdmin.from("audit_logs").insert({ actor_id: context.userId, action: "account.status_changed",
       details: { user: data.userId, from: before?.status ?? "active", to: data.status, reason: data.reason, ip: clientIp() } });
+    if (auditErr) throw new Error("Account status was updated, but recording the audit log failed. Please check Activity logs.");
     return { ok: true };
   });
 
@@ -88,14 +92,17 @@ export const accountHistory = createServerFn({ method: "POST" })
     if (data.kind === "business") q = q.eq("business_id", data.ref);
     else if (data.kind === "person") q = q.or(`actor_id.eq.${z.string().uuid().parse(data.ref)},details->>user.eq.${data.ref}`);
     else q = q.or(`details->>group.eq.${z.string().uuid().parse(data.ref)},details->>target.eq.${data.ref}`);
-    const { data: rows } = await q;
-    const sessions = data.kind === "person" ? { data: [] } : await sa.from("admin_access_sessions").select("id, admin_id, reason, started_at, ended_at")
+    const { data: rows, error: rowsErr } = await q;
+    if (rowsErr) throw new Error(`Couldn't load audit history: ${rowsErr.message}`);
+    const sessions = data.kind === "person" ? { data: [], error: null } : await sa.from("admin_access_sessions").select("id, admin_id, reason, started_at, ended_at")
       .eq("target_type", data.kind).eq("target_id", data.ref).order("started_at", { ascending: false }).limit(20);
+    if (sessions.error) throw new Error(`Couldn't load Admin Access history: ${sessions.error.message}`);
     const actorIds = [...new Set([...(rows ?? []).map((r) => r.actor_id), ...((sessions.data ?? []) as { admin_id: string }[]).map((s) => s.admin_id)].filter(Boolean) as string[])];
     const emails = new Map<string, string>();
     for (const id of actorIds.slice(0, 30)) {
-      const { data: u } = await sa.auth.admin.getUserById(id);
-      if (u?.user?.email) emails.set(id, u.user.email);
+      const { data: u, error: uErr } = await sa.auth.admin.getUserById(id);
+      if (uErr) console.error("[accountHistory] getUserById failed:", id, uErr.message);
+      else if (u?.user?.email) emails.set(id, u.user.email);
     }
     const items: HistoryItem[] = (rows ?? []).map((r) => ({ at: r.created_at, action: r.action, detail: JSON.stringify(r.details ?? {}).slice(0, 400), actor: r.actor_id ? (emails.get(r.actor_id) ?? "") : "" }));
     return items;

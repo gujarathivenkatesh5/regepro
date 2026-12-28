@@ -3,8 +3,36 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isMasterAdmin } from "./admin-perms.server";
+import { allowRateLimit, redisConfigured } from "./redis.server";
 
 const codeSchema = z.object({ code: z.string().trim().regex(/^[A-Za-z0-9]{6,12}$/) });
+
+async function allowPublicWalletLink(action: string): Promise<{ error: string } | null> {
+  const { getRequestIP } = await import("@tanstack/react-start/server");
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+  const visitor = Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${action}:${ip}`))),
+  )
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  if (redisConfigured()) {
+    const rl = await allowRateLimit(`${action}:${visitor}`, 20, 600);
+    if (!rl.allowed) return { error: "Too many Wallet link requests. Please wait a few minutes." };
+  }
+  const allowed = await supabaseAdmin.rpc("bulk_qr_allow", {
+    _visitor: visitor,
+    _action: action,
+    _limit: 20,
+    _minutes: 10,
+  });
+  if (allowed.error) {
+    console.error(`[${action}] rate limit failed:`, allowed.error.message);
+    return { error: "Google Wallet is temporarily unavailable. Please try again." };
+  }
+  if (!allowed.data) return { error: "Too many Wallet link requests. Please wait a few minutes." };
+  return null;
+}
 
 /** Which "Add to wallet" buttons the card page can show. */
 export const walletAvailability = createServerFn({ method: "GET" })
@@ -17,6 +45,8 @@ export const walletAvailability = createServerFn({ method: "GET" })
 export const googleWalletLink = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => codeSchema.parse(d))
   .handler(async ({ data }): Promise<{ url: string } | { error: string }> => {
+    const limited = await allowPublicWalletLink("wallet-card-link");
+    if (limited) return limited;
     const { googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();
     if (!g) return { error: "Google Wallet isn't set up yet." };
@@ -25,13 +55,16 @@ export const googleWalletLink = createServerFn({ method: "POST" })
     const card = await w.loadWalletCard(supabaseAdmin as never, { code: data.code });
     if (!card) return { error: "This card wasn't found." };
     // Public pages hide cards of businesses that aren't publicly listed; the wallet link follows the same rule.
-    const { data: owner } = await supabaseAdmin.from("loyalty_cards").select("business_id").eq("id", card.id).single();
-    const { data: listed } = owner ? await supabaseAdmin.rpc("business_publicly_listed", { _business_id: owner.business_id }) : { data: false };
+    const { data: owner, error: ownerErr } = await supabaseAdmin.from("loyalty_cards").select("business_id").eq("id", card.id).single();
+    if (ownerErr) { console.error("googleWalletLink owner lookup failed", ownerErr.message); return { error: "Couldn't load this card right now." }; }
+    const { data: listed, error: listedErr } = await supabaseAdmin.rpc("business_publicly_listed", { _business_id: owner.business_id });
+    if (listedErr) { console.error("googleWalletLink visibility check failed", listedErr.message); return { error: "Couldn't load this card right now." }; }
     if (listed !== true) return { error: "This card wasn't found." };
     const obj = w.googleLoyaltyObject(card, { issuerId: g.issuerId, cardUrl: w.cardUrl(card.code) });
     let isNew = false;
     try {
       const before = await supabaseAdmin.from("wallet_passes").select("serial").eq("card_id", card.id).eq("platform", "google").maybeSingle();
+      if (before.error) { console.error("googleWalletLink pass lookup failed", before.error.message); return { error: "Couldn't load this pass right now." }; }
       isNew = !before.data;
       await w.ensurePass(supabaseAdmin as never, card, "google", obj.id);
     } catch { return { error: "This wallet pass has been turned off." }; }
@@ -45,6 +78,8 @@ export const googleWalletLink = createServerFn({ method: "POST" })
 export const googleWalletPackLink = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => codeSchema.parse(d))
   .handler(async ({ data }): Promise<{ url: string } | { error: string }> => {
+    const limited = await allowPublicWalletLink("wallet-pack-link");
+    if (limited) return limited;
     const { googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();
     if (!g) return { error: "Google Wallet isn't set up yet." };
@@ -56,8 +91,10 @@ export const googleWalletPackLink = createServerFn({ method: "POST" })
     const { walletPackState } = await import("./wallet-pass");
     if (walletPackState(pack) !== "active") return { error: "Only an active pack can be added to Google Wallet." };
     // Public pages hide packs of businesses that aren't publicly listed; the wallet link follows the same rule.
-    const { data: owner } = await supabaseAdmin.from("loyalty_visit_packs").select("business_id").eq("id", pack.id).single();
-    const { data: listed } = owner ? await supabaseAdmin.rpc("business_publicly_listed", { _business_id: owner.business_id }) : { data: false };
+    const { data: owner, error: ownerErr } = await supabaseAdmin.from("loyalty_visit_packs").select("business_id").eq("id", pack.id).single();
+    if (ownerErr) { console.error("googleWalletPackLink owner lookup failed", ownerErr.message); return { error: "Couldn't load this pack right now." }; }
+    const { data: listed, error: listedErr } = await supabaseAdmin.rpc("business_publicly_listed", { _business_id: owner.business_id });
+    if (listedErr) { console.error("googleWalletPackLink visibility check failed", listedErr.message); return { error: "Couldn't load this pack right now." }; }
     if (listed !== true) return { error: "This pack wasn't found." };
     const obj = w.googlePackObject(pack, { issuerId: g.issuerId, packUrl: w.packUrl(pack.code) });
     let created = false;
@@ -91,7 +128,8 @@ export const pushWalletPack = createServerFn({ method: "POST" })
     const { googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();
     if (!g) return { ok: true, skipped: true };
-    const { data: q } = await supabaseAdmin.from("visit_pack_wallet_queue").select("queued_at").eq("pack_id", pack.id).maybeSingle();
+    const { data: q, error: qErr } = await supabaseAdmin.from("visit_pack_wallet_queue").select("queued_at").eq("pack_id", pack.id).maybeSingle();
+    if (qErr) { console.error("wallet pack queue read", qErr.message); return { ok: false }; }
     if (!q) return { ok: true };
     const { syncGooglePack } = await import("./wallet.server");
     try {
@@ -127,7 +165,8 @@ export const pushWalletCard = createServerFn({ method: "POST" })
     const { googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();
     if (!g) return { ok: true, skipped: true };
-    const { data: q } = await supabaseAdmin.from("wallet_sync_queue").select("queued_at").eq("card_id", card.id).maybeSingle();
+    const { data: q, error: qErr } = await supabaseAdmin.from("wallet_sync_queue").select("queued_at").eq("card_id", card.id).maybeSingle();
+    if (qErr) { console.error("wallet queue read", qErr.message); return { ok: false }; }
     if (!q) return { ok: true };
     const { syncGoogleCard } = await import("./wallet.server");
     try {
@@ -148,6 +187,8 @@ export const pushWalletCard = createServerFn({ method: "POST" })
 export const googleWalletVoucherLink = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => codeSchema.parse(d))
   .handler(async ({ data }): Promise<{ url: string } | { error: string }> => {
+    const limited = await allowPublicWalletLink("wallet-voucher-link");
+    if (limited) return limited;
     const { googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();
     if (!g) return { error: "Google Wallet isn't set up yet." };
@@ -156,7 +197,8 @@ export const googleWalletVoucherLink = createServerFn({ method: "POST" })
     const sa = supabaseAdmin as never;
     const v = await w.loadWalletVoucher(sa, { code: data.code });
     if (!v) return { error: "This voucher wasn't found." };
-    const { data: listed } = await supabaseAdmin.rpc("business_publicly_listed", { _business_id: v.business_id });
+    const { data: listed, error: listedErr } = await supabaseAdmin.rpc("business_publicly_listed", { _business_id: v.business_id });
+    if (listedErr) { console.error("googleWalletVoucherLink visibility check failed", listedErr.message); return { error: "Couldn't load this voucher right now." }; }
     if (listed !== true) return { error: "This voucher wasn't found." };
     const { walletVoucherState } = await import("./wallet-pass");
     const st = walletVoucherState(v);
@@ -190,7 +232,8 @@ export const pushWalletVoucher = createServerFn({ method: "POST" })
     const { googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();
     if (!g) return { ok: true, skipped: true };
-    const { data: q } = await supabaseAdmin.from("customer_voucher_wallet_queue").select("queued_at").eq("voucher_id", v.id).maybeSingle();
+    const { data: q, error: qErr } = await supabaseAdmin.from("customer_voucher_wallet_queue").select("queued_at").eq("voucher_id", v.id).maybeSingle();
+    if (qErr) { console.error("wallet voucher queue read", qErr.message); return { ok: false }; }
     if (!q) return { ok: true };
     const { syncGoogleVoucher } = await import("./wallet.server");
     try {

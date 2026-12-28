@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCsvText, parseCsvObjects, parseCsvRows, SAMPLE_CSVS, safeCsvCell } from "@/lib/csv-tools";
+import { buildCsvText, parseCsvObjects, parseCsvObjectsSmart, parseCsvRows, SAMPLE_CSVS, safeCsvCell } from "@/lib/csv-tools";
 import { csvToLeads } from "@/lib/crm-rules";
 import { splitContactRows } from "@/lib/bulk-qr/batch-input";
 import { parsePlaceCsv } from "@/lib/place-ids";
@@ -120,5 +120,22 @@ describe("min-length & max-length boundaries", () => {
     expect(splitContactRows([{ name: "A", contact: "not-an-email" }], "email").valid).toEqual([]);
     expect(csvToReviews("Name,Rating\nA,0\nB,6\nC,abc", "google").reviews).toEqual([]);
     expect(parsePlaceCsv("place_id\nbad").rows).toEqual([]);
+  });
+
+  it("auto-maps headerless CSVs in contacts, reviews, and place IDs without dropping row 1", () => {
+    const smart = parseCsvObjectsSmart("Raju,9866638401,raju@example.com\nSita,9848011223,sita@example.com");
+    expect(smart.hasHeaderRow).toBe(false);
+    expect(smart.objects).toHaveLength(2);
+    expect(splitContactRows(smart.objects, "whatsapp").valid).toHaveLength(2);
+    expect(splitContactRows(smart.objects, "email").valid).toHaveLength(2);
+
+    const rev = csvToReviews("Google,Raju,5,Great service and clean shop,2026-12-20\nGoogle,Sita,4,Good staff,2026-12-21", "google");
+    expect(rev.reviews).toHaveLength(2);
+    expect(rev.reviews[0]?.rating).toBe(5);
+    expect(rev.reviews[0]?.review_text).toBe("Great service and clean shop");
+
+    const places = parsePlaceCsv("ChIJN1t_tDeuEmsRUsoyG83frY4\nChIJrTLr-GyuEmsRBfy61i59si0");
+    expect(places.rows).toHaveLength(2);
+    expect(places.errors).toEqual([]);
   });
 });

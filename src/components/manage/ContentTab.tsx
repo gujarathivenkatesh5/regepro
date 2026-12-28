@@ -35,7 +35,8 @@ export function ContentTab({ businessId }: { businessId: string }) {
   const saved = useQuery({
     queryKey: ["saved-content", businessId],
     queryFn: async () => {
-      const { data } = await supabase.from("content_generations").select("id, tool, language, output, created_at").eq("business_id", businessId).eq("saved", true).in("tool", TOOL_IDS).order("created_at", { ascending: false }).limit(100);
+      const { data, error } = await supabase.from("content_generations").select("id, tool, language, output, created_at").eq("business_id", businessId).eq("saved", true).in("tool", TOOL_IDS).order("created_at", { ascending: false }).limit(100);
+      if (error) throw error;
       return data ?? [];
     },
   });
@@ -98,7 +99,12 @@ export function ContentTab({ businessId }: { businessId: string }) {
       </SectionCard>
 
       <SectionCard title="Saved content">
-        {(saved.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">Nothing saved yet.</p> : (
+        {saved.isError ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+            <span>Couldn&apos;t load saved content.</span>
+            <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void saved.refetch()}>Retry</Button>
+          </div>
+        ) : (saved.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">Nothing saved yet.</p> : (
           <ul className="grid gap-2">
             {saved.data!.map((s) => (
               <li key={s.id} className="rounded-xl border border-border p-3 text-sm">

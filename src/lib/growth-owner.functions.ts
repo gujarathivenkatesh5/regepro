@@ -10,6 +10,14 @@ import { isMasterAdmin } from "./admin-perms.server";
 import { couponEligible, normalizeCode, type Coupon } from "./growth-revenue";
 import { evaluateVoucher } from "./commercial-rules";
 import { formatInr } from "./billing-rules";
+import { readAllPages } from "./complete-read";
+
+async function assertNotViewAs(supabase: unknown, businessId: string) {
+  const client = supabase as { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
+  const { data, error } = await client.rpc("view_as_active_for", { _business_id: businessId });
+  if (error) throw new Error(`Couldn't verify View-As status: ${error.message}`);
+  if (data === true) throw new Error("Exit View-As before making changes.");
+}
 
 export type Tier = { name: string; min_paid_paise: number; discount_percent: number };
 export type GrowthSummary = {
@@ -26,11 +34,17 @@ export const myGrowth = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     const s = summary as unknown as GrowthSummary;
     let code: string | null = null;
-    if (s.referral_enabled) { const r = await context.supabase.rpc("my_referral_code", { _business_id: data.businessId }); code = r.data ? String(r.data) : null; }
-    const [{ data: ledger }, { data: redemptions }] = await Promise.all([
+    if (s.referral_enabled) {
+      const r = await context.supabase.rpc("my_referral_code", { _business_id: data.businessId });
+      if (r.error) throw new Error(`Couldn't load your referral code: ${r.error.message}`);
+      code = r.data ? String(r.data) : null;
+    }
+    const [{ data: ledger, error: ledgerErr }, { data: redemptions, error: redemptionsErr }] = await Promise.all([
       context.supabase.from("promo_wallet_ledger").select("id, entry_type, credit_type, amount_paise, expires_at, note, created_at").eq("business_id", data.businessId).order("created_at", { ascending: false }).limit(50),
       context.supabase.from("coupon_redemptions").select("id, benefit, discount_paise, status, created_at, coupons(code)").eq("business_id", data.businessId).order("created_at", { ascending: false }).limit(50),
     ]);
+    if (ledgerErr) throw new Error(`Couldn't load wallet history: ${ledgerErr.message}`);
+    if (redemptionsErr) throw new Error(`Couldn't load redeemed codes: ${redemptionsErr.message}`);
     return { summary: s, code, ledger: ledger ?? [], redemptions: redemptions ?? [] };
   });
 
@@ -94,7 +108,8 @@ async function executeCouponBenefit(
       const { data: limRaw, error: limErr } = await sa.rpc("business_limit", { _business_id: businessId, _key: "ai_requests_month" });
       if (limErr) throw new Error(limErr.message);
       if (limRaw !== null && limRaw !== undefined) {
-        const { data: existingOv } = await sa.from("business_overrides").select("value_int, expires_at").eq("business_id", businessId).eq("kind", "limit").eq("key", "ai_requests_month").maybeSingle();
+        const { data: existingOv, error: ovReadErr } = await sa.from("business_overrides").select("value_int, expires_at").eq("business_id", businessId).eq("kind", "limit").eq("key", "ai_requests_month").maybeSingle();
+        if (ovReadErr) throw new Error(ovReadErr.message);
         const newVal = (existingOv?.value_int ?? Number(limRaw)) + valInt;
         const nextExp = existingOv?.expires_at && Date.parse(existingOv.expires_at) > Date.parse(nextMonth) ? existingOv.expires_at : nextMonth;
         const { error: ovErr } = await sa.from("business_overrides").upsert({
@@ -116,10 +131,11 @@ async function executeCouponBenefit(
       coupon_id: c.id, business_id: businessId, benefit, discount_paise: 0, redeemed_by: userId,
     });
     if (crErr) throw new Error(crErr.message);
-    await sa.from("audit_logs").insert({
+    const { error: auditErr } = await sa.from("audit_logs").insert({
       actor_id: userId, business_id: businessId, action: "growth.coupon_redeemed",
       details: { code: c.code, benefit, value: c.value },
     });
+    if (auditErr) console.error("[executeCouponBenefit] audit_logs insert failed:", auditErr.message);
     await record(true);
     return { benefit, value: Number(c.value) };
   } catch (e) {
@@ -132,18 +148,24 @@ export const redeemBenefitCode = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { businessId: string; code: string }) => z.object({ businessId: bizId, code: z.string().min(4).max(40) }).parse(d))
   .handler(async ({ data, context }): Promise<{ benefit: string; value: number; checkoutCode?: string; label?: string }> => {
+    await assertNotViewAs(context.supabase, data.businessId);
     const master = await isMasterAdmin(context);
     if (!master) {
-      const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
+      const { data: allowed, error: allowErr } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
+      if (allowErr) throw new Error(`Couldn't verify business access: ${allowErr.message}`);
       if (!allowed) throw new Error("You can't manage this business");
     }
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
-    const { count: failed } = await sa.from("coupon_attempts").select("id", { count: "exact", head: true }).eq("business_id", data.businessId).eq("ok", false).gte("created_at", new Date(Date.now() - 3600_000).toISOString());
+    const { count: failed, error: failedErr } = await sa.from("coupon_attempts").select("id", { count: "exact", head: true }).eq("business_id", data.businessId).eq("ok", false).gte("created_at", new Date(Date.now() - 3600_000).toISOString());
+    if (failedErr) throw new Error(`Couldn't verify code attempt limit: ${failedErr.message}`);
     if ((failed ?? 0) >= 10) throw new Error("Too many wrong codes. Please try again in an hour.");
     const code = normalizeCode(data.code);
     const { data: row, error: couponErr } = await sa.from("coupons").select("*").ilike("code", code).maybeSingle();
     if (couponErr) throw new Error(`Couldn't check coupon code: ${couponErr.message}`);
-    const record = (ok: boolean) => sa.from("coupon_attempts").insert({ business_id: data.businessId, user_id: context.userId, ok });
+    const record = async (ok: boolean) => {
+      const { error: recErr } = await sa.from("coupon_attempts").insert({ business_id: data.businessId, user_id: context.userId, ok });
+      if (recErr) throw new Error(`Couldn't record code attempt: ${recErr.message}`);
+    };
     if (!row) {
       const { data: vRow, error: voucherErr } = await sa.from("platform_vouchers").select("code, name, status, discount_type, value_paise, remaining_paise, percent_value, max_uses, used_count, target_business_id, expires_at").ilike("code", code).maybeSingle();
       if (voucherErr) throw new Error(`Couldn't check voucher code: ${voucherErr.message}`);
@@ -164,7 +186,14 @@ export const redeemBenefitCode = createServerFn({ method: "POST" })
       throw new Error("This code doesn't exist");
     }
     const c = row as unknown as Coupon;
-    const [{ data: biz }, { count: paid }, { data: links }, { data: referral }, { count: usedTotal }, { count: usedMine }] = await Promise.all([
+    const [
+      { data: biz, error: bizErr },
+      { count: paid, error: paidErr },
+      { data: links, error: linksErr },
+      { data: referral, error: refErr },
+      { count: usedTotal, error: usedTotalErr },
+      { count: usedMine, error: usedMineErr },
+    ] = await Promise.all([
       sa.from("businesses").select("country").eq("id", data.businessId).maybeSingle(),
       sa.from("subscription_payments").select("id", { count: "exact", head: true }).eq("business_id", data.businessId).eq("status", "paid"),
       sa.from("business_group_members").select("group_id").eq("business_id", data.businessId).eq("status", "active"),
@@ -172,6 +201,8 @@ export const redeemBenefitCode = createServerFn({ method: "POST" })
       sa.from("coupon_redemptions").select("id", { count: "exact", head: true }).eq("coupon_id", c.id).eq("status", "applied"),
       sa.from("coupon_redemptions").select("id", { count: "exact", head: true }).eq("coupon_id", c.id).eq("business_id", data.businessId).eq("status", "applied"),
     ]);
+    const eligibilityErr = bizErr ?? paidErr ?? linksErr ?? refErr ?? usedTotalErr ?? usedMineErr;
+    if (eligibilityErr) throw new Error(`Couldn't verify code eligibility: ${eligibilityErr.message}`);
     if (c.benefit === "percent" || c.benefit === "fixed") {
       const checkCk = couponEligible(c, {
         businessId: data.businessId, orgType: "business", groupIds: (links ?? []).map((l) => l.group_id), country: biz?.country ?? "India",
@@ -197,16 +228,22 @@ export const applySignupPromoCode = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { businessId: string; code: string }) => z.object({ businessId: bizId, code: z.string().min(4).max(40) }).parse(d))
   .handler(async ({ data, context }): Promise<{ mode: "redeemed" | "checkout" | "ignored"; code: string; benefit?: string; value?: number; label?: string; reason?: string }> => {
+    await assertNotViewAs(context.supabase, data.businessId);
     const master = await isMasterAdmin(context);
     if (!master) {
-      const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
+      const { data: allowed, error: allowErr } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
+      if (allowErr) return { mode: "ignored", code: data.code, reason: `Couldn't verify business access: ${allowErr.message}` };
       if (!allowed) return { mode: "ignored", code: data.code, reason: "Business access denied" };
     }
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const code = normalizeCode(data.code);
-    const { count: failed } = await sa.from("coupon_attempts").select("id", { count: "exact", head: true }).eq("business_id", data.businessId).eq("ok", false).gte("created_at", new Date(Date.now() - 3600_000).toISOString());
+    const { count: failed, error: failedErr } = await sa.from("coupon_attempts").select("id", { count: "exact", head: true }).eq("business_id", data.businessId).eq("ok", false).gte("created_at", new Date(Date.now() - 3600_000).toISOString());
+    if (failedErr) return { mode: "ignored", code, reason: `Couldn't verify code attempt limit: ${failedErr.message}` };
     if ((failed ?? 0) >= 10) return { mode: "ignored", code, reason: "Too many wrong codes" };
-    const record = (ok: boolean) => sa.from("coupon_attempts").insert({ business_id: data.businessId, user_id: context.userId, ok });
+    const record = async (ok: boolean) => {
+      const { error: recErr } = await sa.from("coupon_attempts").insert({ business_id: data.businessId, user_id: context.userId, ok });
+      if (recErr) throw new Error(`Couldn't record code attempt: ${recErr.message}`);
+    };
 
     const { data: row, error: sCouponErr } = await sa.from("coupons").select("*").ilike("code", code).maybeSingle();
     if (sCouponErr) return { mode: "ignored", code, reason: `Couldn't check coupon code: ${sCouponErr.message}` };
@@ -216,7 +253,14 @@ export const applySignupPromoCode = createServerFn({ method: "POST" })
         const label = c.benefit === "percent" ? `${Number(c.value)}% off plan payment` : `${formatInr(Math.round(Number(c.value) * 100))} off plan payment`;
         return { mode: "checkout", code: c.code, benefit: c.benefit, value: Number(c.value), label };
       }
-      const [{ data: biz }, { count: paid }, { data: links }, { data: referral }, { count: usedTotal }, { count: usedMine }] = await Promise.all([
+      const [
+        { data: biz, error: bizErr },
+        { count: paid, error: paidErr },
+        { data: links, error: linksErr },
+        { data: referral, error: refErr },
+        { count: usedTotal, error: usedTotalErr },
+        { count: usedMine, error: usedMineErr },
+      ] = await Promise.all([
         sa.from("businesses").select("country").eq("id", data.businessId).maybeSingle(),
         sa.from("subscription_payments").select("id", { count: "exact", head: true }).eq("business_id", data.businessId).eq("status", "paid"),
         sa.from("business_group_members").select("group_id").eq("business_id", data.businessId).eq("status", "active"),
@@ -224,6 +268,8 @@ export const applySignupPromoCode = createServerFn({ method: "POST" })
         sa.from("coupon_redemptions").select("id", { count: "exact", head: true }).eq("coupon_id", c.id).eq("status", "applied"),
         sa.from("coupon_redemptions").select("id", { count: "exact", head: true }).eq("coupon_id", c.id).eq("business_id", data.businessId).eq("status", "applied"),
       ]);
+      const eligibilityErr = bizErr ?? paidErr ?? linksErr ?? refErr ?? usedTotalErr ?? usedMineErr;
+      if (eligibilityErr) return { mode: "ignored", code, reason: `Couldn't verify code eligibility: ${eligibilityErr.message}` };
       const ok = couponEligible(c, {
         businessId: data.businessId, orgType: "business", groupIds: (links ?? []).map((l) => l.group_id), country: biz?.country ?? "India",
         planId: null, months: null, amountPaise: null, paidPayments: paid ?? 0, referred: !!referral, renewal: (paid ?? 0) > 0, usedByBusiness: usedMine ?? 0, usedTotal: usedTotal ?? 0,
@@ -258,46 +304,37 @@ export const attachReferral = createServerFn({ method: "POST" })
     return { result: String(res) };
   });
 
-async function readAllPages<T>(fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, pageSize = 500): Promise<T[]> {
-  const out: T[] = [];
-  let offset = 0;
-  for (;;) {
-    const { data, error } = await fetchPage(offset, offset + pageSize - 1);
-    if (error) throw new Error(error.message);
-    const batch = data ?? [];
-    if (batch.length === 0) break;
-    out.push(...batch);
-    offset += batch.length;
-  }
-  return out;
-}
-
 export const myAffiliate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const db = context.supabase;
-    const { data: settings } = await db.rpc("affiliate_program_settings");
+    const { data: settings, error: settingsErr } = await db.rpc("affiliate_program_settings");
+    if (settingsErr) throw new Error(`Couldn't load affiliate program settings: ${settingsErr.message}`);
     const minPayoutPaise = Number((settings as { min_payout_paise?: number } | null)?.min_payout_paise ?? 50000);
     const defaultPercent = Number((settings as { default_percent?: number } | null)?.default_percent ?? 10);
-    const { data: aff } = await db.from("affiliates").select("*").eq("user_id", context.userId).maybeSingle();
+    const { data: aff, error: affErr } = await db.from("affiliates").select("*").eq("user_id", context.userId).maybeSingle();
+    if (affErr) throw new Error(`Couldn't load your affiliate profile: ${affErr.message}`);
     if (!aff) return { businesses: [], paymentEvents: [] as { date: string; net_paise: number }[], signups: [] as string[], affiliate: null, code: null, referrals: [], commissions: [], payouts: [], requests: [], coupons: [], clicks: 0, clicks30: 0, clicks90: 0, clicks365: 0, minPayoutPaise, defaultPercent };
     const nowMs = Date.now();
     const since = new Date(nowMs - 30 * 86_400_000).toISOString();
     const since90 = new Date(nowMs - 90 * 86_400_000).toISOString();
     const since365 = new Date(nowMs - 365 * 86_400_000).toISOString();
-    const [{ data: code }, commissions, payouts, requests, coupons, clicks, clicks30, clicks90, clicks365] = await Promise.all([
+    const [{ data: code, error: codeErr }, commissions, payouts, requests, coupons, clicks, clicks30, clicks90, clicks365] = await Promise.all([
       db.from("referral_codes").select("id, code").eq("affiliate_id", aff.id).maybeSingle(),
-      readAllPages((from, to) => db.from("affiliate_commissions").select("id, amount_paise, status, created_at, payout_id, hold_until").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).range(from, to)),
-      readAllPages((from, to) => db.from("payout_records").select("id, amount_paise, method, reference, paid_on").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).range(from, to)),
-      readAllPages((from, to) => db.from("affiliate_payout_requests").select("id, amount_paise, method, status, admin_note, created_at, decided_at").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).range(from, to)),
-      readAllPages((from, to) => db.from("coupons").select("id, code, benefit, value, status, expires_at, used_count, total_limit, description").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).range(from, to)),
+      readAllPages((from, to) => db.from("affiliate_commissions").select("id, amount_paise, status, created_at, payout_id, hold_until").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("payout_records").select("id, amount_paise, method, reference, paid_on").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("affiliate_payout_requests").select("id, amount_paise, method, status, admin_note, created_at, decided_at").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("coupons").select("id, code, benefit, value, status, expires_at, used_count, total_limit, description").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).order("id").range(from, to)),
       db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id),
       db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id).gte("created_at", since),
       db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id).gte("created_at", since90),
       db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id).gte("created_at", since365),
     ]);
+    if (codeErr) throw new Error(`Couldn't load your referral code: ${codeErr.message}`);
+    const clickErr = clicks.error ?? clicks30.error ?? clicks90.error ?? clicks365.error;
+    if (clickErr) throw new Error(`Couldn't load link click totals: ${clickErr.message}`);
     const referrals = code
-      ? await readAllPages((from, to) => db.from("platform_referrals").select("id, status, created_at, referred_business_id").eq("code_id", code.id).order("created_at", { ascending: false }).range(from, to))
+      ? await readAllPages((from, to) => db.from("platform_referrals").select("id, status, created_at, referred_business_id").eq("code_id", code.id).order("created_at", { ascending: false }).order("id").range(from, to))
       : [];
     // Referred businesses: only name, city, trial/paid state and plan — never contact details. Approved affiliates only.
     let businesses: { id: string; name: string; city: string | null; registered_at: string; status: string; paying: boolean; plan: string | null; revenue_paise: number }[] = [];
@@ -311,7 +348,7 @@ export const myAffiliate = createServerFn({ method: "POST" })
         const chunk = ids.slice(i, i + 200);
         const [bChunk, pChunk] = await Promise.all([
           readAllPages((from, to) => sa.from("businesses").select("id, name, city, subscription_status").in("id", chunk).order("id").range(from, to)),
-          readAllPages((from, to) => sa.from("subscription_payments").select("business_id, amount_paise, refunded_paise, plan_id, status, paid_at, created_at").in("business_id", chunk).eq("status", "paid").order("created_at", { ascending: false }).range(from, to)),
+          readAllPages((from, to) => sa.from("subscription_payments").select("business_id, amount_paise, refunded_paise, plan_id, status, paid_at, created_at").in("business_id", chunk).eq("status", "paid").order("created_at", { ascending: false }).order("id").range(from, to)),
         ]);
         bsRows.push(...bChunk);
         payRows.push(...pChunk);
@@ -328,7 +365,8 @@ export const myAffiliate = createServerFn({ method: "POST" })
     let signups: string[] = [];
     if (aff.status === "approved" && code?.code) {
       const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
-      const { data: d } = await sa.rpc("affiliate_signup_dates", { _code: code.code });
+      const { data: d, error: signupErr } = await sa.rpc("affiliate_signup_dates", { _code: code.code });
+      if (signupErr) throw new Error(`Couldn't load signup dates: ${signupErr.message}`);
       signups = ((d ?? []) as string[]).map(String);
     }
     return {

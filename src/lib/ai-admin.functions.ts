@@ -221,8 +221,9 @@ export const updateAiKey = createServerFn({ method: "POST" }).middleware([requir
       await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_key.platform_remove", details: { id: data.id } });
     } else { const { id, remove, ...values } = data; check(await db.from("ai_provider_keys").update(values).eq("id", id).eq("scope", "platform")); }
     if (keyInfo) {
-      const { data: remaining } = await db.from("ai_provider_keys").select("id").eq("provider_id", keyInfo.provider_id).eq("scope", "platform").eq("active", true).eq("last_test_ok", true).limit(1).maybeSingle();
-      if (!remaining) await db.from("ai_providers").update({ active: false }).eq("id", keyInfo.provider_id);
+      const rem = await db.from("ai_provider_keys").select("id").eq("provider_id", keyInfo.provider_id).eq("scope", "platform").eq("active", true).eq("last_test_ok", true).limit(1).maybeSingle();
+      if (rem.error) throw new Error(`Key updated, but couldn't verify remaining active keys: ${rem.error.message}`);
+      if (!rem.data) await db.from("ai_providers").update({ active: false }).eq("id", keyInfo.provider_id);
     }
     return { ok: true };
   });
@@ -263,8 +264,8 @@ export const testAiKey = createServerFn({ method: "POST" }).middleware([requireS
         return { ok: false, models: 0, error: msg, transient: true };
       }
       check(await db.from("ai_provider_keys").update({ last_test_ok: false, last_test_at: testedAt, last_error: msg, active: false, discovery_status: "failed", last_discovered_at: testedAt, discovery_error: msg }).eq("id", data.id).eq("scope", "platform"));
-      const { data: remaining } = await db.from("ai_provider_keys").select("id").eq("provider_id", k.provider_id).eq("scope", "platform").eq("active", true).eq("last_test_ok", true).limit(1).maybeSingle();
-      if (!remaining) await db.from("ai_providers").update({ active: false, verification: "failed", last_verified_at: testedAt }).eq("id", k.provider_id);
+      const rem = await db.from("ai_provider_keys").select("id").eq("provider_id", k.provider_id).eq("scope", "platform").eq("active", true).eq("last_test_ok", true).limit(1).maybeSingle();
+      if (!rem.error && !rem.data) await db.from("ai_providers").update({ active: false, verification: "failed", last_verified_at: testedAt }).eq("id", k.provider_id);
       return { ok: false, models: 0, error: msg };
     }
   });
@@ -278,8 +279,8 @@ export const rotateAiKey = createServerFn({ method: "POST" }).middleware([requir
     const { encryptSecret } = await import("./ai-crypto");
     const e = await encryptSecret(data.key, secret());
     check(await db.from("ai_provider_keys").update({ ...e, rotated_at: new Date().toISOString(), last_test_ok: null, last_error: "", active: false }).eq("id", data.id).eq("scope", "platform"));
-    const { data: remaining } = await db.from("ai_provider_keys").select("id").eq("provider_id", keyRow.provider_id).eq("scope", "platform").eq("active", true).eq("last_test_ok", true).limit(1).maybeSingle();
-    if (!remaining) await db.from("ai_providers").update({ active: false, verification: "unverified", last_verified_at: null }).eq("id", keyRow.provider_id);
+    const rem = await db.from("ai_provider_keys").select("id").eq("provider_id", keyRow.provider_id).eq("scope", "platform").eq("active", true).eq("last_test_ok", true).limit(1).maybeSingle();
+    if (!rem.error && !rem.data) await db.from("ai_providers").update({ active: false, verification: "unverified", last_verified_at: null }).eq("id", keyRow.provider_id);
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_key.platform_rotate", details: { id: data.id, last4: e.last4 } });
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { discoverSavedKey } = await import("./ai-discovery.server");

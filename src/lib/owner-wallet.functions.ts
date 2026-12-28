@@ -3,6 +3,8 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { BUSINESS_ID_RE } from "./business-id";
 import { readAllPages } from "./complete-read";
+import { chunkIds } from "./chunk";
+import { allowRateLimit, redisConfigured } from "./redis.server";
 import type { UntypedDbClient } from "./untyped-db";
 const schema = z.object({ code:z.string().regex(/^[A-Za-z0-9]{6,12}$/),kind:z.enum(["card","pack","voucher","account"]) });
 const source = {card:["loyalty_cards","wallet_passes","wallet_sync_queue","card_id"],pack:["loyalty_visit_packs","visit_pack_wallet_passes","visit_pack_wallet_queue","pack_id"],voucher:["customer_vouchers","customer_voucher_wallet_passes","customer_voucher_wallet_queue","voucher_id"],account:["loyalty_accounts","loyalty_account_wallet_passes","loyalty_account_wallet_queue","account_id"]} as const;
@@ -47,9 +49,24 @@ export const retryOwnerWallet = createServerFn({method:"POST"}).middleware([requ
  }catch{const update=await sa.from(queue).update({attempts:1,last_error:"Google Wallet update failed; retry is queued.",next_attempt_at:new Date(Date.now()+120000).toISOString()}).eq(key,row.data.id).eq("queued_at",queued);if(update.error) throw new Error("Couldn't record the failed update.");return {ok:false,message:"Wallet update failed. The recorded balance is safe and a retry is queued."};}
 });
 export const googleWalletAccountLink = createServerFn({method:"POST"}).inputValidator((d:unknown)=>z.object({code:z.string().regex(/^[A-Za-z0-9]{6,12}$/)}).parse(d)).handler(async({data}):Promise<{url:string}|{error:string}>=>{
+ const { getRequestIP } = await import("@tanstack/react-start/server");
+ const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+ const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+ const visitor = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`wallet-account-link:${ip}`)))).map((b) => b.toString(16).padStart(2, "0")).join("");
+ if (redisConfigured()) {
+  const rl = await allowRateLimit(`wallet-account-link:${visitor}`, 20, 600);
+  if (!rl.allowed) return { error: "Too many Wallet link requests. Please wait a few minutes." };
+ }
+ const allowed = await supabaseAdmin.rpc("bulk_qr_allow", { _visitor: visitor, _action: "wallet-account-link", _limit: 20, _minutes: 10 });
+ if (allowed.error) { console.error("googleWalletAccountLink rate limit failed", allowed.error.message); return { error: "Google Wallet is temporarily unavailable. Please try again." }; }
+ if (!allowed.data) return { error: "Too many Wallet link requests. Please wait a few minutes." };
  const {googleConfig}=await import("./wallet-config.server");const config=googleConfig();if(!config)return {error:"Google Wallet isn't configured yet."};
- const {supabaseAdmin}=await import("@/integrations/supabase/client.server");const row=await supabaseAdmin.from("loyalty_accounts").select("id,business_id").eq("code",data.code.toUpperCase()).maybeSingle();if(row.error||!row.data)return {error:"This card wasn't found."};
- const listed=await supabaseAdmin.rpc("business_publicly_listed",{_business_id:row.data.business_id});if(listed.data!==true)return {error:"This card wasn't found."};
+ const row=await supabaseAdmin.from("loyalty_accounts").select("id,business_id").eq("code",data.code.toUpperCase()).maybeSingle();
+ if(row.error){console.error("googleWalletAccountLink lookup failed",row.error.message);return {error:"Couldn't load this card right now."};}
+ if(!row.data)return {error:"This card wasn't found."};
+ const listed=await supabaseAdmin.rpc("business_publicly_listed",{_business_id:row.data.business_id});
+ if(listed.error){console.error("googleWalletAccountLink visibility check failed",listed.error.message);return {error:"Couldn't load this card right now."};}
+ if(listed.data!==true)return {error:"This card wasn't found."};
  const {loadWalletAccount}=await import("./wallet-accounts.server");const a=await loadWalletAccount(supabaseAdmin,row.data.id);if(!a)return {error:"This card wasn't found."};
  const {accountState}=await import("./loyalty-accounts");if(accountState(a)!=="active")return {error:"Only an active card can be added to Google Wallet."};
  const {googleAccountClass,googleAccountObject}=await import("./wallet-accounts");const {siteOrigin,googleLogoUrl,logWallet}=await import("./wallet.server");const obj=googleAccountObject(a,config.issuerId,`${siteOrigin()}/loyalty-card/${a.code}`);
@@ -108,8 +125,8 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
       ]);
       const sa = supabaseAdmin as unknown as Client;
 
-      type HolderRow = { id: string; code: string; name?: string; customer_name?: string };
-      const [cards, packs, vouchers, accounts] = await Promise.all([
+      type HolderRow = { id: string; code: string; name?: string; customer_id?: string | null };
+      const [cards, packs, vouchers, rawAccounts] = await Promise.all([
         readAllPages<HolderRow>((from, to) =>
           sa
             .from<HolderRow>("loyalty_cards")
@@ -137,12 +154,35 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
         readAllPages<HolderRow>((from, to) =>
           sa
             .from<HolderRow>("loyalty_accounts")
-            .select("id, code, customer_name")
+            .select("id, code, customer_id")
             .eq("business_id", data.businessId)
             .order("id")
             .range(from, to),
         ),
       ]);
+
+      const customerIds = [
+        ...new Set(rawAccounts.map((a) => a.customer_id).filter((id): id is string => Boolean(id))),
+      ];
+      const customerNames = new Map<string, string>();
+      for (const chunk of chunkIds(customerIds, 80)) {
+        const custRes = await sa
+          .from<{ id: string; name: string }>("customers")
+          .select("id, name")
+          .eq("business_id", data.businessId)
+          .in("id", chunk);
+        if (custRes.error) {
+          throw new Error("Couldn't load customer names for loyalty accounts.");
+        }
+        for (const c of custRes.data ?? []) {
+          customerNames.set(c.id, c.name);
+        }
+      }
+      const accounts: HolderRow[] = rawAccounts.map((a) => ({
+        id: a.id,
+        code: a.code,
+        name: a.customer_id ? customerNames.get(a.customer_id) ?? "Customer" : "Customer",
+      }));
 
       const out: BusinessWalletPassRow[] = [];
 
@@ -203,7 +243,7 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
             id: `${kind}:${platform}:${id}`,
             kind,
             code: h.code,
-            holderName: h.customer_name || h.name || "Customer",
+            holderName: h.name || "Customer",
             platform,
             status: String(pr["status"] ?? "active"),
             lastSynced: pr["last_synced_at"] ? String(pr["last_synced_at"]) : null,

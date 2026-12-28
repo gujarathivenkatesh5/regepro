@@ -95,10 +95,10 @@ export const Route = createFileRoute("/api/media/$id")({
         let relPath: string = asset.storage_path;
         let contentType: string = asset.mime_type;
 
-        if (variant === "thumb" && (variants["thumb"] || asset.thumbnail_path)) {
-          relPath = variants["thumb"] || asset.thumbnail_path || relPath;
+        if (variant === "thumb" && ((Object.hasOwn(variants, "thumb") && variants["thumb"]) || asset.thumbnail_path)) {
+          relPath = (Object.hasOwn(variants, "thumb") && variants["thumb"]) || asset.thumbnail_path || relPath;
           contentType = "image/webp";
-        } else if (variant !== "orig" && variants[variant]) {
+        } else if (variant !== "orig" && Object.hasOwn(variants, variant) && variants[variant]) {
           relPath = variants[variant]!;
           contentType = "image/webp";
         } else if (variant === "opt" && asset.optimized_path) {

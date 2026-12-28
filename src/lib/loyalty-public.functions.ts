@@ -128,8 +128,8 @@ export const joinStampCard = createServerFn({ method: "POST" })
     phone: z.string().trim().min(10).max(20),
     ref: z.string().trim().regex(/^[A-Za-z0-9]{4,12}$/).optional(),
     src: z.string().trim().max(40).optional(),
-    email: z.string().trim().max(255).optional(),
-    birthday: z.string().trim().max(20).optional(),
+    email: z.string().trim().max(255).refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "Invalid email").optional(),
+    birthday: z.string().trim().max(20).refine((v) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v) || /^\d{2}-\d{2}$/.test(v), "Invalid birthday").optional(),
     answers: z.record(z.string(), z.string().max(300)).optional(),
   }).parse(d))
   .handler(async ({ data }): Promise<{ code: string } | { error: string }> => {
@@ -152,11 +152,12 @@ export const joinStampCard = createServerFn({ method: "POST" })
     try {
       const { asUntypedDb } = await import("./untyped-db");
       const udb = asUntypedDb(supabaseAdmin);
-      const { data: prog } = await supabaseAdmin.from("loyalty_programs").select("business_id").eq("id", data.programId).maybeSingle();
+      const { data: prog, error: progErr } = await supabaseAdmin.from("loyalty_programs").select("business_id").eq("id", data.programId).maybeSingle();
+      if (progErr) console.error("joinStampCard program lookup failed", progErr.message);
       if (prog?.business_id) {
         // Save optional email/birthday/extra-question answers
         if (data.email || data.birthday || (data.answers && Object.keys(data.answers).length > 0)) {
-          await udb.from("loyalty_card_join_answers").upsert(
+          const { error: ansErr } = await udb.from("loyalty_card_join_answers").upsert(
             {
               business_id: prog.business_id,
               program_id: data.programId,
@@ -168,29 +169,48 @@ export const joinStampCard = createServerFn({ method: "POST" })
             },
             { onConflict: "program_id,card_code" },
           );
+          if (ansErr) console.error("joinStampCard answers upsert failed", ansErr.message);
         }
-        // Grant one-time welcome bonus stamps on brand-new cards (0 stamps & 0 rewards redeemed)
-        const { data: enh } = await udb
+        // Grant one-time welcome bonus stamps on brand-new cards (CAS guarded on total_stamps === 0)
+        const { data: enh, error: enhErr } = await udb
           .from<{ welcome_bonus?: number }>("loyalty_card_enhancements")
           .select("welcome_bonus")
           .eq("program_id", data.programId)
           .maybeSingle();
+        if (enhErr) console.error("joinStampCard enhancements lookup failed", enhErr.message);
         const bonus = Math.min(50, Math.max(0, Number(enh?.welcome_bonus ?? 0)));
         if (bonus > 0) {
-          const { data: cardRow } = await supabaseAdmin
+          const { data: cardRow, error: cardErr } = await supabaseAdmin
             .from("loyalty_cards")
             .select("id, total_stamps")
             .eq("code", code)
+            .eq("business_id", prog.business_id)
             .maybeSingle();
+          if (cardErr) console.error("joinStampCard card lookup failed", cardErr.message);
           if (cardRow && Number(cardRow.total_stamps ?? 0) === 0) {
-            await supabaseAdmin
+            const { data: updated, error: updErr } = await supabaseAdmin
               .from("loyalty_cards")
               .update({ stamps: bonus, total_stamps: bonus })
-              .eq("id", cardRow.id);
+              .eq("id", cardRow.id)
+              .eq("business_id", prog.business_id)
+              .eq("total_stamps", 0)
+              .select("id")
+              .maybeSingle();
+            if (updErr) console.error("joinStampCard welcome bonus failed", updErr.message);
+            if (updated?.id) {
+              const { error: evErr } = await supabaseAdmin.from("loyalty_card_events").insert({
+                business_id: prog.business_id,
+                card_id: cardRow.id,
+                kind: "bonus",
+                amount: bonus,
+                note: "Welcome bonus stamps",
+              });
+              if (evErr) console.error("joinStampCard welcome bonus event failed", evErr.message);
+            }
           }
         }
         const cleanSrc = (data.src ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
-        await supabaseAdmin.rpc("track_loyalty_share_event" as never, {
+        const { error: trackErr } = await supabaseAdmin.rpc("track_loyalty_share_event" as never, {
           _business_id: prog.business_id,
           _event: "joined",
           _program_id: data.programId,
@@ -198,9 +218,11 @@ export const joinStampCard = createServerFn({ method: "POST" })
           _source: cleanSrc || (data.ref ? "referral" : "direct"),
           _visitor_hash: visitor,
         } as never);
+        if (trackErr) console.error("joinStampCard track event failed", trackErr.message);
       }
-    } catch {
+    } catch (e) {
       // Non-fatal: never block card enrollment if bonus/answers/analytics fail.
+      console.error("joinStampCard post-enroll error", e instanceof Error ? e.message : String(e));
     }
     return { code };
   });
@@ -210,7 +232,7 @@ export const recordLoyaltyShareEvent = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
-        businessId: z.string().min(4).max(40).optional(),
+        businessId: z.string().regex(/^[A-Za-z0-9_-]{4,40}$/).optional(),
         programId: z.string().uuid().optional(),
         cardId: z.string().uuid().optional(),
         event: z.enum(["join_view", "share_click", "joined", "checkin_view", "card_view", "pack_view", "voucher_view", "spin_view", "challenge_view"]),
@@ -222,22 +244,34 @@ export const recordLoyaltyShareEvent = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { visitorHash } = await import("./visitor.server");
+    const visitor = await visitorHash(`loyalty-evt:${data.businessId ?? ""}:${data.programId ?? ""}`);
+    const gate = await supabaseAdmin.rpc("bulk_qr_allow", {
+      _visitor: visitor,
+      _action: "loyalty_share_event",
+      _limit: 60,
+      _minutes: 10,
+    });
+    if (gate.error || gate.data !== true) return { ok: false };
     let bizId = data.businessId ?? "";
     if (!bizId && data.programId) {
-      const { data: p } = await supabaseAdmin.from("loyalty_programs").select("business_id").eq("id", data.programId).maybeSingle();
+      const { data: p, error: pErr } = await supabaseAdmin.from("loyalty_programs").select("business_id").eq("id", data.programId).maybeSingle();
+      if (pErr) { console.error("recordLoyaltyShareEvent program lookup failed", pErr.message); return { ok: false }; }
       bizId = p?.business_id ?? "";
     }
     if (!bizId) return { ok: false };
+    const cleanChan = data.channel.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
+    const cleanSrc = data.source.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
     const r = await supabaseAdmin.rpc("track_loyalty_share_event" as never, {
       _business_id: bizId,
       _event: data.event,
       _program_id: data.programId ?? null,
       _card_id: data.cardId ?? null,
-      _channel: data.channel,
-      _source: data.source,
+      _channel: cleanChan,
+      _source: cleanSrc,
       _visitor_hash: await visitorHash(`loyalty:${bizId}:${data.programId ?? ""}:${data.cardId ?? ""}`),
     } as never);
-    return { ok: Boolean(r.data) };
+    if (r.error) console.error("recordLoyaltyShareEvent failed", r.error.message);
+    return { ok: !r.error && Boolean(r.data) };
   });
 
 export type PublicVisitPack = { code: string; first_name: string; visits_total: number; visits_used: number; status: string; expires_at: string | null; sold_at: string;

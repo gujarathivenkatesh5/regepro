@@ -187,7 +187,7 @@ export const getPublicReviewQrDestination = createServerFn({ method: "GET" })
     const { data: rows, error } = await sb.rpc("public_review_qr_destination", { _business_id: data.businessId, _code: data.code });
     if (error) {
       console.error("Review QR lookup failed", error.message);
-      return null;
+      throw new Error("Couldn't verify this QR code. Please try again.");
     }
     const row = rows?.[0];
     return row ? { valid: true, destinationId: row.destination_id } : { valid: false, destinationId: null };
@@ -221,7 +221,10 @@ export const approveReviewDraft = createServerFn({ method: "POST" })
       _final_text: data.finalText,
       _google_opened: data.googleOpened,
     });
-    if (error) console.error("Marking review draft failed", error.message);
+    if (error) {
+      console.error("Marking review draft failed", error.message);
+      throw new Error("Couldn't save your review status. Please try again.");
+    }
     return { ok: ok === true };
   });
 
@@ -257,6 +260,21 @@ export const submitPrivateFeedback = createServerFn({ method: "POST" })
     // Also closes once a paid period has ended.
     const open = await createPublicClient().rpc("business_service_open", { _business_id: data.businessId });
     if (open.error || open.data !== true) throw new Error("This review page is not active right now.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { visitorHash } = await import("./visitor.server");
+    const allowed = await supabaseAdmin.rpc("bulk_qr_allow", {
+      _visitor: await visitorHash(`private-feedback:${data.businessId}`),
+      _action: "private-feedback",
+      _limit: 10,
+      _minutes: 10,
+    });
+    if (allowed.error) {
+      console.error("Private feedback rate limit failed", allowed.error.message);
+      throw new Error("Couldn't send your feedback right now. Please try again.");
+    }
+    if (!allowed.data) {
+      throw new Error("You've sent several messages in a few minutes. Please wait a little and try again.");
+    }
     const step = stepFor(journey, data.rating);
     if (!step || !canSendPrivateFeedback(journey, data.rating)) {
       throw new Error("Private feedback isn't available for this rating.");

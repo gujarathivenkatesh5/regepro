@@ -36,6 +36,7 @@ import {
   MAX_UNIVERSAL_IMPORT_ROWS,
   mergeLeadCustomNonDestructive,
   parseImportFile,
+  rebuildImportTableWithHeaderMode,
   saveMappingTemplate,
   triggerBlobDownload,
   type ColumnAnalysis,
@@ -48,6 +49,7 @@ import {
 } from "@/lib/crm-lead-import";
 import { markLeadDncCustom } from "@/lib/crm-lead-assistant";
 import { checkDncMatches, restoreLeads } from "@/lib/crm-leads.functions";
+import { aiAlignImportColumns } from "@/lib/crm.functions";
 import { sourceLabel } from "@/lib/crm-rules";
 
 type Lead = Tables<"leads">;
@@ -100,6 +102,8 @@ export function LeadImportWizard({
 }) {
   const restoreLeadsFn = useServerFn(restoreLeads);
   const checkDncFn = useServerFn(checkDncMatches);
+  const aiAlignFn = useServerFn(aiAlignImportColumns);
+  const [aiAligning, setAiAligning] = useState(false);
   const [deletedMatchPolicy, setDeletedMatchPolicy] = useState<"skip" | "restore">("skip");
   const fileRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<WizardStep>("upload");
@@ -200,6 +204,67 @@ export function LeadImportWizard({
     toast.success("Template deleted");
   }
 
+  function toggleHeaderRowMode() {
+    if (!table || !table.allRows?.length) return;
+    const nextHasHeader = table.hasHeaderRow === false;
+    const rebuilt = rebuildImportTableWithHeaderMode(table, nextHasHeader);
+    const detectedSource = detectImportSource(rebuilt.headers, rebuilt.rows);
+    const analyzed = analyzeImportColumns(rebuilt.headers, rebuilt.rows, null);
+    setTable(rebuilt);
+    setSourceKey(detectedSource);
+    setColumns(analyzed);
+    setMappings(analyzed.map((c) => c.target));
+    toast.success(
+      nextHasHeader
+        ? "Row 1 set as column headers."
+        : "Row 1 kept as a data row — columns auto-matched by sample values.",
+    );
+  }
+
+  async function handleAiAlign() {
+    if (!table || aiAligning) return;
+    setAiAligning(true);
+    try {
+      const res = await aiAlignFn({
+        data: {
+          businessId,
+          hasHeaderRow: table.hasHeaderRow !== false,
+          columns: columns.map((c) => ({
+            index: c.index,
+            header: c.header.slice(0, 120),
+            detectedType: c.detectedType,
+            samples: c.samples.slice(0, 5).map((s) => s.slice(0, 180)),
+          })),
+        },
+      });
+      const updates = res.mappings ?? {};
+      const count = Object.keys(updates).length;
+      if (!count) {
+        toast.info("AI kept the current column mappings.");
+        return;
+      }
+      setMappings((prev) =>
+        prev.map((cur, idx) => {
+          const proposed = updates[idx] as ImportTargetField | undefined;
+          return proposed ?? cur;
+        }),
+      );
+      setColumns((prev) =>
+        prev.map((c) => {
+          const proposed = updates[c.index] as ImportTargetField | undefined;
+          return proposed && proposed !== "custom"
+            ? { ...c, target: proposed, confidence: "medium", warnings: [] }
+            : c;
+        }),
+      );
+      toast.success(`AI aligned ${count} column${count === 1 ? "" : "s"} — review before importing.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't run AI auto-align.");
+    } finally {
+      setAiAligning(false);
+    }
+  }
+
   function swapColumns(idxA: number, idxB: number) {
     setMappings((prev) => {
       const next = [...prev];
@@ -294,7 +359,14 @@ export function LeadImportWizard({
     const issues: ImportResult["issues"] = [];
     const toInsert: MappedImportRow[] = [];
     const toRestoreIds = new Set<string>();
-    const toMerge: { existing: (typeof knownLeads)[number]; row: MappedImportRow }[] = [];
+    const toMerge: {
+      existing: (typeof knownLeads)[number];
+      row: MappedImportRow;
+      origPhone: string;
+      origEmail: string;
+      origInterest: string;
+      origNotes: string;
+    }[] = [];
 
     for (const r of allRows) {
       if (!r.valid) {
@@ -314,11 +386,24 @@ export function LeadImportWizard({
         } else {
           const target = knownLeads.find((k) => k.id === match.id);
           if (target) {
-            toMerge.push({ existing: target, row: r });
-            target.custom = mergeLeadCustomNonDestructive(target.custom, r.custom);
+            const origPhone = target.phone;
+            const origEmail = target.email;
+            const origInterest = target.interest;
+            const origNotes = target.notes;
+            const mergedCustom = mergeLeadCustomNonDestructive(target.custom, r.custom);
+            toMerge.push({
+              existing: target,
+              row: r,
+              origPhone,
+              origEmail,
+              origInterest,
+              origNotes,
+            });
+            target.custom = mergedCustom;
             if (!target.phone && r.phone) target.phone = r.phone;
             if (!target.email && r.email) target.email = r.email;
             if (!target.interest && r.interest) target.interest = r.interest;
+            if (!target.notes && r.notes) target.notes = r.notes;
           }
         }
         continue;
@@ -436,10 +521,20 @@ export function LeadImportWizard({
         setProgress(Math.round((doneOps / totalOps) * 100));
       }
 
-      for (const { existing, row } of toMerge) {
+      for (const { existing, row, origPhone, origEmail, origInterest, origNotes } of toMerge) {
         if (existing.id.startsWith("pending-")) {
-          // Deduplicated within this same upload; record skip instead of updating a non-persisted ID
-          skippedDuplicates++;
+          // Merge into the pending in-file insert payload before the batch insert runs.
+          const pendingRow = toInsert.find((p) => `pending-${p.rowNumber}` === existing.id);
+          if (pendingRow) {
+            pendingRow.custom = mergeLeadCustomNonDestructive(pendingRow.custom, row.custom);
+            if (!pendingRow.phone && row.phone) pendingRow.phone = row.phone;
+            if (!pendingRow.email && row.email) pendingRow.email = row.email;
+            if (!pendingRow.interest && row.interest) pendingRow.interest = row.interest;
+            if (!pendingRow.notes && row.notes) pendingRow.notes = row.notes;
+            merged++;
+          } else {
+            skippedDuplicates++;
+          }
           doneOps += 1;
           setProgress(Math.round((doneOps / totalOps) * 100));
           continue;
@@ -453,10 +548,10 @@ export function LeadImportWizard({
         } = {
           custom: existing.custom as NonNullable<Json>,
         };
-        if (!existing.phone && row.phone) patch.phone = row.phone;
-        if (!existing.email && row.email) patch.email = row.email;
-        if (!existing.interest && row.interest) patch.interest = row.interest;
-        if (!existing.notes && row.notes) patch.notes = row.notes;
+        if (!origPhone && row.phone) patch.phone = row.phone;
+        if (!origEmail && row.email) patch.email = row.email;
+        if (!origInterest && row.interest) patch.interest = row.interest;
+        if (!origNotes && row.notes) patch.notes = row.notes;
         const { error } = await supabase
           .from("leads")
           .update(patch)
@@ -649,6 +744,34 @@ export function LeadImportWizard({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
+              {table.hasHeaderRow === false && (
+                <Badge variant="secondary" className="gap-1">
+                  No header row detected — Row 1 kept as data &amp; auto-mapped from row values
+                </Badge>
+              )}
+              {table.allRows && table.allRows.length >= 2 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 px-2.5 text-xs"
+                  onClick={toggleHeaderRowMode}
+                >
+                  <ArrowLeftRight className="size-3" />
+                  {table.hasHeaderRow === false ? "Treat Row 1 as header" : "Treat Row 1 as data"}
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1 px-2.5 text-xs"
+                disabled={aiAligning}
+                onClick={() => void handleAiAlign()}
+              >
+                {aiAligning ? <Loader2 className="size-3 animate-spin" /> : <Star className="size-3" />}
+                {aiAligning ? "Aligning…" : "Auto-align with AI"}
+              </Button>
               {ambiguousCount > 0 && (
                 <Badge variant="destructive" className="gap-1">
                   <AlertTriangle className="size-3" /> {ambiguousCount} column(s) flagged — please verify
@@ -715,6 +838,21 @@ export function LeadImportWizard({
                             {col.warnings.map((w, wi) => (
                               <p key={wi} className="text-[10px] leading-snug text-warning">{w}</p>
                             ))}
+                            {col.suggestedTarget && current !== col.suggestedTarget && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="mt-0.5 h-6 w-fit gap-1 px-2 text-[10px]"
+                                onClick={() => {
+                                  const nextTarget = col.suggestedTarget!;
+                                  setMappings((prev) => prev.map((x, i) => (i === idx ? nextTarget : x)));
+                                  setColumns((prev) => prev.map((c, i) => (i === idx ? { ...c, target: nextTarget, confidence: "medium", warnings: [] } : c)));
+                                }}
+                              >
+                                Use {IMPORT_FIELD_OPTIONS.find((o) => o.value === col.suggestedTarget)?.label ?? col.suggestedTarget}
+                              </Button>
+                            )}
                             {col.swapWithIndex !== null && col.swapWithIndex > idx && (
                               <Button
                                 type="button"

@@ -135,6 +135,23 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
 
   return (
     <div className="space-y-4">
+      {(opsQ.isError || staysQ.isError) && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          <span>Couldn&apos;t load all hotel room or housekeeping data.</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            onClick={() => {
+              if (opsQ.isError) void opsQ.refetch();
+              if (staysQ.isError) void staysQ.refetch();
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Arrivals today</p>

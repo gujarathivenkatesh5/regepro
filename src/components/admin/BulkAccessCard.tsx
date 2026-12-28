@@ -26,14 +26,39 @@ export function BulkAccessCard() {
   const fn = useServerFn(bulkAccess);
   const def = BULK_SCOPES.find((s) => s.id === scope)!;
 
-  const { data: catalogue = [] } = useQuery({ queryKey: ["access-catalogue"], queryFn: async () => (await supabase.from("access_permissions").select("key, label, category").order("position")).data ?? [] });
-  const { data: businesses = [] } = useQuery({ queryKey: ["bulk-businesses"], enabled: def.needsBusiness, queryFn: async () => (await supabase.from("businesses").select("id, name").is("deleted_at", null).is("archived_at", null).neq("account_status", "archived").order("name").limit(500)).data ?? [] });
-  const { data: options = [] } = useQuery({
+  const { data: catalogue = [], isError: catErr } = useQuery({
+    queryKey: ["access-catalogue"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("access_permissions").select("key, label, category").order("position");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const { data: businesses = [], isError: bizErr } = useQuery({
+    queryKey: ["bulk-businesses"],
+    enabled: def.needsBusiness,
+    queryFn: async () => {
+      const { readAllPages } = await import("@/lib/complete-read");
+      return readAllPages<{ id: string; name: string }>((from, to) =>
+        supabase.from("businesses").select("id, name").is("deleted_at", null).is("archived_at", null).neq("account_status", "archived").order("name").order("id").range(from, to),
+      );
+    },
+  });
+  const { data: options = [], isError: optErr } = useQuery({
     queryKey: ["bulk-scope-options", scope, business], enabled: def.needsBusiness && !!business,
     queryFn: async (): Promise<{ id: string; name: string }[]> => {
-      if (scope === "branch") return (await supabase.from("branches").select("id, name").eq("business_id", business).is("deleted_at", null).is("archived_at", null).order("name")).data ?? [];
-      if (scope === "department") return (await supabase.from("departments").select("id, name").eq("business_id", business).order("name")).data ?? [];
-      const { data } = await supabase.from("staff_members").select("team_name").eq("business_id", business).is("deleted_at", null).is("archived_at", null);
+      if (scope === "branch") {
+        const { data, error } = await supabase.from("branches").select("id, name").eq("business_id", business).is("deleted_at", null).is("archived_at", null).order("name");
+        if (error) throw error;
+        return data ?? [];
+      }
+      if (scope === "department") {
+        const { data, error } = await supabase.from("departments").select("id, name").eq("business_id", business).order("name");
+        if (error) throw error;
+        return data ?? [];
+      }
+      const { data, error } = await supabase.from("staff_members").select("team_name").eq("business_id", business).is("deleted_at", null).is("archived_at", null);
+      if (error) throw error;
       return [...new Set((data ?? []).map((r) => r.team_name).filter((t): t is string => !!t))].sort().map((t) => ({ id: t, name: t }));
     },
   });
@@ -51,6 +76,11 @@ export function BulkAccessCard() {
   return (
     <div className="glass rounded-2xl p-5">
       <h2 className="flex items-center gap-2 text-lg font-semibold"><Layers className="size-5" /> Bulk feature control</h2>
+      {(catErr || bizErr || optErr) && (
+        <p role="alert" className="mt-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          Some bulk control options couldn&apos;t be loaded. Refresh the page and try again.
+        </p>
+      )}
       <p className="text-sm text-muted-foreground">Switch features for a whole account type, or restrict them for everyone in one branch, department or team. Uses the same rules and history as single changes.</p>
       <div className="mt-3 grid gap-3 md:grid-cols-3">
         <div><Label>Apply to</Label>

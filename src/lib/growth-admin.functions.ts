@@ -621,14 +621,27 @@ export const deleteAffiliate = createServerFn({ method: "POST" })
     const { data: aff, error: affErr } = await db.from("affiliates").select("*").eq("id", data.id).maybeSingle();
     fail(affErr);
     if (!aff) throw new Error("Affiliate member not found.");
-    const [{ data: refCodes, error: rcErr }, { count: commCount }, { count: payCount }, { count: reqCount }] = await Promise.all([
+    const [
+      { data: refCodes, error: rcErr },
+      { count: commCount, error: commErr },
+      { count: payCount, error: payErr },
+      { count: reqCount, error: reqErr },
+    ] = await Promise.all([
       db.from("referral_codes").select("id, code").eq("affiliate_id", data.id),
       db.from("affiliate_commissions").select("id", { count: "exact", head: true }).eq("affiliate_id", data.id),
       db.from("payout_records").select("id", { count: "exact", head: true }).eq("affiliate_id", data.id),
       db.from("affiliate_payout_requests").select("id", { count: "exact", head: true }).eq("affiliate_id", data.id),
     ]);
     fail(rcErr);
+    fail(commErr);
+    fail(payErr);
+    fail(reqErr);
     const codeIds = (refCodes ?? []).map((r) => r.id);
+    fail((await db.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: "growth.affiliate_force_deleted",
+      details: { affiliate: aff, removed: { codes: codeIds.length, commissions: commCount ?? 0, payouts: payCount ?? 0, requests: reqCount ?? 0 } },
+    })).error);
     // Clear ON DELETE RESTRICT / history references cleanly before deleting the affiliate record.
     fail((await db.from("affiliate_commissions").delete().eq("affiliate_id", data.id)).error);
     fail((await db.from("affiliate_payout_requests").delete().eq("affiliate_id", data.id)).error);
@@ -656,11 +669,6 @@ export const deleteAffiliate = createServerFn({ method: "POST" })
       }
     }
     fail((await db.from("affiliates").delete().eq("id", data.id)).error);
-    await db.from("audit_logs").insert({
-      actor_id: context.userId,
-      action: "growth.affiliate_force_deleted",
-      details: { affiliate: aff, removed: { codes: codeIds.length, commissions: commCount ?? 0, payouts: payCount ?? 0, requests: reqCount ?? 0 } },
-    });
     return { ok: true };
   });
 
@@ -672,10 +680,10 @@ export const deleteReferral = createServerFn({ method: "POST" })
     const { data: row, error: rErr } = await db.from("platform_referrals").select("*").eq("id", data.id).maybeSingle();
     fail(rErr);
     if (!row) throw new Error("Referral not found.");
+    fail((await db.from("audit_logs").insert({ actor_id: context.userId, business_id: row.referred_business_id, action: "growth.referral_deleted", details: { snapshot: row } })).error);
     fail((await db.from("affiliate_commissions").update({ referral_id: null }).eq("referral_id", data.id)).error);
     fail((await db.from("affiliate_referral_corrections").update({ referral_id: null }).eq("referral_id", data.id)).error);
     fail((await db.from("platform_referrals").delete().eq("id", data.id)).error);
-    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: row.referred_business_id, action: "growth.referral_deleted", details: { snapshot: row } });
     return { ok: true };
   });
 
@@ -687,8 +695,8 @@ export const deletePayoutRequest = createServerFn({ method: "POST" })
     const { data: row, error: rErr } = await db.from("affiliate_payout_requests").select("*").eq("id", data.id).maybeSingle();
     fail(rErr);
     if (!row) throw new Error("Payout request not found.");
+    fail((await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.payout_request_deleted", details: { snapshot: row } })).error);
     fail((await db.from("affiliate_payout_requests").delete().eq("id", data.id)).error);
-    await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.payout_request_deleted", details: { snapshot: row } });
     return { ok: true };
   });
 
@@ -700,10 +708,10 @@ export const deletePayoutRecord = createServerFn({ method: "POST" })
     const { data: row, error: rErr } = await db.from("payout_records").select("*").eq("id", data.id).maybeSingle();
     fail(rErr);
     if (!row) throw new Error("Payout record not found.");
+    fail((await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.payout_record_deleted", details: { snapshot: row } })).error);
     fail((await db.from("affiliate_commissions").update({ payout_id: null }).eq("payout_id", data.id)).error);
     fail((await db.from("affiliate_payout_requests").update({ payout_id: null }).eq("payout_id", data.id)).error);
     fail((await db.from("payout_records").delete().eq("id", data.id)).error);
-    await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.payout_record_deleted", details: { snapshot: row } });
     return { ok: true };
   });
 
@@ -715,8 +723,8 @@ export const deleteFraudEvent = createServerFn({ method: "POST" })
     const { data: row, error: rErr } = await db.from("fraud_events").select("*").eq("id", data.id).maybeSingle();
     fail(rErr);
     if (!row) throw new Error("Fraud event not found.");
+    fail((await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.fraud_event_deleted", details: { snapshot: row } })).error);
     fail((await db.from("fraud_events").delete().eq("id", data.id)).error);
-    await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.fraud_event_deleted", details: { snapshot: row } });
     return { ok: true };
   });
 
@@ -725,12 +733,16 @@ export const clearFraudEvents = createServerFn({ method: "POST" })
   .inputValidator((d: { mode: "resolved" | "all" }) => z.object({ mode: z.enum(["resolved", "all"]) }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await requireMasterGrowthAdmin(context);
+    let countQ = db.from("fraud_events").select("id", { count: "exact", head: true });
+    if (data.mode === "resolved") countQ = countQ.eq("resolved", true);
+    const { count: plannedCount, error: countErr } = await countQ;
+    fail(countErr);
+    fail((await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.fraud_events_cleared", details: { mode: data.mode, planned_delete: plannedCount ?? 0 } })).error);
     let q = db.from("fraud_events").delete({ count: "exact" });
     if (data.mode === "resolved") q = q.eq("resolved", true);
     else q = q.not("id", "is", null);
     const { count, error } = await q;
     fail(error);
-    await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.fraud_events_cleared", details: { mode: data.mode, deleted: count ?? 0 } });
     return { deleted: count ?? 0 };
   });
 
@@ -745,13 +757,13 @@ export const deleteAffiliateCommissions = createServerFn({ method: "POST" })
       return res.data ?? [];
     }, 40);
     if (!rows.length) throw new Error("Commission record(s) not found.");
-    for (const chunk of chunkIds(data.ids, 40)) {
-      fail((await db.from("affiliate_commissions").delete().in("id", chunk)).error);
-    }
-    await db.from("audit_logs").insert({
+    fail((await db.from("audit_logs").insert({
       actor_id: context.userId,
       action: "growth.affiliate_commissions_deleted",
       details: { deleted: rows.length, snapshots: rows.slice(0, 50) },
-    });
+    })).error);
+    for (const chunk of chunkIds(data.ids, 40)) {
+      fail((await db.from("affiliate_commissions").delete().in("id", chunk)).error);
+    }
     return { deleted: rows.length };
   });

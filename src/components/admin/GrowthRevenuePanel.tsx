@@ -33,10 +33,10 @@ const sel = "h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-car
 const iso = (d: string) => (d ? new Date(`${d}T00:00:00+05:30`).toISOString() : null);
 const isoEnd = (d: string) => (d ? new Date(`${d}T23:59:59+05:30`).toISOString() : null);
 function downloadCsv(name: string, rows: (string | number)[][]) {
-  const csv = rows.map((r) => r.map((c) => { let v = String(c); if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`; return `"${v.replace(/"/g, '""')}"`; }).join(",")).join("\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  const csv = `\uFEFF${rows.map((r) => r.map((c) => { let v = String(c); if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`; return `"${v.replace(/"/g, '""')}"`; }).join(",")).join("\r\n")}`;
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a"); a.href = url; a.download = name; a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 /** Growth & Revenue: campaigns, coupons, referrals, wallet credits, affiliates, payouts and fraud review. Real payments only. */

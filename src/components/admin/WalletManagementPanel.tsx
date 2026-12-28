@@ -307,12 +307,13 @@ export function WalletManagementPanel({
         .map(esc)
         .join(","),
     );
-    const blob = new Blob([[head.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" });
+    const blob = new Blob([`\uFEFF${[head.map(esc).join(","), ...lines].join("\r\n")}`], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = `customer-wallets-page-${page + 1}.csv`;
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
 
   return (

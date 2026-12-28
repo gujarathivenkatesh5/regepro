@@ -29,7 +29,8 @@ export const submitAffiliateLead = createServerFn({ method: "POST" })
 export const myAffiliateLeads = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { data: aff } = await context.supabase.from("affiliates").select("id").eq("user_id", context.userId).maybeSingle();
+    const { data: aff, error: affErr } = await context.supabase.from("affiliates").select("id").eq("user_id", context.userId).maybeSingle();
+    if (affErr) throw new Error(affErr.message);
     if (!aff) return [];
     const { data, error } = await context.supabase.from("affiliate_leads")
       .select("id, business_name, contact_name, phone, whatsapp, city, category, status, affiliate_note, follow_up_on, created_at").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(1000);

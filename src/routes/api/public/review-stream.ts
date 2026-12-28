@@ -1,13 +1,23 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { encodeLiveEvent } from "@/lib/ai-sse";
+import { readCappedText } from "@/lib/public-api.server";
 import { reviewGenerationInputSchema } from "@/lib/review-generation-schema";
+
+const MAX_REVIEW_STREAM_BYTES = 32_768;
 
 export const Route = createFileRoute("/api/public/review-stream")({
   staticData: { sitemap: false },
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const body = await request.json().catch(() => null);
+        const raw = await readCappedText(request, MAX_REVIEW_STREAM_BYTES);
+        if (!raw.ok) return Response.json({ error: "Request body is too large." }, { status: 413 });
+        let body: unknown = null;
+        try {
+          body = JSON.parse(raw.text);
+        } catch {
+          body = null;
+        }
         const parsed = reviewGenerationInputSchema.safeParse(body);
         if (!parsed.success) return Response.json({ error: "Please check the review details and try again." }, { status: 400 });
 

@@ -15,14 +15,16 @@ import {
 import { EMAIL_RE } from "./review-rules";
 import { deletionVerified } from "./deletion-rules";
 import { removeBusinessBucketFiles, type CleanupStorageDb } from "./storage-cleanup.server";
+import { readAllPages } from "./complete-read";
 
 const businessId = z.string().regex(BUSINESS_ID_RE);
 
-type Ctx = { supabase: { rpc: (fn: "has_role", args: { _user_id: string; _role: "admin" }) => PromiseLike<{ data: boolean | null }> }; userId: string };
+type Ctx = { supabase: { rpc: (fn: "has_role", args: { _user_id: string; _role: "admin" }) => PromiseLike<{ data: boolean | null; error?: { message: string } | null }> }; userId: string };
 
 /** Every action here is admin-only; the role is checked on the server with the caller's own session. */
 async function adminClient(context: Ctx) {
-  const { data } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+  const { data, error } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+  if (error) throw new Error("Couldn't verify admin access. Please try again.");
   if (!data) throw new Error("Only the admin can do this.");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin;
@@ -115,7 +117,8 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
     const mobile = data.owner.mobile ? normalizeMobile(data.owner.mobile) : "";
     const email = data.owner.email || mobileLoginEmail(mobile);
 
-    const { data: existing } = await admin.from("owner_accounts").select("business_id").eq("business_id", data.businessId).maybeSingle();
+    const { data: existing, error: existingErr } = await admin.from("owner_accounts").select("business_id").eq("business_id", data.businessId).maybeSingle();
+    if (existingErr) throw new Error(`Couldn't check existing owner login: ${existingErr.message}`);
     if (existing) throw new Error("This business already has an owner login. Use “Change owner details” or “Remove owner access” first.");
 
     const clash = await findClash(admin, email, mobile);
@@ -134,11 +137,12 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
     if (existingAuth) {
       const link = await admin.from("business_owners").upsert({ business_id: data.businessId, email: existingAuth.email });
       if (link.error) throw new Error("Couldn't link this owner to the business. Please try again.");
-      const { data: ownAcc } = await admin
+      const { data: ownAcc, error: ownAccErr } = await admin
         .from("owner_accounts")
         .select("user_id, mobile, business_id")
         .eq("user_id", existingAuth.id)
         .maybeSingle();
+      if (ownAccErr) throw new Error(`Couldn't check existing owner account: ${ownAccErr.message}`);
       if (!ownAcc) {
         const { error: insErr } = await admin.from("owner_accounts").insert({
           user_id: existingAuth.id,
@@ -213,7 +217,8 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
     }
 
     const userId = created.data.user.id;
-    const { data: biz } = await admin.from("businesses").select("name").eq("id", data.businessId).maybeSingle();
+    const { data: biz, error: bizErr } = await admin.from("businesses").select("name").eq("id", data.businessId).maybeSingle();
+    if (bizErr) console.error("[createOwnerAccount] businesses lookup failed:", bizErr.message);
     const canEmail = data.sendEmail && !isMobileLoginEmail(email);
     const ins = await admin.from("owner_accounts").insert({
       user_id: userId,
@@ -250,7 +255,8 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
         })
       : { emailSent: false, emailError: null as string | null, emailProvider: null as string | null, fallbackUsed: false };
     if (mail.emailSent) {
-      await admin.from("owner_accounts").update({ credentials_delivered: true }).eq("user_id", userId);
+      const { error: delivErr } = await admin.from("owner_accounts").update({ credentials_delivered: true }).eq("user_id", userId);
+      if (delivErr) console.error("[createOwnerAccount] credentials_delivered update failed:", delivErr.message);
     }
     await writeAuditLog(admin, {
       actor_id: context.userId,
@@ -269,10 +275,12 @@ export const resetOwnerPassword = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const admin = await adminClient(context);
-    const [{ data: acc }, { data: biz }] = await Promise.all([
+    const [{ data: acc, error: accErr }, { data: biz, error: bizErr }] = await Promise.all([
       admin.from("owner_accounts").select("user_id, full_name, login_email").eq("business_id", data.businessId).maybeSingle(),
       admin.from("businesses").select("name").eq("id", data.businessId).maybeSingle(),
     ]);
+    if (accErr) throw new Error(`Couldn't load owner login details: ${accErr.message}`);
+    if (bizErr) throw new Error(`Couldn't load business details: ${bizErr.message}`);
     if (!acc) throw new Error("This business has no owner login yet.");
     const password = generateTempPassword();
     const { error } = await admin.auth.admin.updateUserById(acc.user_id, { password });
@@ -317,7 +325,8 @@ export const updateOwnerAccount = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ businessId, owner: ownerFields }).parse(d))
   .handler(async ({ data, context }) => {
     const admin = await adminClient(context);
-    const { data: acc } = await admin.from("owner_accounts").select("user_id, login_email, mobile").eq("business_id", data.businessId).maybeSingle();
+    const { data: acc, error: accErr } = await admin.from("owner_accounts").select("user_id, login_email, mobile").eq("business_id", data.businessId).maybeSingle();
+    if (accErr) throw new Error(`Couldn't load owner login details: ${accErr.message}`);
     if (!acc) throw new Error("This business has no owner login yet.");
     const mobile = data.owner.mobile ? normalizeMobile(data.owner.mobile) : "";
     const email = data.owner.email || mobileLoginEmail(mobile);
@@ -344,11 +353,12 @@ export const updateOwnerAccount = createServerFn({ method: "POST" })
     // Keep user_metadata.wallet_mobile and active staff login_mobile synced so email & mobile login always match.
     const { syncAuthWalletMobileMeta } = await import("./mobile-auth.server");
     await syncAuthWalletMobileMeta(admin, acc.user_id, mobile);
-    await admin
+    const { error: staffSyncErr } = await admin
       .from("staff_members")
       .update({ login_mobile: mobile, ...(email !== acc.login_email.toLowerCase() ? { login_email: email } : {}) })
       .eq("user_id", acc.user_id)
       .is("deleted_at", null);
+    if (staffSyncErr) console.error("[updateOwnerAccount] staff_members sync failed:", staffSyncErr.message);
     await writeAuditLog(admin, {
       actor_id: context.userId,
       business_id: data.businessId,
@@ -392,7 +402,8 @@ export const purgeBusiness = createServerFn({ method: "POST" })
     const admin = await adminClient(context);
     const { data: docs, error: docsError, count: docsCount } = await admin.from("staff_documents").select("file_path", { count: "exact" }).eq("business_id", data.businessId);
     if (docsError || docsCount == null || docs == null || docs.length !== docsCount) throw new Error("Could not completely list the business's files. Nothing was removed.");
-    const { count: qr } = await admin.from("smart_codes" as never).select("id", { count: "exact", head: true }).eq("business_id", data.businessId);
+    const { count: qr, error: qrErr } = await admin.from("smart_codes" as never).select("id", { count: "exact", head: true }).eq("business_id", data.businessId);
+    if (qrErr) console.error("purgeBusiness: smart_codes count failed", qrErr.message);
     const { error } = await context.supabase.rpc("purge_business", { _business_id: data.businessId, _typed_id: data.confirm });
     if (error) throw new Error(error.message.replace(/^loyalty_protected: /, ""));
     const paths = (docs ?? []).map((d) => d.file_path).filter(Boolean);
@@ -576,10 +587,12 @@ export const setPlatformAdminPassword = createServerFn({ method: "POST" })
       if ((existing.email ?? "").toLowerCase() === PRIMARY_ROOT_ADMIN_EMAIL.toLowerCase()) {
         throw new Error("The primary root Master Admin password cannot be overwritten here.");
       }
-      const [{ data: roleRow }, { data: adminAssign }] = await Promise.all([
+      const [{ data: roleRow, error: roleErr }, { data: adminAssign, error: assignErr }] = await Promise.all([
         admin.from("user_roles").select("role").eq("user_id", existing.id).eq("role", "admin").maybeSingle(),
         admin.from("platform_admins").select("user_id").eq("user_id", existing.id).maybeSingle(),
       ]);
+      if (roleErr) throw new Error(`Couldn't verify target admin role: ${roleErr.message}`);
+      if (assignErr) throw new Error(`Couldn't verify target platform admin record: ${assignErr.message}`);
       if (!roleRow && !adminAssign) {
         throw new Error("That account is not a platform admin. Use the owner/staff password reset tools instead.");
       }
@@ -635,28 +648,33 @@ export const invitePlatformAdmin = createServerFn({ method: "POST" })
     const rpc = context.supabase.rpc.bind(context.supabase) as (
       fn: string,
       args: Record<string, unknown>,
-    ) => PromiseLike<{ data: boolean | null }>;
+    ) => PromiseLike<{ data: boolean | null; error?: { message: string } | null }>;
     const [isMasterRes, canManageRes] = await Promise.all([
       rpc("has_role", { _user_id: context.userId, _role: "admin" }),
       rpc("has_platform_permission", { _perm: "admins.manage" }),
     ]);
+    if (isMasterRes.error) throw new Error("Couldn't verify admin access. Please try again.");
     const isCallerMaster = isMasterRes.data === true;
     const isMasterGrant = data.roleId === "__master__";
     if (isMasterGrant && !isCallerMaster) {
       throw new Error("Only a Master Admin can invite another Master Admin.");
     }
-    if (!isCallerMaster && canManageRes.data !== true) {
-      throw new Error("Only a Super Admin or Master Admin can invite admins.");
+    if (!isCallerMaster) {
+      if (canManageRes.error) throw new Error("Couldn't verify admin permissions. Please try again.");
+      if (canManageRes.data !== true) {
+        throw new Error("Only a Super Admin or Master Admin can invite admins.");
+      }
     }
 
     const { supabaseAdmin: admin } = await import("@/integrations/supabase/client.server");
     let roleLabel = "Master Admin";
     if (!isMasterGrant) {
-      const { data: roleRow } = await admin
+      const { data: roleRow, error: roleErr } = await admin
         .from("platform_admin_roles")
         .select("id, name, permissions, active")
         .eq("id", data.roleId)
         .maybeSingle();
+      if (roleErr) throw new Error(`Couldn't load the selected role: ${roleErr.message}`);
       if (!roleRow) throw new Error("Selected role was not found.");
       if (!roleRow.active) throw new Error("That role is switched off.");
       const grantsSuper = (roleRow.permissions ?? []).includes("admins.manage");
@@ -739,12 +757,13 @@ export const invitePlatformAdmin = createServerFn({ method: "POST" })
       }
     } else {
       // Ensure we don't accidentally downgrade a Master Admin via delegated invite.
-      const { data: alreadyMaster } = await admin
+      const { data: alreadyMaster, error: alreadyMasterErr } = await admin
         .from("user_roles")
         .select("id")
         .eq("user_id", targetUserId)
         .eq("role", "admin")
         .maybeSingle();
+      if (alreadyMasterErr) throw new Error(`Couldn't verify existing admin role: ${alreadyMasterErr.message}`);
       if (alreadyMaster) {
         throw new Error("This account already holds Master Admin access.");
       }
@@ -822,7 +841,8 @@ export const removeMasterAdmin = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const admin = await adminClient(context);
     if (data.userId === context.userId) throw new Error("You cannot remove your own Master Admin access.");
-    const { data: targetUser } = await admin.auth.admin.getUserById(data.userId);
+    const { data: targetUser, error: targetErr } = await admin.auth.admin.getUserById(data.userId);
+    if (targetErr) throw new Error(`Couldn't verify target account: ${targetErr.message}`);
     const email = (targetUser?.user?.email ?? "").toLowerCase();
     if (email === PRIMARY_ROOT_ADMIN_EMAIL) {
       throw new Error("The primary root Master Admin account cannot be removed.");
@@ -969,21 +989,21 @@ export const listAuthAccountsForDeletion = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ search: z.string().max(160).default("") }).parse(d ?? {}))
   .handler(async ({ data, context }) => {
     const admin = await adminClient(context);
-    const [users, userRolesRes, pAdminsRes, pRolesRes, ownersRes, staffRes] = await Promise.all([
+    const [users, userRoles, pAdmins, pRoles, owners, staff] = await Promise.all([
       listAllAuthUsers(admin),
-      admin.from("user_roles").select("user_id, role").eq("role", "admin"),
-      admin.from("platform_admins").select("user_id, role_id, active"),
-      admin.from("platform_admin_roles").select("id, name"),
-      admin.from("owner_accounts").select("user_id, business_id"),
-      admin.from("staff_members").select("user_id, business_id").not("user_id", "is", null).is("deleted_at", null),
+      readAllPages((from, to) => admin.from("user_roles").select("user_id, role").eq("role", "admin").order("id").range(from, to)),
+      readAllPages((from, to) => admin.from("platform_admins").select("user_id, role_id, active").order("id").range(from, to)),
+      readAllPages((from, to) => admin.from("platform_admin_roles").select("id, name").order("id").range(from, to)),
+      readAllPages((from, to) => admin.from("owner_accounts").select("user_id, business_id").order("user_id").order("business_id").range(from, to)),
+      readAllPages((from, to) => admin.from("staff_members").select("user_id, business_id").not("user_id", "is", null).is("deleted_at", null).order("id").range(from, to)),
     ]);
-    const masterSet = new Set((userRolesRes.data ?? []).map((r) => r.user_id));
-    const roleNameById = new Map((pRolesRes.data ?? []).map((r) => [r.id, r.name]));
-    const pAdminByUser = new Map((pAdminsRes.data ?? []).map((a) => [a.user_id, a]));
+    const masterSet = new Set(userRoles.map((r) => r.user_id));
+    const roleNameById = new Map(pRoles.map((r) => [r.id, r.name]));
+    const pAdminByUser = new Map(pAdmins.map((a) => [a.user_id, a]));
     const ownerCounts = new Map<string, number>();
-    for (const o of ownersRes.data ?? []) ownerCounts.set(o.user_id, (ownerCounts.get(o.user_id) ?? 0) + 1);
+    for (const o of owners) ownerCounts.set(o.user_id, (ownerCounts.get(o.user_id) ?? 0) + 1);
     const staffCounts = new Map<string, number>();
-    for (const s of staffRes.data ?? []) {
+    for (const s of staff) {
       if (s.user_id) staffCounts.set(s.user_id, (staffCounts.get(s.user_id) ?? 0) + 1);
     }
 

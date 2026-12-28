@@ -114,14 +114,24 @@ export const recordOfferShareEvent = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { visitorHash } = await import("./visitor.server");
     const { createPublicClient } = await import("./public-client.server");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const vHash = await visitorHash(`offer:${data.entityType}:${data.code.toUpperCase()}`);
+    const gate = await supabaseAdmin.rpc("bulk_qr_allow", {
+      _visitor: vHash,
+      _action: "offer_share_event",
+      _limit: 60,
+      _minutes: 10,
+    });
+    if (gate.error || gate.data !== true) return { ok: false };
     const res = await createPublicClient().rpc("track_offer_share_event" as never, {
       _entity_type: data.entityType,
       _code: data.code.toUpperCase(),
       _event: data.event,
       _channel: data.channel,
       _source: data.source,
-      _visitor_hash: await visitorHash(`offer:${data.entityType}:${data.code.toUpperCase()}`),
+      _visitor_hash: vHash,
       _entity_id: data.entityId ?? null,
     } as never);
-    return { ok: Boolean(res.data) };
+    if (res.error) console.error("recordOfferShareEvent failed", res.error.message);
+    return { ok: !res.error && Boolean(res.data) };
   });

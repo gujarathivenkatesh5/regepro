@@ -323,12 +323,15 @@ export const saveLoyaltyCounter = createServerFn({ method: "POST" })
     await requireManager(context.supabase, context.userId, data.businessId);
     const db = await adminDb();
     if (data.branchId) {
-      const { data: br } = await db
+      const { data: br, error: brErr } = await db
         .from("branches")
         .select("id")
         .eq("id", data.branchId)
         .eq("business_id", data.businessId)
+        .is("deleted_at", null)
+        .is("archived_at", null)
         .maybeSingle();
+      if (brErr) throw new Error(brErr.message);
       if (!br) throw new Error("Selected branch does not belong to this business.");
     }
     if (data.programId) {
@@ -472,7 +475,8 @@ async function resolveProgramLabel(
       .select("id, name")
       .eq("business_id", businessId)
       .eq("card_type", "stamp")
-      .eq("active", true);
+      .eq("active", true)
+      .is("archived_at", null);
     if (programId) q = q.eq("id", programId);
     const { data, error } = await q.order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (error) {
@@ -548,8 +552,15 @@ export const getLoyaltyCounterDisplay = createServerFn({ method: "POST" })
         .eq("id", t.business_id)
         .maybeSingle(),
       t.branch_id
-        ? db.from("branches").select("name, display_name").eq("id", t.branch_id).maybeSingle()
-        : Promise.resolve({ data: null }),
+        ? db
+            .from("branches")
+            .select("name, display_name")
+            .eq("id", t.branch_id)
+            .eq("business_id", t.business_id)
+            .is("deleted_at", null)
+            .is("archived_at", null)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
       resolveProgramLabel(db, t.business_id, t.program_kind, t.program_id),
     ]);
 
@@ -712,7 +723,7 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
 
     if (t.cooldown_hours > 0) {
       const since = new Date(Date.now() - t.cooldown_hours * 3_600_000).toISOString();
-      const { data: recent } = await db
+      const { data: recent, error: recentErr } = await db
         .from("loyalty_counter_scans")
         .select("id")
         .eq("terminal_id", t.id)
@@ -721,6 +732,10 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
         .gte("created_at", since)
         .limit(1)
         .maybeSingle();
+      if (recentErr) {
+        console.error("[claimLoyaltyCounterQr] cooldown check failed", recentErr);
+        throw new Error("Could not verify check-in cooldown. Please try again.");
+      }
       if (recent) {
         await logScan("duplicate", `cooldown_${t.cooldown_hours}h`);
         throw new Error(
@@ -763,7 +778,27 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
         console.error("[claimLoyaltyCounterQr] reserve scan failed", res.error);
         throw new Error("Could not record check-in. Please try again.");
       }
-      return { conflict: false as const, id: (res.data as { id?: string } | null)?.id ?? null };
+      const reservedId = (res.data as { id?: string } | null)?.id ?? null;
+      // Post-insert cooldown re-check catches concurrent claims in adjacent time buckets.
+      if (t.cooldown_hours > 0 && reservedId) {
+        const since = new Date(Date.now() - t.cooldown_hours * 3_600_000).toISOString();
+        const { data: dupRow, error: dupErr } = await db
+          .from("loyalty_counter_scans")
+          .select("id")
+          .eq("terminal_id", t.id)
+          .eq("phone_key", phoneKey)
+          .eq("outcome", "accepted")
+          .neq("id", reservedId)
+          .gte("created_at", since)
+          .limit(1)
+          .maybeSingle();
+        if (dupErr || dupRow) {
+          await db.from("loyalty_counter_scans").delete().eq("id", reservedId);
+          if (dupErr) throw new Error("Could not verify check-in cooldown. Please try again.");
+          return { conflict: true as const, id: null };
+        }
+      }
+      return { conflict: false as const, id: reservedId };
     };
 
     const rollbackAcceptedScan = async (scanId: string | null) => {
@@ -790,6 +825,10 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       const limitsRes = await supabaseAdmin.rpc("loyalty_limits_for", {
         _business_id: t.business_id,
       });
+      if (limitsRes.error) {
+        console.error("[claimLoyaltyCounterQr] limits check failed", limitsRes.error.message);
+        throw new Error("Could not verify loyalty plan limits. Please try again.");
+      }
       const limits = limitsRes.data as { stamp_cards_disabled?: boolean } | null;
       if (limits?.stamp_cards_disabled === true) {
         await logScan("rejected", "stamp_cards_disabled", prog.id);
@@ -806,13 +845,14 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
         throw new Error("Could not load loyalty program. Please try again.");
       }
       const required = Math.max(1, Number((pRow as { stamps_required?: number } | null)?.stamps_required ?? 10));
-      const { data: matchedCustomer } = await db
+      const { data: matchedCustomer, error: mcErr } = await db
         .from("customers")
         .select("id")
         .eq("business_id", t.business_id)
         .eq("phone_key", phoneKey)
         .limit(1)
         .maybeSingle();
+      if (mcErr) console.error("[claimLoyaltyCounterQr] customer match failed", mcErr.message);
       const matchedCustomerId = (matchedCustomer as { id?: string } | null)?.id ?? null;
 
       const { data: existing, error: exErr } = await db
@@ -862,7 +902,7 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
 
       try {
         if (card) {
-          const { error } = await db
+          const { data: updated, error } = await db
             .from("loyalty_cards")
             .update({
               stamps: newStamps,
@@ -874,11 +914,15 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
             })
             .eq("id", card.id)
             .eq("business_id", t.business_id)
-            .is("frozen_at", null);
+            .eq("total_stamps", card.total_stamps)
+            .is("frozen_at", null)
+            .select("id")
+            .maybeSingle();
           if (error) {
             console.error("[claimLoyaltyCounterQr] stamp card update failed", error);
             throw new Error("Could not update stamp card. Please try again.");
           }
+          if (!updated) throw new Error("Card balance changed during check-in. Please scan again.");
         } else {
           const { data: created, error } = await insertCardWithUniqueCode(
             db,
@@ -910,21 +954,23 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       }
 
       if (cardId) {
-        await db.from("loyalty_card_events").insert({
+        const { error: ev1Err } = await db.from("loyalty_card_events").insert({
           business_id: t.business_id,
           card_id: cardId,
           kind: "stamp",
           amount: 1,
           note: `Counter QR: ${t.name}`,
         });
+        if (ev1Err) console.error("[claimLoyaltyCounterQr] stamp event failed", ev1Err.message);
         if (rewardUnlocked) {
-          await db.from("loyalty_card_events").insert({
+          const { error: ev2Err } = await db.from("loyalty_card_events").insert({
             business_id: t.business_id,
             card_id: cardId,
             kind: "reward",
             amount: rewardsGained,
             note: `Reward unlocked via Counter QR: ${t.name}`,
           });
+          if (ev2Err) console.error("[claimLoyaltyCounterQr] reward event failed", ev2Err.message);
         }
       }
 
@@ -982,16 +1028,20 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       let cardCode = card?.code ?? "";
       try {
         if (card) {
-          const { error } = await db
+          const { data: updated, error } = await db
             .from("loyalty_spin_cards")
             .update({ visits_balance: newVisits, last_visit_at: nowIso, updated_at: nowIso })
             .eq("id", card.id)
             .eq("business_id", t.business_id)
-            .neq("frozen", true);
+            .eq("visits_balance", card.visits_balance)
+            .neq("frozen", true)
+            .select("id")
+            .maybeSingle();
           if (error) {
             console.error("[claimLoyaltyCounterQr] spin card update failed", error);
             throw new Error("Could not update spin card. Please try again.");
           }
+          if (!updated) throw new Error("Card balance changed during check-in. Please scan again.");
         } else {
           const { data: created, error } = await insertCardWithUniqueCode(
             db,
@@ -1017,7 +1067,7 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
         throw err;
       }
 
-      await db.from("loyalty_transactions_ext").insert({
+      const { error: spinTxErr } = await db.from("loyalty_transactions_ext").insert({
         business_id: t.business_id,
         card_kind: "spin",
         card_code: cardCode,
@@ -1028,6 +1078,7 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
         idempotency_key: `counter-spin:${t.id}:${phoneKey}:${parsed.bucket}`,
         meta: { terminal_id: t.id, doubled },
       });
+      if (spinTxErr) console.error("[claimLoyaltyCounterQr] spin tx insert failed", spinTxErr.message);
       await finalizeScanReason(reserved.id, doubled ? "spin_double_visit_added" : "spin_visit_added");
       return {
         ok: true as const,
@@ -1104,7 +1155,7 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
     let cardId = card?.id ?? "";
     try {
       if (card) {
-        const { error } = await db
+        const { data: updated, error } = await db
           .from("loyalty_challenge_cards")
           .update({
             balance: newStreak,
@@ -1114,11 +1165,15 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
           })
           .eq("id", card.id)
           .eq("business_id", t.business_id)
-          .neq("frozen", true);
+          .eq("balance", Number(card.balance ?? 0))
+          .neq("frozen", true)
+          .select("id")
+          .maybeSingle();
         if (error) {
           console.error("[claimLoyaltyCounterQr] challenge card update failed", error);
           throw new Error("Could not update challenge card. Please try again.");
         }
+        if (!updated) throw new Error("Challenge streak changed during check-in. Please scan again.");
       } else {
         const { data: created, error } = await insertCardWithUniqueCode(
           db,

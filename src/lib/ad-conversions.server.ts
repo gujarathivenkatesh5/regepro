@@ -216,8 +216,9 @@ export async function upsertAdAttribution(input: {
   consentStatus?: ConsentStatus;
   userId?: string | null;
   businessId?: string | null;
-}): Promise<void> {
-  if (!pgConfigured() || !input.visitorId || input.visitorId.length < 8) return;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!pgConfigured()) return { ok: false, error: "pg_unconfigured" };
+  if (!input.visitorId || input.visitorId.length < 8) return { ok: false, error: "invalid_visitor" };
   try {
     const sql = getPg();
     const consent = input.consentStatus ?? null;
@@ -287,8 +288,11 @@ export async function upsertAdAttribution(input: {
           ELSE now()
         END
     `;
+    return { ok: true };
   } catch (err) {
-    console.warn("[ad-tracking] attribution upsert skipped:", err instanceof Error ? err.message : err);
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[ad-tracking] attribution upsert failed:", message);
+    return { ok: false, error: message };
   }
 }
 
@@ -818,13 +822,21 @@ export async function processAdDeliveryRow(
  */
 export async function recordAndDispatchAdEvent(
   input: RecordAdEventInput,
-): Promise<{ recorded: boolean; eventDbId?: string; duplicate?: boolean; queued: number }> {
-  if (!pgConfigured()) return { recorded: false, queued: 0 };
+): Promise<{
+  recorded: boolean;
+  eventDbId?: string;
+  duplicate?: boolean;
+  queued: number;
+  reason?: "pg_unconfigured" | "tracking_disabled" | "domain_not_allowed" | "duplicate";
+}> {
+  if (!pgConfigured()) return { recorded: false, queued: 0, reason: "pg_unconfigured" };
   const settings = await loadAdSettings();
-  if (!settings.tracking_enabled && input.source !== "test") return { recorded: false, queued: 0 };
+  if (!settings.tracking_enabled && input.source !== "test") {
+    return { recorded: false, queued: 0, reason: "tracking_disabled" };
+  }
   const host = normalizeHostname(input.domain);
   if (input.source !== "test" && !isTrackedDomain(host, settings.allowed_domains)) {
-    return { recorded: false, queued: 0 };
+    return { recorded: false, queued: 0, reason: "domain_not_allowed" };
   }
 
   const sql = getPg();
@@ -871,7 +883,7 @@ export async function recordAndDispatchAdEvent(
   `) as unknown as Array<{ id: string }>;
 
   if (inserted.length === 0) {
-    return { recorded: false, duplicate: true, queued: 0 };
+    return { recorded: false, duplicate: true, queued: 0, reason: "duplicate" };
   }
   const eventDbId = inserted[0]!.id;
 

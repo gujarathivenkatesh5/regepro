@@ -37,7 +37,16 @@ export async function priceCheckout(
   },
 ): Promise<CheckoutResult> {
   const since = new Date(Date.now() - RESERVE_MS).toISOString();
-  const [{ data: biz }, { count: paidCount }, { data: links }, { data: settings }, { data: referral }, { data: walletRaw }, { data: pendingWallet }, { data: discountRows }] = await Promise.all([
+  const [
+    { data: biz, error: bizErr },
+    { count: paidCount, error: paidErr },
+    { data: links, error: linksErr },
+    { data: settings, error: settingsErr },
+    { data: referral, error: referralErr },
+    { data: walletRaw, error: walletErr },
+    { data: pendingWallet, error: pendingWalletErr },
+    { data: discountRows, error: discountErr },
+  ] = await Promise.all([
     sa.from("businesses").select("country").eq("id", input.businessId).maybeSingle(),
     sa.from("subscription_payments").select("id", { count: "exact", head: true }).eq("business_id", input.businessId).eq("status", "paid"),
     sa.from("business_group_members").select("group_id").eq("business_id", input.businessId).eq("status", "active"),
@@ -47,6 +56,14 @@ export async function priceCheckout(
     sa.from("subscription_payments").select("wallet_paise").eq("business_id", input.businessId).eq("status", "pending").gt("wallet_paise", 0).gte("created_at", since),
     sa.from("platform_discounts").select("id, name, discount_category, discount_type, discount_value, max_discount_paise, min_order_paise, auto_apply, stackable, priority, eligible_account_types, eligible_plan_ids, status, valid_from, valid_until").eq("status", "active").eq("auto_apply", true).order("priority", { ascending: true }),
   ]);
+  if (bizErr) throw new Error(`Couldn't load business details for pricing: ${bizErr.message}`);
+  if (paidErr) throw new Error(`Couldn't verify payment history for pricing: ${paidErr.message}`);
+  if (linksErr) throw new Error(`Couldn't load organization links for pricing: ${linksErr.message}`);
+  if (settingsErr) throw new Error(`Couldn't load discount settings for pricing: ${settingsErr.message}`);
+  if (referralErr) throw new Error(`Couldn't verify referral eligibility for pricing: ${referralErr.message}`);
+  if (walletErr) throw new Error(`Couldn't load wallet balance for pricing: ${walletErr.message}`);
+  if (pendingWalletErr) throw new Error(`Couldn't check pending wallet holds: ${pendingWalletErr.message}`);
+  if (discountErr) throw new Error(`Couldn't load active offers for pricing: ${discountErr.message}`);
   const paidPayments = paidCount ?? 0;
   const reservedWallet = (pendingWallet ?? []).reduce((a, r) => a + (r.wallet_paise ?? 0), 0);
   const walletAvailable = Math.max(0, Number(walletRaw ?? 0) - reservedWallet);
@@ -71,8 +88,9 @@ export async function priceCheckout(
   let rateLimited = false;
 
   if (code) {
-    const { count: failed } = await sa.from("coupon_attempts").select("id", { count: "exact", head: true })
+    const { count: failed, error: failedErr } = await sa.from("coupon_attempts").select("id", { count: "exact", head: true })
       .eq("business_id", input.businessId).eq("ok", false).gte("created_at", new Date(Date.now() - 3600_000).toISOString());
+    if (failedErr) throw new Error(`Couldn't verify coupon attempt limit: ${failedErr.message}`);
     if ((failed ?? 0) >= MAX_FAILED_CODES_PER_HOUR) {
       rateLimited = true;
       couponMessage = "Too many wrong codes. Please try again in an hour.";
@@ -84,12 +102,20 @@ export async function priceCheckout(
     if (couponErr) throw new Error(`Couldn't check coupon code: ${couponErr.message}`);
     if (row) {
       const c = row as unknown as Coupon;
-      const [{ count: usedTotal }, { count: usedMine }, { count: heldTotal }, { count: heldMine }] = await Promise.all([
+      const [
+        { count: usedTotal, error: usedTotalErr },
+        { count: usedMine, error: usedMineErr },
+        { count: heldTotal, error: heldTotalErr },
+        { count: heldMine, error: heldMineErr },
+      ] = await Promise.all([
         sa.from("coupon_redemptions").select("id", { count: "exact", head: true }).eq("coupon_id", c.id).eq("status", "applied"),
         sa.from("coupon_redemptions").select("id", { count: "exact", head: true }).eq("coupon_id", c.id).eq("business_id", input.businessId).eq("status", "applied"),
         sa.from("subscription_payments").select("id", { count: "exact", head: true }).eq("coupon_id", c.id).eq("status", "pending").gte("created_at", since),
         sa.from("subscription_payments").select("id", { count: "exact", head: true }).eq("coupon_id", c.id).eq("business_id", input.businessId).eq("status", "pending").gte("created_at", since),
       ]);
+      if (usedTotalErr || usedMineErr || heldTotalErr || heldMineErr) {
+        throw new Error(`Couldn't verify coupon usage limits: ${(usedTotalErr ?? usedMineErr ?? heldTotalErr ?? heldMineErr)!.message}`);
+      }
       // This business's own pending order for the same code doesn't block a retry.
       const facts: Facts = {
         businessId: input.businessId, orgType: "business", groupIds: (links ?? []).map((l) => l.group_id), country: biz?.country ?? "India",
@@ -159,7 +185,8 @@ export async function priceCheckout(
     // Only count genuinely non-existent codes as wrong attempts so existing ineligible or
     // creator-owned codes never lock out checkout previews.
     if (input.recordAttempt !== false && (coupon || voucherRow || codeNotFound)) {
-      await sa.from("coupon_attempts").insert({ business_id: input.businessId, user_id: input.userId, ok: !!(coupon || voucherRow) });
+      const { error: attemptErr } = await sa.from("coupon_attempts").insert({ business_id: input.businessId, user_id: input.userId, ok: !!(coupon || voucherRow) });
+      if (attemptErr) throw new Error(`Couldn't record code attempt: ${attemptErr.message}`);
     }
   }
 

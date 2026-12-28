@@ -99,7 +99,8 @@ export async function discoverSavedKey(db: Db, keyId: string, businessId: string
       if (!activated.error && (!businessId || provider.data.business_owned)) {
         let prov = db.from("ai_providers").update({ active: true, verification: "verified", last_verified_at: now }).eq("id", provider.data.id);
         prov = businessId ? prov.eq("business_id", businessId) : prov;
-        await prov;
+        const provRes = await prov;
+        if (provRes.error) console.error("[discoverSavedKey] provider activation failed", provRes.error.message);
       }
     }
     return { ok: true, models: count, unavailable, error: "" };
@@ -120,9 +121,15 @@ export async function refreshAllKeyScopes(db: Db, limit = 20) {
   for (let i = 0; i < target.length; i += 4) {
     await Promise.all(target.slice(i, i + 4).map(async (key) => {
       if (key.business_id) {
-        const business = await db.from("businesses").select("account_status").eq("id", key.business_id).single();
-        if (business.error || business.data?.account_status !== "active") {
-          await db.from("ai_provider_keys").update({ last_discovered_at: new Date().toISOString(), discovery_status: "paused" }).eq("id", key.id);
+        const business = await db.from("businesses").select("account_status,deleted_at,archived_at").eq("id", key.business_id).single();
+        if (
+          business.error ||
+          business.data?.account_status !== "active" ||
+          business.data?.deleted_at ||
+          business.data?.archived_at
+        ) {
+          const pauseRes = await db.from("ai_provider_keys").update({ last_discovered_at: new Date().toISOString(), discovery_status: "paused" }).eq("id", key.id);
+          if (pauseRes.error) console.error("[refreshAllKeyScopes] pause update failed", pauseRes.error.message);
           return;
         }
       }

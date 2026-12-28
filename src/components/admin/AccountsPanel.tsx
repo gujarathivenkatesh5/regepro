@@ -70,8 +70,9 @@ export function AccountsPanel({ access }: { access: PlatformAccess }) {
       all.push(...r.rows);
       if (r.rows.length < 500) break;
     }
-    const url = URL.createObjectURL(new Blob([accountsToCsv(all)], { type: "text/csv" }));
-    const a = document.createElement("a"); a.href = url; a.download = `accounts-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(url);
+    const csv = accountsToCsv(all);
+    const url = URL.createObjectURL(new Blob([csv.startsWith("\uFEFF") ? csv : `\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a"); a.href = url; a.download = `accounts-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
     toast.success(`Exported ${all.length} accounts`);
   }
 
@@ -337,13 +338,21 @@ type ActionRow = { session_id: string; table_name: string; operation: string; ro
 function AdminAccessLog() {
   const [open, setOpen] = useState<string | null>(null);
   const qc = useQueryClient();
-  const { data: sessions = [] } = useQuery({
+  const { data: sessions = [], isError: sessionsError, refetch: refetchSessions } = useQuery({
     queryKey: ["admin-access-log"],
-    queryFn: async () => ((await supabase.from("admin_access_sessions").select("*").order("started_at", { ascending: false }).limit(30)).data ?? []) as SessionRow[],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("admin_access_sessions").select("*").order("started_at", { ascending: false }).limit(30);
+      if (error) throw error;
+      return (data ?? []) as SessionRow[];
+    },
   });
-  const { data: actions = [] } = useQuery({
+  const { data: actions = [], isError: actionsError } = useQuery({
     queryKey: ["admin-access-actions", open], enabled: !!open,
-    queryFn: async () => ((await supabase.from("admin_access_actions").select("session_id, table_name, operation, row_ref, created_at").eq("session_id", open!).order("created_at", { ascending: false }).limit(200)).data ?? []) as ActionRow[],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("admin_access_actions").select("session_id, table_name, operation, row_ref, created_at").eq("session_id", open!).order("created_at", { ascending: false }).limit(200);
+      if (error) throw error;
+      return (data ?? []) as ActionRow[];
+    },
   });
   const live = (s: SessionRow) => !s.ended_at && new Date(s.expires_at) > new Date();
   return (
@@ -351,7 +360,13 @@ function AdminAccessLog() {
       <h2 className="text-lg font-semibold">Admin Access log</h2>
       <p className="text-sm text-muted-foreground">Each session records the admin, the account, the reason and every change made.</p>
       <div className="mt-3 space-y-2 text-sm">
-        {sessions.length === 0 && <p className="text-muted-foreground">No Admin Access sessions yet.</p>}
+        {(sessionsError || actionsError) && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+            <span>Couldn&apos;t load Admin Access log data.</span>
+            <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void refetchSessions()}>Retry</Button>
+          </div>
+        )}
+        {!sessionsError && sessions.length === 0 && <p className="text-muted-foreground">No Admin Access sessions yet.</p>}
         {sessions.map((s) => (
           <div key={s.id} className="rounded-xl border border-border p-3">
             <div className="flex flex-wrap items-center gap-2">

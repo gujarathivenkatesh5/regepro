@@ -278,6 +278,34 @@ export async function resolveScannedStaff(businessId: string, staffCode: unknown
 export type ReviewGenerationStream = AiStreamHooks & { onReset?: () => void };
 
 export async function generateReviewDraft(data: ReviewGenerationInput, stream?: ReviewGenerationStream) {
+  const preVisitor = await visitorHash(data.businessId);
+  const { supabaseAdmin: adminDb } = await import("@/integrations/supabase/client.server");
+  const existingJob = await adminDb
+    .from("review_generation_jobs")
+    .select("request_id")
+    .eq("request_id", data.requestKey)
+    .eq("business_id", data.businessId)
+    .eq("visitor_hash", preVisitor)
+    .maybeSingle();
+  if (existingJob.error) {
+    console.error("Review job lookup failed", existingJob.error.message);
+    throw new Error("Could not safely start this review request.");
+  }
+  let rateLimitChecked = false;
+  if (!existingJob.data) {
+    const preLimit = await createPublicClient().rpc("allow_ai_request", {
+      _business_id: data.businessId,
+      _visitor_hash: preVisitor,
+    });
+    if (!aiGatePassed(preLimit.data, preLimit.error)) {
+      if (preLimit.error) {
+        console.error("Rate limit check failed", preLimit.error.message);
+        throw new Error("The review writer is temporarily unavailable. Please try again later.");
+      }
+      throw new Error("You've written several drafts in a few minutes. Please wait a little and try again.");
+    }
+    rateLimitChecked = true;
+  }
   const claim = await claimReviewJob(data);
   if (!claim.claimed) {
     if (claim.job.status === "succeeded") return savedReviewSchema.parse(claim.job.result);
@@ -322,7 +350,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const sb = createPublicClient();
     const open = await sb.rpc("business_service_open", { _business_id: business.id });
     if (open.error || open.data !== true) throw new Error("This review page is not active right now.");
-    const visitor = await visitorHash(business.id);
+    const visitor = preVisitor;
     // The chosen location is re-read from the business's own visible list; a client-sent ID alone is never trusted.
     // A failed lookup only blocks a customer who actually chose a location; everyone else continues as before locations existed.
     const places = await readPublicLocations(business.id).catch((lookupError: unknown) => {
@@ -331,7 +359,9 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     });
     const [quotaResult, limitResult, qr, bizMeta] = await Promise.all([
       sb.rpc("ai_quota_ok", { _business_id: business.id }),
-      sb.rpc("allow_ai_request", { _business_id: business.id, _visitor_hash: visitor }),
+      rateLimitChecked
+        ? Promise.resolve({ data: true, error: null })
+        : sb.rpc("allow_ai_request", { _business_id: business.id, _visitor_hash: visitor }),
       resolveScannedStaff(business.id, data.staffCode, data.source),
       loadBusinessSkillMeta(business.id),
     ]);

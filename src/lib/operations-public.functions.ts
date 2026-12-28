@@ -64,10 +64,20 @@ async function enforcePublicActionRateLimit(
       max: tableMax,
     });
   }
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   for (const item of keys) {
-    const allowed = redisConfigured()
-      ? (await allowRateLimit(item.key, item.max, windowSeconds)).allowed
-      : checkMemoryWindow(item.key, item.max, windowSeconds);
+    let allowed: boolean;
+    if (redisConfigured()) {
+      allowed = (await allowRateLimit(item.key, item.max, windowSeconds)).allowed;
+    } else {
+      const gate = await supabaseAdmin.rpc("bulk_qr_allow", {
+        _visitor: item.key,
+        _action: `ops_${action}`.slice(0, 40),
+        _limit: item.max,
+        _minutes: Math.max(1, Math.ceil(windowSeconds / 60)),
+      });
+      allowed = gate.error ? checkMemoryWindow(item.key, item.max, windowSeconds) : gate.data === true;
+    }
     if (!allowed) {
       throw new Error("Too many requests. Please wait a moment.");
     }
@@ -310,10 +320,14 @@ export const requestTableAction = createServerFn({ method: "POST" })
       120,
     );
     const sb = createPublicClient();
-    const { data: tRows } = await sb.rpc("public_table", {
+    const { data: tRows, error: tblErr } = await sb.rpc("public_table", {
       _business_id: data.businessId,
       _token: data.tableToken,
     });
+    if (tblErr) {
+      console.error("public_table lookup failed", tblErr.message);
+      throw new Error("Couldn't verify this table QR right now. Please try again.");
+    }
     const tbl = tRows?.[0];
     if (!tbl) throw new Error("This table QR token is invalid or inactive.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

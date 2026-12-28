@@ -389,12 +389,13 @@ function AdminPage() {
         .map(esc)
         .join(","),
     );
-    const blob = new Blob([[header.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" });
+    const blob = new Blob([`\uFEFF${[header.map(esc).join(","), ...lines].join("\r\n")}`], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = `reviewgeniepro_businesses_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
   if (roleLoading)

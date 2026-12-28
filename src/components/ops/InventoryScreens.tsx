@@ -233,15 +233,16 @@ function MovementDialog({
 }) {
   const wh = useQuery({
     queryKey: ["warehouses-opt", businessId],
-    queryFn: async () =>
-      ((
-        await db
-          .from("warehouses")
-          .select("id, name")
-          .eq("business_id", businessId)
-          .eq("active", true)
-          .order("name")
-      ).data ?? []) as { id: string; name: string }[],
+    queryFn: async () => {
+      const { data, error } = await db
+        .from("warehouses")
+        .select("id, name")
+        .eq("business_id", businessId)
+        .eq("active", true)
+        .order("name");
+      if (error) throw error;
+      return (data ?? []) as { id: string; name: string }[];
+    },
   });
   const [f, setF] = useState({
     kind: "in",

@@ -30,14 +30,23 @@ export const paymentsMonitor = createServerFn({ method: "POST" }).middleware([re
     db.from("razorpay_webhook_events").select("id, event, order_id, received_at, processed_at, result").order("received_at", { ascending: false }).limit(100),
     db.from("finance_ledger").select("business_id, kind, amount_paise, fee_paise, method, occurred_at").gte("occurred_at", since).order("occurred_at").limit(20000),
   ]);
+  if (pays.error) throw new Error(`Couldn't load subscription payments: ${pays.error.message}`);
+  if (refunds.error) throw new Error(`Couldn't load refunds: ${refunds.error.message}`);
+  if (events.error) throw new Error(`Couldn't load webhook events: ${events.error.message}`);
+  if (ledger.error) throw new Error(`Couldn't load finance ledger: ${ledger.error.message}`);
   const p = (pays.data ?? []);
   const { financeTotals, groupNet } = await import("./finance-rules");
   const lg = (ledger.data ?? []) as import("./finance-rules").LedgerRow[];
+  const warnings: string[] = [];
+  if (p.length >= 500) warnings.push("Payments list is capped at the latest 500 rows.");
+  if (lg.length >= 20000) warnings.push("Finance ledger is capped at 20,000 rows; totals may be truncated.");
   return {
     connection: { configured, verified, verifyError, mode: keyId.startsWith("rzp_live_") ? "live" : keyId.startsWith("rzp_test_") ? "test" : "unknown" },
     webhook: { secretSet: !!process.env["RAZORPAY_WEBHOOK_SECRET"], lastEvent: (events.data ?? [])[0]?.received_at ?? null },
     totals: financeTotals(lg, p), byDay: groupNet(lg, "day"), byMethod: groupNet(lg, "method"), byBusiness: groupNet(lg, "business").slice(0, 20),
     payments: p, refunds: refunds.data ?? [], events: events.data ?? [],
+    truncated: { payments: p.length >= 500, ledger: lg.length >= 20000 },
+    warnings,
   };
 });
 
@@ -46,7 +55,8 @@ export const refundPayment = createServerFn({ method: "POST" }).middleware([requ
   .inputValidator((d: unknown) => z.object({ paymentId: z.string().uuid(), amountPaise: z.number().int().min(100).max(100_000_000), reason: z.string().trim().min(3).max(300) }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await perm(context, "payments.manage");
-    const { data: p } = await db.from("subscription_payments").select("id, business_id, amount_paise, refunded_paise, status, rzp_payment_id").eq("id", data.paymentId).maybeSingle();
+    const { data: p, error: pErr } = await db.from("subscription_payments").select("id, business_id, amount_paise, refunded_paise, status, rzp_payment_id").eq("id", data.paymentId).maybeSingle();
+    if (pErr) throw new Error(`Couldn't load payment record: ${pErr.message}`);
     if (!p || p.status !== "paid" || !p.rzp_payment_id) throw new Error("Only paid Razorpay payments can be refunded.");
     const { razorpay } = await import("./razorpay.server");
     const { recalcRefunded } = await import("./billing.server");
@@ -63,6 +73,7 @@ export const refundPayment = createServerFn({ method: "POST" }).middleware([requ
     const saved = await db.from("payment_refunds").upsert({ payment_id: p.id, business_id: p.business_id, rzp_payment_id: p.rzp_payment_id, rzp_refund_id: rf.id, amount_paise: rf.amount, status: rf.status === "processed" ? "processed" : "pending", reason: data.reason, created_by: context.userId }, { onConflict: "rzp_refund_id" });
     if (saved.error) throw new Error("The refund was issued in Razorpay, but saving the local refund record failed. Please check the payment before retrying.");
     await recalcRefunded(p.id);
-    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: p.business_id, action: "billing.refund", details: { payment_id: p.id, amount_inr: rf.amount / 100, reason: data.reason } });
+    const { error: auditErr } = await db.from("audit_logs").insert({ actor_id: context.userId, business_id: p.business_id, action: "billing.refund", details: { payment_id: p.id, amount_inr: rf.amount / 100, reason: data.reason } });
+    if (auditErr) console.error("[refundPayment] audit_logs insert failed:", auditErr.message);
     return { ok: true, status: rf.status };
   });

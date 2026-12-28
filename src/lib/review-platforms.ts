@@ -157,12 +157,56 @@ export type ImportedReview = { source: string; reviewer_name: string; rating: nu
 
 /** CSV (header row) → reviews. Needs rating 1–5; date YYYY-MM-DD or DD/MM/YYYY (else today); unknown platform → fallback. */
 export function csvToReviews(text: string, fallbackPlatform: string, rows: PlatformRow[] = [], today = new Date().toISOString().slice(0, 10)): { reviews: ImportedReview[]; skipped: number; headers: string[] } {
-  const [head, ...body] = parseCsv(text);
-  if (!head) return { reviews: [], skipped: 0, headers: [] };
-  const headers = head.map((x) => x.trim());
-  const h = headers.map((x) => x.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " "));
+  const allRows = parseCsv(text);
+  const first = allRows[0];
+  if (!first) return { reviews: [], skipped: 0, headers: [] };
+  const h0 = first.map((x) => x.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " "));
+  const headerKeywords = ["platform", "source", "site", "name", "reviewer", "customer", "author", "rating", "stars", "star", "score", "review", "text", "comment", "feedback", "date", "posted"];
+  const hasHeader = h0.some((cell) => headerKeywords.some((k) => cell === k || (cell.length <= 24 && cell.includes(k))));
+  const headers = hasHeader ? first.map((x) => x.trim()) : first.map((_, i) => `Column ${i + 1}`);
+  const body = hasHeader ? allRows.slice(1) : allRows;
+  const h = hasHeader ? h0 : [];
   const col = (...names: string[]) => h.findIndex((x) => names.some((n) => x === n || x.includes(n)));
-  const ci = { platform: col("platform", "source", "site"), name: col("name", "reviewer", "customer", "author"), rating: col("rating", "stars", "star", "score"), text: col("review", "text", "comment", "feedback"), date: col("date", "posted") };
+  const ci = {
+    platform: hasHeader ? col("platform", "source", "site") : -1,
+    name: hasHeader ? col("name", "reviewer", "customer", "author") : -1,
+    rating: hasHeader ? col("rating", "stars", "star", "score") : -1,
+    text: hasHeader ? col("review", "text", "comment", "feedback") : -1,
+    date: hasHeader ? col("date", "posted") : -1,
+  };
+  // Content-based auto-assignment fallback when headers are missing or unfamiliar.
+  if (body.length > 0 && (ci.rating < 0 || ci.text < 0)) {
+    const sample = body.slice(0, 40);
+    const colCount = Math.max(headers.length, ...sample.map((r) => r.length));
+    for (let i = 0; i < colCount; i++) {
+      const vals = sample.map((r) => (r[i] ?? "").trim()).filter(Boolean);
+      if (!vals.length) continue;
+      if (ci.rating < 0 && vals.filter((v) => /^[1-5](?:\.\d+)?$/.test(v.replace(/\s*stars?$/i, ""))).length / vals.length >= 0.6) {
+        ci.rating = i;
+      } else if (ci.date < 0 && vals.filter((v) => parseDate(v) !== null).length / vals.length >= 0.6) {
+        ci.date = i;
+      } else if (ci.platform < 0 && vals.filter((v) => Boolean(matchPlatform(v, rows))).length / vals.length >= 0.5) {
+        ci.platform = i;
+      }
+    }
+    const used = new Set([ci.rating, ci.date, ci.platform].filter((x) => x >= 0));
+    if (ci.text < 0) {
+      let bestText = -1;
+      let bestLen = 0;
+      for (let i = 0; i < colCount; i++) {
+        if (used.has(i) || i === ci.name) continue;
+        const vals = sample.map((r) => (r[i] ?? "").trim()).filter(Boolean);
+        const avg = vals.length ? vals.reduce((s, v) => s + v.length, 0) / vals.length : 0;
+        if (avg > bestLen) { bestLen = avg; bestText = i; }
+      }
+      ci.text = bestText;
+    }
+    if (ci.name < 0) {
+      for (let i = 0; i < colCount; i++) {
+        if (!used.has(i) && i !== ci.text) { ci.name = i; break; }
+      }
+    }
+  }
   const reviews: ImportedReview[] = [];
   let skipped = 0;
   for (const r of body.slice(0, 5000)) {

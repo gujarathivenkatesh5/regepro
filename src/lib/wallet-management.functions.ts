@@ -148,7 +148,10 @@ async function findOrCreateCustomer(
       .order("created_at")
       .limit(1)
       .maybeSingle();
-    if (!existing.error && existing.data?.id) return existing.data.id;
+    if (existing.error) {
+      throw new Error(`Couldn't verify existing customer: ${existing.error.message}`);
+    }
+    if (existing.data?.id) return existing.data.id;
   }
   const inserted = await db
     .from<{ id: string }>("customers")
@@ -871,6 +874,7 @@ export const getWalletFormOptions = createServerFn({ method: "POST" })
               .from<Biz>("businesses")
               .select("id,bid,name")
               .is("deleted_at", null)
+              .is("archived_at", null)
               .order("name")
               .order("id")
               .range(a, b),
@@ -881,6 +885,7 @@ export const getWalletFormOptions = createServerFn({ method: "POST" })
               .from<Prog>("loyalty_programs")
               .select("id,business_id,name,card_type,active,stamps_required,pack_visits,pack_price,account_tiers")
               .eq("business_id", auth.businessId!)
+              .is("archived_at", null)
               .order("created_at", { ascending: false })
               .order("id")
               .range(a, b),
@@ -889,6 +894,7 @@ export const getWalletFormOptions = createServerFn({ method: "POST" })
             db
               .from<Prog>("loyalty_programs")
               .select("id,business_id,name,card_type,active,stamps_required,pack_visits,pack_price,account_tiers")
+              .is("archived_at", null)
               .order("created_at", { ascending: false })
               .order("id")
               .range(a, b),
@@ -1512,9 +1518,17 @@ export const updateWalletItem = createServerFn({ method: "POST" })
       if (p.rewards_available !== undefined) updates["rewards_available"] = p.rewards_available;
       if (p.rewards_redeemed !== undefined) updates["rewards_redeemed"] = p.rewards_redeemed;
       if (Object.keys(updates).length === 0) throw new Error("Nothing changed.");
-      const u = await db.from("loyalty_cards").update(updates).eq("id", data.id);
+      const u = await db
+        .from("loyalty_cards")
+        .update(updates)
+        .eq("id", data.id)
+        .eq("business_id", itemBiz)
+        .eq("stamps", Number(before.data["stamps"] ?? 0))
+        .select("id")
+        .maybeSingle();
       if (u.error) throw new Error(u.error.message);
-      await db.from("loyalty_card_events").insert({
+      if (!u.data) throw new Error("Card changed while editing. Please refresh and retry.");
+      const evRes = await db.from("loyalty_card_events").insert({
         card_id: data.id,
         business_id: itemBiz,
         kind: auth.isPlatform ? "admin_adjust" : "owner_adjust",
@@ -1549,9 +1563,18 @@ export const updateWalletItem = createServerFn({ method: "POST" })
       if (p.expires_at !== undefined) updates["expires_at"] = p.expires_at ? new Date(p.expires_at).toISOString() : null;
       if (p.status === "active" || p.status === "refunded") updates["status"] = p.status;
       if (Object.keys(updates).length === 0) throw new Error("Nothing changed.");
-      const u = await db.from("loyalty_visit_packs").update(updates).eq("id", data.id);
+      const u = await db
+        .from("loyalty_visit_packs")
+        .update(updates)
+        .eq("id", data.id)
+        .eq("business_id", itemBiz)
+        .eq("visits_used", Number(before.data["visits_used"] ?? 0))
+        .eq("visits_total", Number(before.data["visits_total"] ?? 1))
+        .select("id")
+        .maybeSingle();
       if (u.error) throw new Error(u.error.message);
-      await db.from("loyalty_visit_pack_events").insert({
+      if (!u.data) throw new Error("Visit pack changed while editing. Please refresh and retry.");
+      const evRes = await db.from("loyalty_visit_pack_events").insert({
         pack_id: data.id,
         business_id: itemBiz,
         kind: p.status === "active" && before.data["status"] === "refunded" ? "restore" : "edit",
@@ -1599,9 +1622,18 @@ export const updateWalletItem = createServerFn({ method: "POST" })
         }
       }
       if (Object.keys(updates).length === 0) throw new Error("Nothing changed.");
-      const u = await db.from("customer_vouchers").update(updates).eq("id", data.id);
+      const u = await db
+        .from("customer_vouchers")
+        .update(updates)
+        .eq("id", data.id)
+        .eq("business_id", itemBiz)
+        .eq("used_count", Number(before.data["used_count"] ?? 0))
+        .eq("max_uses", Number(before.data["max_uses"] ?? 1))
+        .select("id")
+        .maybeSingle();
       if (u.error) throw new Error(u.error.message);
-      await db.from("customer_voucher_events").insert({
+      if (!u.data) throw new Error("Voucher changed while editing. Please refresh and retry.");
+      const evRes = await db.from("customer_voucher_events").insert({
         voucher_id: data.id,
         business_id: itemBiz,
         kind: p.status === "active" && before.data["status"] === "revoked" ? "restore" : p.status === "revoked" ? "revoke" : "edit",
@@ -1637,6 +1669,7 @@ export const updateWalletItem = createServerFn({ method: "POST" })
           .eq("business_id", itemBiz)
           .eq("customer_id", custId)
           .maybeSingle();
+        if (ptsRes.error) throw new Error(`Couldn't read points balance: ${ptsRes.error.message}`);
         const cur = Number(ptsRes.data?.balance ?? 0);
         delta = Math.round(p.balance) - cur;
         if (delta !== 0) {
@@ -1657,8 +1690,15 @@ export const updateWalletItem = createServerFn({ method: "POST" })
       }
     }
     updates["updated_at"] = new Date().toISOString();
-    const u = await db.from("loyalty_accounts").update(updates).eq("id", data.id);
+    const u = await db
+      .from("loyalty_accounts")
+      .update(updates)
+      .eq("id", data.id)
+      .eq("business_id", itemBiz)
+      .select("id")
+      .maybeSingle();
     if (u.error) throw new Error(u.error.message);
+    if (!u.data) throw new Error("Account changed while editing. Please refresh and retry.");
     const ev = await db.from("loyalty_account_events").insert({
       account_id: data.id,
       business_id: itemBiz,

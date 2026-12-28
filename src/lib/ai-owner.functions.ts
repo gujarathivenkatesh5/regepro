@@ -248,8 +248,8 @@ export const testMyAiKey = createServerFn({ method: "POST" }).middleware([requir
       }
       check(await db.from("ai_provider_keys").update({ last_test_ok: false, last_test_at: now, last_error: message, active: false, discovery_status: "failed", last_discovered_at: now, discovery_error: message }).eq("id", data.keyId).eq("business_id", data.businessId));
       if (p.business_owned) {
-        const { data: remaining } = await db.from("ai_provider_keys").select("id").eq("provider_id", p.id).eq("business_id", data.businessId).eq("scope", "business").eq("active", true).eq("last_test_ok", true).limit(1).maybeSingle();
-        if (!remaining) await db.from("ai_providers").update({ active: false, verification: "failed", last_verified_at: now }).eq("id", p.id).eq("business_id", data.businessId);
+        const rem = await db.from("ai_provider_keys").select("id").eq("provider_id", p.id).eq("business_id", data.businessId).eq("scope", "business").eq("active", true).eq("last_test_ok", true).limit(1).maybeSingle();
+        if (!rem.error && !rem.data) await db.from("ai_providers").update({ active: false, verification: "failed", last_verified_at: now }).eq("id", p.id).eq("business_id", data.businessId);
       }
       await syncOwnDefaultModel(db, context, data.businessId);
       return { ok: false, error: message, autoModel: null };

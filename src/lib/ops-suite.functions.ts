@@ -30,12 +30,16 @@ const uuid = z.string().uuid();
 const bizId = z.string().min(1).max(40);
 
 async function requireBizManager(supabase: SupabaseClient<Database>, businessId: string) {
-  const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
+  const { data: userData, error: userErr } = await supabase.auth.getUser();
+  if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+  const userId = userData.user?.id ?? "";
   const [canBiz, isAdmin, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
     supabase.rpc("view_as_active_for", { _business_id: businessId }),
   ]);
+  if (canBiz.error) throw new Error(`Couldn't verify business access: ${canBiz.error.message}`);
+  if (isAdmin.error) throw new Error(`Couldn't verify admin role: ${isAdmin.error.message}`);
   if (viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
   if (viewAs.data === true && isAdmin.data !== true) {
     throw new Error("Exit View-As before making changes.");
@@ -51,7 +55,9 @@ async function requireOpsPermission(
   opts?: { branchId?: string | null; write?: boolean },
 ) {
   const isWrite = opts?.write !== false;
-  const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
+  const { data: userData, error: userErr } = await supabase.auth.getUser();
+  if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+  const userId = userData.user?.id ?? "";
   const [canBiz, isAdmin, permOk, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
@@ -61,9 +67,14 @@ async function requireOpsPermission(
           _permissions: perms,
           ...(opts?.branchId ? { _branch_id: opts.branchId } : {}),
         })
-      : Promise.resolve({ data: false }),
-    isWrite ? supabase.rpc("view_as_active_for", { _business_id: businessId }) : Promise.resolve({ data: false, error: null }),
+      : Promise.resolve({ data: false, error: null }),
+    isWrite
+      ? supabase.rpc("view_as_active_for", { _business_id: businessId })
+      : Promise.resolve({ data: false, error: null }),
   ]);
+  if (canBiz.error) throw new Error(`Couldn't verify business access: ${canBiz.error.message}`);
+  if (isAdmin.error) throw new Error(`Couldn't verify admin role: ${isAdmin.error.message}`);
+  if (permOk.error) throw new Error(`Couldn't verify permissions: ${permOk.error.message}`);
   if (isWrite && viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
   if (isWrite && viewAs.data === true && isAdmin.data !== true) {
     throw new Error("Exit View-As before making changes.");
@@ -75,6 +86,48 @@ async function requireOpsPermission(
     };
   }
   throw new Error("You don't have permission to access this operations view.");
+}
+
+async function assertTenantRef(
+  db: ReturnType<typeof asUntypedDb>,
+  table: string,
+  id: string | null | undefined,
+  businessId: string,
+  label: string,
+  opts?: { activeOnly?: boolean },
+) {
+  if (!id) return;
+  let q = db.from<{ id: string }>(table).select("id").eq("id", id).eq("business_id", businessId);
+  if (opts?.activeOnly) {
+    q = q.is("deleted_at", null).is("archived_at", null);
+  }
+  const { data, error } = await q.maybeSingle();
+  if (error) throw new Error(`Couldn't verify ${label}: ${error.message}`);
+  if (!data) throw new Error(`${label} not found for this business.`);
+}
+
+function mapPosMethodToInvoiceMethod(
+  method: "cash" | "upi" | "card" | "gateway" | "bank" | "wallet" | "credit" | string,
+): "cash" | "upi" | "card" | "bank" | "cheque" | "online" | "other" {
+  switch (method) {
+    case "cash":
+    case "upi":
+    case "card":
+    case "bank":
+    case "cheque":
+    case "online":
+      return method;
+    case "gateway":
+      return "online";
+    case "wallet":
+    case "credit":
+    default:
+      return "other";
+  }
+}
+
+function isUniqueViolation(err: { code?: string; message?: string } | null | undefined): boolean {
+  return Boolean(err && (err.code === "23505" || /duplicate|unique/i.test(err.message ?? "")));
 }
 
 const OPS_WORKSPACE_PERMS = [
@@ -495,12 +548,14 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
         .select("id, name")
         .eq("business_id", data.businessId)
         .is("deleted_at", null)
+        .is("archived_at", null)
         .order("position"),
       db
         .from<{ id: string; full_name: string }>("staff_members")
         .select("id, full_name")
         .eq("business_id", data.businessId)
         .is("deleted_at", null)
+        .is("archived_at", null)
         .order("full_name"),
       db
         .from<{ id: string; name: string; phone: string | null }>("customers")
@@ -554,6 +609,36 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
         .order("created_at", { ascending: false })
         .limit(100),
     ]);
+
+    const workspaceResults: [string, { error: { message: string } | null }][] = [
+      ["floors", floorsRes],
+      ["tables", tablesRes],
+      ["stations", stationsRes],
+      ["menu", menuRes],
+      ["orders", ordersRes],
+      ["KOT tickets", ticketsRes],
+      ["KOT ticket items", ticketItemsRes],
+      ["reservations", resRes],
+      ["waitlist", waitRes],
+      ["payments", payRes],
+      ["cash shifts", shiftRes],
+      ["tax configuration", taxRes],
+      ["printers", printerRes],
+      ["recipes", recipeRes],
+      ["recipe ingredients", recipeIngRes],
+      ["branches", branchesRes],
+      ["staff", staffRes],
+      ["customers", custRes],
+      ["products", prodRes],
+      ["industry records", indRes],
+      ["module flags", flagRes],
+      ["global modules", globalModRes],
+      ["waiter call events", callEventsRes],
+      ["waiter call acknowledgements", ackEventsRes],
+    ];
+    for (const [label, res] of workspaceResults) {
+      if (res.error) throw new Error(`Couldn't load ${label}: ${res.error.message}`);
+    }
 
     const ackedByOrder = new Map<string, number>();
     for (const ack of ackEventsRes.data ?? []) {
@@ -755,6 +840,7 @@ export const saveFloor = createServerFn({ method: "POST" })
     await requireBizManager(context.supabase, data.businessId);
     await assertBusinessCapability(data.businessId, "food_tables");
     const db = await dbAdmin();
+    await assertTenantRef(db, "branches", data.branchId, data.businessId, "Branch", { activeOnly: true });
     const { data: row, error } = await db
       .from<FloorRow>("restaurant_floors")
       .insert({
@@ -793,6 +879,11 @@ export const saveDiningTable = createServerFn({ method: "POST" })
     await requireBizManager(context.supabase, data.businessId);
     await assertBusinessCapability(data.businessId, "food_tables");
     const db = await dbAdmin();
+    await Promise.all([
+      assertTenantRef(db, "branches", data.branchId, data.businessId, "Branch", { activeOnly: true }),
+      assertTenantRef(db, "restaurant_floors", data.floorId, data.businessId, "Floor"),
+      assertTenantRef(db, "staff_members", data.assignedStaffId, data.businessId, "Staff member", { activeOnly: true }),
+    ]);
     const payload = {
       business_id: data.businessId,
       branch_id: data.branchId,
@@ -891,6 +982,11 @@ export const openTableSession = createServerFn({ method: "POST" })
       "bookings.manage",
     ]);
     const db = await dbAdmin();
+    await Promise.all([
+      assertTenantRef(db, "dining_tables", data.tableId, data.businessId, "Table"),
+      assertTenantRef(db, "customers", data.customerId, data.businessId, "Customer"),
+      assertTenantRef(db, "staff_members", data.waiterId, data.businessId, "Waiter", { activeOnly: true }),
+    ]);
     const { data: session, error } = await db
       .from<{ id: string }>("table_sessions")
       .insert({
@@ -905,7 +1001,7 @@ export const openTableSession = createServerFn({ method: "POST" })
       .select("id")
       .single();
     if (error || !session) throw new Error(error?.message ?? "Failed to open table session.");
-    await db
+    const { error: tblErr } = await db
       .from("dining_tables")
       .update({
         status: "occupied",
@@ -915,6 +1011,7 @@ export const openTableSession = createServerFn({ method: "POST" })
       })
       .eq("id", data.tableId)
       .eq("business_id", data.businessId);
+    if (tblErr) throw new Error(`Session opened, but updating table failed: ${tblErr.message}`);
     return { sessionId: session.id };
   });
 
@@ -943,30 +1040,36 @@ export const transferTableOrder = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId)
         .maybeSingle(),
     ]);
+    if (tblRes.error) throw new Error(`Couldn't load destination table: ${tblRes.error.message}`);
+    if (ordRes.error) throw new Error(`Couldn't load order: ${ordRes.error.message}`);
     if (!tblRes.data || !ordRes.data) throw new Error("Table or order not found.");
-    await db
+    const ordUpd = await db
       .from("customer_orders")
       .update({ table_id: tblRes.data.id, table_label: tblRes.data.label })
       .eq("id", ordRes.data.id)
       .eq("business_id", data.businessId);
-    await db
+    if (ordUpd.error) throw new Error(`Couldn't transfer order: ${ordUpd.error.message}`);
+    const ktUpd = await db
       .from("kot_tickets")
       .update({ table_label: tblRes.data.label })
       .eq("order_id", ordRes.data.id)
       .eq("business_id", data.businessId);
-    await db
+    if (ktUpd.error) throw new Error(`Couldn't update KOT table labels: ${ktUpd.error.message}`);
+    const toTblUpd = await db
       .from("dining_tables")
       .update({ status: "order_placed" })
       .eq("id", tblRes.data.id)
       .eq("business_id", data.businessId);
+    if (toTblUpd.error) throw new Error(`Couldn't update destination table: ${toTblUpd.error.message}`);
     if (ordRes.data.table_id && ordRes.data.table_id !== tblRes.data.id) {
-      await db
+      const fromTblUpd = await db
         .from("dining_tables")
         .update({ status: "available" })
         .eq("id", ordRes.data.table_id)
         .eq("business_id", data.businessId);
+      if (fromTblUpd.error) throw new Error(`Couldn't release previous table: ${fromTblUpd.error.message}`);
     }
-    await db.from("order_status_events").insert({
+    const evRes = await db.from("order_status_events").insert({
       business_id: data.businessId,
       order_id: ordRes.data.id,
       event_type: "table_transferred",
@@ -975,6 +1078,7 @@ export const transferTableOrder = createServerFn({ method: "POST" })
       detail: `Transferred to table ${tblRes.data.label}`,
       actor_id: userId,
     });
+    if (evRes.error) console.error("table transfer event log failed", evRes.error.message);
     return { ok: true };
   });
 
@@ -1000,6 +1104,7 @@ export const saveKitchenStation = createServerFn({ method: "POST" })
       data.stationKind === "bot" ? "food_bot" : "food_kot",
     );
     const db = await dbAdmin();
+    await assertTenantRef(db, "branches", data.branchId, data.businessId, "Branch", { activeOnly: true });
     const { data: row, error } = await db
       .from<KitchenStationRow>("kitchen_stations")
       .insert({
@@ -1039,6 +1144,10 @@ export const updateMenuItemMeta = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
+    await Promise.all([
+      assertTenantRef(db, "kitchen_stations", data.kotStationId, data.businessId, "Kitchen station"),
+      assertTenantRef(db, "products", data.productId, data.businessId, "Product"),
+    ]);
     const { error } = await db
       .from("catalog_items")
       .update({
@@ -1110,6 +1219,7 @@ export const createPosOrder = createServerFn({ method: "POST" })
       .eq("business_id", data.businessId)
       .eq("idempotency_key", data.idempotencyKey)
       .maybeSingle();
+    if (existingOrder.error) throw new Error(`Couldn't check existing order: ${existingOrder.error.message}`);
     if (existingOrder.data) {
       return {
         orderId: existingOrder.data.id,
@@ -1117,6 +1227,11 @@ export const createPosOrder = createServerFn({ method: "POST" })
         duplicate: true,
       };
     }
+
+    await Promise.all([
+      assertTenantRef(db, "branches", data.branchId, data.businessId, "Branch", { activeOnly: true }),
+      assertTenantRef(db, "customers", data.customerId, data.businessId, "Customer"),
+    ]);
 
     const [catalogRes, stationsRes, taxRes, tableRes, staffRes, maxOrderRes] = await Promise.all([
       db.from<RichCatalogItemRow>("catalog_items").select("*").eq("business_id", data.businessId),
@@ -1133,15 +1248,17 @@ export const createPosOrder = createServerFn({ method: "POST" })
             .eq("id", data.tableId)
             .eq("business_id", data.businessId)
             .maybeSingle()
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       data.assignedStaffId
         ? db
             .from<{ id: string; full_name: string }>("staff_members")
             .select("id, full_name")
             .eq("id", data.assignedStaffId)
             .eq("business_id", data.businessId)
+            .is("deleted_at", null)
+            .is("archived_at", null)
             .maybeSingle()
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       db
         .from<{ order_no: number }>("customer_orders")
         .select("order_no")
@@ -1149,6 +1266,14 @@ export const createPosOrder = createServerFn({ method: "POST" })
         .order("order_no", { ascending: false })
         .limit(1),
     ]);
+    if (catalogRes.error) throw new Error(`Couldn't load menu items: ${catalogRes.error.message}`);
+    if (stationsRes.error) throw new Error(`Couldn't load kitchen stations: ${stationsRes.error.message}`);
+    if (taxRes.error) throw new Error(`Couldn't load tax settings: ${taxRes.error.message}`);
+    if (tableRes.error) throw new Error(`Couldn't verify table: ${tableRes.error.message}`);
+    if (staffRes.error) throw new Error(`Couldn't verify staff member: ${staffRes.error.message}`);
+    if (maxOrderRes.error) throw new Error(`Couldn't assign order number: ${maxOrderRes.error.message}`);
+    if (data.tableId && !tableRes.data) throw new Error("Selected table not found for this business.");
+    if (data.assignedStaffId && !staffRes.data) throw new Error("Assigned staff member not found for this business.");
 
     const catalogById = new Map((catalogRes.data ?? []).map((c) => [c.id, c]));
     const stationById = new Map((stationsRes.data ?? []).map((s) => [s.id, s]));
@@ -1289,11 +1414,12 @@ export const createPosOrder = createServerFn({ method: "POST" })
       const { error: tblErr } = await db
         .from("dining_tables")
         .update({ status: "order_placed", updated_at: new Date().toISOString() })
-        .eq("id", tableRes.data.id);
+        .eq("id", tableRes.data.id)
+        .eq("business_id", data.businessId);
       if (tblErr) throw new Error(tblErr.message);
     }
 
-    await db.from("order_status_events").insert({
+    const posEvRes = await db.from("order_status_events").insert({
       business_id: data.businessId,
       order_id: order.id,
       event_type: "pos_order_created",
@@ -1301,6 +1427,7 @@ export const createPosOrder = createServerFn({ method: "POST" })
       detail: `Created order #${order.order_no} with ${ticketGroups.length} KOT/BOT ticket(s)`,
       actor_id: userId,
     });
+    if (posEvRes.error) console.error("pos_order_created event log failed", posEvRes.error.message);
 
     return {
       orderId: order.id,
@@ -1332,12 +1459,13 @@ export const advanceKotTicketStatus = createServerFn({ method: "POST" })
       "queue.manage",
     ]);
     const db = await dbAdmin();
-    const { data: ticket } = await db
+    const { data: ticket, error: ticketErr } = await db
       .from<Omit<KotTicketRow, "items">>("kot_tickets")
       .select("*")
       .eq("id", data.ticketId)
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (ticketErr) throw new Error(ticketErr.message);
     if (!ticket) throw new Error("Ticket not found.");
     await assertBusinessCapability(
       data.businessId,
@@ -1360,7 +1488,7 @@ export const advanceKotTicketStatus = createServerFn({ method: "POST" })
       .eq("id", ticket.id)
       .eq("business_id", data.businessId);
     if (ktErr) throw new Error(ktErr.message);
-    await db
+    const { error: ktItemsErr } = await db
       .from("kot_ticket_items")
       .update({
         status:
@@ -1374,6 +1502,7 @@ export const advanceKotTicketStatus = createServerFn({ method: "POST" })
       .eq("ticket_id", ticket.id)
       .eq("business_id", data.businessId)
       .neq("status", "rejected");
+    if (ktItemsErr) throw new Error(`Couldn't update ticket items: ${ktItemsErr.message}`);
 
     // Sync parent order and table status safely across ALL station tickets for this order
     const [ordRes, siblingRes] = await Promise.all([
@@ -1389,26 +1518,30 @@ export const advanceKotTicketStatus = createServerFn({ method: "POST" })
         .eq("order_id", ticket.order_id)
         .eq("business_id", data.businessId),
     ]);
+    if (ordRes.error) throw new Error(`Couldn't load parent order: ${ordRes.error.message}`);
+    if (siblingRes.error) throw new Error(`Couldn't load sibling tickets: ${siblingRes.error.message}`);
     const ord = ordRes.data;
     if (ord) {
       const derived = deriveOrderStatusFromTickets(
         (siblingRes.data ?? []).map((s) => (s.id === ticket.id ? { status: data.status } : s)),
       );
       if (derived.orderStatus) {
-        await db
+        const ordUpd = await db
           .from("customer_orders")
           .update({ status: derived.orderStatus })
           .eq("id", ord.id)
           .eq("business_id", data.businessId);
+        if (ordUpd.error) throw new Error(`Couldn't update parent order status: ${ordUpd.error.message}`);
       }
       if (ord.table_id && derived.tableStatus) {
-        await db
+        const tblUpd = await db
           .from("dining_tables")
           .update({ status: derived.tableStatus, updated_at: nowIso })
           .eq("id", ord.table_id)
           .eq("business_id", data.businessId);
+        if (tblUpd.error) throw new Error(`Couldn't update table status: ${tblUpd.error.message}`);
       }
-      await db.from("order_status_events").insert({
+      const evRes = await db.from("order_status_events").insert({
         business_id: data.businessId,
         order_id: ord.id,
         ticket_id: ticket.id,
@@ -1418,6 +1551,7 @@ export const advanceKotTicketStatus = createServerFn({ method: "POST" })
         detail: data.reason || `${ticket.ticket_no} → ${data.status}`,
         actor_id: userId,
       });
+      if (evRes.error) console.error("ticket_status event log failed", evRes.error.message);
     }
     return { ok: true };
   });
@@ -1444,15 +1578,16 @@ export const rejectKotItem = createServerFn({ method: "POST" })
       "queue.manage",
     ]);
     const db = await dbAdmin();
-    const { data: item } = await db
+    const { data: item, error: itemErr } = await db
       .from<{ id: string; ticket_id: string; item_name: string; status: string }>("kot_ticket_items")
       .select("id, ticket_id, item_name, status")
       .eq("id", data.itemId)
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (itemErr) throw new Error(itemErr.message);
     if (!item) throw new Error("Ticket item not found.");
     const nowIso = new Date().toISOString();
-    await db
+    const { error: itemUpdErr } = await db
       .from("kot_ticket_items")
       .update({
         status: data.status,
@@ -1461,6 +1596,7 @@ export const rejectKotItem = createServerFn({ method: "POST" })
       })
       .eq("id", data.itemId)
       .eq("business_id", data.businessId);
+    if (itemUpdErr) throw new Error(`Couldn't update ticket item: ${itemUpdErr.message}`);
 
     // Log audit event and auto-advance parent ticket if all active items are ready/served
     const [ticketRes, allItemsRes] = await Promise.all([
@@ -1476,9 +1612,11 @@ export const rejectKotItem = createServerFn({ method: "POST" })
         .eq("ticket_id", item.ticket_id)
         .eq("business_id", data.businessId),
     ]);
+    if (ticketRes.error) throw new Error(`Couldn't load ticket: ${ticketRes.error.message}`);
+    if (allItemsRes.error) throw new Error(`Couldn't load ticket items: ${allItemsRes.error.message}`);
     const ticket = ticketRes.data;
     if (ticket) {
-      await db.from("order_status_events").insert({
+      const evRes = await db.from("order_status_events").insert({
         business_id: data.businessId,
         order_id: ticket.order_id,
         ticket_id: ticket.id,
@@ -1488,6 +1626,7 @@ export const rejectKotItem = createServerFn({ method: "POST" })
         detail: `${item.item_name}: ${data.status}${data.reason ? ` (${data.reason})` : ""}`,
         actor_id: userId,
       });
+      if (evRes.error) console.error("item_status event log failed", evRes.error.message);
       const activeItems = (allItemsRes.data ?? []).filter(
         (x) => x.status !== "rejected" && x.status !== "cancelled",
       );
@@ -1506,23 +1645,26 @@ export const rejectKotItem = createServerFn({ method: "POST" })
           };
           if (nextTicketStatus === "ready") tPatch["ready_at"] = nowIso;
           if (nextTicketStatus === "served") tPatch["served_at"] = nowIso;
-          await db
+          const tUpd = await db
             .from("kot_tickets")
             .update(tPatch)
             .eq("id", ticket.id)
             .eq("business_id", data.businessId);
+          if (tUpd.error) throw new Error(`Couldn't update ticket status: ${tUpd.error.message}`);
           const siblings = await db
             .from<{ id: string; status: TicketStatus }>("kot_tickets")
             .select("id, status")
             .eq("order_id", ticket.order_id)
             .eq("business_id", data.businessId);
+          if (siblings.error) throw new Error(`Couldn't load sibling tickets: ${siblings.error.message}`);
           const derived = deriveOrderStatusFromTickets(siblings.data ?? []);
           if (derived.orderStatus) {
-            await db
+            const ordUpd = await db
               .from("customer_orders")
               .update({ status: derived.orderStatus })
               .eq("id", ticket.order_id)
               .eq("business_id", data.businessId);
+            if (ordUpd.error) throw new Error(`Couldn't update parent order status: ${ordUpd.error.message}`);
           }
           if (derived.tableStatus) {
             const ord = await db
@@ -1531,12 +1673,14 @@ export const rejectKotItem = createServerFn({ method: "POST" })
               .eq("id", ticket.order_id)
               .eq("business_id", data.businessId)
               .maybeSingle();
+            if (ord.error) throw new Error(`Couldn't load parent order table: ${ord.error.message}`);
             if (ord.data?.table_id) {
-              await db
+              const tblUpd = await db
                 .from("dining_tables")
                 .update({ status: derived.tableStatus, updated_at: nowIso })
                 .eq("id", ord.data.table_id)
                 .eq("business_id", data.businessId);
+              if (tblUpd.error) throw new Error(`Couldn't update table status: ${tblUpd.error.message}`);
             }
           }
         }
@@ -1558,20 +1702,29 @@ export const reprintKotTicket = createServerFn({ method: "POST" })
       "queue.manage",
     ]);
     const db = await dbAdmin();
-    const { data: t } = await db
-      .from<{ reprint_count: number; ticket_kind: "kot" | "bot" }>("kot_tickets")
-      .select("reprint_count, ticket_kind")
-      .eq("id", data.ticketId)
-      .eq("business_id", data.businessId)
-      .maybeSingle();
-    if (!t) throw new Error("Ticket not found.");
-    await assertBusinessCapability(data.businessId, t.ticket_kind === "bot" ? "food_bot" : "food_kot");
-    await db
-      .from("kot_tickets")
-      .update({ reprint_count: Number(t.reprint_count ?? 0) + 1 })
-      .eq("id", data.ticketId)
-      .eq("business_id", data.businessId);
-    return { ok: true, reprintCount: Number(t.reprint_count ?? 0) + 1 };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { data: t, error: readErr } = await db
+        .from<{ reprint_count: number; ticket_kind: "kot" | "bot" }>("kot_tickets")
+        .select("reprint_count, ticket_kind")
+        .eq("id", data.ticketId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (readErr) throw new Error(readErr.message);
+      if (!t) throw new Error("Ticket not found.");
+      await assertBusinessCapability(data.businessId, t.ticket_kind === "bot" ? "food_bot" : "food_kot");
+      const current = Number(t.reprint_count ?? 0);
+      const { data: updated, error: updErr } = await db
+        .from<{ reprint_count: number }>("kot_tickets")
+        .update({ reprint_count: current + 1 })
+        .eq("id", data.ticketId)
+        .eq("business_id", data.businessId)
+        .eq("reprint_count", current)
+        .select("reprint_count")
+        .maybeSingle();
+      if (updErr) throw new Error(updErr.message);
+      if (updated) return { ok: true, reprintCount: Number(updated.reprint_count) };
+    }
+    throw new Error("Ticket reprint count changed concurrently. Please try again.");
   });
 
 // ---------- Payments, Settlement, Idempotent Recipe Deduction & Invoice Creation ----------
@@ -1598,12 +1751,13 @@ export const recordPosPayment = createServerFn({ method: "POST" })
       "tables.manage",
     ]);
     const db = await dbAdmin();
-    const { data: ord } = await db
+    const { data: ord, error: ordErr } = await db
       .from<OpsOrderRow>("customer_orders")
       .select("*")
       .eq("id", data.orderId)
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (ordErr) throw new Error(`Couldn't load order: ${ordErr.message}`);
     if (!ord) throw new Error("Order not found.");
 
     const { error } = await db.from("pos_payments").insert({
@@ -1619,13 +1773,15 @@ export const recordPosPayment = createServerFn({ method: "POST" })
       idempotency_key: data.idempotencyKey,
     });
     if (error) {
-      const isDuplicate = error.code === "23505" || /duplicate|unique/i.test(error.message);
-      if (isDuplicate) {
+      if (isUniqueViolation(error)) {
         const existingPays = await db
           .from<PosPaymentRow>("pos_payments")
           .select("amount, status")
           .eq("order_id", ord.id)
           .eq("business_id", data.businessId);
+        if (existingPays.error) {
+          throw new Error(`Couldn't load existing payments: ${existingPays.error.message}`);
+        }
         const existingRec = reconcilePayments(
           Number(ord.grand_total || ord.subtotal),
           existingPays.data ?? [],
@@ -1668,20 +1824,24 @@ export const recordPosPayment = createServerFn({ method: "POST" })
     // Idempotent single-shot recipe stock deduction on full payment
     let deductedItems = 0;
     if (rec.paymentStatus === "paid" && !ord.inventory_deducted_at) {
-      const recipesRes = await db
-        .from<Omit<RecipeRow, "ingredients">>("recipes")
-        .select("*")
-        .eq("business_id", data.businessId);
-      const ingRes = await db
-        .from<{
-          id: string;
-          recipe_id: string;
-          product_id: string;
-          qty_per_serving: number;
-          cost_per_unit: number;
-        }>("recipe_ingredients")
-        .select("*")
-        .eq("business_id", data.businessId);
+      const [recipesRes, ingRes] = await Promise.all([
+        db
+          .from<Omit<RecipeRow, "ingredients">>("recipes")
+          .select("*")
+          .eq("business_id", data.businessId),
+        db
+          .from<{
+            id: string;
+            recipe_id: string;
+            product_id: string;
+            qty_per_serving: number;
+            cost_per_unit: number;
+          }>("recipe_ingredients")
+          .select("*")
+          .eq("business_id", data.businessId),
+      ]);
+      if (recipesRes.error) throw new Error(`Couldn't load recipes for stock deduction: ${recipesRes.error.message}`);
+      if (ingRes.error) throw new Error(`Couldn't load recipe ingredients for stock deduction: ${ingRes.error.message}`);
       const recipeByCatalog = new Map((recipesRes.data ?? []).map((r) => [r.catalog_item_id, r]));
       const ingByRecipe = new Map<
         string,
@@ -1697,6 +1857,7 @@ export const recordPosPayment = createServerFn({ method: "POST" })
         ingByRecipe.set(ig.recipe_id, list);
       }
 
+      const stockErrors: string[] = [];
       for (const line of ord.items ?? []) {
         if (!line.id) continue;
         const recipe = recipeByCatalog.get(line.id);
@@ -1719,26 +1880,37 @@ export const recordPosPayment = createServerFn({ method: "POST" })
             idempotency_key: idem,
             created_by: userId,
           });
-          if (!smErr) deductedItems++;
+          if (!smErr) {
+            deductedItems++;
+          } else if (!isUniqueViolation(smErr)) {
+            stockErrors.push(smErr.message);
+          }
         }
+      }
+
+      if (stockErrors.length > 0) {
+        throw new Error(`Payment recorded, but stock deduction failed: ${stockErrors[0]}`);
       }
 
       const invDed = await db
         .from("customer_orders")
         .update({ inventory_deducted_at: new Date().toISOString() })
         .eq("id", ord.id)
-        .eq("business_id", data.businessId);
+        .eq("business_id", data.businessId)
+        .is("inventory_deducted_at", null);
       if (invDed.error) throw new Error(`Could not record stock deduction state: ${invDed.error.message}`);
     }
 
-    // Create linked tax invoice once on full payment if none exists yet, and mirror payments into invoice_payments
+    // Create linked tax invoice once on full payment if none exists yet, and mirror positive payments into invoice_payments
     let invoiceId = ord.invoice_id;
+    let invoiceNumber: string | null = null;
     let createdInvoice = false;
     const taxRes = await db
       .from<TaxConfigRow & { default_tax_rate?: number | null }>("tax_configurations")
       .select("invoice_prefix, interstate_mode, default_tax_rate")
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (taxRes.error) throw new Error(`Couldn't load tax configuration: ${taxRes.error.message}`);
     const defaultTaxRate = Number(taxRes.data?.default_tax_rate ?? 5);
     const serviceChargeAmt = Number(
       (ord as { service_charge?: number | null }).service_charge ?? 0,
@@ -1757,6 +1929,8 @@ export const recordPosPayment = createServerFn({ method: "POST" })
           .eq("id", data.businessId)
           .maybeSingle(),
       ]);
+      if (crmSetRes.error) throw new Error(`Couldn't load currency settings: ${crmSetRes.error.message}`);
+      if (bizRes.error) throw new Error(`Couldn't load business profile: ${bizRes.error.message}`);
       const invoiceCurrency =
         (typeof crmSetRes.data?.currency === "string" && crmSetRes.data.currency.trim()
           ? crmSetRes.data.currency.trim()
@@ -1778,8 +1952,11 @@ export const recordPosPayment = createServerFn({ method: "POST" })
           tax: 0,
         });
       }
+      // invoices CHECK constraint allows ('draft','issued','partially_paid','paid','void').
+      // Insert issued with amount_paid=0 so invoice_payments_check accepts mirrored payments and
+      // invoice_payments_sync transitions amount_paid/status/balance atomically.
       const { data: inv, error: invErr } = await db
-        .from<{ id: string }>("invoices")
+        .from<{ id: string; number: string; balance: number }>("invoices")
         .insert({
           business_id: data.businessId,
           number: invNumber,
@@ -1791,115 +1968,180 @@ export const recordPosPayment = createServerFn({ method: "POST" })
           items: invoiceItems,
           interstate: Boolean(taxRes.data?.interstate_mode),
           discount: ord.discount,
-          status: "paid",
-          amount_paid: rec.paidTotal,
+          status: "issued",
+          amount_paid: 0,
           issue_date: new Date().toISOString().slice(0, 10),
           created_by: userId,
         })
-        .select("id")
+        .select("id, number, balance")
         .single();
       if (invErr) throw new Error(`Could not create invoice: ${invErr.message}`);
       if (inv) {
-        invoiceId = inv.id;
-        createdInvoice = true;
         const ordInv = await db
-          .from("customer_orders")
+          .from<{ id: string }>("customer_orders")
           .update({ invoice_id: inv.id })
           .eq("id", ord.id)
-          .eq("business_id", data.businessId);
+          .eq("business_id", data.businessId)
+          .is("invoice_id", null)
+          .select("id")
+          .maybeSingle();
         if (ordInv.error) throw new Error(`Could not link invoice to order: ${ordInv.error.message}`);
+        if (ordInv.data) {
+          invoiceId = inv.id;
+          invoiceNumber = inv.number;
+          createdInvoice = true;
+        } else {
+          // Concurrent request linked an invoice first; void our unpaid orphan invoice.
+          const voidRes = await db
+            .from("invoices")
+            .update({ status: "void" })
+            .eq("id", inv.id)
+            .eq("business_id", data.businessId);
+          if (voidRes.error) console.error("Failed to void orphan POS invoice", voidRes.error.message);
+          const linked = await db
+            .from<{ invoice_id: string | null }>("customer_orders")
+            .select("invoice_id")
+            .eq("id", ord.id)
+            .eq("business_id", data.businessId)
+            .maybeSingle();
+          if (linked.error) throw new Error(`Couldn't resolve linked invoice: ${linked.error.message}`);
+          invoiceId = linked.data?.invoice_id ?? null;
+        }
       }
     }
 
-    // Mirror POS payment/refund into invoice_payments and keep invoice totals synced
+    // Mirror verified (positive) POS payments into invoice_payments.
+    // Refunds are never inserted as negative rows (CHECK amount > 0) and paid invoices are never voided directly.
     if (invoiceId) {
       if (createdInvoice) {
-        const rowsToMirror = (allPays.data ?? [])
-          .filter((p) => p.status === "verified" || p.status === "refunded")
-          .map((p) => ({
+        const invState = await db
+          .from<{ balance: number; status: string; number: string }>("invoices")
+          .select("balance, status, number")
+          .eq("id", invoiceId)
+          .eq("business_id", data.businessId)
+          .maybeSingle();
+        if (invState.error) throw new Error(`Couldn't load invoice balance: ${invState.error.message}`);
+        invoiceNumber = invState.data?.number ?? invoiceNumber;
+        let remaining = Math.min(rec.paidTotal, Math.max(0, Number(invState.data?.balance ?? rec.paidTotal)));
+        const rowsToMirror: Record<string, unknown>[] = [];
+        for (const p of allPays.data ?? []) {
+          if (p.status !== "verified" || remaining <= 0.005) continue;
+          const applyAmt = Math.round(Math.min(Number(p.amount), remaining) * 100) / 100;
+          if (applyAmt <= 0) continue;
+          remaining = Math.round((remaining - applyAmt) * 100) / 100;
+          rowsToMirror.push({
             business_id: data.businessId,
             invoice_id: invoiceId,
-            amount: p.status === "refunded" ? -Math.abs(Number(p.amount)) : Number(p.amount),
-            method: p.method,
+            amount: applyAmt,
+            method: mapPosMethodToInvoiceMethod(p.method),
             reference: p.reference_no || `POS-${ord.order_no}`,
-            note:
-              p.status === "refunded"
-                ? `POS refund for order ${ord.order_no}`
-                : `POS payment for order ${ord.order_no}`,
+            note: `POS payment for order ${ord.order_no}`,
             paid_on: (p.created_at || new Date().toISOString()).slice(0, 10),
             created_by: userId,
-          }));
-        if (rowsToMirror.length > 0) {
+          });
+        }
+        if (rowsToMirror.length > 0 && invState.data && !["draft", "void"].includes(invState.data.status)) {
           const m = await db.from("invoice_payments").insert(rowsToMirror);
           if (m.error) throw new Error(`Could not record invoice payment: ${m.error.message}`);
         }
-      } else {
-        const signedAmount = data.status === "refunded" ? -Math.abs(data.amount) : data.amount;
-        const m = await db.from("invoice_payments").insert({
-          business_id: data.businessId,
-          invoice_id: invoiceId,
-          amount: signedAmount,
-          method: data.method,
-          reference: data.referenceNo || `POS-${ord.order_no}`,
-          note:
-            data.status === "refunded"
-              ? `POS refund for order ${ord.order_no}`
-              : `POS payment for order ${ord.order_no}`,
-          paid_on: new Date().toISOString().slice(0, 10),
-          created_by: userId,
-        });
-        if (m.error) throw new Error(`Could not record invoice payment: ${m.error.message}`);
-      }
-      const invUpd = await db
-        .from("invoices")
-        .update({
-          amount_paid: rec.paidTotal,
-          status:
-            rec.paymentStatus === "refunded"
-              ? "void"
-              : rec.paymentStatus === "paid"
-                ? "paid"
-                : rec.paymentStatus === "partial"
-                  ? "partially_paid"
-                  : "issued",
-        })
-        .eq("id", invoiceId)
-        .eq("business_id", data.businessId);
-      if (invUpd.error) throw new Error(`Could not update invoice totals: ${invUpd.error.message}`);
-    }
-
-    // Award real loyalty points once (if loyalty is enabled) before stamping loyalty_awarded_at
-    if (rec.paymentStatus === "paid" && !ord.loyalty_awarded_at && ord.customer_id) {
-      let shouldStamp = true;
-      const { data: ls } = await db
-        .from<{ enabled?: boolean; points_per_100?: number }>("loyalty_settings")
-        .select("enabled, points_per_100")
-        .eq("business_id", data.businessId)
-        .maybeSingle();
-      if (ls?.enabled && Number(ls.points_per_100 ?? 0) > 0) {
-        const pts = Math.floor((rec.paidTotal / 100) * Number(ls.points_per_100));
-        if (pts > 0) {
-          const led = await db.from("loyalty_ledger").insert({
-            business_id: data.businessId,
-            customer_id: ord.customer_id,
-            points: pts,
-            reason: "earn",
-            reference: `POS-${ord.order_no}`,
-            note: `Auto points for POS order ${ord.order_no}`,
-            created_by: userId,
-          });
-          if (led.error) {
-            console.error("POS loyalty award failed", led.error.message);
-            shouldStamp = false;
+      } else if (data.status === "verified") {
+        const invState = await db
+          .from<{ balance: number; status: string; number: string }>("invoices")
+          .select("balance, status, number")
+          .eq("id", invoiceId)
+          .eq("business_id", data.businessId)
+          .maybeSingle();
+        if (invState.error) throw new Error(`Couldn't load invoice balance: ${invState.error.message}`);
+        invoiceNumber = invState.data?.number ?? invoiceNumber;
+        const availableBal = Math.max(0, Number(invState.data?.balance ?? 0));
+        if (invState.data && !["draft", "void"].includes(invState.data.status) && availableBal > 0.005) {
+          const applyAmt = Math.round(Math.min(data.amount, availableBal) * 100) / 100;
+          if (applyAmt > 0) {
+            const m = await db.from("invoice_payments").insert({
+              business_id: data.businessId,
+              invoice_id: invoiceId,
+              amount: applyAmt,
+              method: mapPosMethodToInvoiceMethod(data.method),
+              reference: data.referenceNo || `POS-${ord.order_no}`,
+              note: `POS payment for order ${ord.order_no}`,
+              paid_on: new Date().toISOString().slice(0, 10),
+              created_by: userId,
+            });
+            if (m.error) throw new Error(`Could not record invoice payment: ${m.error.message}`);
           }
         }
       }
-      if (shouldStamp) {
-        const stampUpd = await db
-          .from("customer_orders")
-          .update({ loyalty_awarded_at: new Date().toISOString() })
-          .eq("id", ord.id);
-        if (stampUpd.error) console.error("Could not stamp loyalty_awarded_at", stampUpd.error.message);
+      // Note: invoice_payments_sync trigger keeps invoices.amount_paid, status, and balance in sync.
+    }
+
+    // Award real loyalty points once (if loyalty is enabled) using CAS on loyalty_awarded_at.
+    // Skip if invoices_loyalty trigger already awarded points for the linked invoice number.
+    if (rec.paymentStatus === "paid" && !ord.loyalty_awarded_at && ord.customer_id) {
+      const { data: claimed, error: claimErr } = await db
+        .from<{ id: string }>("customer_orders")
+        .update({ loyalty_awarded_at: new Date().toISOString() })
+        .eq("id", ord.id)
+        .eq("business_id", data.businessId)
+        .is("loyalty_awarded_at", null)
+        .select("id")
+        .maybeSingle();
+      if (claimErr) {
+        console.error("Could not claim loyalty_awarded_at", claimErr.message);
+      } else if (claimed) {
+        let shouldRelease = false;
+        const { data: ls, error: lsErr } = await db
+          .from<{ enabled?: boolean; points_per_100?: number }>("loyalty_settings")
+          .select("enabled, points_per_100")
+          .eq("business_id", data.businessId)
+          .maybeSingle();
+        if (lsErr) {
+          console.error("POS loyalty settings read failed", lsErr.message);
+          shouldRelease = true;
+        } else if (ls?.enabled && Number(ls.points_per_100 ?? 0) > 0) {
+          let alreadyAwardedByInvoice = false;
+          if (invoiceNumber) {
+            const { data: existingEarn, error: earnErr } = await db
+              .from<{ id: string }>("loyalty_ledger")
+              .select("id")
+              .eq("business_id", data.businessId)
+              .eq("customer_id", ord.customer_id)
+              .eq("reason", "earn")
+              .eq("reference", invoiceNumber)
+              .maybeSingle();
+            if (earnErr) {
+              console.error("POS loyalty dedupe check failed", earnErr.message);
+              shouldRelease = true;
+            } else if (existingEarn) {
+              alreadyAwardedByInvoice = true;
+            }
+          }
+          if (!shouldRelease && !alreadyAwardedByInvoice) {
+            const pts = Math.floor((rec.paidTotal / 100) * Number(ls.points_per_100));
+            if (pts > 0) {
+              const led = await db.from("loyalty_ledger").insert({
+                business_id: data.businessId,
+                customer_id: ord.customer_id,
+                points: pts,
+                reason: "earn",
+                reference: `POS-${ord.order_no}`,
+                note: `Auto points for POS order ${ord.order_no}`,
+                created_by: userId,
+              });
+              if (led.error) {
+                console.error("POS loyalty award failed", led.error.message);
+                shouldRelease = true;
+              }
+            }
+          }
+        }
+        if (shouldRelease) {
+          const resetUpd = await db
+            .from("customer_orders")
+            .update({ loyalty_awarded_at: null })
+            .eq("id", ord.id)
+            .eq("business_id", data.businessId);
+          if (resetUpd.error) console.error("Could not reset loyalty_awarded_at", resetUpd.error.message);
+        }
       }
     }
 
@@ -1943,6 +2185,7 @@ export const saveReservation = createServerFn({ method: "POST" })
     ]);
     await assertBusinessCapability(data.businessId, "food_reservations");
     const db = await dbAdmin();
+    await assertTenantRef(db, "branches", data.branchId, data.businessId, "Branch", { activeOnly: true });
     if (data.tableId) {
       const tblCheck = await db
         .from<{ id: string }>("dining_tables")
@@ -1950,6 +2193,7 @@ export const saveReservation = createServerFn({ method: "POST" })
         .eq("id", data.tableId)
         .eq("business_id", data.businessId)
         .maybeSingle();
+      if (tblCheck.error) throw new Error(`Couldn't verify table: ${tblCheck.error.message}`);
       if (!tblCheck.data) throw new Error("Selected table not found for this business.");
     }
     const { data: row, error } = await db
@@ -1971,11 +2215,12 @@ export const saveReservation = createServerFn({ method: "POST" })
       .single();
     if (error || !row) throw new Error(error?.message ?? "Failed to save reservation.");
     if (data.tableId) {
-      await db
+      const tblUpd = await db
         .from("dining_tables")
         .update({ status: "reserved", updated_at: new Date().toISOString() })
         .eq("id", data.tableId)
         .eq("business_id", data.businessId);
+      if (tblUpd.error) throw new Error(`Reservation saved, but updating table failed: ${tblUpd.error.message}`);
     }
     return row;
   });
@@ -2028,12 +2273,14 @@ export const addWaitlistEntry = createServerFn({ method: "POST" })
     ]);
     await assertBusinessCapability(data.businessId, "food_reservations");
     const db = await dbAdmin();
+    await assertTenantRef(db, "branches", data.branchId, data.businessId, "Branch", { activeOnly: true });
     const active = await db
       .from<{ queue_no: number; status: string }>("restaurant_waitlists")
       .select("queue_no, status")
       .eq("business_id", data.businessId)
       .order("queue_no", { ascending: false })
       .limit(50);
+    if (active.error) throw new Error(`Couldn't load waitlist: ${active.error.message}`);
     const waitingCount = (active.data ?? []).filter((r) => r.status === "waiting").length;
     const nextNo = ((active.data ?? [])[0]?.queue_no ?? 0) + 1;
     const est = estimateWaitMinutes(waitingCount, data.partySize);
@@ -2076,11 +2323,12 @@ export const updateWaitlistStatus = createServerFn({ method: "POST" })
     const patch: Record<string, unknown> = { status: data.status };
     if (data.status === "notified") patch["notified_at"] = new Date().toISOString();
     if (data.status === "seated") patch["seated_at"] = new Date().toISOString();
-    await db
+    const { error } = await db
       .from("restaurant_waitlists")
       .update(patch)
       .eq("id", data.id)
       .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
     return { ok: true };
   });
 
@@ -2315,8 +2563,8 @@ export const closeCashShift = createServerFn({ method: "POST" })
       cashRefunds,
       data.countedCash,
     );
-    const closeUpd = await db
-      .from("cash_drawer_shifts")
+    const { data: closedRow, error: closeErr } = await db
+      .from<{ id: string }>("cash_drawer_shifts")
       .update({
         closed_by: userId,
         expected_cash: expectedCash,
@@ -2328,8 +2576,11 @@ export const closeCashShift = createServerFn({ method: "POST" })
       })
       .eq("id", shift.id)
       .eq("business_id", data.businessId)
-      .eq("status", "open");
-    if (closeUpd.error) throw new Error(closeUpd.error.message);
+      .eq("status", "open")
+      .select("id")
+      .maybeSingle();
+    if (closeErr) throw new Error(closeErr.message);
+    if (!closedRow) throw new Error("This cash shift was already closed.");
     return { expectedCash, variance };
   });
 
@@ -2353,6 +2604,7 @@ export const saveHardwarePrinter = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
+    await assertTenantRef(db, "kitchen_stations", data.stationId, data.businessId, "Kitchen station");
     const { data: row, error } = await db
       .from<HardwarePrinterRow>("hardware_printers")
       .insert({
@@ -2376,11 +2628,12 @@ export const markPrinterTestPrinted = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
-    await db
+    const { error } = await db
       .from("hardware_printers")
       .update({ last_test_at: new Date().toISOString() })
       .eq("id", data.printerId)
       .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
     return { ok: true };
   });
 
@@ -2423,6 +2676,11 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
       "rooms.manage",
     ]);
     const db = await dbAdmin();
+    await Promise.all([
+      assertTenantRef(db, "branches", data.branchId, data.businessId, "Branch", { activeOnly: true }),
+      assertTenantRef(db, "customers", data.customerId, data.businessId, "Customer"),
+      assertTenantRef(db, "staff_members", data.staffId, data.businessId, "Staff member", { activeOnly: true }),
+    ]);
     const { data: row, error } = await db
       .from<IndustryRecordRow>("industry_module_records")
       .insert({
@@ -2463,11 +2721,12 @@ export const updateIndustryRecordStatus = createServerFn({ method: "POST" })
       "rooms.manage",
     ]);
     const db = await dbAdmin();
-    await db
+    const { error } = await db
       .from("industry_module_records")
       .update({ status: data.status, updated_at: new Date().toISOString() })
       .eq("id", data.id)
       .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
     return { ok: true };
   });
 
@@ -2517,9 +2776,13 @@ export const acknowledgeTableCall = createServerFn({ method: "POST" })
       "pos.operate",
     ]);
     const db = await dbAdmin();
+    await Promise.all([
+      assertTenantRef(db, "customer_orders", data.orderId, data.businessId, "Order"),
+      assertTenantRef(db, "dining_tables", data.tableId, data.businessId, "Table"),
+    ]);
     const nowIso = new Date().toISOString();
     if (data.orderId) {
-      await db.from("order_status_events").insert({
+      const { error: evErr } = await db.from("order_status_events").insert({
         business_id: data.businessId,
         order_id: data.orderId,
         event_type: "waiter_call_ack",
@@ -2527,13 +2790,15 @@ export const acknowledgeTableCall = createServerFn({ method: "POST" })
         detail: "Call acknowledged by staff",
         actor_id: userId,
       });
+      if (evErr) throw new Error(evErr.message);
     }
     if (data.kind === "bill_requested" && data.tableId) {
-      await db
+      const { error: tblErr } = await db
         .from("dining_tables")
         .update({ status: "payment_pending", updated_at: nowIso })
         .eq("id", data.tableId)
         .eq("business_id", data.businessId);
+      if (tblErr) throw new Error(tblErr.message);
     }
     return { ok: true };
   });
@@ -2635,12 +2900,13 @@ export const updateOrderDispatchStatus = createServerFn({ method: "POST" })
       "shop.manage",
     ]);
     const db = await dbAdmin();
-    const { data: ord } = await db
+    const { data: ord, error: ordErr } = await db
       .from<{ id: string; status: string }>("customer_orders")
       .select("id, status")
       .eq("id", data.orderId)
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (ordErr) throw new Error(ordErr.message);
     if (!ord) throw new Error("Order not found.");
     const { error } = await db
       .from("customer_orders")
@@ -2648,7 +2914,7 @@ export const updateOrderDispatchStatus = createServerFn({ method: "POST" })
       .eq("id", data.orderId)
       .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);
-    await db.from("order_status_events").insert({
+    const { error: evErr } = await db.from("order_status_events").insert({
       business_id: data.businessId,
       order_id: data.orderId,
       event_type: "order_status",
@@ -2657,6 +2923,7 @@ export const updateOrderDispatchStatus = createServerFn({ method: "POST" })
       detail: data.note || `Order status → ${data.status}`,
       actor_id: userId,
     });
+    if (evErr) console.error("order_status event log failed", evErr.message);
     return { ok: true };
   });
 
@@ -2677,7 +2944,9 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
   .handler(async ({ data, context }): Promise<StaffOpsPulse> => {
-    const userId = (await context.supabase.auth.getUser()).data.user?.id ?? "";
+    const { data: userData, error: userErr } = await context.supabase.auth.getUser();
+    if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+    const userId = userData.user?.id ?? "";
     const [canBiz, isAdmin, permRes] = await Promise.all([
       context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
       context.supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
@@ -2688,8 +2957,12 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
         .eq("user_id", userId)
         .eq("status", "active")
         .is("deleted_at", null)
+        .is("archived_at", null)
         .maybeSingle(),
     ]);
+    if (canBiz.error) throw new Error(`Couldn't verify business access: ${canBiz.error.message}`);
+    if (isAdmin.error) throw new Error(`Couldn't verify admin role: ${isAdmin.error.message}`);
+    if (permRes.error) throw new Error(`Couldn't load staff permissions: ${permRes.error.message}`);
     const isAll = canBiz.data === true || isAdmin.data === true;
     const rolePerms = new Set<string>(
       ((permRes.data as { business_roles?: { permissions?: string[] } | null } | null)?.business_roles
@@ -2735,7 +3008,7 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
             .eq("business_id", data.businessId)
             .not("status", "in", '("served","cancelled")')
             .limit(300)
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       showDispatch
         ? db
             .from<{ status: string; mode: string }>("customer_orders")
@@ -2743,14 +3016,14 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
             .eq("business_id", data.businessId)
             .in("status", ["placed", "accepted", "preparing", "ready"])
             .limit(300)
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       showWaiter
         ? db
             .from<{ id: string }>("dining_tables")
             .select("id")
             .eq("business_id", data.businessId)
             .eq("status", "bill_requested")
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       showWaiter
         ? db
             .from<{ order_id: string; created_at: string }>("order_status_events")
@@ -2759,7 +3032,7 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
             .eq("event_type", "waiter_assistance")
             .gte("created_at", new Date(nowMs - 6 * 3_600_000).toISOString())
             .limit(50)
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       showWaiter
         ? db
             .from<{ order_id: string; created_at: string }>("order_status_events")
@@ -2768,7 +3041,7 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
             .eq("event_type", "waiter_call_ack")
             .gte("created_at", new Date(nowMs - 6 * 3_600_000).toISOString())
             .limit(100)
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       showRooms
         ? db
             .from<{ check_in: string; check_out: string; status: string }>("room_reservations")
@@ -2776,7 +3049,7 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
             .eq("business_id", data.businessId)
             .not("status", "in", '("cancelled","checked_out")')
             .limit(300)
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       showHousekeeping || showJobs
         ? db
             .from<{ industry_key: string; record_type: string; status: string }>(
@@ -2786,7 +3059,7 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
             .eq("business_id", data.businessId)
             .in("status", ["open", "in_progress", "approved"])
             .limit(300)
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       showQueue
         ? db
             .from<{ id: string }>("queue_tokens")
@@ -2794,7 +3067,7 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
             .eq("business_id", data.businessId)
             .eq("status", "waiting")
             .limit(300)
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       showTickets
         ? db
             .from<{ id: string }>("support_tickets")
@@ -2802,15 +3075,31 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
             .eq("business_id", data.businessId)
             .in("status", ["open", "pending"])
             .limit(300)
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       showStock
         ? db
             .from<{ stock_qty: number; reorder_level?: number | null }>("products")
             .select("stock_qty, reorder_level")
             .eq("business_id", data.businessId)
             .limit(500)
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
     ]);
+
+    const pulseResults: [string, { error: { message: string } | null }][] = [
+      ["tickets", ticketsRes],
+      ["orders", ordersRes],
+      ["tables", billTblRes],
+      ["waiter calls", callEvRes],
+      ["waiter call acknowledgements", ackEvRes],
+      ["room stays", roomRes],
+      ["housekeeping & service jobs", indRes],
+      ["queue", queueRes],
+      ["support tickets", supportRes],
+      ["stock", prodRes],
+    ];
+    for (const [label, res] of pulseResults) {
+      if (res.error) throw new Error(`Couldn't load ${label}: ${res.error.message}`);
+    }
 
     const tList = ticketsRes.data ?? [];
     const kotList = tList.filter((t) => t.ticket_kind === "kot");
@@ -2890,11 +3179,14 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
 export const getAdminOpsControlTower = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const userId = (await context.supabase.auth.getUser()).data.user?.id ?? "";
-    const { data: isAdmin } = await context.supabase.rpc("has_role", {
+    const { data: userData, error: userErr } = await context.supabase.auth.getUser();
+    if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+    const userId = userData.user?.id ?? "";
+    const { data: isAdmin, error: adminErr } = await context.supabase.rpc("has_role", {
       _user_id: userId,
       _role: "admin",
     });
+    if (adminErr) throw new Error(adminErr.message);
     if (isAdmin !== true)
       throw new Error("Only Master Admin can view the Operations Control Tower.");
     const db = await dbAdmin();
@@ -2975,17 +3267,21 @@ export const adminToggleGlobalOpsModule = createServerFn({ method: "POST" })
     z.object({ moduleKey: z.string().min(1).max(40), enabled: z.boolean() }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const userId = (await context.supabase.auth.getUser()).data.user?.id ?? "";
-    const { data: isAdmin } = await context.supabase.rpc("has_role", {
+    const { data: userData, error: userErr } = await context.supabase.auth.getUser();
+    if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+    const userId = userData.user?.id ?? "";
+    const { data: isAdmin, error: adminErr } = await context.supabase.rpc("has_role", {
       _user_id: userId,
       _role: "admin",
     });
+    if (adminErr) throw new Error(adminErr.message);
     if (isAdmin !== true) throw new Error("Only Master Admin can update global modules.");
     const db = await dbAdmin();
-    await db
+    const { error } = await db
       .from("platform_ops_modules")
       .update({ enabled_globally: data.enabled, updated_at: new Date().toISOString() })
       .eq("module_key", data.moduleKey);
+    if (error) throw new Error(error.message);
     return { ok: true };
   });
 

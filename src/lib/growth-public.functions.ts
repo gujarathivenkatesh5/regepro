@@ -28,19 +28,25 @@ export const refineReviewDraft = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const sb = createPublicClient();
-    const { data: b } = await sb
+    const { data: b, error: bizErr } = await sb
       .from("businesses")
       .select("id, name, subscription_status, demo_end_date, account_status")
       .eq("id", data.businessId)
       .maybeSingle();
+    if (bizErr) { console.error("refineReviewDraft business lookup failed", bizErr.message); throw new Error("AI is temporarily unavailable. Please try again later."); }
     if (!b) throw new Error("Business not found");
     const avail = businessAvailability(b.subscription_status as SubscriptionStatus, b.demo_end_date, new Date(), b.account_status as AccountStatus);
     if (!avail.available) throw new Error("This review page is not active right now.");
+    const open = await sb.rpc("business_service_open", { _business_id: b.id });
+    if (open.error || open.data !== true) throw new Error("This review page is not active right now.");
     const { data: allowed, error } = await sb.rpc("allow_ai_request", { _business_id: b.id, _visitor_hash: await visitorHash(b.id) });
     if (!aiGatePassed(allowed, error)) {
       if (error) { console.error("Rate limit check failed", error.message); throw new Error("AI is temporarily unavailable. Please try again later."); }
       throw new Error("You've used the AI several times in a few minutes. Please wait a little and try again.");
     }
+    const { data: quotaOk, error: quotaErr } = await sb.rpc("ai_quota_ok", { _business_id: b.id });
+    if (quotaErr) { console.error("AI quota check failed", quotaErr.message); throw new Error("AI is temporarily unavailable. Please try again later."); }
+    if (quotaOk !== true) throw new Error("This business has reached its AI usage limit right now. Please try again later.");
     const prompt = buildRefinePrompt({ businessName: b.name, text: data.text, action: data.action, language: data.language, rating: data.rating });
     const { repairReviewText } = await import("./review-quality");
     const { resolveEffectiveReplyLanguage } = await import("./reply-integration");
@@ -65,6 +71,10 @@ export const trackEvent = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const visitor = await visitorHash(`track:${data.businessId}`);
+    const gate = await supabaseAdmin.rpc("bulk_qr_allow", { _visitor: visitor, _action: "track_event", _limit: 120, _minutes: 10 });
+    if (gate.error || gate.data !== true) return { ok: false };
     const sb = createPublicClient();
     const { error } = await sb.rpc("track_event", {
       _business_id: data.businessId,
@@ -92,6 +102,7 @@ export const getLandingPage = createServerFn({ method: "GET" })
         .eq("slug", data.slug)
         .eq("status", "published")
         .is("deleted_at", null)
+        .is("archived_at", null)
         .maybeSingle(),
       // Narrow definer function: published pages open even before Business Setup is finished.
       sb.rpc("landing_page_business", { _business_id: data.businessId, _slug: data.slug }).maybeSingle(),
@@ -139,7 +150,11 @@ export const getBusinessEnquiryForm = createServerFn({ method: "GET" })
       .is("archived_at", null)
       .order("updated_at", { ascending: false })
       .limit(10);
-    if (error || !pages?.length) return null;
+    if (error) {
+      console.error("getBusinessEnquiryForm failed", error.message);
+      throw new Error("Couldn't load the enquiry form right now. Please try again.");
+    }
+    if (!pages?.length) return null;
     for (const p of pages) {
       const formSection = parseSections(p.sections).find(
         (s) => s.type === "lead_form" && s.visible && s.items.length > 0,

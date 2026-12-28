@@ -189,6 +189,7 @@ export const getSmartNfcWorkspace = createServerFn({ method: "POST" })
           .select("id, name, city, latitude, longitude, geofence_m")
           .eq("business_id", data.businessId)
           .is("deleted_at", null)
+          .is("archived_at", null)
           .order("position"),
         db
           .from<AttendanceLocationRuleRow>("attendance_location_rules")
@@ -206,6 +207,7 @@ export const getSmartNfcWorkspace = createServerFn({ method: "POST" })
           .select("id, full_name, status")
           .eq("business_id", data.businessId)
           .is("deleted_at", null)
+          .is("archived_at", null)
           .order("full_name")
           .limit(300),
         db
@@ -225,6 +227,17 @@ export const getSmartNfcWorkspace = createServerFn({ method: "POST" })
           .order("created_at", { ascending: false })
           .limit(60),
       ]);
+    for (const [label, res] of [
+      ["branches", branchesRes],
+      ["location rules", rulesRes],
+      ["NFC tags", tagsRes],
+      ["staff", staffRes],
+      ["assignments", assignRes],
+      ["verification events", eventsRes],
+      ["risk events", risksRes],
+    ] as const) {
+      if (res.error) throw new Error(`Couldn't load ${label}: ${res.error.message}`);
+    }
     return {
       branches: branchesRes.data ?? [],
       rules: rulesRes.data ?? [],
@@ -242,6 +255,8 @@ async function assertBranchInBusiness(db: Awaited<ReturnType<typeof dbAdmin>>, b
     .select("id")
     .eq("id", branchId)
     .eq("business_id", businessId)
+    .is("deleted_at", null)
+    .is("archived_at", null)
     .maybeSingle();
   if (error || !branch) throw new Error("Selected branch does not belong to this business.");
 }
@@ -253,6 +268,7 @@ async function assertStaffInBusiness(db: Awaited<ReturnType<typeof dbAdmin>>, bu
     .eq("id", staffId)
     .eq("business_id", businessId)
     .is("deleted_at", null)
+    .is("archived_at", null)
     .maybeSingle();
   if (error || !staff) throw new Error("Selected employee does not belong to this business.");
 }
@@ -471,6 +487,8 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
         .select("id, latitude, longitude, geofence_m")
         .eq("id", data.branchId)
         .eq("business_id", data.businessId)
+        .is("deleted_at", null)
+        .is("archived_at", null)
         .maybeSingle(),
       db
         .from<AttendanceLocationRuleRow>("attendance_location_rules")
@@ -616,18 +634,21 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
         .eq("id", tok.id)
         .eq("business_id", data.businessId)
         .eq("status", "issued")
+        .gt("expires_at", nowIso)
         .select("id")
         .maybeSingle();
+      if (consumed.error) throw new Error(`Token verification failed: ${consumed.error.message}`);
       if (!consumed.data) {
-        throw new Error("This challenge token was already used. Please tap again.");
+        throw new Error("This challenge token expired or was already used. Please tap again.");
       }
     }
     if (tag && result.nfcVerified) {
-      await db
+      const { error: tagTouchErr } = await db
         .from("attendance_nfc_tags")
         .update({ last_used_at: nowIso })
         .eq("id", tag.id)
         .eq("business_id", data.businessId);
+      if (tagTouchErr) console.error("[verifyAndLogAttendance] tag touch failed", tagTouchErr.message);
     }
 
     await db.from("attendance_verification_events").insert({
@@ -718,7 +739,7 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
           } else if (new Date(nowIso).getTime() <= new Date(openRow.check_in_at).getTime()) {
             attendanceSyncNote = "Clock-out timestamp must be after clock-in time.";
           } else {
-            const { error: updErr } = await db
+            const { data: closedRow, error: updErr } = await db
               .from("attendance_records")
               .update({
                 check_out_at: nowIso,
@@ -729,9 +750,14 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
                   result.distanceMeters != null ? Math.round(result.distanceMeters) : null,
               })
               .eq("id", openRow.id)
-              .eq("business_id", data.businessId);
+              .eq("business_id", data.businessId)
+              .is("check_out_at", null)
+              .select("id")
+              .maybeSingle();
             if (updErr) {
               attendanceSyncNote = `Attendance ledger clock-out failed: ${updErr.message}`;
+            } else if (!closedRow) {
+              attendanceSyncNote = "Clock-out was already recorded on another tap.";
             } else {
               attendanceSynced = true;
               attendanceRecordId = openRow.id;

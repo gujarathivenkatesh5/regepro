@@ -20,6 +20,7 @@ import {
   upsertAdAttribution,
 } from "@/lib/ad-conversions.server";
 import { allowRateLimit, redisConfigured } from "@/lib/redis.server";
+import { readCappedText } from "@/lib/public-api.server";
 
 const IP_LIMIT = 120;
 const VISITOR_LIMIT = 60;
@@ -76,7 +77,7 @@ const bodySchema = z.object({
   firstTouch: z.record(z.unknown()).optional(),
   lastTouch: z.record(z.unknown()).optional(),
   meta: z.record(z.unknown()).optional(),
-  action: z.enum(["event", "consent", "link"]).default("event"),
+  action: z.enum(["event", "consent"]).default("event"),
 });
 
 export const Route = createFileRoute("/api/public/ad-events")({
@@ -105,11 +106,11 @@ export const Route = createFileRoute("/api/public/ad-events")({
           return Response.json({ ok: false, reason: "domain_not_allowed" }, { status: 403 });
         }
 
-        const raw = await request.text();
-        if (raw.length > 20_000) return Response.json({ error: "Payload too large" }, { status: 413 });
+        const raw = await readCappedText(request, 20_000);
+        if (!raw.ok) return Response.json({ error: "Payload too large" }, { status: 413 });
         let parsedJson: unknown;
         try {
-          parsedJson = JSON.parse(raw);
+          parsedJson = JSON.parse(raw.text);
         } catch {
           return Response.json({ error: "Invalid JSON" }, { status: 400 });
         }
@@ -141,7 +142,7 @@ export const Route = createFileRoute("/api/public/ad-events")({
           settings.attribution_window_days,
         );
 
-        await upsertAdAttribution({
+        const attrRes = await upsertAdAttribution({
           visitorId: d.visitorId,
           firstTouch: merged.first,
           lastTouch: merged.last,
@@ -149,6 +150,19 @@ export const Route = createFileRoute("/api/public/ad-events")({
         });
 
         if (d.action === "consent") {
+          if (!attrRes.ok) {
+            return Response.json(
+              {
+                ok: false,
+                action: "consent",
+                error:
+                  attrRes.error === "pg_unconfigured"
+                    ? "Tracking storage is not configured."
+                    : "Could not save consent preference.",
+              },
+              { status: 503 },
+            );
+          }
           return Response.json({ ok: true, action: "consent" });
         }
 
@@ -184,6 +198,15 @@ export const Route = createFileRoute("/api/public/ad-events")({
           ...(d.meta ? { meta: d.meta } : {}),
         });
 
+        if (!result.recorded && !result.duplicate) {
+          const status =
+            result.reason === "tracking_disabled"
+              ? 200
+              : result.reason === "domain_not_allowed"
+                ? 403
+                : 503;
+          return Response.json({ ok: false, ...result }, { status });
+        }
         return Response.json({ ok: true, ...result });
       },
     },

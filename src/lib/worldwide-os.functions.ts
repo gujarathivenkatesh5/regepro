@@ -109,30 +109,58 @@ type RpcCaller = {
   ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
 };
 
-async function assertManage(supabase: unknown, businessId: string) {
+async function assertManage(
+  supabase: unknown,
+  businessId: string,
+  opts?: { write?: boolean },
+) {
+  const isWrite = opts?.write !== false;
   const rpc = (supabase as RpcCaller).rpc.bind(supabase);
-  const { data } = await rpc("can_manage_business", {
-    _business_id: businessId,
-  });
-  if (data === true) return asUntypedDb(supabase);
-  const auth = (supabase as { auth?: { getUser?: () => Promise<{ data: { user: { id: string } | null } }> } }).auth;
-  const userId = auth?.getUser ? (await auth.getUser()).data.user?.id : undefined;
-  if (userId) {
-    const adminRes = await rpc("has_role", { _user_id: userId, _role: "admin" });
-    if (adminRes.data === true) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      return asUntypedDb(supabaseAdmin);
+  const auth = (
+    supabase as {
+      auth?: {
+        getUser?: () => Promise<{ data: { user: { id: string } | null }; error: { message: string } | null }>;
+      };
     }
+  ).auth;
+  const userRes = auth?.getUser ? await auth.getUser() : { data: { user: null }, error: null };
+  if (userRes.error) throw new Error(`Couldn't verify session: ${userRes.error.message}`);
+  const userId = userRes.data.user?.id;
+  const [canBiz, adminRes, viewAs] = await Promise.all([
+    rpc("can_manage_business", { _business_id: businessId }),
+    userId
+      ? rpc("has_role", { _user_id: userId, _role: "admin" })
+      : Promise.resolve({ data: false, error: null }),
+    isWrite
+      ? rpc("view_as_active_for", { _business_id: businessId })
+      : Promise.resolve({ data: false, error: null }),
+  ]);
+  if (canBiz.error) throw new Error(`Couldn't verify business access: ${canBiz.error.message}`);
+  if (adminRes.error) throw new Error(`Couldn't verify admin role: ${adminRes.error.message}`);
+  if (isWrite && viewAs.error) {
+    throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
+  }
+  if (isWrite && viewAs.data === true && adminRes.data !== true) {
+    throw new Error("Exit View-As before making changes.");
+  }
+  if (canBiz.data === true) return asUntypedDb(supabase);
+  if (adminRes.data === true) {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    return asUntypedDb(supabaseAdmin);
   }
   throw new Error("You don't have permission to manage this business.");
 }
+
+const IMAGE_SIG_RE = /^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
+const TYPED_SIG_RE = /^typed:[^\p{Cc}]{1,120}$/u;
+const emailCheck = z.string().email();
 
 // -------- Global Settings --------
 export const getGlobalSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<GlobalSettingsRow | null> => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, { write: false });
     const { data: row, error } = await db
       .from("business_global_settings")
       .select("*")
@@ -205,7 +233,7 @@ export const listInboxConversations = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<ConversationRow[]> => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, { write: false });
     const { data: rows, error } = await db
       .from("omnichannel_conversations")
       .select("*")
@@ -266,13 +294,18 @@ export const getInboxMessages = createServerFn({ method: "POST" })
     z.object({ businessId: bid, conversationId: z.string().uuid() }).parse(d),
   )
   .handler(async ({ data, context }): Promise<MessageRow[]> => {
-    const db = await assertManage(context.supabase, data.businessId);
-    const { error: readErr } = await db
-      .from("omnichannel_conversations")
-      .update({ unread_count: 0 })
-      .eq("id", data.conversationId)
-      .eq("business_id", data.businessId);
-    if (readErr) throw new Error(readErr.message);
+    const db = await assertManage(context.supabase, data.businessId, { write: false });
+    const rpc = (context.supabase as RpcCaller).rpc.bind(context.supabase);
+    const viewAs = await rpc("view_as_active_for", { _business_id: data.businessId });
+    if (viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
+    if (viewAs.data !== true) {
+      const { error: readErr } = await db
+        .from("omnichannel_conversations")
+        .update({ unread_count: 0 })
+        .eq("id", data.conversationId)
+        .eq("business_id", data.businessId);
+      if (readErr) throw new Error(readErr.message);
+    }
     const { data: rows, error } = await db
       .from("omnichannel_messages")
       .select("id, conversation_id, direction, sender_name, body, created_at")
@@ -298,6 +331,14 @@ export const sendInboxMessage = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const db = await assertManage(context.supabase, data.businessId);
+    const { data: conv, error: convCheckErr } = await db
+      .from("omnichannel_conversations")
+      .select("id")
+      .eq("id", data.conversationId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (convCheckErr) throw new Error(convCheckErr.message);
+    if (!conv) throw new Error("Conversation not found for this business.");
     const { error } = await db.from("omnichannel_messages").insert({
       business_id: data.businessId,
       conversation_id: data.conversationId,
@@ -347,7 +388,7 @@ export const listPortalDocuments = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<PortalDocRow[]> => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, { write: false });
     const { data: rows, error } = await db
       .from("client_portal_documents")
       .select(
@@ -413,10 +454,28 @@ export const markPortalDocPaid = createServerFn({ method: "POST" })
       .update({ status: "paid", paid_at: paidAt })
       .eq("id", data.id)
       .eq("business_id", data.businessId)
-      .select("id, title, customer_name, amount")
-      .single();
+      .neq("status", "paid")
+      .select("id, title, customer_name, amount, currency")
+      .maybeSingle();
     if (error) throw new Error(error.message);
-    const d = doc as { id: string; title: string; customer_name: string; amount: number };
+    if (!doc) {
+      const { data: existingDoc, error: readErr } = await db
+        .from("client_portal_documents")
+        .select("id, status")
+        .eq("id", data.id)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (readErr) throw new Error(readErr.message);
+      if (!existingDoc) throw new Error("Portal document not found.");
+      throw new Error("This portal document is already marked paid.");
+    }
+    const d = doc as {
+      id: string;
+      title: string;
+      customer_name: string;
+      amount: number;
+      currency?: string | null;
+    };
     if (Number(d.amount) > 0) {
       const ref = `PORTAL-${d.id.slice(0, 8).toUpperCase()}`;
       const { data: existing, error: existingErr } = await db
@@ -429,16 +488,20 @@ export const markPortalDocPaid = createServerFn({ method: "POST" })
         throw new Error(`Portal document marked paid, but checking invoice failed: ${existingErr.message}`);
       }
       if (!existing) {
+        // invoices CHECK constraint allows ('draft','issued','partially_paid','paid','void').
+        // Insert issued with amount_paid=0 so invoice_payments_check accepts the payment row and
+        // invoice_payments_sync transitions status/amount_paid/balance atomically.
         const { data: inv, error: invErr } = await db
           .from("invoices")
           .insert({
             business_id: data.businessId,
             number: ref,
             kind: "invoice",
+            currency: (d.currency || "INR").toUpperCase(),
             customer_name: d.customer_name || "Portal Client",
-            items: [{ name: d.title, qty: 1, rate: Number(d.amount), tax_rate: 0 }],
-            status: "paid",
-            amount_paid: Number(d.amount),
+            items: [{ name: d.title, qty: 1, price: Number(d.amount), tax: 0 }],
+            status: "issued",
+            amount_paid: 0,
             issue_date: paidAt.slice(0, 10),
             created_by: context.userId,
           })
@@ -509,13 +572,52 @@ export const signPublicPortalDocument = createServerFn({ method: "POST" })
       .object({
         token: z.string().trim().min(8).max(120),
         signerName: z.string().trim().min(2).max(120),
-        signerEmail: z.string().trim().max(200).default(""),
-        signatureData: z.string().max(150000).default(""),
+        signerEmail: z
+          .string()
+          .trim()
+          .max(200)
+          .refine((v) => !v || emailCheck.safeParse(v).success, "Enter a valid email address.")
+          .default(""),
+        signatureData: z
+          .string()
+          .max(150000)
+          .refine(
+            (v) => !v || IMAGE_SIG_RE.test(v) || TYPED_SIG_RE.test(v),
+            "Signature must be a valid image or typed name.",
+          )
+          .default(""),
       })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    const { createPublicClient } = await import("@/lib/public-client.server");
+    const [{ getRequestHeader }, { supabaseAdmin }, { createPublicClient }] = await Promise.all([
+      import("@tanstack/react-start/server"),
+      import("@/integrations/supabase/client.server"),
+      import("@/lib/public-client.server"),
+    ]);
+    const ip = (
+      getRequestHeader("cf-connecting-ip") ??
+      getRequestHeader("x-real-ip") ??
+      getRequestHeader("x-forwarded-for")?.split(",")[0]?.trim() ??
+      ""
+    ).slice(0, 64);
+    const ua = (getRequestHeader("user-agent") ?? "").slice(0, 300);
+    const visitor = Array.from(
+      new Uint8Array(
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`portal-sign:${ip || "unknown"}`)),
+      ),
+    )
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    const allowed = await supabaseAdmin.rpc("bulk_qr_allow", {
+      _visitor: visitor,
+      _action: "portal-sign",
+      _limit: 10,
+      _minutes: 10,
+    });
+    if (allowed.error) throw new Error("Signature service is temporarily unavailable. Please try again.");
+    if (!allowed.data) throw new Error("Too many signing attempts. Please wait a few minutes and try again.");
+
     const { data: rows, error } = await (createPublicClient() as unknown as RpcCaller).rpc(
       "sign_portal_document",
       {
@@ -523,8 +625,8 @@ export const signPublicPortalDocument = createServerFn({ method: "POST" })
         _signer_name: data.signerName,
         _signer_email: data.signerEmail,
         _signature_data: data.signatureData,
-        _signer_ip: "",
-        _signer_ua: "",
+        _signer_ip: ip || "unknown",
+        _signer_ua: ua,
       },
     );
     if (error) throw new Error(error.message);
@@ -540,7 +642,7 @@ export const listRecurringPlans = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<RecurringPlanRow[]> => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, { write: false });
     const { data: rows, error } = await db
       .from("recurring_billing_plans")
       .select("*")
@@ -598,6 +700,9 @@ export const runRecurringCycle = createServerFn({ method: "POST" })
       .single();
     if (error || !plan) throw new Error(error?.message ?? "Plan not found");
     const p = plan as RecurringPlanRow;
+    if (p.status === "cancelled") {
+      throw new Error("Cannot run a cancelled recurring plan.");
+    }
     const cycleNumber = p.cycles_completed + 1;
     const nextDate = nextBillingDate(p.next_bill_date, p.cadence);
     const nowIso = new Date().toISOString();
@@ -622,8 +727,8 @@ export const runRecurringCycle = createServerFn({ method: "POST" })
             {
               name: `${p.title} (Cycle ${cycleNumber})`,
               qty: 1,
-              rate: Number(p.amount),
-              tax_rate: Number(p.tax_rate ?? 0),
+              price: Number(p.amount),
+              tax: Number(p.tax_rate ?? 0),
             },
           ],
           currency: p.currency,
@@ -646,8 +751,14 @@ export const runRecurringCycle = createServerFn({ method: "POST" })
         last_billed_at: nowIso,
       })
       .eq("id", data.id)
-      .eq("business_id", data.businessId);
+      .eq("business_id", data.businessId)
+      .eq("cycles_completed", p.cycles_completed)
+      .select("id")
+      .maybeSingle();
     if (upd.error) throw new Error(upd.error.message);
+    if (!upd.data) {
+      throw new Error("This billing cycle was already processed. Refresh and try again.");
+    }
     return { nextDate, cycles: cycleNumber, invoiceId };
   });
 
@@ -678,7 +789,7 @@ export const listAutomationPlaybooks = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<PlaybookRow[]> => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, { write: false });
     const { data: existing, error } = await db
       .from("business_automation_playbooks")
       .select("*")
@@ -686,6 +797,10 @@ export const listAutomationPlaybooks = createServerFn({ method: "POST" })
       .order("created_at", { ascending: true });
     if (error) throw new Error(error.message);
     if ((existing ?? []).length === 0) {
+      const rpc = (context.supabase as RpcCaller).rpc.bind(context.supabase);
+      const viewAs = await rpc("view_as_active_for", { _business_id: data.businessId });
+      if (viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
+      if (viewAs.data === true) return [];
       const { error: seedErr } = await db.from("business_automation_playbooks").insert(
         DEFAULT_AUTOMATION_PLAYBOOKS.map((p) => ({
           business_id: data.businessId,
@@ -743,7 +858,7 @@ export const loadAccountingExportData = createServerFn({ method: "POST" })
       invoices: JournalInvoice[];
       expenses: JournalExpense[];
     }> => {
-      const db = await assertManage(context.supabase, data.businessId);
+      const db = await assertManage(context.supabase, data.businessId, { write: false });
       const [biz, inv, exp] = await Promise.all([
         db.from("businesses").select("name").eq("id", data.businessId).maybeSingle(),
         db

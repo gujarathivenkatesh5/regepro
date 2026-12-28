@@ -121,6 +121,8 @@ export function RestaurantFloorPosPanel({
     "cash" | "upi" | "card" | "bank" | "wallet" | "credit"
   >("upi");
   const [payAmount, setPayAmount] = useState("");
+  const [draftOrderKey, setDraftOrderKey] = useState(() => makeOpsKey("ord"));
+  const [draftPayKey, setDraftPayKey] = useState(() => makeOpsKey("pay"));
   const [openingCash, setOpeningCash] = useState("2000");
 
   // Station form
@@ -631,9 +633,12 @@ export function RestaurantFloorPosPanel({
                                         Number(payAmount) > 0
                                           ? Number(payAmount)
                                           : remaining,
-                                      idempotencyKey: makeOpsKey("pay"),
+                                      idempotencyKey: draftPayKey,
                                     },
-                                  }).then(() => setPayAmount("")),
+                                  }).then(() => {
+                                    setPayAmount("");
+                                    setDraftPayKey(makeOpsKey("pay"));
+                                  }),
                                 "Payment recorded & invoice synced",
                               )
                             }
@@ -807,12 +812,13 @@ export function RestaurantFloorPosPanel({
                           items: cart.map((c) => ({ id: c.id, qty: c.qty })),
                           discount: Number(posDiscount) || 0,
                           note: posNote,
-                          idempotencyKey: makeOpsKey("ord"),
+                          idempotencyKey: draftOrderKey,
                         },
                       }).then(() => {
                         setCart([]);
                         setPosNote("");
                         setPosDiscount("0");
+                        setDraftOrderKey(makeOpsKey("ord"));
                       }),
                     "Order sent & KOT/BOT tickets generated!",
                   )

@@ -51,6 +51,14 @@ export const getAppreciationPage = createServerFn({ method: "GET" })
 export const recordAppreciationScan = createServerFn({ method: "POST" })
   .inputValidator((d: { code: string }) => ({ code: code.parse(d.code) }))
   .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const gate = await supabaseAdmin.rpc("bulk_qr_allow", {
+      _visitor: await visitorHash(`apprec-scan:${data.code}`),
+      _action: "apprec_scan",
+      _limit: 30,
+      _minutes: 10,
+    });
+    if (gate.error || gate.data !== true) return { ok: false };
     const { error } = await createPublicClient().rpc("record_appreciation_scan", { _code: data.code });
     if (error) console.error("Scan count failed", error.message);
     return { ok: !error };
@@ -96,7 +104,11 @@ export const submitAppreciation = createServerFn({ method: "POST" })
     // Bots that fill the hidden field get a normal-looking reply, but nothing is saved.
     if (data.website.trim()) return { ok: true, duplicate: false };
     const sb = createPublicClient();
-    const { data: page } = await sb.rpc("appreciation_page", { _code: data.code });
+    const { data: page, error: pageErr } = await sb.rpc("appreciation_page", { _code: data.code });
+    if (pageErr) {
+      console.error("appreciation_page lookup failed", pageErr.message);
+      throw new Error("Couldn't load this appreciation page right now. Please try again.");
+    }
     if (!page) throw new Error("This appreciation page isn't active right now.");
     const businessId = (page as { business_id: string }).business_id;
     const { data: result, error } = await sb.rpc("submit_staff_appreciation", {
@@ -133,12 +145,30 @@ export const polishAppreciation = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const sb = createPublicClient();
-    const { data: raw } = await sb.rpc("appreciation_page", { _code: data.code });
+    const { data: raw, error: pageErr } = await sb.rpc("appreciation_page", { _code: data.code });
+    if (pageErr) {
+      console.error("polishAppreciation page lookup failed", pageErr.message);
+      throw new Error("AI is temporarily unavailable. Please try again later.");
+    }
     if (!raw) throw new Error("This appreciation page isn't active right now.");
     const page = raw as unknown as Omit<AppreciationPage, "reviewUrl" | "reviewPlatform" | "reviewDestinationId">;
+    const open = await sb.rpc("business_service_open", { _business_id: page.business_id });
+    if (open.error || open.data !== true) throw new Error("This appreciation page isn't active right now.");
+    const { data: b, error: bErr } = await sb
+      .from("businesses")
+      .select("subscription_status, demo_end_date, account_status")
+      .eq("id", page.business_id)
+      .maybeSingle();
+    if (bErr) { console.error("polishAppreciation business lookup failed", bErr.message); throw new Error("AI is temporarily unavailable. Please try again later."); }
+    if (!b) throw new Error("This appreciation page isn't active right now.");
+    const avail = businessAvailability(b.subscription_status as SubscriptionStatus, b.demo_end_date, new Date(), b.account_status as AccountStatus);
+    if (!avail.available) throw new Error("This appreciation page isn't active right now.");
     const { data: allowed, error } = await sb.rpc("allow_ai_request", { _business_id: page.business_id, _visitor_hash: await visitorHash(page.business_id) });
     if (error) { console.error("Rate limit check failed", error.message); throw new Error("AI is temporarily unavailable. Please try again later."); }
     if (allowed !== true) throw new Error("You've used the AI several times in a few minutes. Please wait a little and try again.");
+    const { data: quotaOk, error: quotaErr } = await sb.rpc("ai_quota_ok", { _business_id: page.business_id });
+    if (quotaErr) { console.error("AI quota check failed", quotaErr.message); throw new Error("AI is temporarily unavailable. Please try again later."); }
+    if (quotaOk !== true) throw new Error("This business has reached its AI usage limit right now. Please try again later.");
     const prompt = buildAppreciationPolishPrompt({
       businessName: page.business_name,
       staffName: page.staff.name,

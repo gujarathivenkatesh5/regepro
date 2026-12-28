@@ -11,6 +11,7 @@ import {
   parseImportTableFromText,
   parseXlsxBuffer,
   readLeadIntel,
+  rebuildImportTableWithHeaderMode,
   summarizeLeadIntelForAi,
 } from "@/lib/crm-lead-import";
 
@@ -223,5 +224,59 @@ describe("crm-lead-import universal engine", () => {
     expect(table.format).toBe("json");
     expect(table.headers).toEqual(["name", "mobile", "email", "customBadge"]);
     expect(table.rows[0]).toEqual(["JSON Co", "9000000055", "hi@json.example.com", "Top"]);
+  });
+
+  it("auto-detects headerless Google Maps scraper CSVs, keeps row 1 as data, and assigns columns from row values", () => {
+    const headerlessCsv = [
+      '"Hotel Elite Sample","9000000010","Andhra restaurant","3.7","1485","R2JQ+5VR, Abdullah Khan Estate Ln, behind Sample Shop, Gandhi Nagar, Kurnool, Andhra Pradesh 518001","-","-","365"',
+      '"Ramana Hotel Sample","9000000011","Andhra restaurant","3.8","276","Opp. RTC Bus Stand, behind sweets, Kurnool, Andhra Pradesh 518001","info@ramana.example.com","https://ramana.example.com/","444"',
+      '"Mintleaf Restaurant Sample","9000000012","Arab restaurant","4.0","818","Main Road, Kurnool, Andhra Pradesh 518002","-","https://mintleaf.example.com/","375"',
+      '"Kritunga Restaurant Sample","9000000013","Andhra restaurant","4.1","6159","NH44, Kurnool, Andhra Pradesh 518003","hello@kritunga.example.com","-","464"',
+    ].join("\n");
+
+    const table = parseImportTableFromText(headerlessCsv, "csv");
+    expect(table.hasHeaderRow).toBe(false);
+    expect(table.rows).toHaveLength(4);
+    expect(table.rows[0]?.[0]).toBe("Hotel Elite Sample");
+    expect(table.headers).toEqual([
+      "Column 1", "Column 2", "Column 3", "Column 4", "Column 5", "Column 6", "Column 7", "Column 8", "Column 9",
+    ]);
+
+    const cols = analyzeImportColumns(table.headers, table.rows);
+    expect(cols.map((c) => c.target)).toEqual([
+      "name",
+      "phone",
+      "category",
+      "rating",
+      "review_count",
+      "address",
+      "email",
+      "website",
+      "custom",
+    ]);
+
+    const mapped = buildMappedRecords({
+      headers: table.headers,
+      rows: table.rows,
+      mappings: cols.map((c) => c.target),
+      sourceKey: "generic",
+      fileName: "headerless.csv",
+    });
+    expect(mapped).toHaveLength(4);
+    expect(mapped[0]?.name).toBe("Hotel Elite Sample");
+    expect(mapped[0]?.phone).toBe("9000000010");
+    expect(mapped[0]?.email).toBe("");
+    expect(mapped[0]?.intel.website).toBe("");
+    expect(mapped[0]?.intel.bestRating).toBe(3.7);
+    expect(mapped[0]?.intel.totalReviews).toBe(1485);
+    expect(mapped[0]?.intel.category).toBe("Andhra restaurant");
+    expect(mapped[0]?.intel.pincode).toBe("518001");
+    expect(mapped[1]?.email).toBe("info@ramana.example.com");
+    expect(mapped[1]?.intel.website).toBe("https://ramana.example.com/");
+
+    // Toggle back to "Row 1 is header" works losslessly
+    const asHeader = rebuildImportTableWithHeaderMode(table, true);
+    expect(asHeader.hasHeaderRow).toBe(true);
+    expect(asHeader.rows).toHaveLength(3);
   });
 });

@@ -4,7 +4,7 @@ import { Download } from "lucide-react";
 import { toast } from "sonner";
 import { assignBulkContacts } from "@/lib/bulk-qr/functions";
 import { splitContactRows, type ContactRowError } from "@/lib/bulk-qr/batch-input";
-import { downloadSampleCsv, parseCsvObjects } from "@/lib/csv-tools";
+import { downloadSampleCsv, parseCsvObjectsSmart } from "@/lib/csv-tools";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -68,7 +68,7 @@ export function ContactImport({ available, onDone }: { available: { id: string; 
                 setError("Contact CSV must be under 2 MB");
                 return;
               }
-              const { headers, objects } = parseCsvObjects(await file.text());
+              const { headers, objects, hasHeaderRow } = parseCsvObjectsSmart(await file.text());
               if (!objects.length || objects.length > 5000) {
                 setError("Upload a CSV with 1–5,000 contact rows.");
                 return;
@@ -76,6 +76,9 @@ export function ContactImport({ available, onDone }: { available: { id: string; 
               const split = splitContactRows(objects, channel);
               setInvalid(split.invalid);
               setRows(split.valid.map(({ name, contact }) => ({ name, contact })));
+              if (!hasHeaderRow && split.valid.length) {
+                toast.info("No header row detected — auto-assigned columns from row values.");
+              }
               if (!split.valid.length) {
                 const cols = headers.length ? ` Found columns: ${headers.slice(0, 8).join(", ")}.` : "";
                 setError(`No valid ${channel === "email" ? "email" : "phone"} contacts found.${cols} Fix the rows listed below and upload again.`);

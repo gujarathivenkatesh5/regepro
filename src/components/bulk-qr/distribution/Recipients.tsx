@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { distAction, importContacts, removeContact, saveContact, type DistContact, type DistributionData } from "@/lib/bulk-qr/distribution.functions";
 import { STAGE_LABEL, type DistRow } from "@/lib/bulk-qr/distribution";
 import { csvDownload } from "@/lib/bulk-qr/downloads";
-import { downloadSampleCsv, parseCsvObjects } from "@/lib/csv-tools";
+import { downloadSampleCsv, parseCsvObjectsSmart } from "@/lib/csv-tools";
 import { fmt, useConfirm, useRefreshDistribution } from "./shared";
 
 const blank = { name: "", mobile: "", email: "", business_name: "", city: "", notes: "", opted_out: false };
@@ -30,7 +30,10 @@ export function RecipientManager({ data, rows }: { data: DistributionData; rows:
   }
   async function onFile(file: File) {
     if (file.size > 2_000_000) { toast.error("CSV must be under 2 MB"); return; }
-    const { headers, objects } = parseCsvObjects(await file.text());
+    const { headers, objects, hasHeaderRow } = parseCsvObjectsSmart(await file.text());
+    if (!hasHeaderRow && objects.length) {
+      toast.info("No header row detected — auto-assigned columns from row values.");
+    }
     const pick = (r: Record<string, string>, keys: string[]) => {
       for (const k of keys) {
         if (r[k] && r[k]!.trim() !== "") return r[k]!.trim();

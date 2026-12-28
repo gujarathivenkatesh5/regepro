@@ -159,12 +159,13 @@ export function DeletedItemsPanel() {
     const esc = (v: unknown) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
     const header = ["Name", "Public ID", "Type", "State", "Original Location", "Reason", "Date", "Reference"];
     const lines = rows.map((r) => [r.name, r.publicId, r.entityType, r.state, r.parentLabel ?? "", r.reason, r.deletedAt, r.referenceId ?? ""].map(esc).join(","));
-    const blob = new Blob([[header.join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob([`\uFEFF${[header.join(","), ...lines].join("\r\n")}`], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = `archive-recycle-center-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
   const selectedList = Object.values(selected);

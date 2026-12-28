@@ -46,10 +46,20 @@ export const previewPromoCode = createServerFn({ method: "POST" })
       return { valid: false, code, reason: "Code must be 4–40 letters, numbers, or dashes." };
     }
     const visitor = await visitorHash("promo_preview");
-    if (!allowLookup(visitor)) {
+    const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
+    const gate = await sa.rpc("bulk_qr_allow", {
+      _visitor: visitor,
+      _action: "promo_preview",
+      _limit: BUCKET_MAX,
+      _minutes: 10,
+    });
+    if (gate.error) {
+      if (!allowLookup(visitor)) {
+        return { valid: false, code, reason: "Too many code checks right now. Please try again in a few minutes." };
+      }
+    } else if (gate.data !== true) {
       return { valid: false, code, reason: "Too many code checks right now. Please try again in a few minutes." };
     }
-    const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const now = new Date();
 
     const { data: coupon, error: couponErr } = await sa

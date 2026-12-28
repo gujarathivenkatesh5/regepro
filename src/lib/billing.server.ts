@@ -47,7 +47,8 @@ export async function confirmPlanPaymentById(paymentId: string): Promise<Confirm
 
 export async function confirmPlanPaymentByOrder(rzpOrderId: string): Promise<ConfirmResult | null> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data } = await supabaseAdmin.from("subscription_payments").select("id").eq("rzp_order_id", rzpOrderId).maybeSingle();
+  const { data, error } = await supabaseAdmin.from("subscription_payments").select("id").eq("rzp_order_id", rzpOrderId).maybeSingle();
+  if (error) throw new Error(`Couldn't look up payment by order: ${error.message}`);
   if (!data) return null;
   return confirmPlanPaymentById(data.id);
 }
@@ -66,7 +67,8 @@ export async function markPaymentFailed(rzpOrderId: string, reason: string) {
 /** Re-reads a refund from Razorpay and updates our record (and the refunded total on the payment). */
 export async function syncRefund(rzpRefundId: string): Promise<string> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data: row } = await supabaseAdmin.from("payment_refunds").select("id, payment_id").eq("rzp_refund_id", rzpRefundId).maybeSingle();
+  const { data: row, error: readErr } = await supabaseAdmin.from("payment_refunds").select("id, payment_id").eq("rzp_refund_id", rzpRefundId).maybeSingle();
+  if (readErr) throw new Error(`Couldn't look up refund record: ${readErr.message}`);
   if (!row) return "unknown refund";
   const rf = await razorpay<{ id: string; status: string; amount: number }>(`refunds/${rzpRefundId}`);
   const status = rf.status === "processed" ? "processed" : rf.status === "failed" ? "failed" : "pending";

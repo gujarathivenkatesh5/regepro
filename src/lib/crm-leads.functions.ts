@@ -239,7 +239,7 @@ export async function findDncMatchedHashes(
   const matched = new Set<string>();
   if (!allHashes.size && !targetPks.size && !targetEmails.size) return matched;
 
-  const [auditRows, dncCustomers] = await Promise.all([
+  const [auditRows, dncCustomers, liveDncLeads] = await Promise.all([
     readAllPages<{ details: Json }>((from, to) =>
       supabaseAdmin
         .from("audit_logs")
@@ -257,6 +257,14 @@ export async function findDncMatchedHashes(
         .order("id")
         .range(from, to),
     ).then((rows) => rows.filter((c) => c.status === "do_not_contact" || readLeadDncFlag(c.custom).active)),
+    readAllPages<{ phone: string; email: string; custom: Json }>((from, to) =>
+      supabaseAdmin
+        .from("leads")
+        .select("phone, email, custom")
+        .eq("business_id", businessId)
+        .order("id")
+        .range(from, to),
+    ).then((rows) => rows.filter((l) => !isDeletedLead(l) && readLeadDncFlag(l.custom).active)),
   ]);
 
   for (const row of auditRows) {
@@ -271,6 +279,12 @@ export async function findDncMatchedHashes(
   for (const cust of dncCustomers) {
     const custHashes = await hashDncKeys(businessId, cust.phone, cust.email);
     for (const h of custHashes) {
+      if (allHashes.has(h)) matched.add(h);
+    }
+  }
+  for (const lead of liveDncLeads) {
+    const leadHashes = await hashDncKeys(businessId, lead.phone, lead.email);
+    for (const h of leadHashes) {
       if (allHashes.has(h)) matched.add(h);
     }
   }
@@ -811,6 +825,36 @@ export const saveLeadEntityConfirm = createServerFn({ method: "POST" })
         interest: z.string().max(200).optional(),
         notes: z.string().max(2000).optional(),
         preferredTime: z.string().max(80).optional(),
+        b2cExtras: z
+          .object({
+            need: z.string().max(200).optional(),
+            preferredTime: z.string().max(120).optional(),
+            budget: z.string().max(120).optional(),
+            pastPurchases: z.string().max(300).optional(),
+            visits: z.string().max(160).optional(),
+            loyalty: z.string().max(160).optional(),
+          })
+          .optional(),
+        b2bExtras: z
+          .object({
+            businessName: z.string().max(120).optional(),
+            category: z.string().max(120).optional(),
+            subcategory: z.string().max(120).optional(),
+            products: z.string().max(400).optional(),
+            services: z.string().max(400).optional(),
+            contactPerson: z.string().max(120).optional(),
+            role: z.string().max(120).optional(),
+            decisionMaker: z.string().max(120).optional(),
+            website: z.string().max(300).optional(),
+            yearEstablished: z.string().max(40).optional(),
+            openingHours: z.string().max(400).optional(),
+            ratingsByPlatform: z.string().max(400).optional(),
+            companySize: z.string().max(120).optional(),
+            budget: z.string().max(120).optional(),
+            buyingTimeline: z.string().max(120).optional(),
+            currentSolution: z.string().max(200).optional(),
+          })
+          .optional(),
       })
       .refine((v) => Boolean(v.leadId) !== Boolean(v.customerId), {
         message: "Provide either leadId or customerId.",
@@ -838,22 +882,74 @@ export const saveLeadEntityConfirm = createServerFn({ method: "POST" })
     if (!canAccessLeadRecord(access, rec)) throw new Error("You don't have access to this record.");
 
     const existingEnt = readLeadEntityInfo(rec.custom);
+    const b2b = data.b2bExtras;
+    const b2c = data.b2cExtras;
+    const resolvedBizName =
+      data.businessName !== undefined
+        ? data.businessName
+        : b2b?.businessName !== undefined
+          ? b2b.businessName
+          : existingEnt.businessName;
+    const resolvedCat =
+      data.businessCategory !== undefined
+        ? data.businessCategory
+        : b2b?.category !== undefined
+          ? b2b.category
+          : existingEnt.businessCategory;
+    const resolvedContact =
+      data.contactPerson !== undefined
+        ? data.contactPerson
+        : b2b?.contactPerson !== undefined
+          ? b2b.contactPerson
+          : existingEnt.contactPerson;
     const mergedCustom = mergeLeadEntityCustom(rec.custom, {
       entityType: data.entityType !== undefined ? data.entityType : existingEnt.entityType,
-      businessName: data.businessName !== undefined ? data.businessName : existingEnt.businessName,
-      businessCategory:
-        data.businessCategory !== undefined ? data.businessCategory : existingEnt.businessCategory,
-      contactPerson:
-        data.contactPerson !== undefined ? data.contactPerson : existingEnt.contactPerson,
+      businessName: resolvedBizName,
+      businessCategory: resolvedCat,
+      contactPerson: resolvedContact,
     });
+    const setExtra = (key: string, val: string | undefined) => {
+      if (val === undefined) return;
+      const trimmed = val.trim();
+      if (trimmed) mergedCustom[key] = trimmed;
+      else delete mergedCustom[key];
+    };
+    if (b2c) {
+      setExtra("budget", b2c.budget);
+      setExtra("past_purchases", b2c.pastPurchases);
+      setExtra("visits", b2c.visits);
+      setExtra("loyalty", b2c.loyalty);
+    }
+    if (b2b) {
+      setExtra("subcategory", b2b.subcategory);
+      setExtra("products", b2b.products);
+      setExtra("services", b2b.services);
+      setExtra("role", b2b.role);
+      setExtra("decision_maker", b2b.decisionMaker);
+      setExtra("website", b2b.website);
+      setExtra("year_established", b2b.yearEstablished);
+      setExtra("opening_hours_note", b2b.openingHours);
+      setExtra("ratings_note", b2b.ratingsByPlatform);
+      setExtra("company_size", b2b.companySize);
+      setExtra("budget", b2b.budget);
+      setExtra("buying_timeline", b2b.buyingTimeline);
+      setExtra("current_solution", b2b.currentSolution);
+    }
     const patch: Record<string, unknown> = { custom: mergedCustom };
+    const resolvedInterest = data.interest !== undefined ? data.interest : b2c?.need;
+    const resolvedPreferredTime =
+      data.preferredTime !== undefined ? data.preferredTime : b2c?.preferredTime;
     if (isLead) {
-      if (data.interest !== undefined) patch["interest"] = data.interest.trim();
+      if (resolvedInterest !== undefined) patch["interest"] = resolvedInterest.trim();
       if (data.notes !== undefined) patch["notes"] = data.notes.trim();
-      if (data.preferredTime !== undefined) patch["preferred_time"] = data.preferredTime.trim();
+      if (resolvedPreferredTime !== undefined) patch["preferred_time"] = resolvedPreferredTime.trim();
     } else {
-      if (data.businessName !== undefined) patch["company"] = data.businessName.trim();
-      if (data.businessCategory !== undefined) patch["category"] = data.businessCategory.trim();
+      if (resolvedBizName !== undefined && (data.businessName !== undefined || b2b?.businessName !== undefined)) {
+        patch["company"] = resolvedBizName.trim();
+      }
+      if (resolvedCat !== undefined && (data.businessCategory !== undefined || b2b?.category !== undefined)) {
+        patch["category"] = resolvedCat.trim();
+      }
       if (data.notes !== undefined) patch["notes"] = data.notes.trim();
     }
 

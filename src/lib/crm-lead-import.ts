@@ -310,6 +310,9 @@ export type ImportTable = {
   format: "csv" | "xlsx" | "json";
   trailingEmptyCollapsed: boolean;
   rawRowCount: number;
+  hasHeaderRow?: boolean;
+  /** Original raw grid (including row 0) so the user can toggle "Row 1 is header / data" in Step 2. */
+  allRows?: string[][];
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -344,6 +347,119 @@ export function decodeScraperEscapes(input: string): string {
 export function cleanCellValue(raw: string | null | undefined): string {
   if (raw == null) return "";
   return decodeScraperEscapes(String(raw)).trim();
+}
+
+const PLACEHOLDER_CELL_RE = /^(?:-+|–+|—+|n\/?a|nil|null|none|not\s+(?:available|provided|applicable)|\.+|\?+)$/i;
+
+/** True when a cell is blank or a scraper placeholder like "-", "--", "N/A", "null". */
+export function isPlaceholderCell(raw: string | null | undefined): boolean {
+  const s = cleanCellValue(raw);
+  return !s || PLACEHOLDER_CELL_RE.test(s);
+}
+
+/** Replaces blank/placeholder headers ("-", "N/A") and deduplicates repeated headers so no column collides. */
+export function normalizeUniqueHeaders(rawHeaders: string[]): string[] {
+  const counts = new Map<string, number>();
+  return rawHeaders.map((h, i) => {
+    const cleaned = cleanCellValue(h);
+    const base = !cleaned || PLACEHOLDER_CELL_RE.test(cleaned) ? `Column ${i + 1}` : cleaned;
+    const key = base.toLowerCase();
+    const seen = counts.get(key) ?? 0;
+    counts.set(key, seen + 1);
+    return seen === 0 ? base : `${base} (${seen + 1})`;
+  });
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hasWholePhrase(haystack: string, phrase: string): boolean {
+  const p = phrase.trim();
+  if (!p) return false;
+  return new RegExp(`(?:^|\\s)${escapeRegExp(p)}(?:\\s|$)`).test(haystack);
+}
+
+const ADDRESS_HINT_RE =
+  /\b(road|rd|street|st|lane|ln|nagar|colony|sector|phase|opp|opposite|near|behind|floor|plaza|estate|layout|main|cross|marg|ave|avenue|apt|apartment|building|bldg|plot|shop|complex|tower|towers|circle|junction|bus\s+stand|station|chowk|bazaar|market|district|dist|pin|india)\b/i;
+
+const CATEGORY_HINT_RE =
+  /\b(restaurant|restaurants|clinic|clinics|dental|dentist|hospital|hospitals|hotel|hotels|resort|lodge|cafe|coffee|bakery|sweet|sweets|salon|saloon|spa|parlour|parlor|store|stores|shop|shops|boutique|mart|supermarket|firm|studio|studios|agency|agencies|centre|center|school|college|university|academy|institute|coaching|services|service|dealers|dealer|buyers|buyer|jeweller|jewellers|jewellery|jewelry|pharmacy|medical|diagnostic|diagnostics|lab|labs|gym|fitness|yoga|motors|auto|garage|consult|consultant|consultancy|architect|architecture|builder|builders|construction|contractor|interior|interiors|travels|tours|logistics|courier|packaging|printing|wholesale|distributor|manufacturer|software|digital|marketing|bank|finance|insurance|advocate|lawyer|real\s+estate|property|catering|events|wedding|photography|photographer)\b/i;
+
+function looksLikeAddress(s: string): boolean {
+  const v = s.trim();
+  if (!v || isPlaceholderCell(v) || isPhoneLike(v) || EMAIL_RE.test(v) || URL_RE.test(v)) return false;
+  const hasPin = /(?:^|[\s,-])[1-9]\d{5}(?:$|[\s,-])/.test(v);
+  const hasPlusCode = /^[2-9CFGHJMPQRVWX]{4,8}\+[2-9CFGHJMPQRVWX]{2,3}\b/i.test(v);
+  const commas = (v.match(/,/g) ?? []).length;
+  if (hasPlusCode) return true;
+  if (hasPin && (commas >= 1 || ADDRESS_HINT_RE.test(v) || v.length >= 20)) return true;
+  if (commas >= 2 && ADDRESS_HINT_RE.test(v)) return true;
+  if (commas >= 3 && v.length >= 30) return true;
+  return false;
+}
+
+function isSyntheticHeader(header: string): boolean {
+  return /^column\s+\d+$/i.test(header.trim());
+}
+
+/**
+ * Determines whether row 0 is a header row or actual data (e.g. headerless Google Maps scraper CSVs).
+ * Returns false when row 0 contains data values like phones, emails, URLs, star decimals, integers,
+ * addresses with PIN codes, or placeholder cells like "-".
+ */
+export function detectHeaderRow(allRows: string[][]): boolean {
+  if (allRows.length < 2) return true;
+  const first = allRows[0]!;
+  const body = allRows.slice(1, 31);
+  let headerScore = 0;
+  let dataScore = 0;
+
+  for (let i = 0; i < first.length; i++) {
+    const raw = cleanCellValue(first[i]);
+    if (!raw || PLACEHOLDER_CELL_RE.test(raw)) {
+      dataScore += 1.5;
+      continue;
+    }
+    const norm = normalizeHeader(raw);
+    const exactMatch = HEADER_RULES.some((r) => r.exact.includes(norm));
+    if (exactMatch) {
+      headerScore += 3;
+      continue;
+    }
+    if (
+      isPhoneLike(raw) ||
+      EMAIL_RE.test(raw) ||
+      URL_RE.test(raw) ||
+      COUNT_WITH_LABEL_RE.test(raw) ||
+      looksLikeAddress(raw) ||
+      HOURS_RE.test(raw) ||
+      parseLeadDate(raw) !== null ||
+      (/^\d+(?:\.\d+)?$/.test(raw.replace(/,/g, "")))
+    ) {
+      dataScore += 2.5;
+      continue;
+    }
+    if (raw.length > 40 || raw.includes(",")) {
+      dataScore += 1.5;
+      continue;
+    }
+    // Check if row 0 cell matches values repeating in the column (e.g. "Andhra restaurant")
+    const colVals = body.map((r) => cleanCellValue(r[i])).filter((v) => !isPlaceholderCell(v));
+    if (colVals.some((v) => v.toLowerCase() === raw.toLowerCase())) {
+      dataScore += 2;
+      continue;
+    }
+    // If row 0 cell looks like a specific business/person name in a column of text values
+    if (raw.split(/\s+/).length >= 2 && CATEGORY_HINT_RE.test(raw)) {
+      dataScore += 1;
+    }
+  }
+
+  // Strongly prefer header=true only when headerScore clearly outweighs data evidence.
+  if (dataScore >= 3 && headerScore <= 2) return false;
+  if (dataScore >= 4.5 && dataScore > headerScore) return false;
+  return true;
 }
 
 function isPhoneLike(v: string): boolean {
@@ -489,21 +605,6 @@ function normalizePhoneDigits(phone: string): string {
   return digits.length >= 10 ? digits.slice(-10) : digits;
 }
 
-function collapseTrailingEmptyColumn(headers: string[], rows: string[][]): {
-  headers: string[];
-  rows: string[][];
-  collapsed: boolean;
-} {
-  if (!headers.length) return { headers, rows, collapsed: false };
-  const extraColIndex = headers.length;
-  const hasExtraOnlyEmpty =
-    rows.length > 0 &&
-    rows.some((r) => r.length === extraColIndex + 1) &&
-    rows.every((r) => r.length <= extraColIndex || !(r[extraColIndex] ?? "").trim());
-  const nextRows = hasExtraOnlyEmpty ? rows.map((r) => r.slice(0, extraColIndex)) : rows;
-  return { headers, rows: nextRows, collapsed: hasExtraOnlyEmpty };
-}
-
 function colIndexFromRef(ref: string): number {
   const letters = /^[A-Z]+/i.exec(ref)?.[0]?.toUpperCase() ?? "A";
   let idx = 0;
@@ -538,8 +639,65 @@ function extractXmlText(fragment: string): string {
   return texts.join("");
 }
 
+/** Re-splits an ImportTable when the user toggles "Row 1 is header / data" in Step 2. */
+export function rebuildImportTableWithHeaderMode(
+  table: ImportTable,
+  hasHeaderRow: boolean,
+): ImportTable {
+  const source = table.allRows;
+  if (!source || !source.length) return { ...table, hasHeaderRow };
+  const maxCols = Math.max(...source.map((r) => r.length));
+  if (hasHeaderRow) {
+    const [rawHead = [], ...rawRows] = source;
+    const headers = rawHead.map((h, i) => cleanCellValue(h) || `Column ${i + 1}`);
+    const trailingBlank =
+      rawRows.length > 0 &&
+      maxCols === headers.length + 1 &&
+      rawRows.every((r) => !(r[headers.length] ?? "").trim());
+    const effectiveCols = trailingBlank ? headers.length : maxCols;
+    const padded = [...headers];
+    while (padded.length < effectiveCols) padded.push(`Column ${padded.length + 1}`);
+    const uniqueHeaders = normalizeUniqueHeaders(padded);
+    const rows = rawRows.map((r) => {
+      const out = r.slice(0, effectiveCols).map((c) => (c == null ? "" : String(c)));
+      while (out.length < effectiveCols) out.push("");
+      return out;
+    });
+    return {
+      ...table,
+      headers: uniqueHeaders,
+      rows,
+      trailingEmptyCollapsed: trailingBlank,
+      rawRowCount: rows.length,
+      hasHeaderRow: true,
+    };
+  }
+  const trailingBlank =
+    source.length > 0 &&
+    maxCols > 1 &&
+    source.every((r) => !(r[maxCols - 1] ?? "").trim());
+  const effectiveCols = trailingBlank ? maxCols - 1 : maxCols;
+  const headers = Array.from({ length: effectiveCols }, (_, i) => `Column ${i + 1}`);
+  const rows = source.map((r) => {
+    const out = r.slice(0, effectiveCols).map((c) => (c == null ? "" : String(c)));
+    while (out.length < effectiveCols) out.push("");
+    return out;
+  });
+  return {
+    ...table,
+    headers,
+    rows,
+    trailingEmptyCollapsed: trailingBlank,
+    rawRowCount: rows.length,
+    hasHeaderRow: false,
+  };
+}
+
 /** Pure JS `.xlsx` reader using existing `jszip` (zero extra dependencies). */
-export async function parseXlsxBuffer(buffer: ArrayBuffer | Uint8Array): Promise<ImportTable> {
+export async function parseXlsxBuffer(
+  buffer: ArrayBuffer | Uint8Array,
+  opts?: { hasHeaderRow?: boolean },
+): Promise<ImportTable> {
   const zip = await JSZip.loadAsync(buffer);
   const sharedStrings: string[] = [];
   const ssFile = zip.file("xl/sharedStrings.xml");
@@ -582,10 +740,11 @@ export async function parseXlsxBuffer(buffer: ArrayBuffer | Uint8Array): Promise
     }
     if (row.some((c) => c.trim())) allRows.push(row);
   }
-  const [rawHead = [], ...body] = allRows;
-  const headers = rawHead.map((h, i) => cleanCellValue(h) || `Column ${i + 1}`);
-  const { headers: h2, rows: r2, collapsed } = collapseTrailingEmptyColumn(headers, body);
-  return { headers: h2, rows: r2, format: "xlsx", trailingEmptyCollapsed: collapsed, rawRowCount: r2.length };
+  const hasHeader = opts?.hasHeaderRow ?? detectHeaderRow(allRows);
+  return rebuildImportTableWithHeaderMode(
+    { headers: [], rows: [], format: "xlsx", trailingEmptyCollapsed: false, rawRowCount: 0, allRows },
+    hasHeader,
+  );
 }
 
 function flattenJsonObject(obj: Record<string, unknown>, prefix = ""): Record<string, string> {
@@ -608,7 +767,11 @@ function flattenJsonObject(obj: Record<string, unknown>, prefix = ""): Record<st
   return out;
 }
 
-export function parseImportTableFromText(text: string, format: "csv" | "json"): ImportTable {
+export function parseImportTableFromText(
+  text: string,
+  format: "csv" | "json",
+  opts?: { hasHeaderRow?: boolean },
+): ImportTable {
   const cleaned = text.replace(/^\uFEFF/, "");
   if (format === "json") {
     const parsed = JSON.parse(cleaned) as unknown;
@@ -626,30 +789,19 @@ export function parseImportTableFromText(text: string, format: "csv" | "json"): 
     for (const r of flatRows) for (const k of Object.keys(r)) headerSet.add(k);
     const headers = [...headerSet];
     const rows = flatRows.map((r) => headers.map((h) => r[h] ?? ""));
-    return { headers, rows, format: "json", trailingEmptyCollapsed: false, rawRowCount: rows.length };
+    return { headers, rows, format: "json", trailingEmptyCollapsed: false, rawRowCount: rows.length, hasHeaderRow: true };
   }
 
   const parsed = Papa.parse<string[]>(cleaned, {
     skipEmptyLines: "greedy",
   });
   const all = (parsed.data ?? []).filter((r) => Array.isArray(r) && r.some((c) => String(c ?? "").trim()));
-  if (!all.length) return { headers: [], rows: [], format: "csv", trailingEmptyCollapsed: false, rawRowCount: 0 };
-  const [rawHead = [], ...rawRows] = all;
-  const maxCols = Math.max(rawHead.length, ...rawRows.map((r) => r.length));
-  let headers = rawHead.map((h) => cleanCellValue(h));
-  const trailingBlank =
-    rawRows.length > 0 &&
-    maxCols === headers.length + 1 &&
-    rawRows.every((r) => !(r[headers.length] ?? "").trim());
-  const effectiveCols = trailingBlank ? headers.length : maxCols;
-  while (headers.length < effectiveCols) headers.push(`Column ${headers.length + 1}`);
-  headers = headers.map((h, i) => h || `Column ${i + 1}`);
-  const rows = rawRows.map((r) => {
-    const out = r.slice(0, effectiveCols).map((c) => (c == null ? "" : String(c)));
-    while (out.length < effectiveCols) out.push("");
-    return out;
-  });
-  return { headers, rows, format: "csv", trailingEmptyCollapsed: trailingBlank, rawRowCount: rows.length };
+  if (!all.length) return { headers: [], rows: [], format: "csv", trailingEmptyCollapsed: false, rawRowCount: 0, hasHeaderRow: true };
+  const hasHeader = opts?.hasHeaderRow ?? detectHeaderRow(all);
+  return rebuildImportTableWithHeaderMode(
+    { headers: [], rows: [], format: "csv", trailingEmptyCollapsed: false, rawRowCount: 0, allRows: all },
+    hasHeader,
+  );
 }
 
 export async function parseImportFile(file: File): Promise<ImportTable> {
@@ -801,7 +953,8 @@ export function detectImportSource(headers: string[], rows: string[][]): LeadImp
 }
 
 function classifyColumnValues(samples: string[]): DetectedDataType {
-  const nonEmpty = samples.map((s) => s.trim()).filter(Boolean);
+  // Ignore blank cells and scraper placeholders like "-", "N/A", "null" when inferring column type.
+  const nonEmpty = samples.map((s) => s.trim()).filter((s) => !isPlaceholderCell(s));
   if (!nonEmpty.length) return "empty";
   const ratio = (fn: (s: string) => boolean) => nonEmpty.filter(fn).length / nonEmpty.length;
   if (ratio((s) => extractEmails(s).length > 1) >= 0.3) return "multi_email";
@@ -838,7 +991,7 @@ const HEADER_RULES: { field: ImportTargetField; exact: string[]; partial?: strin
   {
     field: "phone",
     exact: ["phone", "phone number", "phone no", "contact", "contact number", "contact no", "number", "tel", "telephone", "ph"],
-    partial: ["phone", "telephone", "contact number", "contact no", "tel "],
+    partial: ["phone", "telephone", "contact number", "contact no"],
     exclude: ["name", "person", "email", "mail", "justdial", "whatsapp", "owner", "direct", "alternate", "alt ", "landline", "business phone", "mobile"],
   },
   { field: "alternate_email", exact: ["alternate email", "alt email", "secondary email", "email 2", "other email"], partial: ["alternate email", "alt email", "secondary email", "email 2"] },
@@ -887,15 +1040,33 @@ const HEADER_RULES: { field: ImportTargetField; exact: string[]; partial?: strin
   { field: "consent", exact: ["consent", "agreed", "agreed to be contacted", "opt in", "opted in", "permission"], partial: ["consent", "opt in", "permission"] },
 ];
 
-function matchHeader(norm: string): { field: ImportTargetField; confidence: MappingConfidence } {
+function matchHeader(rawHeader: string, norm: string): { field: ImportTargetField; confidence: MappingConfidence } {
+  if (!norm || isSyntheticHeader(rawHeader) || PLACEHOLDER_CELL_RE.test(rawHeader.trim())) {
+    return { field: "custom", confidence: "custom" };
+  }
   for (const r of HEADER_RULES) {
     if (r.exact.includes(norm)) return { field: r.field, confidence: "high" };
   }
+  // Never run fuzzy partial header rules against values that look like real data rows (long text, addresses, phones, emails, URLs).
+  if (
+    rawHeader.length > 36 ||
+    rawHeader.includes(",") ||
+    isPhoneLike(rawHeader) ||
+    EMAIL_RE.test(rawHeader) ||
+    URL_RE.test(rawHeader) ||
+    looksLikeAddress(rawHeader)
+  ) {
+    return { field: "custom", confidence: "custom" };
+  }
   for (const r of HEADER_RULES) {
-    if (r.exclude?.some((ex) => norm.includes(ex))) continue;
-    if (r.partial?.some((p) => norm.includes(p))) return { field: r.field, confidence: "medium" };
+    if (r.exclude?.some((ex) => hasWholePhrase(norm, ex))) continue;
+    if (r.partial?.some((p) => hasWholePhrase(norm, p))) return { field: r.field, confidence: "medium" };
   }
   return { field: "custom", confidence: "custom" };
+}
+
+function isListingDirectoryUrl(url: string): boolean {
+  return /(google\.[a-z.]+\/maps|goo\.gl\/maps|maps\.app\.goo\.gl|g\.page|justdial\.com|indiamart\.com|tradeindia\.com|sulekha\.com|bing\.com\/maps|facebook\.com|instagram\.com|linkedin\.com)/i.test(url);
 }
 
 /**
@@ -913,10 +1084,11 @@ export function analyzeImportColumns(
     const norm = normalizeHeader(header);
     const colVals = sampleSlice.map((r) => cleanCellValue(r[index]));
     const rawHasUnicodeEscape = sampleSlice.some((r) => /%u[0-9a-fA-F]{4}/i.test(String(r[index] ?? "")));
-    const nonEmpty = colVals.filter(Boolean);
+    const nonEmpty = colVals.filter((v) => !isPlaceholderCell(v));
     const samples = [...new Set(nonEmpty)].slice(0, 3);
     const detectedType = classifyColumnValues(nonEmpty);
-    const fromTemplate = template?.mappings[header] ?? template?.mappings[norm];
+    const synthetic = isSyntheticHeader(header);
+    const fromTemplate = synthetic ? undefined : (template?.mappings[header] ?? template?.mappings[norm]);
     let target: ImportTargetField;
     let confidence: MappingConfidence;
     let suggestedTarget: ImportTargetField | null = null;
@@ -926,7 +1098,7 @@ export function analyzeImportColumns(
       target = fromTemplate;
       confidence = "high";
     } else {
-      const matched = matchHeader(norm);
+      const matched = matchHeader(header, norm);
       target = matched.field;
       confidence = matched.confidence;
     }
@@ -981,21 +1153,64 @@ export function analyzeImportColumns(
     }
 
     if (target === "custom" && detectedType !== "empty") {
-      // Value-only hints for unfamiliar headers
+      // Content-based auto-assignment when headers are missing, synthetic ("Column 1"), or unfamiliar.
+      const urlIsListing =
+        detectedType === "url" &&
+        nonEmpty.filter((v) => isListingDirectoryUrl(v)).length / nonEmpty.length >= 0.5;
+      const addrRatio = nonEmpty.filter((v) => looksLikeAddress(v)).length / nonEmpty.length;
       if (detectedType === "multi_email" || detectedType === "email") {
-        warnings.push("Unfamiliar header, but values look like emails — saved as custom field unless remapped.");
-        suggestedTarget = "email";
-        confidence = "ambiguous";
+        if (synthetic) {
+          target = "email";
+          confidence = "medium";
+        } else {
+          warnings.push("Unfamiliar header, but values look like emails — saved as custom field unless remapped.");
+          suggestedTarget = "email";
+          confidence = "ambiguous";
+        }
       } else if (detectedType === "phone") {
-        warnings.push("Unfamiliar header, but values look like phone numbers — saved as custom field unless remapped.");
-        suggestedTarget = "phone";
-        confidence = "ambiguous";
+        if (synthetic) {
+          target = "phone";
+          confidence = "medium";
+        } else {
+          warnings.push("Unfamiliar header, but values look like phone numbers — saved as custom field unless remapped.");
+          suggestedTarget = "phone";
+          confidence = "ambiguous";
+        }
       } else if (detectedType === "image_url") {
-        warnings.push("Unfamiliar header, but values look like image URLs.");
-        suggestedTarget = "photo_urls";
+        if (synthetic) {
+          target = "photo_urls";
+          confidence = "medium";
+        } else {
+          warnings.push("Unfamiliar header, but values look like image URLs.");
+          suggestedTarget = "photo_urls";
+        }
       } else if (detectedType === "url") {
-        warnings.push("Unfamiliar header, but values look like URLs.");
-        suggestedTarget = "listing_url";
+        const autoUrl: ImportTargetField = urlIsListing ? "listing_url" : "website";
+        if (synthetic) {
+          target = autoUrl;
+          confidence = "medium";
+        } else {
+          warnings.push("Unfamiliar header, but values look like URLs.");
+          suggestedTarget = autoUrl;
+        }
+      } else if (synthetic && detectedType === "pincode") {
+        target = "pincode";
+        confidence = "medium";
+      } else if (synthetic && detectedType === "year") {
+        target = "year_established";
+        confidence = "medium";
+      } else if (synthetic && detectedType === "review_count") {
+        target = "review_count";
+        confidence = "medium";
+      } else if (synthetic && detectedType === "star_rating") {
+        target = "rating";
+        confidence = "medium";
+      } else if (synthetic && detectedType === "hours") {
+        target = "notes";
+        confidence = "medium";
+      } else if (synthetic && addrRatio >= 0.4) {
+        target = "address";
+        confidence = "medium";
       }
     }
 
@@ -1013,6 +1228,91 @@ export function analyzeImportColumns(
       suggestedTarget,
     };
   });
+
+  // Cross-column content-based auto-assignment for remaining unmapped columns (headerless / synthetic exports).
+  const takenTargets = new Set<ImportTargetField>(analyses.map((a) => a.target));
+  const syntheticCount = analyses.filter((a) => isSyntheticHeader(a.header)).length;
+  const isHeaderlessMode = syntheticCount >= Math.max(2, Math.ceil(analyses.length * 0.5));
+
+  if (isHeaderlessMode || !takenTargets.has("name")) {
+    // 1) Deduplicate multiple auto-assigned phone columns (keep first as primary, rest as alternate)
+    let seenPhone = false;
+    for (const a of analyses) {
+      if (a.target === "phone" && isSyntheticHeader(a.header)) {
+        if (!seenPhone) seenPhone = true;
+        else a.target = "alternate_phone";
+      }
+    }
+
+    // 2) Deduplicate multiple auto-assigned email columns
+    let seenEmail = false;
+    for (const a of analyses) {
+      if (a.target === "email" && isSyntheticHeader(a.header)) {
+        if (!seenEmail) seenEmail = true;
+        else a.target = "alternate_email";
+      }
+    }
+
+    // 3) Assign review_count (first larger-range integer column) and photo_count (second integer column if any)
+    if (!takenTargets.has("review_count")) {
+      const intCols = analyses.filter((a) => a.target === "custom" && a.detectedType === "integer" && isSyntheticHeader(a.header));
+      if (intCols.length > 0) {
+        intCols[0]!.target = "review_count";
+        intCols[0]!.confidence = "medium";
+        intCols[0]!.warnings.push("Auto-matched as review count from numeric row values — verify before importing.");
+        takenTargets.add("review_count");
+        if (intCols.length > 1) {
+          intCols[1]!.suggestedTarget = "photo_count";
+          intCols[1]!.warnings.push("Numeric column kept as custom field (could be photo count or rank).");
+        }
+      }
+    }
+
+    // 4) Assign category from repeating short text / category keyword column
+    if (!takenTargets.has("category") && isHeaderlessMode) {
+      let bestCat: ColumnAnalysis | null = null;
+      let bestCatScore = 0;
+      for (const a of analyses) {
+        if (a.target !== "custom" || a.detectedType !== "text" || !isSyntheticHeader(a.header)) continue;
+        const vals = sampleSlice.map((r) => cleanCellValue(r[a.index])).filter((v) => !isPlaceholderCell(v));
+        if (!vals.length) continue;
+        if (vals.filter((v) => looksLikeAddress(v)).length / vals.length >= 0.4) continue;
+        const uniqueRatio = new Set(vals.map((v) => v.toLowerCase())).size / vals.length;
+        const catKeywordRatio = vals.filter((v) => CATEGORY_HINT_RE.test(v)).length / vals.length;
+        const avgLen = vals.reduce((s, v) => s + v.length, 0) / vals.length;
+        const score = (uniqueRatio < 0.7 ? 2 : 0) + (uniqueRatio < 0.45 ? 1 : 0) + catKeywordRatio * 3 + (avgLen <= 35 ? 1 : 0);
+        if (score >= 3 && score > bestCatScore) {
+          bestCatScore = score;
+          bestCat = a;
+        }
+      }
+      if (bestCat) {
+        bestCat.target = "category";
+        bestCat.confidence = "medium";
+        bestCat.warnings.push("Auto-matched as Category from repeating row values.");
+        takenTargets.add("category");
+      }
+    }
+
+    // 5) Assign name from remaining highest-uniqueness early text column
+    if (!takenTargets.has("name")) {
+      const nameCandidate = analyses.find((a) => {
+        if (a.target !== "custom" || a.detectedType !== "text") return false;
+        if (!isSyntheticHeader(a.header)) return false;
+        const vals = sampleSlice.map((r) => cleanCellValue(r[a.index])).filter((v) => !isPlaceholderCell(v));
+        if (!vals.length) return false;
+        if (vals.filter((v) => looksLikeAddress(v)).length / vals.length >= 0.35) return false;
+        const uniqueRatio = new Set(vals.map((v) => v.toLowerCase())).size / vals.length;
+        return uniqueRatio >= 0.6;
+      });
+      if (nameCandidate) {
+        nameCandidate.target = "name";
+        nameCandidate.confidence = "medium";
+        nameCandidate.warnings.push("Auto-matched as Name / Business Name from row text.");
+        takenTargets.add("name");
+      }
+    }
+  }
 
   // Cross-column check: if no column mapped to `name`, promote `business_name` to `name`
   const hasName = analyses.some((a) => a.target === "name");
@@ -1150,7 +1450,7 @@ export function buildMappedRecords(opts: {
       const cleaned = cleanCellValue(original);
       if (cleaned) rawPayload[header] = original.trim();
       const target = mappings[idx] ?? "custom";
-      if (!cleaned || target === "ignore") return;
+      if (!cleaned || isPlaceholderCell(cleaned) || target === "ignore") return;
 
       switch (target) {
         case "name":

@@ -76,12 +76,16 @@ export function StaffTab({
       return data;
     },
   });
-  const { data: usage } = useQuery({
+  const { data: usage, isError: usageError } = useQuery({
     queryKey: ["usage", businessId],
     enabled: perms.all,
-    queryFn: async () =>
-      (await supabase.rpc("business_usage", { _business_id: businessId })).data?.[0] ?? null,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("business_usage", { _business_id: businessId });
+      if (error) throw error;
+      return data?.[0] ?? null;
+    },
   });
+  void usageError;
   const manage = can(perms, "staff.manage");
   const [form, setForm] = useState<typeof empty | null>(null);
   const [editing, setEditing] = useState<Staff | null>(null);

@@ -57,9 +57,11 @@ export const runAiPlayground = createServerFn({ method: "POST" }).middleware([re
       if (!(await hasPlatformPermOrMaster(context, "ai.manage"))) throw new Error("Only an admin with AI access can use the platform Playground.");
     } else {
       if (!businessId) throw new Error("Business ID is required.");
-      const { data: allowed } = await rpc("can_manage_business", { _business_id: businessId });
+      const { data: allowed, error: allowErr } = await rpc("can_manage_business", { _business_id: businessId }) as { data: unknown; error?: { message: string } | null };
+      if (allowErr) throw new Error("Could not verify business access. Please try again.");
       if (!allowed) throw new Error("You can't manage this business.");
-      const { data: row } = await db.from("business_ai_access").select("*").eq("business_id", businessId).maybeSingle();
+      const { data: row, error: accErr } = await db.from("business_ai_access").select("*").eq("business_id", businessId).maybeSingle();
+      if (accErr) throw new Error("Could not verify business AI access. Please try again.");
       const acc: BusinessAiAccess = row ? { ...DEFAULT_ACCESS, ...row } : DEFAULT_ACCESS;
       const { loadModePolicy } = await import("./ai-access-policy.server");
       const { ownKeysAllowedByPolicy } = await import("./ai-access-modes");
@@ -77,13 +79,16 @@ export const runAiPlayground = createServerFn({ method: "POST" }).middleware([re
 
     let kq = db.from<{ id: string; provider_id: string; ciphertext: string; iv: string; scope: string; business_id: string | null }>("ai_provider_keys").select("id,provider_id,ciphertext,iv,scope,business_id").eq("id", data.keyId).eq("provider_id", data.providerId).eq("scope", data.scope);
     kq = businessId ? kq.eq("business_id", businessId) : kq.is("business_id", null);
-    const { data: keyRow } = await kq.maybeSingle();
+    const { data: keyRow, error: keyErr } = await kq.maybeSingle();
+    if (keyErr) throw new Error("Could not load API key. Please try again.");
     if (!keyRow) throw new Error("The selected API key is not available in this scope.");
 
-    const { data: p } = await db.from<import("./ai-providers.server").ProviderRow & { id: string; name: string; business_owned: boolean; business_id: string | null; extra_headers: Record<string, string> | null }>("ai_providers").select("*").eq("id", data.providerId).eq("catalogue_only", false).is("deleted_at", null).maybeSingle();
+    const { data: p, error: pErr } = await db.from<import("./ai-providers.server").ProviderRow & { id: string; name: string; business_owned: boolean; business_id: string | null; extra_headers: Record<string, string> | null }>("ai_providers").select("*").eq("id", data.providerId).eq("catalogue_only", false).is("deleted_at", null).maybeSingle();
+    if (pErr) throw new Error("Could not load AI provider. Please try again.");
     if (!p || (p.business_owned && p.business_id !== businessId)) throw new Error("The selected provider is not available.");
 
-    const { data: modelRow } = await db.from<{ price_in_per_m: number | null; price_out_per_m: number | null }>("ai_models").select("price_in_per_m,price_out_per_m").eq("provider_id", data.providerId).eq("model_id", data.modelId).maybeSingle();
+    const { data: modelRow, error: mErr } = await db.from<{ price_in_per_m: number | null; price_out_per_m: number | null }>("ai_models").select("price_in_per_m,price_out_per_m").eq("provider_id", data.providerId).eq("model_id", data.modelId).maybeSingle();
+    if (mErr) console.error("[playground] model pricing lookup failed", mErr.message);
     const { decryptSecret } = await import("./ai-crypto");
     const { providerGenerateFull } = await import("./ai-providers.server");
     const apiKey = await decryptSecret(keyRow.ciphertext, keyRow.iv, secret);
@@ -95,7 +100,7 @@ export const runAiPlayground = createServerFn({ method: "POST" }).middleware([re
       ...(data.temperature !== undefined ? { temperature: data.temperature } : {}),
       ...(data.maxTokens !== undefined ? { maxTokens: data.maxTokens } : {}),
       jsonMode: !!data.jsonMode,
-      hasSystemPrompt: !!data.systemPrompt?.trim(),
+      hasSystemPrompt: false,
       authorization: "[REDACTED]",
     };
 

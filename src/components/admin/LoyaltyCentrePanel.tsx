@@ -54,8 +54,9 @@ export function LoyaltyCentrePanel() {
   const exportCsv = () => {
     const head = ["Business ID", "Business", "City", "Status", "Programmes", "Active", "Cards", "New cards", "Stamps", "Rewards earned", "Rewards used", "Points earned", "Points used", "Points members", "Points on", "Last activity"];
     const lines = rows.map((r) => [r.bid, r.name, r.city, r.account_status, r.programs, r.active_programs, r.cards, r.new_cards, r.stamps, r.rewards_earned, r.rewards_redeemed, r.points_earned, r.points_redeemed, r.point_members, r.points_enabled ? "yes" : "no", r.last_activity ?? ""].map(esc).join(","));
-    const blob = new Blob([[head.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" });
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `loyalty-centre-${days}d.csv`; a.click(); URL.revokeObjectURL(a.href);
+    const blob = new Blob([`\uFEFF${[head.map(esc).join(","), ...lines].join("\r\n")}`], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = `loyalty-centre-${days}d.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
 
   const stats: [string, string, string?][] = t ? [

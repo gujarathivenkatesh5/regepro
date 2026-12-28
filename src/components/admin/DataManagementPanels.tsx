@@ -133,7 +133,8 @@ export function AiLogManagementPanel({ openClearSignal = 0 }: { openClearSignal?
         className="mb-3"
         onCleared={() => {
           void qc.invalidateQueries({ queryKey: ["ai-log-mgmt"] });
-          void qc.invalidateQueries({ queryKey: ["ai-admin-logs"] });
+          void qc.invalidateQueries({ queryKey: ["ai-request-logs"] });
+          void qc.invalidateQueries({ queryKey: ["ai-overview"] });
         }}
       />
       <p className="mb-3 text-xs text-muted-foreground">Successful requests from this month count towards plan usage and can't be cleared until the month ends. Totals are always kept as daily usage summaries. Logs older than {info.data?.retentionDays ?? 90} days are cleared automatically each night.</p>
@@ -179,7 +180,7 @@ export function AiLogManagementPanel({ openClearSignal = 0 }: { openClearSignal?
             void qc.invalidateQueries({ queryKey: ["ai-log-info"] });
             void qc.invalidateQueries({ queryKey: ["ai-request-logs"] });
             void qc.invalidateQueries({ queryKey: ["ai-usage-summary"] });
-            void qc.invalidateQueries({ queryKey: ["ai-hub-overview"] });
+            void qc.invalidateQueries({ queryKey: ["ai-overview"] });
             void qc.invalidateQueries({ queryKey: ["ai-diagnostics"] });
           }}
         />

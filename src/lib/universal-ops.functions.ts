@@ -12,12 +12,28 @@ import { findAssetConflicts, findKitConflicts } from "./universal-ops-rules";
 const uuid = z.string().uuid();
 const bizId = z.string().min(1).max(40);
 
-async function requireBizManager(supabase: SupabaseClient<Database>, businessId: string) {
-  const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
-  const [canBiz, isAdmin] = await Promise.all([
+async function requireBizManager(
+  supabase: SupabaseClient<Database>,
+  businessId: string,
+  opts?: { write?: boolean },
+) {
+  const isWrite = opts?.write !== false;
+  const { data: userData, error: userErr } = await supabase.auth.getUser();
+  if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+  const userId = userData.user?.id ?? "";
+  const [canBiz, isAdmin, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    isWrite
+      ? supabase.rpc("view_as_active_for", { _business_id: businessId })
+      : Promise.resolve({ data: false, error: null }),
   ]);
+  if (canBiz.error) throw new Error(`Couldn't verify business access: ${canBiz.error.message}`);
+  if (isAdmin.error) throw new Error(`Couldn't verify admin role: ${isAdmin.error.message}`);
+  if (isWrite && viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
+  if (isWrite && viewAs.data === true && isAdmin.data !== true) {
+    throw new Error("Exit View-As before making changes.");
+  }
   if (canBiz.data === true || isAdmin.data === true) return userId;
   throw new Error("You don't have permission to manage assets & resources for this business.");
 }
@@ -101,7 +117,7 @@ export const getUniversalWorkspace = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireBizManager(context.supabase, data.businessId, { write: false });
     const db = await dbAdmin();
     const [
       assetsRes,
@@ -166,6 +182,7 @@ export const getUniversalWorkspace = createServerFn({ method: "POST" })
         .select("id, full_name")
         .eq("business_id", data.businessId)
         .is("deleted_at", null)
+        .is("archived_at", null)
         .order("full_name"),
       db
         .from<{ id: string; name: string }>("customers")
@@ -174,6 +191,22 @@ export const getUniversalWorkspace = createServerFn({ method: "POST" })
         .order("name")
         .limit(200),
     ]);
+
+    const reads: [string, { error: { message: string } | null }][] = [
+      ["assets", assetsRes],
+      ["kits", kitsRes],
+      ["kit items", kitItemsRes],
+      ["allocations", allocRes],
+      ["maintenance logs", maintRes],
+      ["documents", docsRes],
+      ["projects", projRes],
+      ["shoots", shootsRes],
+      ["staff", staffRes],
+      ["customers", custRes],
+    ];
+    for (const [label, res] of reads) {
+      if (res.error) throw new Error(`Couldn't load ${label}: ${res.error.message}`);
+    }
 
     const itemsByKit = new Map<string, string[]>();
     for (const ki of kitItemsRes.data ?? []) {
@@ -313,6 +346,41 @@ export const allocateAssetOrKit = createServerFn({ method: "POST" })
       throw new Error("Return time must be after start time.");
     }
     const db = await dbAdmin();
+    const [projCheck, shootCheck, staffCheck] = await Promise.all([
+      data.projectId
+        ? db
+            .from<{ id: string }>("projects")
+            .select("id")
+            .eq("id", data.projectId)
+            .eq("business_id", data.businessId)
+            .maybeSingle()
+        : Promise.resolve({ data: { id: "" }, error: null }),
+      data.shootId
+        ? db
+            .from<{ id: string }>("studio_shoots")
+            .select("id")
+            .eq("id", data.shootId)
+            .eq("business_id", data.businessId)
+            .maybeSingle()
+        : Promise.resolve({ data: { id: "" }, error: null }),
+      data.staffId
+        ? db
+            .from<{ id: string }>("staff_members")
+            .select("id")
+            .eq("id", data.staffId)
+            .eq("business_id", data.businessId)
+            .is("deleted_at", null)
+            .is("archived_at", null)
+            .maybeSingle()
+        : Promise.resolve({ data: { id: "" }, error: null }),
+    ]);
+    if (projCheck.error) throw new Error(projCheck.error.message);
+    if (!projCheck.data) throw new Error("Project not found in this business.");
+    if (shootCheck.error) throw new Error(shootCheck.error.message);
+    if (!shootCheck.data) throw new Error("Shoot not found in this business.");
+    if (staffCheck.error) throw new Error(staffCheck.error.message);
+    if (!staffCheck.data) throw new Error("Staff member not found in this business.");
+
     let targetAssetIds: string[] = [];
     if (data.kitId) {
       const items = await db
@@ -320,6 +388,7 @@ export const allocateAssetOrKit = createServerFn({ method: "POST" })
         .select("asset_id")
         .eq("kit_id", data.kitId)
         .eq("business_id", data.businessId);
+      if (items.error) throw new Error(`Couldn't load equipment kit items: ${items.error.message}`);
       targetAssetIds = (items.data ?? []).map((i) => i.asset_id);
       if (targetAssetIds.length === 0) throw new Error("This equipment kit has no assets.");
     } else if (data.assetId) {
@@ -341,6 +410,9 @@ export const allocateAssetOrKit = createServerFn({ method: "POST" })
       .select("id, asset_id, start_at, end_at, status")
       .eq("business_id", data.businessId)
       .in("status", ["reserved", "checked_out"]);
+    if (existingRes.error) {
+      throw new Error(`Couldn't check existing allocations for conflicts: ${existingRes.error.message}`);
+    }
 
     const normalized = (existingRes.data ?? []).map((r) => ({
       id: r.id,
@@ -422,12 +494,13 @@ export const transitionAllocationStatus = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
-    const { data: alloc } = await db
+    const { data: alloc, error: allocReadErr } = await db
       .from<{ id: string; asset_id: string }>("asset_allocations")
       .select("id, asset_id")
       .eq("id", data.allocationId)
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (allocReadErr) throw new Error(allocReadErr.message);
     if (!alloc) throw new Error("Allocation not found.");
 
     const nowIso = new Date().toISOString();
@@ -446,12 +519,13 @@ export const transitionAllocationStatus = createServerFn({ method: "POST" })
       .eq("business_id", data.businessId);
     if (allocErr) throw new Error(allocErr.message);
 
-    const { data: assetRow } = await db
+    const { data: assetRow, error: assetReadErr } = await db
       .from<{ status: string }>("business_assets")
       .select("status")
       .eq("id", alloc.asset_id)
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (assetReadErr) throw new Error(assetReadErr.message);
 
     let nextAssetStatus: string | null = null;
     if (data.status === "checked_out") {
@@ -459,12 +533,13 @@ export const transitionAllocationStatus = createServerFn({ method: "POST" })
     } else if (data.status === "damaged") {
       nextAssetStatus = "damaged";
     } else if (assetRow?.status !== "under_maintenance") {
-      const { data: remaining } = await db
+      const { data: remaining, error: remErr } = await db
         .from<{ status: string; start_at: string; end_at: string }>("asset_allocations")
         .select("status, start_at, end_at")
         .eq("business_id", data.businessId)
         .eq("asset_id", alloc.asset_id)
         .in("status", ["reserved", "checked_out"]);
+      if (remErr) throw new Error(remErr.message);
       const nowMs = Date.now();
       const activeRows = remaining ?? [];
       if (activeRows.some((r) => r.status === "checked_out")) {
@@ -488,11 +563,12 @@ export const transitionAllocationStatus = createServerFn({ method: "POST" })
       updated_at: nowIso,
     };
     if (nextAssetStatus !== null) assetPatch["status"] = nextAssetStatus;
-    await db
+    const { error: assetUpdErr } = await db
       .from("business_assets")
       .update(assetPatch)
       .eq("id", alloc.asset_id)
       .eq("business_id", data.businessId);
+    if (assetUpdErr) throw new Error(assetUpdErr.message);
     return { ok: true };
   });
 
@@ -513,12 +589,13 @@ export const logAssetMaintenance = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
-    const { data: assetCheck } = await db
+    const { data: assetCheck, error: checkErr } = await db
       .from<{ id: string }>("business_assets")
       .select("id")
       .eq("id", data.assetId)
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (checkErr) throw new Error(checkErr.message);
     if (!assetCheck) throw new Error("Asset not found for this business.");
     const { error: logErr } = await db.from("asset_maintenance_logs").insert({
       business_id: data.businessId,
@@ -530,11 +607,12 @@ export const logAssetMaintenance = createServerFn({ method: "POST" })
     });
     if (logErr) throw new Error(logErr.message);
     if (data.logKind === "maintenance" || data.logKind === "repair") {
-      await db
+      const { error: assetUpdErr } = await db
         .from("business_assets")
         .update({ status: "under_maintenance", updated_at: new Date().toISOString() })
         .eq("id", data.assetId)
         .eq("business_id", data.businessId);
+      if (assetUpdErr) throw new Error(assetUpdErr.message);
     }
     return { ok: true };
   });
@@ -547,6 +625,26 @@ export const linkShootToProject = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
+    const [shootCheck, projCheck] = await Promise.all([
+      db
+        .from<{ id: string }>("studio_shoots")
+        .select("id")
+        .eq("id", data.shootId)
+        .eq("business_id", data.businessId)
+        .maybeSingle(),
+      data.projectId
+        ? db
+            .from<{ id: string }>("projects")
+            .select("id")
+            .eq("id", data.projectId)
+            .eq("business_id", data.businessId)
+            .maybeSingle()
+        : Promise.resolve({ data: { id: "" }, error: null }),
+    ]);
+    if (shootCheck.error) throw new Error(shootCheck.error.message);
+    if (!shootCheck.data) throw new Error("Shoot not found in this business.");
+    if (projCheck.error) throw new Error(projCheck.error.message);
+    if (!projCheck.data) throw new Error("Project not found in this business.");
     const { error } = await db
       .from("studio_shoots")
       .update({ project_id: data.projectId })
@@ -602,7 +700,7 @@ export const saveBusinessDocument = createServerFn({ method: "POST" })
       if (!mRow) throw new Error("Media asset not found in this business.");
     }
     if (data.projectId) {
-      const { data: pRow, error: pErr } = await db.from<{ id: string }>("studio_projects").select("id").eq("id", data.projectId).eq("business_id", data.businessId).maybeSingle();
+      const { data: pRow, error: pErr } = await db.from<{ id: string }>("projects").select("id").eq("id", data.projectId).eq("business_id", data.businessId).maybeSingle();
       if (pErr) throw new Error(pErr.message);
       if (!pRow) throw new Error("Project not found in this business.");
     }

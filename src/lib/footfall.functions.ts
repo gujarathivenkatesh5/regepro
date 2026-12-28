@@ -393,6 +393,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
         )
         .eq("business_id", data.businessId)
         .is("deleted_at", null)
+        .is("archived_at", null)
         .order("position"),
       db
         .from<BranchMarketingZoneRow>("branch_marketing_zones")
@@ -801,39 +802,30 @@ export const saveBranchZone = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
     const db = await dbAdmin();
-    if (data.latitude !== undefined || data.longitude !== undefined) {
-      const hasLat = data.latitude !== undefined && data.latitude !== null;
-      const hasLng = data.longitude !== undefined && data.longitude !== null;
-      if (hasLat !== hasLng) {
-        throw new Error("Provide both latitude and longitude together.");
-      }
-      const { data: updatedBranch, error: branchErr } = await db
-        .from<FootfallBranchRow>("branches")
-        .update({
-          ...(hasLat && hasLng
-            ? { latitude: data.latitude!, longitude: data.longitude! }
-            : {}),
-          geofence_m: data.radiusMeters,
-        })
-        .eq("id", data.branchId)
-        .eq("business_id", data.businessId)
-        .select("id")
-        .maybeSingle();
-      if (branchErr) {
-        throw new Error(`Could not save branch location: ${branchErr.message}`);
-      }
-      if (!updatedBranch) {
-        throw new Error("Branch not found for this business.");
-      }
-    } else {
-      const { error: radiusErr } = await db
-        .from<FootfallBranchRow>("branches")
-        .update({ geofence_m: data.radiusMeters })
-        .eq("id", data.branchId)
-        .eq("business_id", data.businessId);
-      if (radiusErr) {
-        throw new Error(`Could not update branch geofence radius: ${radiusErr.message}`);
-      }
+    const hasLat = data.latitude !== undefined && data.latitude !== null;
+    const hasLng = data.longitude !== undefined && data.longitude !== null;
+    if ((data.latitude !== undefined || data.longitude !== undefined) && hasLat !== hasLng) {
+      throw new Error("Provide both latitude and longitude together.");
+    }
+    const branchPatch: Record<string, unknown> = { geofence_m: data.radiusMeters };
+    if (hasLat && hasLng) {
+      branchPatch["latitude"] = data.latitude!;
+      branchPatch["longitude"] = data.longitude!;
+    }
+    const { data: updatedBranch, error: branchErr } = await db
+      .from<FootfallBranchRow>("branches")
+      .update(branchPatch)
+      .eq("id", data.branchId)
+      .eq("business_id", data.businessId)
+      .is("deleted_at", null)
+      .is("archived_at", null)
+      .select("id")
+      .maybeSingle();
+    if (branchErr) {
+      throw new Error(`Could not save branch location: ${branchErr.message}`);
+    }
+    if (!updatedBranch) {
+      throw new Error("Branch not found for this business.");
     }
     const { error } = await db.from("branch_marketing_zones").upsert({
       branch_id: data.branchId,
@@ -878,6 +870,28 @@ export const saveFootfallCampaign = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const userId = await requireBusinessManager(context.supabase, data.businessId);
     const db = await dbAdmin();
+    if (data.branchId) {
+      const { data: br, error: brErr } = await db
+        .from("branches")
+        .select("id")
+        .eq("id", data.branchId)
+        .eq("business_id", data.businessId)
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle();
+      if (brErr) throw new Error(brErr.message);
+      if (!br) throw new Error("Branch not found for this business.");
+    }
+    if (data.segmentId) {
+      const { data: sg, error: sgErr } = await db
+        .from("customer_segments")
+        .select("id")
+        .eq("id", data.segmentId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (sgErr) throw new Error(sgErr.message);
+      if (!sg) throw new Error("Segment not found for this business.");
+    }
     const { data: row, error } = await db
       .from<FootfallCampaignRow>("footfall_campaigns")
       .insert({
@@ -929,6 +943,28 @@ export const updateFootfallCampaign = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
     const db = await dbAdmin();
+    if (data.branchId) {
+      const { data: br, error: brErr } = await db
+        .from("branches")
+        .select("id")
+        .eq("id", data.branchId)
+        .eq("business_id", data.businessId)
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle();
+      if (brErr) throw new Error(brErr.message);
+      if (!br) throw new Error("Branch not found for this business.");
+    }
+    if (data.segmentId) {
+      const { data: sg, error: sgErr } = await db
+        .from("customer_segments")
+        .select("id")
+        .eq("id", data.segmentId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (sgErr) throw new Error(sgErr.message);
+      if (!sg) throw new Error("Segment not found for this business.");
+    }
     const { data: row, error } = await db
       .from<FootfallCampaignRow>("footfall_campaigns")
       .update({
@@ -1024,15 +1060,39 @@ export const recordVerifiedVisit = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const userId = await requireBusinessManager(context.supabase, data.businessId);
     const db = await dbAdmin();
+    if (data.branchId) {
+      const { data: br, error: brErr } = await db
+        .from("branches")
+        .select("id")
+        .eq("id", data.branchId)
+        .eq("business_id", data.businessId)
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle();
+      if (brErr) throw new Error(brErr.message);
+      if (!br) throw new Error("Branch not found for this business.");
+    }
+    if (data.campaignId) {
+      const { data: cp, error: cpErr } = await db
+        .from("footfall_campaigns")
+        .select("id")
+        .eq("id", data.campaignId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (cpErr) throw new Error(cpErr.message);
+      if (!cp) throw new Error("Campaign not found for this business.");
+    }
     let cname = data.customerName;
-    if (!cname && data.customerId) {
+    if (data.customerId) {
       const c = await db
         .from<FootfallCustomerRow>("customers")
         .select("name")
         .eq("id", data.customerId)
         .eq("business_id", data.businessId)
         .maybeSingle();
-      cname = String(c.data?.name ?? "");
+      if (c.error) throw new Error(c.error.message);
+      if (!c.data) throw new Error("Customer not found for this business.");
+      if (!cname) cname = String(c.data.name ?? "");
     }
     const { data: row, error } = await db
       .from<CustomerVisitRow>("customer_visits")
@@ -1114,6 +1174,9 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
     ]);
     if (branchRes.error) throw new Error(`Could not load branch location: ${branchRes.error.message}`);
     if (zoneRes.error) throw new Error(`Could not load geofence zone: ${zoneRes.error.message}`);
+    if ("error" in campRes && campRes.error) throw new Error(`Could not load campaign: ${campRes.error.message}`);
+    if ("error" in consentRes && consentRes.error) throw new Error(`Could not verify customer consent: ${consentRes.error.message}`);
+    if (autoRes.error) throw new Error(`Could not load automation settings: ${autoRes.error.message}`);
     const branch = branchRes.data;
     if (!branch) throw new Error("Branch not found.");
     if (!hasValidCoords(branch.latitude, branch.longitude)) {
@@ -1686,6 +1749,10 @@ export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
         .maybeSingle(),
     ]);
     if (branchRes.error) throw new Error(`Could not load branch location: ${branchRes.error.message}`);
+    if (zoneRes.error) throw new Error(`Could not load geofence zone: ${zoneRes.error.message}`);
+    if ("error" in campRes && campRes.error) throw new Error(`Could not load campaign: ${campRes.error.message}`);
+    if ("error" in consentRes && consentRes.error) throw new Error(`Could not verify customer consent: ${consentRes.error.message}`);
+    if (autoRes.error) throw new Error(`Could not load automation settings: ${autoRes.error.message}`);
     const branch = branchRes.data;
     if (!branch) throw new Error("Branch not found.");
     const branchHasCoords = hasValidCoords(branch.latitude, branch.longitude);
@@ -1721,6 +1788,8 @@ export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
             .gte("occurred_at", sixHoursAgo),
         ])
       : [{ count: 0 }, { count: 0 }];
+    if ("error" in recentRes && recentRes.error) throw new Error(`Could not check frequency cap: ${recentRes.error.message}`);
+    if ("error" in dupRes && dupRes.error) throw new Error(`Could not check duplicate alerts: ${dupRes.error.message}`);
 
     const accuracyOk = data.accuracyMeters <= Math.max(radius * 2, 1000);
     const decision =
@@ -2008,6 +2077,18 @@ export const saveCustomerSegment = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
     const db = await dbAdmin();
+    if (data.branchId) {
+      const { data: br, error: brErr } = await db
+        .from("branches")
+        .select("id")
+        .eq("id", data.branchId)
+        .eq("business_id", data.businessId)
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle();
+      if (brErr) throw new Error(brErr.message);
+      if (!br) throw new Error("Branch not found for this business.");
+    }
     const { error } = await db.from("customer_segments").insert({
       business_id: data.businessId,
       name: data.name,
@@ -2126,6 +2207,8 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
           .range(from, to),
       ),
     ]);
+    if (campRes.error) throw new Error(`Could not load campaign: ${campRes.error.message}`);
+    if (bizRes.error) throw new Error(`Could not load business profile: ${bizRes.error.message}`);
     const camp = campRes.data;
     if (!camp) throw new Error("Campaign not found.");
 
@@ -2582,7 +2665,7 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
           skippedNoConsent++;
           continue;
         }
-        await db.from("loyalty_notification_log").insert({
+        const { error: inAppLogErr } = await db.from("loyalty_notification_log").insert({
           business_id: data.businessId,
           customer_id: c.id,
           campaign_id: camp.id,
@@ -2591,9 +2674,15 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
           recipient: c.name,
           subject,
           body: rendered,
-          status: "sent",
+          status: "queued",
+          provider_error: "Owner bell notified; customer in-app inbox delivery not connected.",
         });
-        sent++;
+        if (inAppLogErr) {
+          console.error("[sendCampaignNotification] in_app log failed", inAppLogErr.message);
+          failed++;
+        } else {
+          queued++;
+        }
       }
     }
 

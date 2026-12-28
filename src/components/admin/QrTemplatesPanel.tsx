@@ -497,7 +497,7 @@ function BusinessPicker({ value, onChange }: { value: string[]; onChange: (ids: 
   const [q, setQ] = useState("");
   const list = useQuery({
     queryKey: ["qr-templates", "businesses"],
-    queryFn: () => readAllPages<{ id: string; name: string; bid: string }>((f, t) => supabase.from("businesses").select("id, name, bid").is("deleted_at", null).order("name").order("id").range(f, t)),
+    queryFn: () => readAllPages<{ id: string; name: string; bid: string }>((f, t) => supabase.from("businesses").select("id, name, bid").is("deleted_at", null).is("archived_at", null).neq("account_status", "archived").order("name").order("id").range(f, t)),
   });
   if (list.error) return <p className="text-sm text-destructive">Businesses could not be loaded. <Button size="sm" variant="link" className="h-auto p-0" onClick={() => void list.refetch()}>Retry</Button></p>;
   if (!list.data) return <p className="text-sm text-muted-foreground">Loading businesses…</p>;

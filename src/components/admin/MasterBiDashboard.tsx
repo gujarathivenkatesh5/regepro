@@ -97,12 +97,13 @@ export function MasterBiDashboard({
       ["Business", "ID", "Category", "City", "State", "Status", "Subscription", "Revenue (INR)", "Health Score", "Health Band"],
       data.health.rows.map((r) => [r.name, r.bid || r.id, r.category, r.city, r.state, r.status, r.subscriptionStatus, Math.round(r.revenuePaise / 100), r.score, r.band]),
     );
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob([csv.startsWith("\uFEFF") ? csv : `\uFEFF${csv}`], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = `master-bi-report-${preset}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
   if (isLoading) return <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Loading Master Admin Intelligence…</div>;

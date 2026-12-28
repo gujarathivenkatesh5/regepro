@@ -14,7 +14,7 @@ export function FinancePanel() {
     queryFn: () =>
       readAllPages((from, to) =>
         supabase.from("subscription_payments")
-          .select("id, business_id, business_name, plan_id, months, amount_paise, status, rzp_payment_id, paid_at, period_end, failure_reason, created_at")
+          .select("id, business_id, business_name, plan_id, months, amount_paise, refunded_paise, status, rzp_payment_id, paid_at, period_end, failure_reason, created_at")
           .order("created_at", { ascending: false }).order("id").range(from, to),
       ),
   });
@@ -52,7 +52,9 @@ export function FinancePanel() {
   });
   const rows = useMemo(() => payments.data ?? [], [payments.data]);
   const totals = useMemo(() => ({
-    paid: rows.filter((r) => r.status === "paid").reduce((a, r) => a + r.amount_paise, 0),
+    paid: rows
+      .filter((r) => r.status === "paid")
+      .reduce((a, r) => a + r.amount_paise - Number(r.refunded_paise ?? 0), 0),
     failed: rows.filter((r) => r.status === "failed").length,
     pending: rows.filter((r) => r.status === "pending").length,
   }), [rows]);
@@ -61,12 +63,12 @@ export function FinancePanel() {
     const header = ["Date", "Business", "Plan", "Months", "Amount (INR)", "Status", "Razorpay payment", "Paid until"];
     const esc = (v: unknown) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
     const lines = rows.map((r) => [r.created_at, r.business_name, r.plan_id, r.months, (r.amount_paise / 100).toFixed(2), r.status, r.rzp_payment_id ?? "", r.period_end ?? ""].map(esc).join(","));
-    const url = URL.createObjectURL(new Blob([[header.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" }));
+    const url = URL.createObjectURL(new Blob([`\uFEFF${[header.map(esc).join(","), ...lines].join("\r\n")}`], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url;
     a.download = `plan-payments-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
   const anyError = payments.error || bills.error || renewals.error;
@@ -89,7 +91,7 @@ export function FinancePanel() {
         </div>
       )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {[["Collected (last 500)", formatInr(totals.paid)], ["Waiting for payment", totals.pending], ["Failed", totals.failed],
+        {[["Collected (net)", formatInr(totals.paid)], ["Waiting for payment", totals.pending], ["Failed", totals.failed],
           ["Bills outstanding", formatInr(Math.round((bills.data ?? []).reduce((a, b) => a + Number(b.amount) + Number(b.tax), 0) * 100))]].map(([l, v]) => (
           <div key={String(l)} className="flex min-w-0 flex-col justify-between gap-2 rounded-xl border border-border border-t-2 border-t-primary/45 bg-card p-4">
             <p className="text-[11px] font-semibold uppercase leading-snug tracking-wider text-muted-foreground">{l}</p>

@@ -43,6 +43,16 @@ export function LiveOpsDeskBanner({
     refetchInterval: 15_000,
   });
 
+  if (q.isError && !q.data) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-destructive/40 bg-destructive/5 px-4 py-3 text-xs text-destructive">
+        <span>Couldn&apos;t load live operations desk counters.</span>
+        <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void q.refetch()}>
+          <RefreshCw className="size-3" /> Retry
+        </Button>
+      </div>
+    );
+  }
   const p = q.data;
   if (!p) return null;
 

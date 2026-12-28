@@ -211,12 +211,18 @@ export function LeadTypeInputsSection({
             <span>Phone to use in this draft (stored primary stays unchanged)</span>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {phones.map((p) => {
-              const active = selectedPhone ? selectedPhone === p.number : p.isPrimary;
+            {phones.map((p, idx) => {
+              const hasPrimary = phones.some((x) => x.isPrimary);
+              const active = selectedPhone
+                ? selectedPhone === p.number
+                : hasPrimary
+                  ? p.isPrimary
+                  : idx === 0;
               return (
                 <button
                   key={p.id}
                   type="button"
+                  disabled={!canEdit}
                   aria-pressed={active}
                   onClick={() => onSelectPhone(p.number)}
                   className={cn(
@@ -286,6 +292,7 @@ export function LeadTypeInputsSection({
               <Input
                 id={`ai-b2c-${k}`}
                 className="h-8 text-xs"
+                disabled={!canEdit}
                 value={b2c[k] ?? ""}
                 onChange={(e) => onChangeB2c({ [k]: e.target.value })}
               />
@@ -323,6 +330,7 @@ export function LeadTypeInputsSection({
               <Input
                 id={`ai-b2b-${k}`}
                 className="h-8 text-xs"
+                disabled={!canEdit}
                 value={b2b[k] ?? ""}
                 onChange={(e) => onChangeB2b({ [k]: e.target.value })}
               />
@@ -350,6 +358,7 @@ export function LeadTypeInputsSection({
                 <button
                   key={k}
                   type="button"
+                  disabled={!canEdit}
                   aria-pressed={!excluded}
                   onClick={() => onToggleCustomKey(k)}
                   className={cn(
@@ -435,6 +444,8 @@ export function SavedMixesAndCustomActions({
               try {
                 await onSaveMix(mixName.trim());
                 setMixName("");
+              } catch {
+                // Error toast is handled by caller.
               } finally {
                 setBusy(false);
               }
@@ -469,6 +480,8 @@ export function SavedMixesAndCustomActions({
                         try {
                           await onRenameMix(mix, renameText.trim());
                           setRenamingId(null);
+                        } catch {
+                          // Error toast is handled by caller.
                         } finally {
                           setBusy(false);
                         }
@@ -521,6 +534,8 @@ export function SavedMixesAndCustomActions({
                           setBusy(true);
                           try {
                             await onDeleteMix(mix.id);
+                          } catch {
+                            // Error toast is handled by caller.
                           } finally {
                             setBusy(false);
                           }
@@ -588,6 +603,8 @@ export function SavedMixesAndCustomActions({
                   });
                   setActName("");
                   setActInstruction("");
+                } catch {
+                  // Error toast is handled by caller.
                 } finally {
                   setBusy(false);
                 }
@@ -624,6 +641,8 @@ export function SavedMixesAndCustomActions({
                       setBusy(true);
                       try {
                         await onDeleteCustomAction(act.id);
+                      } catch {
+                        // Error toast is handled by caller.
                       } finally {
                         setBusy(false);
                       }
@@ -646,12 +665,14 @@ export function DraftHistorySection({
   drafts,
   currentRecordUpdatedAt,
   isDnc,
+  canEdit = true,
   onLoadDraft,
   onRateDraft,
 }: {
   drafts: LeadDraftEntry[];
   currentRecordUpdatedAt: string | undefined;
   isDnc: boolean;
+  canEdit?: boolean;
   onLoadDraft: (draft: LeadDraftEntry) => void;
   onRateDraft: (draftId: string, thumb: "up" | "down" | null) => void;
 }) {
@@ -715,6 +736,7 @@ export function DraftHistorySection({
                   variant={d.thumb === "up" ? "secondary" : "ghost"}
                   aria-label="Thumbs up"
                   aria-pressed={d.thumb === "up"}
+                  disabled={!canEdit}
                   className="h-6 w-6 p-0"
                   onClick={() => onRateDraft(d.id, d.thumb === "up" ? null : "up")}
                 >
@@ -726,6 +748,7 @@ export function DraftHistorySection({
                   variant={d.thumb === "down" ? "secondary" : "ghost"}
                   aria-label="Thumbs down"
                   aria-pressed={d.thumb === "down"}
+                  disabled={!canEdit}
                   className="h-6 w-6 p-0"
                   onClick={() => onRateDraft(d.id, d.thumb === "down" ? null : "down")}
                 >

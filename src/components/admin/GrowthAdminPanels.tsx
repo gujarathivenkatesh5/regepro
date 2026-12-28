@@ -278,20 +278,29 @@ function GlobalTable({
 
 export function MarketplaceAdminPanel() {
   const qc = useQueryClient();
-  const { data = [] } = useQuery({
+  const { data = [], isError: ordersError, refetch: refetchOrders } = useQuery({
     queryKey: ["admin-orders"],
-    queryFn: async () =>
-      ((
-        await db
-          .from("service_orders")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(200)
-      ).data ?? []) as R[],
+    queryFn: async () => {
+      const { data: rows, error } = await db
+        .from("service_orders")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return (rows ?? []) as R[];
+    },
   });
   const [open, setOpen] = useState<R | null>(null);
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4">
+      {ordersError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          <span>Couldn&apos;t load marketplace service orders.</span>
+          <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void refetchOrders()}>
+            Retry
+          </Button>
+        </div>
+      )}
       <GlobalTable
         table="service_packages"
         title="Service packages"
@@ -837,7 +846,7 @@ export function AiProvidersPanel() {
                                     role: kf.role,
                                   },
                                 }),
-                              "Key saved inactive; test it to activate",
+                              "Key saved — auto-check runs on save; verify status before routing",
                             ).then((saved) => {
                               if (saved) setKf(null);
                             })

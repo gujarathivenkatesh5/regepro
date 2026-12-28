@@ -29,7 +29,7 @@ export const getAiAccessManagement = createServerFn({ method: "POST" }).middlewa
   .handler(async ({ data, context }) => {
     const db = await aiAdmin(context);
     const pageSize = 25;
-    let bq = db.from("businesses").select("id, bid, name, account_status", { count: "exact" }).is("deleted_at", null).order("name").range(data.page * pageSize, data.page * pageSize + pageSize - 1);
+    let bq = db.from("businesses").select("id, bid, name, account_status", { count: "exact" }).is("deleted_at", null).is("archived_at", null).neq("account_status", "archived").order("name").range(data.page * pageSize, data.page * pageSize + pageSize - 1);
     if (data.search) bq = bq.or(`name.ilike.%${data.search.replace(/[%,()]/g, " ")}%,bid.ilike.%${data.search.replace(/[%,()]/g, " ")}%`);
     const [pol, st, biz] = await Promise.all([
       db.from("ai_access_mode_policy").select("account_level, mode, enabled, updated_at"),
@@ -49,7 +49,7 @@ export const getAiAccessManagement = createServerFn({ method: "POST" }).middlewa
     ]) : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
     const linkRows = (ok(links, "Organization links") ?? []) as { business_id: string; group_id: string }[];
     const groupIds = [...new Set(linkRows.map((l) => l.group_id))];
-    const groups = groupIds.length ? (ok(await db.from("business_groups").select("id, kind").in("id", groupIds).eq("status", "active").is("deleted_at", null), "Organizations") ?? []) as { id: string; kind: string }[] : [];
+    const groups = groupIds.length ? (ok(await db.from("business_groups").select("id, kind").in("id", groupIds).eq("status", "active").is("deleted_at", null).is("archived_at", null), "Organizations") ?? []) as { id: string; kind: string }[] : [];
     const kindOf = new Map(groups.map((g) => [g.id, g.kind]));
     type A = { business_id: string; ai_enabled: boolean; allow_byok: boolean; allow_platform: boolean; preferred_mode: StoredMode | null; hybrid_order: string | null; monthly_request_quota: number | null; platform_approved_by: string | null; platform_approved_at: string | null; platform_approval_expires_at: string | null };
     const accMap = new Map(((ok(acc, "AI access") ?? []) as A[]).map((a) => [a.business_id, a]));

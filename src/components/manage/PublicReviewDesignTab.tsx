@@ -1455,10 +1455,14 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                   )}
                 </div>
 
-                {isGenderSpecific && !previewGenderAnswered && (
+                <div className="mb-3 animate-float-in rounded-2xl border border-border/70 bg-card/70 p-3 text-center motion-reduce:animate-none">
+                  <StarPicker value={previewRating} onChange={setPreviewRating} />
+                </div>
+
+                {isGenderSpecific && previewRating > 0 && !previewGenderAnswered && (
                   <div className="mb-3 animate-float-in rounded-2xl border border-border/70 bg-card/75 p-4 text-center motion-reduce:animate-none">
                     <p className="text-sm font-semibold">Which services should we show?</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">Optional — pick one to reveal rating stars.</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">Optional — pick one to filter services and continue.</p>
                     <div className="mt-3 grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-3">
                       {(["Male", "Female", ""] as const).map((g) => (
                         <Button
@@ -1526,15 +1530,6 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                         {previewShowAllStaff ? "Matched staff only" : `Other staff (+${hiddenPreviewStaffCount})`}
                       </button>
                     )}
-                  </div>
-                )}
-
-                {(!isGenderSpecific || previewGenderAnswered) && (
-                  <div
-                    key={`prev-stars-${previewGender || "all"}`}
-                    className="mb-3 animate-float-in rounded-2xl border border-border/70 bg-card/70 p-3 text-center motion-reduce:animate-none"
-                  >
-                    <StarPicker value={previewRating} onChange={setPreviewRating} />
                   </div>
                 )}
 

@@ -568,8 +568,8 @@ function ReviewPage() {
     );
   }
 
-  // Show the gender filter first when enabled; once picked, hide it and reveal the star rating & flow.
-  const showRating = !askGender || genderAnswered;
+  // Always show the star rating first; when gender filtering is enabled, ask gender after rating before the rest of the flow.
+  const showAfterGender = !askGender || genderAnswered;
   // The owner's journey for the chosen rating decides what opens first and what else is offered.
   const step = stepFor(journey, rating);
   const actions = step ? actionsFor(step) : null;
@@ -601,12 +601,51 @@ function ReviewPage() {
         </p>
       )}
 
-      {askGender && !genderAnswered && (
-        <section className="glass mb-4 animate-float-in rounded-3xl p-4 text-center motion-reduce:animate-none sm:p-5">
+      {qrStaff.state !== "none" && (qrStaff.state !== "ok" || !gender || !business.is_gender_specific || scannedStaffVisible) && (
+        <StaffQrCard lookup={qrStaff} />
+      )}
+
+      <section
+        id="review-rating-card"
+        style={{ animationDelay: "40ms" }}
+        className={`glass animate-float-in rounded-3xl border border-border/70 text-center shadow-sm transition-[padding,box-shadow] duration-200 motion-reduce:animate-none motion-reduce:transition-none ${
+          rating > 0 ? "p-4 sm:p-5" : "p-5 sm:p-6"
+        }`}
+      >
+        <h2 className="text-lg font-semibold tracking-tight sm:text-xl">{journey.ratingTitle}</h2>
+        {journey.ratingSubtitle && rating === 0 && (
+          <p className="mt-1 text-sm text-muted-foreground">{journey.ratingSubtitle}</p>
+        )}
+        <div className={rating > 0 ? "mt-3" : "mt-4"}>
+          <StarPicker
+            value={rating}
+            onChange={(r) => {
+              setRating(r);
+              setChosenAction(null);
+              requestAnimationFrame(() => {
+                const target =
+                  (askGender && !genderAnswered
+                    ? document.getElementById("review-gender-card")
+                    : null) ??
+                  document.getElementById("review-location-title") ??
+                  document.getElementById("review-writer") ??
+                  document.getElementById("fb-comments");
+                target?.scrollIntoView({ behavior: "smooth", block: "start" });
+              });
+            }}
+          />
+        </div>
+      </section>
+
+      {askGender && rating > 0 && !genderAnswered && (
+        <section
+          id="review-gender-card"
+          className="glass mt-4 animate-float-in rounded-3xl p-4 text-center motion-reduce:animate-none sm:p-5"
+        >
           <div className="space-y-1">
             <h2 className="text-base font-semibold sm:text-lg">Which services should we show?</h2>
             <p className="text-xs text-muted-foreground sm:text-sm">
-              Optional — pick one to hide the other gender&apos;s services and continue to rating.{hasKidsServices ? " Shared & kids services stay visible for both." : " Shared services stay visible for both."}
+              Optional — pick one to hide the other gender&apos;s services and continue.{hasKidsServices ? " Shared & kids services stay visible for both." : " Shared services stay visible for both."}
             </p>
           </div>
           <div className="mt-3 grid grid-cols-1 gap-2 min-[380px]:grid-cols-3">
@@ -623,7 +662,11 @@ function ReviewPage() {
                   setFocusStaffSignal(0);
                   setGenderAnswered(true);
                   requestAnimationFrame(() => {
-                    document.getElementById("review-rating-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    const target =
+                      document.getElementById("review-location-title") ??
+                      document.getElementById("review-writer") ??
+                      document.getElementById("fb-comments");
+                    target?.scrollIntoView({ behavior: "smooth", block: "start" });
                   });
                 }}
               >
@@ -635,7 +678,7 @@ function ReviewPage() {
       )}
 
       {askGender && genderAnswered && (
-        <div className="mb-3 flex flex-wrap items-center justify-center gap-2 animate-pop-in motion-reduce:animate-none">
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2 animate-pop-in motion-reduce:animate-none">
           <button
             type="button"
             onClick={() => setGenderAnswered(false)}
@@ -688,58 +731,22 @@ function ReviewPage() {
         </div>
       )}
 
-      {qrStaff.state !== "none" && (qrStaff.state !== "ok" || !gender || !business.is_gender_specific || scannedStaffVisible) && (
-        <StaffQrCard lookup={qrStaff} />
-      )}
-
-      {showRating && (
-        <section
-          id="review-rating-card"
-          key={askGender ? `rating-${gender || "all"}` : "rating"}
-          style={{ animationDelay: "40ms" }}
-          className={`glass animate-float-in rounded-3xl border border-border/70 text-center shadow-sm transition-[padding,box-shadow] duration-200 motion-reduce:animate-none motion-reduce:transition-none ${
-            rating > 0 ? "p-4 sm:p-5" : "p-5 sm:p-6"
-          }`}
-        >
-          <h2 className="text-lg font-semibold tracking-tight sm:text-xl">{journey.ratingTitle}</h2>
-          {journey.ratingSubtitle && rating === 0 && (
-            <p className="mt-1 text-sm text-muted-foreground">{journey.ratingSubtitle}</p>
-          )}
-          <div className={rating > 0 ? "mt-3" : "mt-4"}>
-            <StarPicker
-              value={rating}
-              onChange={(r) => {
-                setRating(r);
-                setChosenAction(null);
-                requestAnimationFrame(() => {
-                  const target =
-                    document.getElementById("review-location-title") ??
-                    document.getElementById("review-writer") ??
-                    document.getElementById("fb-comments");
-                  target?.scrollIntoView({ behavior: "smooth", block: "start" });
-                });
-              }}
-            />
-          </div>
-        </section>
-      )}
-
-      {step && (step.headline || step.message) && (
+      {showAfterGender && step && (step.headline || step.message) && (
         <section className="glass mt-4 animate-rise rounded-3xl p-4 text-center motion-reduce:animate-none sm:p-5">
           {step.headline && <h2 className="text-lg font-semibold">{step.headline}</h2>}
           {step.message && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{step.message}</p>}
         </section>
       )}
 
-      {rating > 0 && active !== "private_feedback" && !qrLocked && pickerMode(locations) === "choose" && <LocationPicker data={locations} value={place} onChange={setPlace} error={placeError} />}
-      {rating > 0 && active !== "private_feedback" && qrLocked?.kind === "location" && pickerMode(locations) === "choose" && (() => {
+      {showAfterGender && rating > 0 && active !== "private_feedback" && !qrLocked && pickerMode(locations) === "choose" && <LocationPicker data={locations} value={place} onChange={setPlace} error={placeError} />}
+      {showAfterGender && rating > 0 && active !== "private_feedback" && qrLocked?.kind === "location" && pickerMode(locations) === "choose" && (() => {
         const here = locations.locations.find((l) => l.id === qrLocked.id);
         return here ? <p className="mt-4 text-center text-sm text-muted-foreground" data-testid="qr-location">Your review is for <span className="font-medium text-foreground">{locationLine(here)}</span></p> : null;
       })()}
 
-      {step && <JourneyQuestions questions={questions} answers={answers} onChange={setAnswers} />}
+      {showAfterGender && step && <JourneyQuestions questions={questions} answers={answers} onChange={setAnswers} />}
 
-      {active === "ai_review" && actions?.aiWriter && (
+      {showAfterGender && active === "ai_review" && actions?.aiWriter && (
         <ReviewWriter
           styleId={activePageStyle}
           services={visibleServices}
@@ -780,7 +787,7 @@ function ReviewPage() {
         />
       )}
 
-      {active === "private_feedback" && actions?.privateFeedback && step && (
+      {showAfterGender && active === "private_feedback" && actions?.privateFeedback && step && (
         <PrivateFeedbackForm
           key={rating}
           step={step}
@@ -813,7 +820,11 @@ function ReviewPage() {
       {rating > 0 && actions && (
         <section className="glass mt-4 grid animate-pop-in gap-3 rounded-3xl border border-border/70 p-4 text-center motion-reduce:animate-none sm:p-5">
           <p className="text-sm text-muted-foreground">
-            {active !== "private_feedback" && needsLocationChoice(locations, place)
+            {!showAfterGender
+              ? !needsLocationChoice(locations, place) && platforms.length > 0
+                ? "Choose a service filter above to continue, or post your review directly."
+                : "Choose a service filter above to continue."
+              : active !== "private_feedback" && needsLocationChoice(locations, place)
               ? "Choose your location above to see where you can post your review."
               : !platforms.length
               ? "This business hasn't added a public review link yet."
@@ -821,12 +832,28 @@ function ReviewPage() {
           </p>
           <div className="flex flex-wrap justify-center gap-2">
             {actions.aiWriter && active !== "ai_review" && (
-              <Button variant="glass" onClick={() => setChosenAction("ai_review")}>
+              <Button
+                variant="glass"
+                onClick={() => {
+                  setChosenAction("ai_review");
+                  if (!showAfterGender) {
+                    document.getElementById("review-gender-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }
+                }}
+              >
                 <PenLine /> Write a public review with AI
               </Button>
             )}
             {actions.privateFeedback && active !== "private_feedback" && (
-              <Button variant="glass" onClick={() => setChosenAction("private_feedback")}>
+              <Button
+                variant="glass"
+                onClick={() => {
+                  setChosenAction("private_feedback");
+                  if (!showAfterGender) {
+                    document.getElementById("review-gender-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }
+                }}
+              >
                 <MessageSquareLock /> Send private feedback
               </Button>
             )}

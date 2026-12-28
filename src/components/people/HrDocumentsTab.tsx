@@ -111,10 +111,13 @@ export function HrDocumentsTab({ businessId }: { businessId: string }) {
   }
   async function remove(d: Doc) {
     if (!confirm(`Delete "${d.title}"? This cannot be undone.`)) return;
+    // Delete DB row FIRST so a failed delete never leaves a dangling row pointing to a purged file.
+    const { error } = await supabase.from("staff_documents").delete().eq("id", d.id).eq("business_id", businessId);
+    if (error) { toast.error(errorText(error)); return; }
     const { error: e1 } = await supabase.storage.from(HR_BUCKET).remove([d.file_path]);
-    if (e1) { toast.error(errorText(e1)); return; }
-    const { error } = await supabase.from("staff_documents").delete().eq("id", d.id);
-    if (error) toast.error(errorText(error)); else { toast.success("Document deleted"); refresh(); }
+    if (e1) toast.warning(`Document removed, but storage cleanup failed: ${errorText(e1)}`);
+    else toast.success("Document deleted");
+    refresh();
   }
 
   if (staffQ.error || docsQ.error) {

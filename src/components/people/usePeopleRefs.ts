@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { errorMessage } from "@/lib/db";
 
 /** Branches, departments, roles and shifts of a business — used by every people screen. */
 export function usePeopleRefs(businessId: string) {
@@ -31,6 +32,5 @@ export function nameOf<T extends { id: string; name: string }>(list: T[], id: st
 }
 
 export function errorText(e: unknown): string {
-  if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
-  return "Something went wrong";
+  return errorMessage(e);
 }

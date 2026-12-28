@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { asUntypedDb, type JsonValue } from "./untyped-db";
+import { chunkIds } from "./chunk";
 import { readAllPages } from "./complete-read";
 import {
   computeActiveWalletCounts,
@@ -317,8 +318,9 @@ async function requireBusinessManager(
   businessId: string,
   perm: string = "loyalty.manage",
 ) {
+  const isWrite = perm !== "loyalty.view";
   const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
-  const [canBiz, isAdmin, hasPerm, hasManage] = await Promise.all([
+  const [canBiz, isAdmin, hasPerm, hasManage, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
     supabase.rpc("has_business_permission", { _business_id: businessId, _permission: perm }),
@@ -328,7 +330,14 @@ async function requireBusinessManager(
           _permission: "loyalty.manage",
         })
       : Promise.resolve({ data: false }),
+    isWrite
+      ? supabase.rpc("view_as_active_for", { _business_id: businessId })
+      : Promise.resolve({ data: false, error: null }),
   ]);
+  if (isWrite && viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
+  if (isWrite && viewAs.data === true && isAdmin.data !== true) {
+    throw new Error("Exit View-As before making changes.");
+  }
   if (
     canBiz.data === true ||
     isAdmin.data === true ||
@@ -956,12 +965,14 @@ export const deleteFootfallCampaign = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
     const db = await dbAdmin();
-    const { error } = await db
-      .from("footfall_campaigns")
-      .delete()
-      .eq("business_id", data.businessId)
-      .in("id", data.ids);
-    if (error) throw new Error(error.message);
+    for (const chunk of chunkIds(data.ids, 40)) {
+      const { error } = await db
+        .from("footfall_campaigns")
+        .delete()
+        .eq("business_id", data.businessId)
+        .in("id", chunk);
+      if (error) throw new Error(error.message);
+    }
     return { ok: true, deleted: data.ids.length };
   });
 
@@ -1794,6 +1805,14 @@ export const saveCustomerConsent = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
     const db = await dbAdmin();
+    const { data: custRow, error: custErr } = await db
+      .from<{ id: string }>("customers")
+      .select("id")
+      .eq("id", data.customerId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (custErr) throw new Error(custErr.message);
+    if (!custRow) throw new Error("Customer not found in this business.");
     const { error } = await db.from("customer_consents").upsert(
       {
         business_id: data.businessId,

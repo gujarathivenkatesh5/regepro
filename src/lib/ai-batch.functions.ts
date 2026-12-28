@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { hasPlatformPermOrMaster, isMasterAdmin } from "./admin-perms.server";
-import { redactErrorText } from "./ai-hub-rules";
+import { providerAllowedForBusiness, redactErrorText, type BusinessAiAccess } from "./ai-hub-rules";
 import { readAllPages } from "./complete-read";
 
 const scopeSchema = z.object({ businessId: z.string().regex(BUSINESS_ID_RE).optional() });
@@ -47,12 +47,20 @@ function encryptionSecret() {
   return value;
 }
 
-async function provider(db: SupabaseClient<Database>, scope: Scope, id: string) {
-  // Business imports may use any connectable platform provider (its own keys are tested before use);
+async function provider(db: SupabaseClient<Database>, scope: Scope, id: string, callerIsMaster = false) {
+  // Business imports may use any connectable allowed platform provider (its own keys are tested before use);
   // platform imports and business-owned gateways still need an active provider.
   const r = await db.from("ai_providers").select("*").eq("id", id).eq("catalogue_only", false).is("deleted_at", null).single();
   const needsActive = !scope.businessId || r.data?.business_owned;
   if (r.error || !r.data || (needsActive && !r.data.active) || (r.data.business_owned && r.data.business_id !== scope.businessId)) throw new Error("This provider is not available in this scope.");
+  if (scope.businessId && !callerIsMaster && !r.data.business_owned) {
+    const acc = await db.from("business_ai_access").select("allowed_provider_ids").eq("business_id", scope.businessId).maybeSingle();
+    if (acc.error) throw new Error("Couldn't verify allowed AI providers for this business.");
+    const allowed = acc.data as Pick<BusinessAiAccess, "allowed_provider_ids"> | null;
+    if (!providerAllowedForBusiness(allowed, r.data.id)) {
+      throw new Error("This AI provider is not allowed for your business.");
+    }
+  }
   return r.data;
 }
 
@@ -89,6 +97,7 @@ export const uploadAiBatch = createServerFn({ method: "POST" }).middleware([requ
   .inputValidator((input: unknown) => scopeSchema.extend({ jobId: z.string().uuid(), offset: z.number().int().min(0), items: z.array(itemSchema).min(1).max(50) }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await authorized(context, data);
+    const callerIsMaster = await isMasterAdmin(context);
     const job = await ownedJob(db, data, context.userId, data.jobId);
     if (job.status !== "uploading" || data.offset + data.items.length > job.expected_count) throw new Error("Import upload is not available.");
     const secret = encryptionSecret();
@@ -97,7 +106,7 @@ export const uploadAiBatch = createServerFn({ method: "POST" }).middleware([requ
     // Backfill only un-fingerprinted existing credentials in the same scope; no plaintext is persisted.
     const uniqueProviderIds = [...new Set(data.items.map((item) => item.providerId))];
     await Promise.all(uniqueProviderIds.map(async (id) => {
-      await provider(db, data, id);
+      await provider(db, data, id, callerIsMaster);
       const keys = await readAllPages((from, to) => {
         let query = db.from("ai_provider_keys").select("id, ciphertext, iv").eq("provider_id", id).is("fingerprint", null).order("id");
         query = data.businessId ? query.eq("business_id", data.businessId).eq("scope", "business") : query.eq("scope", "platform").is("business_id", null);
@@ -155,7 +164,8 @@ export const testAiBatchCandidate = createServerFn({ method: "POST" }).middlewar
   .inputValidator((input: unknown) => scopeSchema.merge(itemSchema).parse(input))
   .handler(async ({ data, context }) => {
     const db = await authorized(context, data);
-    const p = await provider(db, data, data.providerId);
+    const callerIsMaster = await isMasterAdmin(context);
+    const p = await provider(db, data, data.providerId, callerIsMaster);
     const { providerModels } = await import("./ai-providers.server");
     try {
       const protocol = z.enum(["openai", "anthropic", "gemini", "custom"]).parse(p.protocol);

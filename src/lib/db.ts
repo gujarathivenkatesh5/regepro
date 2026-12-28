@@ -16,10 +16,10 @@ export function errorMessage(e: unknown): string {
 }
 
 function sanitizeErrorText(m: string): string {
-  if (/<html[\s>]|<!doctype html|<title>[^<]*(502|503|504|413|414)/i.test(m)) {
-    if (/502/.test(m)) return "The server returned a temporary gateway error (502). Please retry in a moment; large batches are automatically split.";
-    if (/504/.test(m)) return "The server timed out (504) while processing that request. Please retry in a moment.";
-    if (/503/.test(m)) return "The service is temporarily unavailable (503). Please retry shortly.";
+  if (/<html[\s>]|<!doctype html|<title>[^<]*(502|503|504|413|414)|<(?:h1|center|body)[^>]*>[^<]*(?:502|503|504|413|414|bad gateway|gateway time-?out|request-uri too large)/i.test(m)) {
+    if (/502|bad gateway/i.test(m)) return "The server returned a temporary gateway error (502). Please retry in a moment; large batches are automatically split.";
+    if (/504|gateway time-?out/i.test(m)) return "The server timed out (504) while processing that request. Please retry in a moment.";
+    if (/503|service unavailable/i.test(m)) return "The service is temporarily unavailable (503). Please retry shortly.";
     if (/414|uri too large/i.test(m)) return "That selection was too large for one request. Please refresh and try again.";
     if (/413|too large/i.test(m)) return "The uploaded payload is too large for the server.";
     return "The server returned an unexpected error page. Please try again in a moment.";

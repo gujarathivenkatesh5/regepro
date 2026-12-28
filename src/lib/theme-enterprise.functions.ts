@@ -299,11 +299,12 @@ export const deactivateCustomTheme = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const userId = await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
-    await db
+    const { error } = await db
       .from("business_custom_themes")
       .update({ is_active: false, updated_by: userId, updated_at: new Date().toISOString() })
       .eq("business_id", data.businessId)
       .eq("is_active", true);
+    if (error) throw new Error(error.message);
     return { ok: true };
   });
 
@@ -320,11 +321,12 @@ export const deleteCustomTheme = createServerFn({ method: "POST" })
       .eq("business_id", data.businessId)
       .maybeSingle();
     if (t?.is_active) throw new Error("Publish another theme before deleting the active one.");
-    await db
+    const { error } = await db
       .from("business_custom_themes")
       .delete()
       .eq("id", data.themeId)
       .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
     return { ok: true };
   });
 

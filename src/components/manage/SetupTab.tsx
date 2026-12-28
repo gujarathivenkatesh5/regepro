@@ -787,11 +787,8 @@ export function SetupTab({
       // Save succeeded in DB — invalidate setup caches even if custom links update throws below.
       await invalidateBusinessConfig(qc, b.id, ["setup"]);
       if (linksLoaded && !customLinksQuery.error) {
-        const { error: delErr } = await supabase
-          .from("business_custom_links")
-          .delete()
-          .eq("business_id", b.id);
-        if (delErr) throw new Error(`Couldn't update custom links: ${delErr.message}`);
+        const prevLinks = customLinksQuery.data ?? [];
+        const newIds: string[] = [];
         if (checkedLinks.cleaned.length > 0) {
           const rows = checkedLinks.cleaned.map((l, idx) => ({
             business_id: b.id,
@@ -805,8 +802,26 @@ export function SetupTab({
             is_active: l.is_active,
             open_in_new_tab: l.open_in_new_tab,
           }));
-          const { error: insErr } = await supabase.from("business_custom_links").insert(rows);
+          const { data: inserted, error: insErr } = await supabase
+            .from("business_custom_links")
+            .insert(rows)
+            .select("id");
           if (insErr) throw new Error(`Couldn't save custom links: ${insErr.message}`);
+          for (const r of inserted ?? []) newIds.push(r.id);
+        }
+        const prevIds = prevLinks.map((p) => p.id).filter((id): id is string => Boolean(id));
+        if (prevIds.length > 0) {
+          const { error: delErr } = await supabase
+            .from("business_custom_links")
+            .delete()
+            .eq("business_id", b.id)
+            .in("id", prevIds);
+          if (delErr) {
+            if (newIds.length > 0) {
+              await supabase.from("business_custom_links").delete().eq("business_id", b.id).in("id", newIds);
+            }
+            throw new Error(`Couldn't replace previous custom links: ${delErr.message}`);
+          }
         }
         setCustomLinks(checkedLinks.cleaned);
         await qc.invalidateQueries({ queryKey: ["business-custom-links", b.id] });

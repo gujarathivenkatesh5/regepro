@@ -239,18 +239,23 @@ export const listOrganizations = createServerFn({ method: "POST" })
     if (orgsErr) throw new Error(`Couldn't load organizations: ${orgsErr.message}`);
     const ids = (orgs ?? []).map((o) => o.id);
     if (!ids.length) return [];
-    const [linksRes, memsRes] = await Promise.all([
-      sa.from("business_group_members").select("group_id, status").in("group_id", ids),
-      sa.from("organization_members").select("group_id, status").in("group_id", ids).neq("status", "removed"),
-    ]);
-    if (linksRes.error) throw new Error(`Couldn't load organization client links: ${linksRes.error.message}`);
-    if (memsRes.error) throw new Error(`Couldn't load organization members: ${memsRes.error.message}`);
-    const links = linksRes.data;
-    const mems = memsRes.data;
+    const { chunkIds } = await import("./chunk");
+    const links: { group_id: string; status: string }[] = [];
+    const mems: { group_id: string; status: string }[] = [];
+    for (const chunk of chunkIds(ids, 40)) {
+      const [linksRes, memsRes] = await Promise.all([
+        sa.from("business_group_members").select("group_id, status").in("group_id", chunk),
+        sa.from("organization_members").select("group_id, status").in("group_id", chunk).neq("status", "removed"),
+      ]);
+      if (linksRes.error) throw new Error(`Couldn't load organization client links: ${linksRes.error.message}`);
+      if (memsRes.error) throw new Error(`Couldn't load organization members: ${memsRes.error.message}`);
+      links.push(...(linksRes.data ?? []));
+      mems.push(...(memsRes.data ?? []));
+    }
     return (orgs ?? []).map((o) => ({
       ...o,
-      clients: (links ?? []).filter((l) => l.group_id === o.id && l.status === "active").length,
-      pending: (links ?? []).filter((l) => l.group_id === o.id && l.status === "pending").length,
-      members: (mems ?? []).filter((m) => m.group_id === o.id).length,
+      clients: links.filter((l) => l.group_id === o.id && l.status === "active").length,
+      pending: links.filter((l) => l.group_id === o.id && l.status === "pending").length,
+      members: mems.filter((m) => m.group_id === o.id).length,
     }));
   });

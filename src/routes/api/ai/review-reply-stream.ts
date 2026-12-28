@@ -99,7 +99,8 @@ export const Route = createFileRoute("/api/ai/review-reply-stream")({
             } catch (e) {
               const { classifySafeErrorKind } = await import("@/lib/reply-integration");
               console.warn("reply_stream_error", JSON.stringify({ errorKind: classifySafeErrorKind(e), language: input.language, latencyMs: Date.now() - startedAt }));
-              send({ type: "error", message: e instanceof Error ? e.message.slice(0, 300) : "Couldn't write the reply." });
+              const { errorMessage } = await import("@/lib/db");
+              send({ type: "error", message: errorMessage(e).slice(0, 300) || "Couldn't write the reply." });
             } finally {
               open = false;
               try { controller.close(); } catch { /* already closed */ }

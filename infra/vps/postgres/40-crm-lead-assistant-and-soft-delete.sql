@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS public.crm_lead_dnc_keys (
 
 ALTER TABLE public.crm_lead_dnc_keys ENABLE ROW LEVEL SECURITY;
 
+REVOKE ALL ON public.crm_lead_dnc_keys FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.crm_lead_dnc_keys TO service_role;
+
 DROP POLICY IF EXISTS crm_lead_dnc_keys_service_all ON public.crm_lead_dnc_keys;
 CREATE POLICY crm_lead_dnc_keys_service_all
   ON public.crm_lead_dnc_keys
@@ -36,13 +39,13 @@ CREATE POLICY crm_lead_dnc_keys_service_all
   USING (true)
   WITH CHECK (true);
 
--- 3) Ensure permanent delete of a lead detaches shared customer activities and quotations.
---    (App server function permanentDeleteLeads already performs this explicitly.)
+-- 3) Keep lead-only crm_activities cascading on permanent lead delete (satisfies CHECK customer_id IS NOT NULL OR lead_id IS NOT NULL).
+--    permanentDeleteLeads detaches lead_id = NULL on all rows where customer_id IS NOT NULL first so linked customer history is never erased.
 ALTER TABLE public.crm_activities
   DROP CONSTRAINT IF EXISTS crm_activities_lead_id_fkey;
 ALTER TABLE public.crm_activities
   ADD CONSTRAINT crm_activities_lead_id_fkey
-  FOREIGN KEY (lead_id) REFERENCES public.leads(id) ON DELETE SET NULL;
+  FOREIGN KEY (lead_id) REFERENCES public.leads(id) ON DELETE CASCADE;
 
 ALTER TABLE public.quotations
   DROP CONSTRAINT IF EXISTS quotations_lead_id_fkey;
@@ -90,7 +93,7 @@ BEGIN
     FROM pg_constraint c
     WHERE c.conrelid = 'public.business_ai_task_settings'::regclass
       AND c.contype = 'c'
-      AND pg_get_constraintdef(c.oid) ~* '\bfeature\b'
+      AND pg_get_constraintdef(c.oid) ~* '\yfeature\y'
       AND pg_get_constraintdef(c.oid) ~* '(= ANY|IN)\s*\('
   LOOP
     def := pg_get_constraintdef(r.oid);
@@ -116,3 +119,5 @@ BEGIN
 END $$;
 
 COMMIT;
+
+NOTIFY pgrst, 'reload schema';

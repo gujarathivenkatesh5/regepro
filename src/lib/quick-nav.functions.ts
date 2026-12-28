@@ -90,10 +90,18 @@ export const getRecordDetail = createServerFn({ method: "POST" })
       const { data: members } = await sb.from("business_group_members").select("business_id").eq("group_id", record.group_id ?? record.entity_key).eq("status", "active").limit(200);
       const bids = (members ?? []).map((m) => m.business_id);
       if (bids.length) {
-        const { data: be } = await sb.from("entity_ids").select("public_id, entity_key").eq("entity_type", "business").in("entity_key", bids);
-        const names = await sb.from("businesses").select("id, name").in("id", bids);
-        const nm = new Map((names.data ?? []).map((b) => [b.id, b.name]));
-        out.linkedBusinesses = (be ?? []).map((b) => ({ public_id: b.public_id, label: nm.get(b.entity_key) ?? null }));
+        const { chunkIds } = await import("./chunk");
+        const nm = new Map<string, string>();
+        const beRows: { public_id: string; entity_key: string }[] = [];
+        for (const chunk of chunkIds(bids, 40)) {
+          const [beRes, namesRes] = await Promise.all([
+            sb.from("entity_ids").select("public_id, entity_key").eq("entity_type", "business").in("entity_key", chunk),
+            sb.from("businesses").select("id, name").in("id", chunk),
+          ]);
+          for (const b of namesRes.data ?? []) nm.set(b.id, b.name);
+          beRows.push(...(beRes.data ?? []));
+        }
+        out.linkedBusinesses = beRows.map((b) => ({ public_id: b.public_id, label: nm.get(b.entity_key) ?? null }));
       }
       out.historyNote = "Organization changes are recorded in the platform Activity log.";
     } else if (t === "location") {

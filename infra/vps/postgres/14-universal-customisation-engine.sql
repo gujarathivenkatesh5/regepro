@@ -221,6 +221,7 @@ AS $$
       OR s.assigned_resources && COALESCE(_resources, ARRAY[]::text[])
     );
 $$;
-GRANT EXECUTE ON FUNCTION public.check_session_conflicts(text, date, time, time, text[], text[], uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.check_session_conflicts(text, date, time, time, text[], text[], uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.check_session_conflicts(text, date, time, time, text[], text[], uuid) TO authenticated, service_role;
 
 NOTIFY pgrst, 'reload schema';

@@ -95,6 +95,9 @@ export function parseUsage(raw: unknown): PlanUsage {
 
 /** Turns database errors from plan saves/deletes into messages the admin can act on. */
 export function planErrorMessage(message: string): string {
+  if (/<html[\s>]|<!doctype html|<title>[^<]*(502|503|504|413|414)|<(?:h1|center|body)[^>]*>[^<]*(?:502|503|504|413|414|bad gateway|gateway time-?out)/i.test(message)) {
+    return "The server returned a temporary gateway error. Please try again in a moment.";
+  }
   if (message.includes("plans_active_name_uniq")) return "Another plan with this name already exists (same plan type and currency). Rename this plan, or archive the other one first.";
   if (message.includes("plans_pkey")) return "This plan was already created. Close the form and refresh the list.";
   if (/violates foreign key constraint/i.test(message) && /plans/.test(message)) return "This plan is linked to subscriptions or payments, so it cannot be deleted. Archive it instead.";

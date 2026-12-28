@@ -90,6 +90,7 @@ export function LeadIntelSection({
   const hasExtra = Object.keys(intel.extraFields).length > 0;
   const hasRaw = Object.keys(intel.rawPayload).length > 0 || intel.sourceRecords.length > 0;
   const dncFlag = readLeadDncFlag(custom);
+  const effectiveDnc = dnc || dncFlag.active;
   const aiPrefs = readLeadAiPrefs(custom);
   const ambiguousFlags = readLeadAmbiguousFlags(custom, aiPrefs.resolvedAmbiguousFields ?? []);
 
@@ -125,7 +126,7 @@ export function LeadIntelSection({
         )}
       </div>
 
-      {(dnc || dncFlag.active) && (
+      {effectiveDnc && (
         <div role="status" className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive-container/40 px-2.5 py-2 text-xs text-destructive">
           <ShieldAlert className="mt-0.5 size-3.5 shrink-0" />
           <span>
@@ -209,17 +210,17 @@ export function LeadIntelSection({
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    {!dnc && isEmail && (
+                    {!effectiveDnc && isEmail && (
                       <Button asChild size="icon" variant="ghost" className="size-6" aria-label={`Email ${c.value}`}>
                         <a href={`mailto:${c.value}`}><Mail className="size-3" /></a>
                       </Button>
                     )}
-                    {!dnc && !isEmail && dial && (
+                    {!effectiveDnc && !isEmail && dial && (
                       <Button asChild size="icon" variant="ghost" className="size-6" aria-label={`Call ${c.value}`}>
                         <a href={`tel:+${dial}`}><Phone className="size-3" /></a>
                       </Button>
                     )}
-                    {!dnc && isWa && dial && (
+                    {!effectiveDnc && isWa && dial && (
                       <Button asChild size="icon" variant="ghost" className="size-6" aria-label={`WhatsApp ${c.value}`}>
                         <a href={`https://wa.me/${dial}`} target="_blank" rel="noopener noreferrer">
                           <MessageCircle className="size-3 text-success" />

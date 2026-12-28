@@ -479,6 +479,14 @@ export const redeemPublicGift = createServerFn({ method: "POST" })
     if (!cardRow) throw new Error("Card not found.");
     const card = cardRow as { id: string; program_id: string; business_id: string; code: string; frozen?: boolean };
     if (card.frozen) throw new Error("This card is on hold right now.");
+    const { data: biz } = await db
+      .from("businesses")
+      .select("deleted_at, account_status")
+      .eq("id", card.business_id)
+      .maybeSingle();
+    if (!isBusinessOpen(biz as { deleted_at?: string | null; account_status?: string | null } | null)) {
+      throw new Error("This business is currently unavailable.");
+    }
     const { data: prog } = await db
       .from("loyalty_spin_programs")
       .select("allow_phone_spin, active")
@@ -530,6 +538,14 @@ export const redeemPublicChallengeReward = createServerFn({ method: "POST" })
     if (!cardRow) throw new Error("Challenge card not found.");
     const card = cardRow as { id: string; program_id: string; business_id: string; code: string; balance: number; completed_count?: number; frozen?: boolean };
     if (card.frozen) throw new Error("This card is on hold right now.");
+    const { data: biz } = await db
+      .from("businesses")
+      .select("deleted_at, account_status")
+      .eq("id", card.business_id)
+      .maybeSingle();
+    if (!isBusinessOpen(biz as { deleted_at?: string | null; account_status?: string | null } | null)) {
+      throw new Error("This business is currently unavailable.");
+    }
     const { data: progRow } = await db
       .from("loyalty_challenge_programs")
       .select("days, reward, allow_phone_redeem, active")
@@ -585,6 +601,14 @@ export const redeemPublicStampReward = createServerFn({ method: "POST" })
     if (!cardRow) throw new Error("Stamp card not found.");
     const card = cardRow as { id: string; program_id: string; business_id: string; code: string; rewards_available: number; rewards_redeemed: number; frozen_at?: string | null };
     if (card.frozen_at) throw new Error("This card is on hold right now.");
+    const { data: biz } = await db
+      .from("businesses")
+      .select("deleted_at, account_status")
+      .eq("id", card.business_id)
+      .maybeSingle();
+    if (!isBusinessOpen(biz as { deleted_at?: string | null; account_status?: string | null } | null)) {
+      throw new Error("This business is currently unavailable.");
+    }
     const [progRes, enhRes] = await Promise.all([
       db.from("loyalty_programs").select("reward, active").eq("id", card.program_id).maybeSingle(),
       db.from("loyalty_card_enhancements").select("allow_phone_redeem").eq("program_id", card.program_id).maybeSingle(),

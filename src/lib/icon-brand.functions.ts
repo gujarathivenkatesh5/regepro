@@ -259,13 +259,22 @@ export const attachGalleryMedia = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const userId = await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
+    const { data: mediaRow, error: mediaErr } = await db
+      .from<{ id: string }>("vps_media_assets")
+      .select("id")
+      .eq("id", data.mediaAssetId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (mediaErr) throw new Error(mediaErr.message);
+    if (!mediaRow) throw new Error("Media asset not found in this business.");
     if (data.isPrimary) {
-      await db
+      const { error: resetErr } = await db
         .from("business_media_galleries")
         .update({ is_primary: false })
         .eq("business_id", data.businessId)
         .eq("entity_type", data.entityType)
         .eq("entity_id", data.entityId);
+      if (resetErr) throw new Error(resetErr.message);
     }
     const { data: row, error } = await db
       .from<GalleryItemRow>("business_media_galleries")
@@ -295,11 +304,12 @@ export const removeGalleryMedia = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
-    await db
+    const { error } = await db
       .from("business_media_galleries")
       .delete()
       .eq("id", data.id)
       .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
     return { ok: true };
   });
 
@@ -313,17 +323,19 @@ export const setGalleryPrimary = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
-    await db
+    const { error: clearErr } = await db
       .from("business_media_galleries")
       .update({ is_primary: false })
       .eq("business_id", data.businessId)
       .eq("entity_type", data.entityType)
       .eq("entity_id", data.entityId);
-    await db
+    if (clearErr) throw new Error(clearErr.message);
+    const { error: setErr } = await db
       .from("business_media_galleries")
       .update({ is_primary: true })
       .eq("id", data.id)
       .eq("business_id", data.businessId);
+    if (setErr) throw new Error(setErr.message);
     return { ok: true };
   });
 

@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
+import { errorMessage } from "@/lib/db";
 import { AnswersList } from "@/components/manage/AnswersList";
 import type { Tables } from "@/integrations/supabase/types";
 import { cn } from "@/lib/utils";
@@ -77,7 +78,12 @@ export function FeedbackTab({ businessId }: { businessId: string }) {
   useEffect(() => { setPage(0); setSelected(new Set()); }, [ratingFilter, kindFilter, search, businessId]);
   const del = useMutation({
     mutationFn: async (ids: string[] | "all") => {
-      const q = supabase.from("feedback").delete().eq("business_id", businessId);
+      const q = supabase
+        .from("feedback")
+        .delete()
+        .eq("business_id", businessId)
+        .is("deleted_at", null)
+        .is("archived_at", null);
       const { error } = ids === "all" ? await q : await q.in("id", ids);
       if (error) throw error;
     },
@@ -87,7 +93,7 @@ export function FeedbackTab({ businessId }: { businessId: string }) {
       qc.invalidateQueries({ queryKey: ["feedback-summary", businessId] });
       toast.success("Deleted");
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
   const markReviewed = useMutation({

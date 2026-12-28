@@ -44,19 +44,23 @@ export async function deleteAiProviderSafely(
   checkErr(await db.from("ai_key_batch_records").delete().eq("provider_id", providerId));
   checkErr(await db.from("ai_key_import_jobs").delete().eq("provider_id", providerId));
 
-  const keysRes = await db.from("ai_provider_keys").select("id").eq("provider_id", providerId);
-  checkErr(keysRes);
-  const keyIds = ((keysRes.data as { id: string }[] | null) ?? []).map((k) => k.id);
-  if (keyIds.length) {
-    checkErr(await db.from("ai_model_key_tests").delete().in("key_id", keyIds));
-    checkErr(await db.from("ai_key_batch_records").update({ key_id: null }).in("key_id", keyIds));
+  const { chunkIds } = await import("./chunk");
+  const { readAllPages } = await import("./complete-read");
+  const keyRows = await readAllPages<{ id: string }>((from, to) =>
+    db.from<{ id: string }>("ai_provider_keys").select("id").eq("provider_id", providerId).order("id").range(from, to),
+  );
+  const keyIds = keyRows.map((k) => k.id);
+  for (const chunk of chunkIds(keyIds, 40)) {
+    checkErr(await db.from("ai_model_key_tests").delete().in("key_id", chunk));
+    checkErr(await db.from("ai_key_batch_records").update({ key_id: null }).in("key_id", chunk));
   }
 
-  const modelsRes = await db.from("ai_models").select("id").eq("provider_id", providerId);
-  checkErr(modelsRes);
-  const modelIds = ((modelsRes.data as { id: string }[] | null) ?? []).map((m) => m.id);
-  if (modelIds.length) {
-    checkErr(await db.from("ai_model_key_tests").delete().in("model_id", modelIds));
+  const modelRows = await readAllPages<{ id: string }>((from, to) =>
+    db.from<{ id: string }>("ai_models").select("id").eq("provider_id", providerId).order("id").range(from, to),
+  );
+  const modelIds = modelRows.map((m) => m.id);
+  for (const chunk of chunkIds(modelIds, 40)) {
+    checkErr(await db.from("ai_model_key_tests").delete().in("model_id", chunk));
   }
 
   checkErr(await db.from("ai_models").delete().eq("provider_id", providerId));

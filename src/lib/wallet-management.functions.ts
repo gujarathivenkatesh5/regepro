@@ -57,6 +57,11 @@ async function requireWalletAccess(
   const perms = opts.mode === "view" ? ["wallets.view", "wallets.manage"] : ["wallets.manage"];
   const isPlatform = await hasPlatformPermOrMaster(context, perms);
   if (isPlatform) {
+    if (opts.mode === "manage" && opts.businessId) {
+      const va = await client.rpc("view_as_active_for", { _business_id: opts.businessId });
+      if (va.error) throw new Error(`Couldn't verify View-As status: ${va.error.message}`);
+      if (va.data === true) throw new Error("Exit View-As before making changes.");
+    }
     return {
       isPlatform: true,
       isMaster: false,
@@ -87,6 +92,7 @@ async function requireWalletAccess(
     }
     if (opts.mode === "manage") {
       const va = await client.rpc("view_as_active_for", { _business_id: opts.businessId });
+      if (va.error) throw new Error(`Couldn't verify View-As status: ${va.error.message}`);
       if (va.data === true) throw new Error("Exit View-As before making changes.");
     }
     return {
@@ -1511,7 +1517,7 @@ export const updateWalletItem = createServerFn({ method: "POST" })
       await db.from("loyalty_card_events").insert({
         card_id: data.id,
         business_id: itemBiz,
-        kind: "admin_adjust",
+        kind: auth.isPlatform ? "admin_adjust" : "owner_adjust",
         amount: p.stamps !== undefined ? p.stamps - Number(before.data["stamps"] ?? 0) : 0,
         note: data.reason.slice(0, 200),
         created_by: context.userId,
@@ -1727,11 +1733,22 @@ export const unlinkWalletItem = createServerFn({ method: "POST" })
     const db = supabaseAdmin as unknown as UntypedDbClient;
     const itemBiz = await resolveItemBusiness(db, "card", data.id);
     if (!itemBiz) throw new Error("wallet_item_not_found");
-    await requireWalletAccess(context, { mode: "manage", businessId: itemBiz });
+    const auth = await requireWalletAccess(context, { mode: "manage", businessId: itemBiz });
+    const before = await db
+      .from<Record<string, unknown>>("loyalty_cards")
+      .select("id, frozen_at, frozen_scope")
+      .eq("id", data.id)
+      .eq("business_id", itemBiz)
+      .maybeSingle();
+    if (before.error || !before.data) throw new Error("wallet_item_not_found");
+    if (!auth.isPlatform && before.data["frozen_at"] && before.data["frozen_scope"] !== "owner") {
+      throw new Error("This wallet item is on hold by Master Admin and cannot be unlinked by the business owner.");
+    }
     const u = await db
       .from("loyalty_cards")
       .update({ wallet_user_id: null, wallet_linked_at: null })
-      .eq("id", data.id);
+      .eq("id", data.id)
+      .eq("business_id", itemBiz);
     if (u.error) throw new Error(u.error.message);
     await db.from("loyalty_card_events").insert({
       card_id: data.id,

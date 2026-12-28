@@ -8,6 +8,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isMasterAdmin } from "@/lib/admin-perms.server";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { chunkIds } from "@/lib/chunk";
 import { readAllPages } from "@/lib/complete-read";
 import {
   channelToActivityKind,
@@ -258,12 +259,17 @@ async function resolveBusinessClient(
   businessId: string,
 ) {
   const rpc = context.supabase as RpcCaller;
+  const { data: viewAsActive, error: viewAsErr } = await rpc.rpc("view_as_active_for", {
+    _business_id: businessId,
+  });
+  if (viewAsErr) throw new Error(`Couldn't verify View-As status: ${viewAsErr.message}`);
   const master = await isMasterAdmin(context);
   if (master) {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     return {
       db: asUntypedDb(supabaseAdmin),
       bookingRpc: supabaseAdmin as unknown as RpcCaller,
+      isViewAs: viewAsActive === true,
     };
   }
   const { data: allowed } = await rpc.rpc("can_manage_business", {
@@ -275,6 +281,7 @@ async function resolveBusinessClient(
   return {
     db: asUntypedDb(context.supabase),
     bookingRpc: rpc,
+    isViewAs: viewAsActive === true,
   };
 }
 
@@ -471,6 +478,7 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       const status = (c.status ?? "").trim().toLowerCase();
       const contactOptedOut =
         status === "do_not_contact" ||
+        readLeadDncFlag(c.custom).active ||
         Boolean(con?.opted_out_at) ||
         isOptedOut(optOutExact, optOutDigits, phone || c.phone_key, c.email);
       if (contactOptedOut) {
@@ -661,7 +669,8 @@ export const markFollowUpContacted = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => markFollowUpInput.parse(d))
   .handler(async ({ data, context }) => {
-    const { db } = await resolveBusinessClient(context, data.businessId);
+    const { db, isViewAs } = await resolveBusinessClient(context, data.businessId);
+    if (isViewAs) throw new Error("Exit View-As before updating follow-up status.");
     const isLead = data.sourceTag === "lead_followup";
     const prefix = followUpActivityPrefix(data.sourceTag);
     const nowIso = new Date().toISOString();
@@ -685,6 +694,34 @@ export const markFollowUpContacted = createServerFn({ method: "POST" })
       (targetRow.status === "do_not_contact" || readLeadDncFlag(targetRow.custom).active)
     ) {
       throw new Error("Do Not Contact hold is active for this record.");
+    }
+    if (data.contacted) {
+      const { isContactBlockedByDncHistory } = await import("./crm-leads.functions");
+      const { data: contactMeta, error: metaErr } = await db
+        .from<{ phone?: string; email?: string; customer_id?: string | null }>(targetTable)
+        .select(isLead ? "phone, email, customer_id" : "phone, email")
+        .eq("id", data.targetId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (metaErr) throw new Error(metaErr.message);
+      if (
+        contactMeta &&
+        (await isContactBlockedByDncHistory(data.businessId, contactMeta.phone, contactMeta.email))
+      ) {
+        throw new Error("Do Not Contact hold is active for this record.");
+      }
+      if (isLead && contactMeta?.customer_id) {
+        const { data: linkedCust, error: lcErr } = await db
+          .from<{ status?: string; custom?: unknown }>("customers")
+          .select("status, custom")
+          .eq("id", contactMeta.customer_id)
+          .eq("business_id", data.businessId)
+          .maybeSingle();
+        if (lcErr) throw new Error(lcErr.message);
+        if (linkedCust && (linkedCust.status === "do_not_contact" || readLeadDncFlag(linkedCust.custom).active)) {
+          throw new Error("Do Not Contact hold is active for the linked customer.");
+        }
+      }
     }
 
     if (data.contacted) {
@@ -773,12 +810,14 @@ export const markFollowUpContacted = createServerFn({ method: "POST" })
       .filter((row) => isFollowUpMarkerActivity(row, data.sourceTag))
       .map((row) => row.id);
     if (idsToDelete.length > 0) {
-      const { error: delErr } = await db
-        .from("crm_activities")
-        .delete()
-        .eq("business_id", data.businessId)
-        .in("id", idsToDelete);
-      if (delErr) throw new Error(delErr.message);
+      for (const idChunk of chunkIds(idsToDelete, 40)) {
+        const { error: delErr } = await db
+          .from("crm_activities")
+          .delete()
+          .eq("business_id", data.businessId)
+          .in("id", idChunk);
+        if (delErr) throw new Error(delErr.message);
+      }
     }
 
     if (isLead && targetRow.status === "contacted") {

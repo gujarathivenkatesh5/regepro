@@ -89,9 +89,15 @@ export const getBulkAdmin = createServerFn({ method: "GET" }).middleware([requir
   return { inventory,campaigns,batches,recipients: recipients.map(({ bulk_qr_inventory: _inv, ...r }) => r),events: events.filter((e) => live.has(e.qr_id)),requests,settings: settings.data, brand: brand.data as unknown as BulkBrand, manageLinks: links, revokedCount: revoked.count ?? 0 };
 });
 export const getBulkShareLinks = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).parse(d)).handler(async ({ data, context }) => {
-  const db = await permDb(context, ["bulk.distribute", "bulk.export"], "links"); const r = await db.from("bulk_qr_inventory").select("id,qr_id,token_ciphertext,token_iv").in("id",data.ids).is("deleted_at",null).not("status","in","(revoked,deleted)"); if (r.error) throw r.error;
+  const db = await permDb(context, ["bulk.distribute", "bulk.export"], "links");
+  const rows: { id: string; qr_id: string; token_ciphertext: string; token_iv: string }[] = [];
+  for (const chunk of chunkIds(data.ids, 40)) {
+    const r = await db.from("bulk_qr_inventory").select("id,qr_id,token_ciphertext,token_iv").in("id",chunk).is("deleted_at",null).not("status","in","(revoked,deleted)");
+    if (r.error) throw r.error;
+    rows.push(...(r.data ?? []));
+  }
   const { decryptSecret } = await import("../ai-crypto"); const secret = process.env["AI_KEYS_SECRET"]; if (!secret) throw new Error("Invitation encryption unavailable");
-  return Promise.all(r.data.map(async (q) => ({ id:q.id,qrId:q.qr_id,token:await decryptSecret(q.token_ciphertext,q.token_iv,secret) })));
+  return Promise.all(rows.map(async (q) => ({ id:q.id,qrId:q.qr_id,token:await decryptSecret(q.token_ciphertext,q.token_iv,secret) })));
 });
 export const bulkAdminUpdate = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d: unknown) => z.discriminatedUnion("kind",[
   z.object({ kind:z.literal("campaign"),id:z.string().uuid(),status:z.enum(["active","paused","revoked"]),reason:z.string().max(300).default("") }),
@@ -152,11 +158,16 @@ export const getMyBulkQrs=createServerFn({method:"GET"}).middleware([requireSupa
   const managed=await managedBusinessIds(context.supabase);
   const byOwner=await readAllPages((a,b)=>db.from("bulk_qr_inventory").select(cols).eq("owner_id",context.userId).is("deleted_at",null).eq("status","activated").order("id").range(a,b));
   const byBusiness:typeof byOwner=[];
-  for(let i=0;i<managed.length;i+=200){const chunk=managed.slice(i,i+200);byBusiness.push(...await readAllPages((a,b)=>db.from("bulk_qr_inventory").select(cols).in("business_id",chunk).is("deleted_at",null).eq("status","activated").order("id").range(a,b)));}
+  for(const chunk of chunkIds(managed, 40)){byBusiness.push(...await readAllPages((a,b)=>db.from("bulk_qr_inventory").select(cols).in("business_id",chunk).is("deleted_at",null).eq("status","activated").order("id").range(a,b)));}
   const seen=new Set<string>();const rows=[...byOwner,...byBusiness].filter(r=>!seen.has(r.id)&&(seen.add(r.id),true)).sort((x,y)=>String(y.activated_at??"").localeCompare(String(x.activated_at??"")));
   const ids=[...new Set(rows.map(r=>r.business_id).filter((v):v is string=>!!v))];
-  const businesses=ids.length?await db.from("businesses").select("id,bid,name,subscription_status,demo_end_date,description,address,city,state,phone,whatsapp,website,maps_direction_link,logo_url").in("id",ids):{data:[],error:null};if(businesses.error)throw businesses.error;
-  return {rows,businesses:businesses.data??[]};
+  const businesses: { id: string; bid: string; name: string; subscription_status: string; demo_end_date: string | null; description: string; address: string; city: string; state: string; phone: string; whatsapp: string; website: string; maps_direction_link: string; logo_url: string }[] = [];
+  for (const chunk of chunkIds(ids, 40)) {
+    const part = await db.from("businesses").select("id,bid,name,subscription_status,demo_end_date,description,address,city,state,phone,whatsapp,website,maps_direction_link,logo_url").in("id",chunk);
+    if(part.error)throw part.error;
+    businesses.push(...(part.data??[]));
+  }
+  return {rows,businesses};
 });
 export const requestBulkAddon=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>z.object({id:z.string().uuid(),kind:z.enum(["nfc","custom_plan"]),quantity:z.number().int().min(1).max(5000),note:z.string().max(1000)}).parse(d)).handler(async({data,context})=>{
   const {db,businessId}=await ownedQr(context,data.id);

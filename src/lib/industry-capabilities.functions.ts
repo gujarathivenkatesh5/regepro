@@ -165,17 +165,26 @@ export const saveBusinessCapability = createServerFn({ method: "POST" })
         `Cannot enable ${def.label} for a ${businessType.replace(/_/g, " ")} business. This capability is reserved for food & hospitality businesses.`,
       );
     }
+    const [defRes, ovRes] = await Promise.all([
+      db
+        .from<IndustryCapDefaultRow>("industry_capability_defaults")
+        .select("capability_key, enabled_by_default, is_mandatory, allow_owner_toggle")
+        .eq("business_type", businessType),
+      db
+        .from<BusinessCapRow>("business_capabilities")
+        .select("capability_key, enabled")
+        .eq("business_id", data.businessId),
+    ]);
+    if (defRes.error) throw new Error(defRes.error.message);
+    if (ovRes.error) throw new Error(ovRes.error.message);
+    const targetDef = (defRes.data ?? []).find((d) => d.capability_key === data.capabilityKey);
+    if (targetDef?.is_mandatory && !data.enabled) {
+      throw new Error(`${def?.label ?? data.capabilityKey} is mandatory for this business type and cannot be turned off.`);
+    }
+    if (targetDef && targetDef.allow_owner_toggle === false) {
+      throw new Error(`${def?.label ?? data.capabilityKey} is locked by platform policy and cannot be changed.`);
+    }
     if (data.enabled) {
-      const [defRes, ovRes] = await Promise.all([
-        db
-          .from<IndustryCapDefaultRow>("industry_capability_defaults")
-          .select("capability_key, enabled_by_default")
-          .eq("business_type", businessType),
-        db
-          .from<BusinessCapRow>("business_capabilities")
-          .select("capability_key, enabled")
-          .eq("business_id", data.businessId),
-      ]);
       const defaults: Record<string, boolean> = {};
       for (const d of defRes.data ?? []) defaults[d.capability_key] = Boolean(d.enabled_by_default);
       const overrides: Record<string, boolean> = {};

@@ -7,6 +7,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { chunkIds } from "@/lib/chunk";
 import { readAllPages } from "@/lib/complete-read";
 import { asUntypedDb } from "@/lib/untyped-db";
 import type { Json } from "@/integrations/supabase/types";
@@ -248,15 +249,14 @@ export async function findDncMatchedHashes(
         .order("id")
         .range(from, to),
     ),
-    readAllPages<{ phone: string; email: string }>((from, to) =>
+    readAllPages<{ phone: string; email: string; status: string; custom: Json }>((from, to) =>
       supabaseAdmin
         .from("customers")
-        .select("phone, email")
+        .select("phone, email, status, custom")
         .eq("business_id", businessId)
-        .eq("status", "do_not_contact")
         .order("id")
         .range(from, to),
-    ),
+    ).then((rows) => rows.filter((c) => c.status === "do_not_contact" || readLeadDncFlag(c.custom).active)),
   ]);
 
   for (const row of auditRows) {
@@ -314,22 +314,26 @@ export const softDeleteLeads = createServerFn({ method: "POST" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const uniqueIds = [...new Set(data.leadIds)];
-    const { data: rows, error } = await supabaseAdmin
-      .from("leads")
-      .select("id, name, status, phone, email, branch_id, customer_id, custom")
-      .eq("business_id", data.businessId)
-      .in("id", uniqueIds);
-    if (error) throw new Error(`Couldn't load leads for deletion: ${error.message}`);
+    const rows: { id: string; name: string; status: string; phone: string; email: string; branch_id: string | null; customer_id: string | null; custom: Json }[] = [];
+    for (const chunk of chunkIds(uniqueIds, 40)) {
+      const { data: part, error } = await supabaseAdmin
+        .from("leads")
+        .select("id, name, status, phone, email, branch_id, customer_id, custom")
+        .eq("business_id", data.businessId)
+        .in("id", chunk);
+      if (error) throw new Error(`Couldn't load leads for deletion: ${error.message}`);
+      rows.push(...(part ?? []));
+    }
 
-    const rowMap = new Map((rows ?? []).map((r) => [r.id, r]));
-    const custIds = [...new Set((rows ?? []).map((r) => r.customer_id).filter((x): x is string => !!x))];
+    const rowMap = new Map(rows.map((r) => [r.id, r]));
+    const custIds = [...new Set(rows.map((r) => r.customer_id).filter((x): x is string => !!x))];
     const custStatusMap = new Map<string, string>();
-    if (custIds.length) {
+    for (const chunk of chunkIds(custIds, 40)) {
       const { data: custRows, error: custErr } = await supabaseAdmin
         .from("customers")
         .select("id, status")
         .eq("business_id", data.businessId)
-        .in("id", custIds);
+        .in("id", chunk);
       if (custErr) throw new Error(`Couldn't verify linked customer statuses: ${custErr.message}`);
       for (const c of custRows ?? []) custStatusMap.set(c.id, c.status);
     }
@@ -419,14 +423,18 @@ export const restoreLeads = createServerFn({ method: "POST" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const uniqueIds = [...new Set(data.leadIds)];
-    const { data: rows, error } = await supabaseAdmin
-      .from("leads")
-      .select("id, name, status, phone, email, branch_id, custom")
-      .eq("business_id", data.businessId)
-      .in("id", uniqueIds);
-    if (error) throw new Error(`Couldn't load deleted leads: ${error.message}`);
+    const rows: { id: string; name: string; status: string; phone: string; email: string; branch_id: string | null; custom: Json }[] = [];
+    for (const chunk of chunkIds(uniqueIds, 40)) {
+      const { data: part, error } = await supabaseAdmin
+        .from("leads")
+        .select("id, name, status, phone, email, branch_id, custom")
+        .eq("business_id", data.businessId)
+        .in("id", chunk);
+      if (error) throw new Error(`Couldn't load deleted leads: ${error.message}`);
+      rows.push(...(part ?? []));
+    }
 
-    const rowMap = new Map((rows ?? []).map((r) => [r.id, r]));
+    const rowMap = new Map(rows.map((r) => [r.id, r]));
     const succeededIds: string[] = [];
     const errors: { id: string; reason: string }[] = [];
 
@@ -504,22 +512,26 @@ export const permanentDeleteLeads = createServerFn({ method: "POST" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const uniqueIds = [...new Set(data.leadIds)];
-    const { data: rows, error } = await supabaseAdmin
-      .from("leads")
-      .select("id, name, status, phone, email, branch_id, customer_id, custom")
-      .eq("business_id", data.businessId)
-      .in("id", uniqueIds);
-    if (error) throw new Error(`Couldn't load deleted leads: ${error.message}`);
+    const rows: { id: string; name: string; status: string; phone: string; email: string; branch_id: string | null; customer_id: string | null; custom: Json }[] = [];
+    for (const chunk of chunkIds(uniqueIds, 40)) {
+      const { data: part, error } = await supabaseAdmin
+        .from("leads")
+        .select("id, name, status, phone, email, branch_id, customer_id, custom")
+        .eq("business_id", data.businessId)
+        .in("id", chunk);
+      if (error) throw new Error(`Couldn't load deleted leads: ${error.message}`);
+      rows.push(...(part ?? []));
+    }
 
-    const rowMap = new Map((rows ?? []).map((r) => [r.id, r]));
-    const custIds = [...new Set((rows ?? []).map((r) => r.customer_id).filter((x): x is string => !!x))];
+    const rowMap = new Map(rows.map((r) => [r.id, r]));
+    const custIds = [...new Set(rows.map((r) => r.customer_id).filter((x): x is string => !!x))];
     const custStatusMap = new Map<string, string>();
-    if (custIds.length) {
+    for (const chunk of chunkIds(custIds, 40)) {
       const { data: custRows, error: custErr } = await supabaseAdmin
         .from("customers")
         .select("id, status")
         .eq("business_id", data.businessId)
-        .in("id", custIds);
+        .in("id", chunk);
       if (custErr) throw new Error(`Couldn't verify linked customer statuses: ${custErr.message}`);
       for (const c of custRows ?? []) custStatusMap.set(c.id, c.status);
     }
@@ -573,16 +585,6 @@ export const permanentDeleteLeads = createServerFn({ method: "POST" })
           continue;
         }
 
-        // Write audit record before deleting the row (preserves stage, name, branch, customer linkage).
-        await writeAudit(data.businessId, access.userId, "crm.lead.permanent_delete", {
-          lead_id: lead.id,
-          name: lead.name,
-          stage: lead.status,
-          branch_id: lead.branch_id,
-          customer_id: lead.customer_id,
-          actor_email: access.userEmail,
-        });
-
         const { error: delErr } = await supabaseAdmin
           .from("leads")
           .delete()
@@ -592,6 +594,15 @@ export const permanentDeleteLeads = createServerFn({ method: "POST" })
           errors.push({ id, reason: delErr.message });
           continue;
         }
+        // Write audit record only after delete actually succeeds.
+        await writeAudit(data.businessId, access.userId, "crm.lead.permanent_delete", {
+          lead_id: lead.id,
+          name: lead.name,
+          stage: lead.status,
+          branch_id: lead.branch_id,
+          customer_id: lead.customer_id,
+          actor_email: access.userEmail,
+        });
         succeededIds.push(id);
       } catch (e) {
         errors.push({ id, reason: e instanceof Error ? e.message : "Permanent delete failed." });
@@ -923,8 +934,8 @@ export const rateLeadDraft = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const access = await resolveCallerAccess(context as AuthContext, data.businessId);
     if (access.isViewAs) throw new Error("Exit View-As before rating drafts.");
-    if (!access.canViewAll && !access.canOwn) {
-      throw new Error("You don't have CRM access in this business.");
+    if (!access.canManage && !access.canOwn) {
+      throw new Error("You don't have edit permission to rate drafts in this business.");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const isLead = Boolean(data.leadId);
@@ -1062,8 +1073,8 @@ export const saveCrmSavedMix = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<CrmSavedMix[]> => {
     const access = await resolveCallerAccess(context as AuthContext, data.businessId);
     if (access.isViewAs) throw new Error("Exit View-As before saving mixes.");
-    if (!access.canViewAll && !access.canOwn) {
-      throw new Error("You don't have CRM access in this business.");
+    if (!access.canManage && !access.canOwn) {
+      throw new Error("You don't have edit permission to save mixes in this business.");
     }
     const cleanTasks = [...new Set(data.tasks.filter((t) => VALID_RECORD_TASK_SET.has(t)))].slice(0, 10);
     if (!cleanTasks.length) throw new Error("Select at least one valid action.");
@@ -1092,8 +1103,8 @@ export const deleteCrmSavedMix = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<CrmSavedMix[]> => {
     const access = await resolveCallerAccess(context as AuthContext, data.businessId);
     if (access.isViewAs) throw new Error("Exit View-As before deleting mixes.");
-    if (!access.canViewAll && !access.canOwn) {
-      throw new Error("You don't have CRM access in this business.");
+    if (!access.canManage && !access.canOwn) {
+      throw new Error("You don't have edit permission to delete mixes in this business.");
     }
     const existing = parseSavedMixesJson(await readFeatureJsonRow(data.businessId, SAVED_MIXES_FEATURE));
     const next = existing.filter((m) => m.id !== data.id);
@@ -1127,8 +1138,8 @@ export const saveCrmCustomAction = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<CrmCustomAction[]> => {
     const access = await resolveCallerAccess(context as AuthContext, data.businessId);
     if (access.isViewAs) throw new Error("Exit View-As before saving custom actions.");
-    if (!access.canManage) {
-      throw new Error("Only the owner, admin, or staff with CRM Manage permission can manage custom actions.");
+    if (!access.isAdmin && !access.isOwnerOrBizMgr && !(access.canManage && !access.branchId)) {
+      throw new Error("Only the owner, admin, or business-wide CRM manager can manage custom actions.");
     }
     const instruction = sanitizeCustomActionInstruction(data.instruction);
     if (instruction.length < 5) throw new Error("Enter a short instruction (at least 5 characters).");
@@ -1170,8 +1181,8 @@ export const deleteCrmCustomAction = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<CrmCustomAction[]> => {
     const access = await resolveCallerAccess(context as AuthContext, data.businessId);
     if (access.isViewAs) throw new Error("Exit View-As before deleting custom actions.");
-    if (!access.canManage) {
-      throw new Error("Only the owner, admin, or staff with CRM Manage permission can delete custom actions.");
+    if (!access.isAdmin && !access.isOwnerOrBizMgr && !(access.canManage && !access.branchId)) {
+      throw new Error("Only the owner, admin, or business-wide CRM manager can delete custom actions.");
     }
     const existing = parseCustomActionsJson(await readFeatureJsonRow(data.businessId, CUSTOM_ACTIONS_FEATURE));
     const next = existing.filter((a) => a.id !== data.id);

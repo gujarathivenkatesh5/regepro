@@ -140,7 +140,7 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
         .eq("user_id", existingAuth.id)
         .maybeSingle();
       if (!ownAcc) {
-        await admin.from("owner_accounts").insert({
+        const { error: insErr } = await admin.from("owner_accounts").insert({
           user_id: existingAuth.id,
           business_id: data.businessId,
           full_name: data.owner.fullName || String(existingAuth.userMetadata["full_name"] ?? ""),
@@ -150,8 +150,10 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
           temp_password_expires_at: null,
           credentials_delivered: true,
         });
+        if (insErr) throw new Error(`Couldn't save owner login details: ${insErr.message}`);
       } else if (mobile && !ownAcc.mobile) {
-        await admin.from("owner_accounts").update({ mobile, updated_at: new Date().toISOString() }).eq("user_id", existingAuth.id);
+        const { error: updErr } = await admin.from("owner_accounts").update({ mobile, updated_at: new Date().toISOString() }).eq("user_id", existingAuth.id);
+        if (updErr) throw new Error(`Couldn't update owner mobile: ${updErr.message}`);
       }
       if (mobile) {
         await syncAuthWalletMobileMeta(admin, existingAuth.id, mobile);
@@ -336,7 +338,8 @@ export const updateOwnerAccount = createServerFn({ method: "POST" })
     const link = await admin.from("business_owners").upsert({ business_id: data.businessId, email });
     if (link.error) throw new Error("Owner details were saved, but updating business access failed. Please try again.");
     if (email !== prevEmail) {
-      await admin.from("business_owners").delete().eq("business_id", data.businessId).eq("email", prevEmail);
+      const { error: delPrevErr } = await admin.from("business_owners").delete().eq("business_id", data.businessId).eq("email", prevEmail);
+      if (delPrevErr) throw new Error("Owner details were saved, but removing the previous email's access failed. Please retry.");
     }
     // Keep user_metadata.wallet_mobile and active staff login_mobile synced so email & mobile login always match.
     const { syncAuthWalletMobileMeta } = await import("./mobile-auth.server");
@@ -680,7 +683,32 @@ export const invitePlatformAdmin = createServerFn({ method: "POST" })
       if (existing.id === context.userId) {
         throw new Error("You cannot change your own admin access.");
       }
+      // Check Master Admin status BEFORE resetting any password (prevents delegated admin takeover).
+      if (!isMasterGrant) {
+        const { data: alreadyMaster, error: masterCheckErr } = await admin
+          .from("user_roles")
+          .select("id")
+          .eq("user_id", existing.id)
+          .eq("role", "admin")
+          .maybeSingle();
+        if (masterCheckErr) throw new Error(`Couldn't verify existing admin role: ${masterCheckErr.message}`);
+        if (alreadyMaster) {
+          throw new Error("This account already holds Master Admin access.");
+        }
+      }
       if (data.resetPassword) {
+        // Only allow resetting password for an existing admin account, or a Master Admin caller.
+        if (!isCallerMaster) {
+          const { data: existingDelegated, error: delCheckErr } = await admin
+            .from("platform_admins")
+            .select("id")
+            .eq("user_id", existing.id)
+            .maybeSingle();
+          if (delCheckErr) throw new Error(`Couldn't verify target account: ${delCheckErr.message}`);
+          if (!existingDelegated) {
+            throw new Error("Only a Master Admin can reset the password of an existing non-admin account.");
+          }
+        }
         password = generateTempPassword();
         const { error: updErr } = await admin.auth.admin.updateUserById(existing.id, {
           password,

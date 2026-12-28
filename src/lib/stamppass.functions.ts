@@ -195,8 +195,9 @@ async function requireBusinessManager(
   businessId: string,
   perm: string = "loyalty.manage",
 ) {
+  const isWrite = perm !== "loyalty.view";
   const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
-  const [canBiz, isAdmin, hasPerm, hasManage] = await Promise.all([
+  const [canBiz, isAdmin, hasPerm, hasManage, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
     supabase.rpc("has_business_permission", { _business_id: businessId, _permission: perm }),
@@ -206,7 +207,14 @@ async function requireBusinessManager(
           _permission: "loyalty.manage",
         })
       : Promise.resolve({ data: false }),
+    isWrite
+      ? supabase.rpc("view_as_active_for", { _business_id: businessId })
+      : Promise.resolve({ data: false, error: null }),
   ]);
+  if (isWrite && viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
+  if (isWrite && viewAs.data === true && isAdmin.data !== true) {
+    throw new Error("Exit View-As before making changes.");
+  }
   if (
     canBiz.data === true ||
     isAdmin.data === true ||
@@ -496,9 +504,18 @@ export const issueSpinCard = createServerFn({ method: "POST" })
     const db = await dbAdmin();
     const phoneKey = data.phone.replace(/\D/g, "").slice(-15);
     if (phoneKey.length < 6) throw new Error("Enter a valid phone number.");
+    const { data: prog, error: progErr } = await db
+      .from<{ id: string }>("loyalty_spin_programs")
+      .select("id")
+      .eq("id", data.programId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (progErr) throw new Error(progErr.message);
+    if (!prog) throw new Error("Spin programme not found in this business.");
     const existing = await db
       .from<SpinCardRow>("loyalty_spin_cards")
       .select("*")
+      .eq("business_id", data.businessId)
       .eq("program_id", data.programId)
       .eq("phone_key", phoneKey)
       .maybeSingle();
@@ -760,9 +777,18 @@ export const issueChallengeCard = createServerFn({ method: "POST" })
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.enrol");
     const db = await dbAdmin();
     const phoneKey = data.phone.replace(/\D/g, "").slice(-15);
+    const { data: prog, error: progErr } = await db
+      .from<{ id: string }>("loyalty_challenge_programs")
+      .select("id")
+      .eq("id", data.programId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (progErr) throw new Error(progErr.message);
+    if (!prog) throw new Error("Challenge programme not found in this business.");
     const existing = await db
       .from<ChallengeCardRow>("loyalty_challenge_cards")
       .select("*")
+      .eq("business_id", data.businessId)
       .eq("program_id", data.programId)
       .eq("phone_key", phoneKey)
       .maybeSingle();
@@ -996,10 +1022,26 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
         .maybeSingle();
       if (!progRes.data) throw new Error("Stamp card programme not found for this business.");
       stampStampsRequired = Math.max(2, Number(progRes.data.stamps_required ?? 8));
-    } else if (data.targetKind === "spin" && !data.programId) {
-      throw new Error("Choose a Spin-to-Win programme before importing.");
-    } else if (data.targetKind === "challenge" && !data.programId) {
-      throw new Error("Choose a Challenge programme before importing.");
+    } else if (data.targetKind === "spin") {
+      if (!data.programId) throw new Error("Choose a Spin-to-Win programme before importing.");
+      const progRes = await db
+        .from<{ id: string }>("loyalty_spin_programs")
+        .select("id")
+        .eq("id", data.programId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (progRes.error) throw new Error(progRes.error.message);
+      if (!progRes.data) throw new Error("Spin-to-Win programme not found for this business.");
+    } else if (data.targetKind === "challenge") {
+      if (!data.programId) throw new Error("Choose a Challenge programme before importing.");
+      const progRes = await db
+        .from<{ id: string }>("loyalty_challenge_programs")
+        .select("id")
+        .eq("id", data.programId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (progRes.error) throw new Error(progRes.error.message);
+      if (!progRes.data) throw new Error("Challenge programme not found for this business.");
     }
 
     const batch = parsed.rows.slice(0, 500);

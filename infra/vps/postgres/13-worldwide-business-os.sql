@@ -137,7 +137,8 @@ AS $$
     AND b.account_status NOT IN ('suspended','archived')
   LIMIT 1;
 $$;
-GRANT EXECUTE ON FUNCTION public.get_portal_document_by_token(text) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.get_portal_document_by_token(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_portal_document_by_token(text) TO anon, authenticated, service_role;
 
 -- Public token-based e-signature with SHA-256 audit hash
 CREATE OR REPLACE FUNCTION public.sign_portal_document(
@@ -164,6 +165,14 @@ BEGIN
   SELECT * INTO v_doc FROM public.client_portal_documents WHERE token = _token FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Document not found';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.businesses b
+    WHERE b.id = v_doc.business_id
+      AND b.deleted_at IS NULL
+      AND b.account_status NOT IN ('suspended', 'archived', 'inactive')
+  ) THEN
+    RAISE EXCEPTION 'This business is currently unavailable';
   END IF;
   IF v_doc.status IN ('signed','paid') THEN
     RAISE EXCEPTION 'This document has already been signed';
@@ -194,7 +203,8 @@ BEGIN
   RETURN QUERY SELECT true, 'signed'::text, v_hash, v_now;
 END;
 $$;
-GRANT EXECUTE ON FUNCTION public.sign_portal_document(text, text, text, text, text, text) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.sign_portal_document(text, text, text, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.sign_portal_document(text, text, text, text, text, text) TO anon, authenticated, service_role;
 
 -- 4. Recurring Billing Plans & Automated Dunning
 CREATE TABLE IF NOT EXISTS public.recurring_billing_plans (

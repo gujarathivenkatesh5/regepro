@@ -394,12 +394,13 @@ export const allocateAssetOrKit = createServerFn({ method: "POST" })
         .filter((a) => a.status === "available")
         .map((a) => a.id);
       if (reservableIds.length > 0) {
-        await db
+        const { error: resErr } = await db
           .from("business_assets")
           .update({ status: "reserved", updated_at: new Date().toISOString() })
           .in("id", reservableIds)
           .eq("business_id", data.businessId)
           .eq("status", "available");
+        if (resErr) throw new Error(resErr.message);
       }
     }
     return { ok: true, count: targetAssetIds.length };
@@ -590,6 +591,21 @@ export const saveBusinessDocument = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const userId = await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
+    if (data.customerId) {
+      const { data: cRow, error: cErr } = await db.from<{ id: string }>("customers").select("id").eq("id", data.customerId).eq("business_id", data.businessId).maybeSingle();
+      if (cErr) throw new Error(cErr.message);
+      if (!cRow) throw new Error("Customer not found in this business.");
+    }
+    if (data.mediaAssetId) {
+      const { data: mRow, error: mErr } = await db.from<{ id: string }>("vps_media_assets").select("id").eq("id", data.mediaAssetId).eq("business_id", data.businessId).maybeSingle();
+      if (mErr) throw new Error(mErr.message);
+      if (!mRow) throw new Error("Media asset not found in this business.");
+    }
+    if (data.projectId) {
+      const { data: pRow, error: pErr } = await db.from<{ id: string }>("studio_projects").select("id").eq("id", data.projectId).eq("business_id", data.businessId).maybeSingle();
+      if (pErr) throw new Error(pErr.message);
+      if (!pRow) throw new Error("Project not found in this business.");
+    }
     const { data: row, error } = await db
       .from<BusinessDocumentRow>("business_documents")
       .insert({
@@ -624,10 +640,11 @@ export const updateDocumentStatus = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
-    await db
+    const { error } = await db
       .from("business_documents")
       .update({ status: data.status, updated_at: new Date().toISOString() })
       .eq("id", data.id)
       .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
     return { ok: true };
   });

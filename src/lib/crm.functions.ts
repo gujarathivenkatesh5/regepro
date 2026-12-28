@@ -345,7 +345,7 @@ async function loadRecordFacts(opts: {
               .maybeSingle()
           : Promise.resolve({ data: null, error: null }),
         resolveStaffAndBranch(l.assigned_staff_id, l.branch_id),
-        isContactBlockedByDncHistory(businessId, l.phone, l.email).catch(() => false),
+        isContactBlockedByDncHistory(businessId, l.phone, l.email),
       ]);
     if (quotesRes.error) throw new Error(`Couldn't load lead quotations: ${quotesRes.error.message}`);
     if (pageRes.error) throw new Error(`Couldn't load landing page details: ${pageRes.error.message}`);
@@ -640,11 +640,15 @@ async function loadRecordFacts(opts: {
 
   const feedbackSummary = fbRows ? summarizeFeedback(fbRows, c.phone, c.email) : undefined;
 
+  const custDncBlocked =
+    c.status === "do_not_contact" ||
+    readLeadDncFlag(c.custom).active ||
+    (await isContactBlockedByDncHistory(businessId, c.phone, c.email));
   const consent = [c.consent_whatsapp && "WhatsApp", c.consent_email && "email", c.consent_sms && "SMS"]
     .filter(Boolean)
     .join(", ");
   const hasConsent =
-    c.status !== "do_not_contact" && Boolean(c.consent_whatsapp || c.consent_email || c.consent_sms);
+    !custDncBlocked && Boolean(c.consent_whatsapp || c.consent_email || c.consent_sms);
   const contactChannels = [c.phone?.trim() && "Phone", c.email?.trim() && "Email"].filter(Boolean) as string[];
   const leadRows = (leadsRes.data ?? []) as {
     status: string;
@@ -758,7 +762,7 @@ async function loadRecordFacts(opts: {
       ...(assignedStaff ? { assignedStaff } : {}),
       notes: c.notes,
       interest: distinctInterests,
-      consent: c.status === "do_not_contact" ? "do not contact" : consent || "no marketing consent",
+      consent: custDncBlocked ? "do not contact" : consent || "no marketing consent",
       hasConsent,
       ...(custAiPrefs.selectedPhone ? { selectedPhone: custAiPrefs.selectedPhone } : {}),
       ...(custAiPrefs.excludedCustomKeys?.length ? { excludedCustomKeys: custAiPrefs.excludedCustomKeys } : {}),
@@ -805,7 +809,7 @@ async function loadRecordFacts(opts: {
         aiPrefs: custAiPrefs,
         b2cDefaults: custB2cDefaults,
         b2bDefaults: custB2bDefaults,
-        isDnc: c.status === "do_not_contact" || readLeadDncFlag(c.custom).active,
+        isDnc: custDncBlocked,
         removableCustomFields: Object.keys(cleanedCustCustom),
       },
     } as RecordFacts & { __meta: RecordDiagMeta };

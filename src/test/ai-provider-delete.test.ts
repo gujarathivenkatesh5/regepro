@@ -37,6 +37,13 @@ function makeDb(fixtures: Record<string, Record<string, unknown>[]>) {
           state.filters.push(["in", col, val]);
           return q;
         },
+        order() {
+          return q;
+        },
+        range(from: number, to: number) {
+          ops.push({ ...state, filters: [...state.filters] });
+          return Promise.resolve({ data: rows().slice(from, to + 1), error: null });
+        },
         async maybeSingle() {
           ops.push({ ...state, filters: [...state.filters] });
           return { data: rows()[0] ?? null, error: null };

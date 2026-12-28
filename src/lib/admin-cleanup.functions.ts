@@ -82,11 +82,12 @@ export const clearAdminNotifications = createServerFn({ method: "POST" })
       const res = await supabaseAdmin.from("admin_notifications").delete({ count: "exact" }).lt("created_at", cutoff);
       if (res.error) throw new Error(res.error.message);
       deleted = res.count ?? 0;
-    } else if (data.mode === "category" && data.category) {
+    } else if (data.mode === "category") {
+      if (!data.category) throw new Error("Choose a notification category to clear.");
       const res = await supabaseAdmin.from("admin_notifications").delete({ count: "exact" }).eq("category", data.category);
       if (res.error) throw new Error(res.error.message);
       deleted = res.count ?? 0;
-    } else {
+    } else if (data.mode === "all") {
       const res = await supabaseAdmin.from("admin_notifications").delete({ count: "exact" }).not("id", "is", null);
       if (res.error) throw new Error(res.error.message);
       deleted = res.count ?? 0;

@@ -59,8 +59,9 @@ async function requireManager(
   businessId: string,
   perm: string = "loyalty.manage",
 ) {
+  const isWrite = perm !== "loyalty.view";
   const client = supabase as RpcCaller;
-  const [adminRes, mgrRes, permRes, loyaltyManageRes] = await Promise.all([
+  const [adminRes, mgrRes, permRes, loyaltyManageRes, viewAsRes] = await Promise.all([
     client.rpc("has_role", { _user_id: userId, _role: "admin" }),
     client.rpc("can_manage_business", { _business_id: businessId }),
     client.rpc("has_business_permission", { _business_id: businessId, _permission: perm }),
@@ -70,7 +71,16 @@ async function requireManager(
           _permission: "loyalty.manage",
         })
       : Promise.resolve({ data: false, error: null }),
+    isWrite
+      ? client.rpc("view_as_active_for", { _business_id: businessId })
+      : Promise.resolve({ data: false, error: null }),
   ]);
+  if (isWrite && viewAsRes.error) {
+    throw new Error(`Couldn't verify View-As status: ${viewAsRes.error.message}`);
+  }
+  if (isWrite && viewAsRes.data === true && adminRes.data !== true) {
+    throw new Error("Exit View-As before making changes.");
+  }
   if (
     adminRes.data !== true &&
     mgrRes.data !== true &&
@@ -398,7 +408,7 @@ export const loyaltyCounterAction = createServerFn({ method: "POST" })
       context.supabase,
       context.userId,
       data.businessId,
-      data.action === "link" ? "loyalty.view" : "loyalty.manage",
+      "loyalty.manage",
     );
     const db = await adminDb();
 

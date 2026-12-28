@@ -1081,7 +1081,7 @@ export function AiPanel({
   }
 
   async function handleRateDraft(draftId: string, thumb: "up" | "down" | null) {
-    if (!recordTarget) return;
+    if (!recordTarget || !canEdit) return;
     try {
       await rateDraftFn({ data: { businessId, ...recordTarget, draftId, thumb } });
       if (currentDraftId === draftId) setCurrentThumb(thumb);

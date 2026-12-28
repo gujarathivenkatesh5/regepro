@@ -46,8 +46,14 @@ export const listPlaceIds = createServerFn({ method: "POST" })
     ]);
     if (error) throw new Error("Could not load Place IDs");
     const ids = (rows ?? []).map((r) => r.id);
-    const { data: pids } = ids.length ? await sb.from("entity_ids").select("public_id, entity_key").eq("entity_type", "location").in("entity_key", ids) : { data: [] };
-    const pmap = new Map((pids ?? []).map((p) => [p.entity_key, p.public_id]));
+    const pmap = new Map<string, string>();
+    if (ids.length) {
+      const { chunkIds } = await import("./chunk");
+      for (const chunk of chunkIds(ids, 40)) {
+        const { data: pids } = await sb.from("entity_ids").select("public_id, entity_key").eq("entity_type", "location").in("entity_key", chunk);
+        for (const p of pids ?? []) pmap.set(p.entity_key, p.public_id);
+      }
+    }
     const bmap = new Map((branches ?? []).map((b) => [b.id, b.name]));
     const p = (permsRes.data ?? {}) as Record<string, boolean>;
     return {

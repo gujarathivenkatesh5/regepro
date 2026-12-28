@@ -160,8 +160,8 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
         const byId = new Map(holders.map((h) => [h.id, h]));
         const qByFk = new Map<string, { attempts: number; last_error: string | null }>();
         const passRows: Record<string, unknown>[] = [];
-        for (let i = 0; i < ids.length; i += 200) {
-          const chunk = ids.slice(i, i + 200);
+        for (let i = 0; i < ids.length; i += 40) {
+          const chunk = ids.slice(i, i + 40);
           const [chunkPasses, chunkQueue] = await Promise.all([
             readAllPages<Record<string, unknown>>((from, to) => {
               let q = sa

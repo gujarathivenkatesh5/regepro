@@ -418,6 +418,16 @@ export const saveResellerLead = createServerFn({ method: "POST" })
     await assertOrgAdmin(context.supabase, context.userId, data.groupId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const db = asUntypedDb(supabaseAdmin);
+    if (data.planId) {
+      const { data: planRow, error: planErr } = await db
+        .from<{ id: string }>("reseller_plans")
+        .select("id")
+        .eq("id", data.planId)
+        .eq("group_id", data.groupId)
+        .maybeSingle();
+      if (planErr) throw new Error(planErr.message);
+      if (!planRow) throw new Error("Selected reseller plan does not belong to this organization.");
+    }
     const row = {
       group_id: data.groupId,
       business_name: data.businessName,

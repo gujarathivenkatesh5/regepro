@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
+import { chunkIds } from "@/lib/chunk";
 import { supabase } from "@/integrations/supabase/client";
 import { isDeletedLead } from "@/lib/crm-lead-assistant";
 import { readAllPages } from "@/lib/complete-read";
@@ -119,10 +120,7 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
       ]);
       const openLeadIds = new Set(openLeads.map((l) => l.id));
       const missingLeadIds = [...new Set(quotes.map((x) => x.lead_id).filter((id): id is string => !!id && !openLeadIds.has(id)))];
-      const leadChunks: string[][] = [];
-      for (let i = 0; i < missingLeadIds.length; i += 200) {
-        leadChunks.push(missingLeadIds.slice(i, i + 200));
-      }
+      const leadChunks = chunkIds(missingLeadIds, 40);
       const closedLeadResults = await Promise.all(
         leadChunks.map((ids) =>
           supabase
@@ -140,10 +138,7 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
       ];
 
       const invIds = [...new Set(quotes.map((x) => x.invoice_id).filter((x): x is string => !!x))];
-      const invChunks: string[][] = [];
-      for (let i = 0; i < invIds.length; i += 200) {
-        invChunks.push(invIds.slice(i, i + 200));
-      }
+      const invChunks = chunkIds(invIds, 40);
       const invResults = await Promise.all(
         invChunks.map((ids) =>
           supabase

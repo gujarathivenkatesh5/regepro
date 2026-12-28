@@ -34,6 +34,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
+import { chunkIds } from "@/lib/chunk";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { readAllPages } from "@/lib/complete-read";
@@ -337,23 +338,27 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     if (!ids.length || !staffId || bulkBusy) return;
     setBulkBusy(true);
     try {
-      const { data: updated, error } = await supabase
-        .from("leads")
-        .update({ assigned_staff_id: staffId === NONE ? null : staffId })
-        .eq("business_id", businessId)
-        .in("id", ids)
-        .select("id");
-      if (error) toast.error(error.message);
-      else {
-        const count = updated?.length ?? 0;
-        toast.success(
-          count === ids.length
-            ? `${count} lead(s) assigned`
-            : `${count} of ${ids.length} lead(s) assigned`,
-        );
-        setPicked(new Set());
-        refresh();
+      let count = 0;
+      for (const chunk of chunkIds(ids, 40)) {
+        const { data: updated, error } = await supabase
+          .from("leads")
+          .update({ assigned_staff_id: staffId === NONE ? null : staffId })
+          .eq("business_id", businessId)
+          .in("id", chunk)
+          .select("id");
+        if (error) {
+          toast.error(errorText(error));
+          return;
+        }
+        count += updated?.length ?? 0;
       }
+      toast.success(
+        count === ids.length
+          ? `${count} lead(s) assigned`
+          : `${count} of ${ids.length} lead(s) assigned`,
+      );
+      setPicked(new Set());
+      refresh();
     } finally {
       setBulkBusy(false);
     }
@@ -1338,7 +1343,8 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
   const linkedCustomer = lead?.customer_id
     ? customers.find((c) => c.id === lead.customer_id) ?? null
     : null;
-  const linkedCustomerDnc = linkedCustomer?.status === "do_not_contact";
+  const linkedCustomerDnc =
+    linkedCustomer?.status === "do_not_contact" || readLeadDncFlag(lead?.custom).active;
   const waitingForLinkedStatus = Boolean(lead?.customer_id && (customersLoading || dupCheckError));
   const dial = lead ? dialDigits(lead.phone, refs.data?.country) : "";
 

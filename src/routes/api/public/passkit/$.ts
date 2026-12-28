@@ -37,14 +37,20 @@ async function handle(method: "GET" | "POST" | "DELETE", { request, params }: Ct
       return new Response(null, { status: had ? 200 : 201 });
     }
     if (!serial && method === "GET") {
+      const { chunkIds } = await import("@/lib/chunk");
       const { data: regs } = await sa.from("apple_wallet_devices").select("serial").eq("device_library_id", device).limit(500);
       const serials = (regs ?? []).map((r) => r.serial);
       if (!serials.length) return new Response(null, { status: 204 });
       const since = new URL(request.url).searchParams.get("passesUpdatedSince");
-      let q = sa.from("wallet_passes").select("serial, updated_at").eq("platform", "apple").in("serial", serials);
-      if (since && !Number.isNaN(Date.parse(since))) q = q.gt("updated_at", since);
-      const { data: changed } = await q;
-      if (!changed?.length) return new Response(null, { status: 204 });
+      const validSince = since && !Number.isNaN(Date.parse(since)) ? since : null;
+      const changed: { serial: string; updated_at: string }[] = [];
+      for (const chunk of chunkIds(serials, 40)) {
+        let q = sa.from("wallet_passes").select("serial, updated_at").eq("platform", "apple").in("serial", chunk);
+        if (validSince) q = q.gt("updated_at", validSince);
+        const { data: part } = await q;
+        if (part?.length) changed.push(...part);
+      }
+      if (!changed.length) return new Response(null, { status: 204 });
       const last = changed.reduce((m, r) => (r.updated_at > m ? r.updated_at : m), changed[0]!.updated_at);
       return Response.json({ serialNumbers: changed.map((r) => r.serial), lastUpdated: last });
     }

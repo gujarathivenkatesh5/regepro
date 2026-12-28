@@ -111,10 +111,28 @@ export const createStaffLogin = createServerFn({ method: "POST" })
           .update({ user_id: existingId, status: "active", login_email: existingEmail, login_mobile: mobile })
           .eq("id", staff.id);
         if (up.error) throw new Error("That account is already linked to this business.");
-        if (mobile) await syncAuthWalletMobileMeta(admin, existingId, mobile);
+        // Only sync wallet_mobile metadata when this account is strictly single-tenant and non-admin.
+        if (mobile) {
+          const [otherStaff, otherOwner, adminRole] = await Promise.all([
+            admin.from("staff_members").select("id").eq("user_id", existingId).neq("id", staff.id).limit(1),
+            admin.from("owner_accounts").select("user_id").eq("user_id", existingId).maybeSingle(),
+            admin.from("user_roles").select("id").eq("user_id", existingId).eq("role", "admin").limit(1),
+          ]);
+          const exclusive =
+            !otherStaff.error &&
+            !otherOwner.error &&
+            !adminRole.error &&
+            (otherStaff.data?.length ?? 0) === 0 &&
+            !otherOwner.data &&
+            (adminRole.data?.length ?? 0) === 0;
+          if (exclusive) {
+            await syncAuthWalletMobileMeta(admin, existingId, mobile);
+          }
+        }
       } else if (data.email) {
         // A self-registered account: the email link connects them (now if confirmed, otherwise when they confirm).
-        await admin.from("staff_members").update({ email: data.email, login_mobile: mobile }).eq("id", staff.id);
+        const { error: linkErr } = await admin.from("staff_members").update({ email: data.email, login_mobile: mobile }).eq("id", staff.id);
+        if (linkErr) throw new Error("Couldn't save the staff login link. Please try again.");
       } else {
         throw new Error("That mobile number already has a login that can't be linked here.");
       }
@@ -211,6 +229,9 @@ export const resetStaffPassword = createServerFn({ method: "POST" })
       admin.from("user_roles").select("id").eq("user_id", uid).limit(1),
       admin.from("platform_admins").select("id").eq("user_id", uid).eq("active", true).limit(1),
     ]);
+    if (others.error || owner.error || member.error || role.error || pAdmin.error) {
+      throw new Error("Couldn't verify whether this login is shared with another account. Please retry.");
+    }
     if (
       (others.data?.length ?? 0) > 0 ||
       owner.data ||

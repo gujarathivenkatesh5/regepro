@@ -43,14 +43,14 @@ export function NotificationsSection({ onOpen }: { onOpen: (link: string | null)
   const [category, setCategory] = useState(""); const [search, setSearch] = useState(""); const [limit, setLimit] = useState(100);
   const q = useAdminNotifications(category, search, limit); const qc = useQueryClient(); const mark = useServerFn(markNotificationsRead);
   const clearFn = useServerFn(clearAdminNotifications);
-  const m = useMutation({ mutationFn: (v: { ids?: string[]; all?: boolean }) => mark({ data: { ids: v.ids ?? [], all: v.all ?? false } }), onSuccess: () => qc.invalidateQueries({ queryKey: KEY }), onError: (e) => toast.error(e.message) });
+  const m = useMutation({ mutationFn: (v: { ids?: string[]; all?: boolean }) => mark({ data: { ids: v.ids ?? [], all: v.all ?? false } }), onSuccess: () => qc.invalidateQueries({ queryKey: KEY }), onError: (e) => toast.error(friendlyError(e)) });
   const clearMut = useMutation({
     mutationFn: (mode: "read" | "older_than_30d" | "all") => clearFn({ data: { mode } }),
     onSuccess: (r) => {
       toast.success(`Cleared ${r.deleted} notification${r.deleted === 1 ? "" : "s"}.`);
       void qc.invalidateQueries({ queryKey: KEY });
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not clear notifications"),
+    onError: (e) => toast.error(friendlyError(e)),
   });
   return <div className="space-y-3">
     {isMaster && (
@@ -105,7 +105,7 @@ export function NotificationSettings() {
   const q = useAdminNotifications("", "", 1); const save = useServerFn(setNotificationMutes); const qc = useQueryClient();
   const [muted, setMuted] = useState<NotificationCategory[] | null>(null);
   const current = muted ?? ((q.data?.muted ?? []) as NotificationCategory[]);
-  const m = useMutation({ mutationFn: () => save({ data: { muted: current } }), onSuccess: async () => { toast.success("Notification preferences saved"); setMuted(null); await qc.invalidateQueries({ queryKey: KEY }); }, onError: (e) => toast.error(e.message) });
+  const m = useMutation({ mutationFn: () => save({ data: { muted: current } }), onSuccess: async () => { toast.success("Notification preferences saved"); setMuted(null); await qc.invalidateQueries({ queryKey: KEY }); }, onError: (e) => toast.error(friendlyError(e)) });
   return <div className="max-w-2xl space-y-4">
     <section className="space-y-2"><h3 className="font-semibold">In-app notifications by category</h3><p className="text-sm text-muted-foreground">Every event is always recorded in the notification history. Muting a category only removes it from your unread count and default list.</p>
       <div className="grid gap-2 sm:grid-cols-2">{NOTIFICATION_CATEGORIES.map((c) => <label key={c.id} className="flex items-center gap-2 text-sm"><Checkbox checked={!current.includes(c.id)} onCheckedChange={(v) => setMuted(v === true ? current.filter((x) => x !== c.id) : [...current, c.id])} />{c.label}</label>)}</div>

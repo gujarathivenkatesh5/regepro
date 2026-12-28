@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
-import { computeLeadContentRevision, isDeletedLead, mergeLeadAiPrefs } from "@/lib/crm-lead-assistant";
+import { computeLeadContentRevision, isDeletedLead, mergeLeadAiPrefs, readLeadDncFlag } from "@/lib/crm-lead-assistant";
 import { readAllPages } from "@/lib/complete-read";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { countryLocale, formatPhoneForWhatsApp } from "@/lib/world-locale";
@@ -399,7 +399,7 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
   }
 
   const dial = customer ? dialDigits(customer.phone, refs.data?.country) : "";
-  const isDnc = customer?.status === "do_not_contact";
+  const isDnc = customer?.status === "do_not_contact" || readLeadDncFlag(customer?.custom).active;
 
   const isBusinessType = isOrgEntityType(f.entity_type === NONE ? "" : f.entity_type);
   const isIndividualType = isConsumerEntityType(f.entity_type === NONE ? "" : f.entity_type);

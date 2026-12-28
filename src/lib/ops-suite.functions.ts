@@ -9,6 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { asUntypedDb, type JsonValue } from "./untyped-db";
+import { chunkIds } from "./chunk";
 import { readAllPages } from "./complete-read";
 import { assertBusinessCapability } from "./industry-capabilities.functions";
 import { countryLocale } from "./world-locale";
@@ -30,10 +31,15 @@ const bizId = z.string().min(1).max(40);
 
 async function requireBizManager(supabase: SupabaseClient<Database>, businessId: string) {
   const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
-  const [canBiz, isAdmin] = await Promise.all([
+  const [canBiz, isAdmin, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    supabase.rpc("view_as_active_for", { _business_id: businessId }),
   ]);
+  if (viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
+  if (viewAs.data === true && isAdmin.data !== true) {
+    throw new Error("Exit View-As before making changes.");
+  }
   if (canBiz.data === true || isAdmin.data === true) return userId;
   throw new Error("You don't have permission to manage operations for this business.");
 }
@@ -44,6 +50,7 @@ async function requireOpsPermission(
   perms: string[],
   opts?: { branchId?: string | null; write?: boolean },
 ) {
+  const isWrite = opts?.write !== false;
   const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
   const [canBiz, isAdmin, permOk, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
@@ -55,9 +62,10 @@ async function requireOpsPermission(
           ...(opts?.branchId ? { _branch_id: opts.branchId } : {}),
         })
       : Promise.resolve({ data: false }),
-    opts?.write ? supabase.rpc("view_as_active_for", { _business_id: businessId }) : Promise.resolve({ data: false }),
+    isWrite ? supabase.rpc("view_as_active_for", { _business_id: businessId }) : Promise.resolve({ data: false, error: null }),
   ]);
-  if (opts?.write && viewAs.data === true && isAdmin.data !== true) {
+  if (isWrite && viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
+  if (isWrite && viewAs.data === true && isAdmin.data !== true) {
     throw new Error("Exit View-As before making changes.");
   }
   if (canBiz.data === true || isAdmin.data === true || permOk.data === true) {
@@ -367,7 +375,7 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
   .handler(async ({ data, context }) => {
-    await requireOpsPermission(context.supabase, data.businessId, OPS_WORKSPACE_PERMS);
+    await requireOpsPermission(context.supabase, data.businessId, OPS_WORKSPACE_PERMS, { write: false });
     const db = await dbAdmin();
 
     const [
@@ -1346,11 +1354,12 @@ export const advanceKotTicketStatus = createServerFn({ method: "POST" })
     if (data.status === "ready" && !ticket.ready_at) patch["ready_at"] = nowIso;
     if (data.status === "served" && !ticket.served_at) patch["served_at"] = nowIso;
 
-    await db
+    const { error: ktErr } = await db
       .from("kot_tickets")
       .update(patch)
       .eq("id", ticket.id)
       .eq("business_id", data.businessId);
+    if (ktErr) throw new Error(ktErr.message);
     await db
       .from("kot_ticket_items")
       .update({
@@ -1631,6 +1640,7 @@ export const recordPosPayment = createServerFn({ method: "POST" })
       .select("id, method, amount, reference_no, status, reason, created_at")
       .eq("order_id", ord.id)
       .eq("business_id", data.businessId);
+    if (allPays.error) throw new Error(`Couldn't reconcile payments: ${allPays.error.message}`);
     const rec = reconcilePayments(Number(ord.grand_total || ord.subtotal), allPays.data ?? []);
 
     const ordPayUpd = await db
@@ -2316,7 +2326,9 @@ export const closeCashShift = createServerFn({ method: "POST" })
         note: data.note,
         closed_at: new Date().toISOString(),
       })
-      .eq("id", shift.id);
+      .eq("id", shift.id)
+      .eq("business_id", data.businessId)
+      .eq("status", "open");
     if (closeUpd.error) throw new Error(closeUpd.error.message);
     return { expectedCash, variance };
   });
@@ -2545,20 +2557,34 @@ export const getKotStatusesForOrders = createServerFn({ method: "POST" })
     ]);
     if (data.orderIds.length === 0) return {};
     const db = await dbAdmin();
-    const { data: rows } = await db
-      .from<{
-        order_id: string;
-        ticket_no: string;
-        ticket_kind: "kot" | "bot";
-        station_name: string;
-        status: TicketStatus;
-        created_at: string;
-        target_prep_min: number;
-      }>("kot_tickets")
-      .select("order_id, ticket_no, ticket_kind, station_name, status, created_at, target_prep_min")
-      .eq("business_id", data.businessId)
-      .in("order_id", data.orderIds)
-      .order("created_at", { ascending: true });
+    const rows: {
+      order_id: string;
+      ticket_no: string;
+      ticket_kind: "kot" | "bot";
+      station_name: string;
+      status: TicketStatus;
+      created_at: string;
+      target_prep_min: number;
+    }[] = [];
+    for (const chunk of chunkIds(data.orderIds, 40)) {
+      const { data: part, error: partErr } = await db
+        .from<{
+          order_id: string;
+          ticket_no: string;
+          ticket_kind: "kot" | "bot";
+          station_name: string;
+          status: TicketStatus;
+          created_at: string;
+          target_prep_min: number;
+        }>("kot_tickets")
+        .select("order_id, ticket_no, ticket_kind, station_name, status, created_at, target_prep_min")
+        .eq("business_id", data.businessId)
+        .in("order_id", chunk)
+        .order("created_at", { ascending: true });
+      if (partErr) throw new Error(partErr.message);
+      rows.push(...(part ?? []));
+    }
+    rows.sort((a, b) => a.created_at.localeCompare(b.created_at));
     const out: Record<
       string,
       {

@@ -503,7 +503,7 @@ SECURITY DEFINER
 SET search_path TO 'public'
 AS $function$
 DECLARE
-  v_is_system boolean := (coalesce(auth.role(), '') = 'service_role' OR current_user = 'postgres');
+  v_is_system boolean := (coalesce(auth.role(), '') = 'service_role' OR (auth.uid() IS NULL AND session_user = 'postgres'));
   v_is_admin boolean := (auth.uid() IS NOT NULL AND public.has_role(auth.uid(), 'admin'));
   v_cutoff timestamptz;
   v_deleted integer := 0;
@@ -672,7 +672,7 @@ SECURITY DEFINER
 SET search_path TO 'public'
 AS $function$
 DECLARE
-  v_is_system boolean := (coalesce(auth.role(), '') = 'service_role' OR current_user = 'postgres');
+  v_is_system boolean := (coalesce(auth.role(), '') = 'service_role' OR (auth.uid() IS NULL AND session_user = 'postgres'));
   v_is_admin boolean := (auth.uid() IS NOT NULL AND public.has_role(auth.uid(), 'admin'));
   r record;
   v_res jsonb;

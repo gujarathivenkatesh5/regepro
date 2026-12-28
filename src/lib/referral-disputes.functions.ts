@@ -34,22 +34,75 @@ export const referralDisputes = createServerFn({ method: "POST" })
       bizIds = (recent.data ?? []).map((r) => r.referred_business_id);
       if (!bizIds.length) return { rows: [] };
     }
-    const payRows = await db.from("subscription_payments").select("id").in("business_id", bizIds);
-    const payIds = (payRows.data ?? []).map((p) => p.id);
-    const [bs, owners, refs, pays, comms, corr] = await Promise.all([
-      db.from("businesses").select("id, bid, name, city, created_at, subscription_status").in("id", bizIds),
-      db.from("business_owners").select("business_id, email").in("business_id", bizIds),
-      db.from("platform_referrals").select("id, code_id, referred_business_id, status, reason, created_at, decided_at").in("referred_business_id", bizIds),
-      db.from("subscription_payments").select("id, business_id, amount_paise, plan_id, status, created_at, paid_at").in("business_id", bizIds).order("created_at", { ascending: false }),
-      payIds.length
-        ? db.from("affiliate_commissions").select("id, affiliate_id, referral_id, payment_id, amount_paise, status, note, created_at").in("payment_id", payIds)
-        : Promise.resolve({ data: [] as { id: string; affiliate_id: string; referral_id: string | null; payment_id: string; amount_paise: number; status: string; note: string; created_at: string }[], error: null }),
-      db.from("affiliate_referral_corrections").select("*").in("business_id", bizIds).order("created_at", { ascending: false }),
-    ]);
-    const codeIds = [...new Set([...(refs.data ?? []).map((r) => r.code_id), ...(corr.data ?? []).flatMap((c) => [c.previous_code_id, c.new_code_id])].filter((x): x is string => !!x))];
-    const codes = codeIds.length ? (await db.from("referral_codes").select("id, code, affiliate_id").in("id", codeIds)).data ?? [] : [];
-    const affIds = [...new Set([...codes.map((c) => c.affiliate_id), ...(comms.data ?? []).map((c) => c.affiliate_id)].filter((x): x is string => !!x))];
-    const affs = affIds.length ? (await db.from("affiliates").select("id, name, code").in("id", affIds)).data ?? [] : [];
+    const { chunkIds } = await import("./chunk");
+    const payIds: string[] = [];
+    for (const chunk of chunkIds(bizIds, 40)) {
+      const payRows = await db.from("subscription_payments").select("id").in("business_id", chunk);
+      if (payRows.error) throw new Error(`Couldn't load payments: ${payRows.error.message}`);
+      for (const p of payRows.data ?? []) payIds.push(p.id);
+    }
+    const bsRows: { id: string; bid: string | null; name: string; city: string | null; created_at: string; subscription_status: string | null }[] = [];
+    const ownerRows: { business_id: string; email: string }[] = [];
+    const refRows: { id: string; code_id: string | null; referred_business_id: string; status: string; reason: string | null; created_at: string; decided_at: string | null }[] = [];
+    const paysRows: { id: string; business_id: string; amount_paise: number; plan_id: string | null; status: string; created_at: string; paid_at: string | null }[] = [];
+    const corrRows: {
+      id: string;
+      business_id: string;
+      action: string;
+      previous_code_id: string | null;
+      new_code_id: string | null;
+      reason: string;
+      admin_note: string;
+      created_at: string;
+      pending_rejected: number;
+      settled_kept: number;
+      commissions_created: number;
+    }[] = [];
+    for (const chunk of chunkIds(bizIds, 40)) {
+      const [bsPart, ownersPart, refsPart, paysPart, corrPart] = await Promise.all([
+        db.from("businesses").select("id, bid, name, city, created_at, subscription_status").in("id", chunk),
+        db.from("business_owners").select("business_id, email").in("business_id", chunk),
+        db.from("platform_referrals").select("id, code_id, referred_business_id, status, reason, created_at, decided_at").in("referred_business_id", chunk),
+        db.from("subscription_payments").select("id, business_id, amount_paise, plan_id, status, created_at, paid_at").in("business_id", chunk).order("created_at", { ascending: false }),
+        db.from("affiliate_referral_corrections").select("*").in("business_id", chunk).order("created_at", { ascending: false }),
+      ]);
+      if (bsPart.error) throw new Error(bsPart.error.message);
+      if (ownersPart.error) throw new Error(ownersPart.error.message);
+      if (refsPart.error) throw new Error(refsPart.error.message);
+      if (paysPart.error) throw new Error(paysPart.error.message);
+      if (corrPart.error) throw new Error(corrPart.error.message);
+      bsRows.push(...(bsPart.data ?? []));
+      ownerRows.push(...(ownersPart.data ?? []));
+      refRows.push(...(refsPart.data ?? []));
+      paysRows.push(...(paysPart.data ?? []));
+      corrRows.push(...((corrPart.data ?? []) as typeof corrRows));
+    }
+    const commsRows: { id: string; affiliate_id: string; referral_id: string | null; payment_id: string; amount_paise: number; status: string; note: string; created_at: string }[] = [];
+    for (const chunk of chunkIds(payIds, 40)) {
+      const cPart = await db.from("affiliate_commissions").select("id, affiliate_id, referral_id, payment_id, amount_paise, status, note, created_at").in("payment_id", chunk);
+      if (cPart.error) throw new Error(cPart.error.message);
+      commsRows.push(...(cPart.data ?? []));
+    }
+    const bs = { data: bsRows };
+    const owners = { data: ownerRows };
+    const refs = { data: refRows };
+    const pays = { data: paysRows };
+    const comms = { data: commsRows };
+    const corr = { data: corrRows };
+    const codeIds = [...new Set([...refRows.map((r) => r.code_id), ...corrRows.flatMap((c) => [c.previous_code_id, c.new_code_id])].filter((x): x is string => !!x))];
+    const codes: { id: string; code: string; affiliate_id: string | null }[] = [];
+    for (const chunk of chunkIds(codeIds, 40)) {
+      const cPart = await db.from("referral_codes").select("id, code, affiliate_id").in("id", chunk);
+      if (cPart.error) throw new Error(cPart.error.message);
+      codes.push(...(cPart.data ?? []));
+    }
+    const affIds = [...new Set([...codes.map((c) => c.affiliate_id), ...commsRows.map((c) => c.affiliate_id)].filter((x): x is string => !!x))];
+    const affs: { id: string; name: string; code: string }[] = [];
+    for (const chunk of chunkIds(affIds, 40)) {
+      const aPart = await db.from("affiliates").select("id, name, code").in("id", chunk);
+      if (aPart.error) throw new Error(aPart.error.message);
+      affs.push(...(aPart.data ?? []));
+    }
     const codeById = new Map(codes.map((c) => [c.id, c])); const affById = new Map(affs.map((a) => [a.id, a]));
     const label = (codeId: string | null) => { const c = codeId ? codeById.get(codeId) : null; const a = c?.affiliate_id ? affById.get(c.affiliate_id) : null; return c ? `${a?.name ?? "Business referral"} (${c.code})` : null; };
     const rows = (bs.data ?? []).map((b) => {
@@ -59,7 +112,7 @@ export const referralDisputes = createServerFn({ method: "POST" })
       return {
         id: b.id, bid: b.bid, name: b.name, city: b.city, registered_at: b.created_at, subscription_status: b.subscription_status,
         owner_emails: (owners.data ?? []).filter((o) => o.business_id === b.id).map((o) => o.email),
-        referral: ref ? { id: ref.id, status: ref.status, reason: ref.reason, created_at: ref.created_at, decided_at: ref.decided_at, partner: label(ref.code_id), is_affiliate: !!codeById.get(ref.code_id)?.affiliate_id } : null,
+        referral: ref ? { id: ref.id, status: ref.status, reason: ref.reason, created_at: ref.created_at, decided_at: ref.decided_at, partner: label(ref.code_id), is_affiliate: Boolean(ref.code_id && codeById.get(ref.code_id)?.affiliate_id) } : null,
         payments: payments.map((p) => ({ id: p.id, amount_paise: p.amount_paise, plan_id: p.plan_id, status: p.status, at: p.paid_at ?? p.created_at })),
         commissions: (comms.data ?? []).filter((c) => pIds.has(c.payment_id)).map((c) => ({ id: c.id, partner: affById.get(c.affiliate_id)?.name ?? "—", amount_paise: c.amount_paise, status: c.status, note: c.note, created_at: c.created_at })),
         history: (corr.data ?? []).filter((c) => c.business_id === b.id).map((c) => ({ id: c.id, action: c.action, from: label(c.previous_code_id), to: label(c.new_code_id), reason: c.reason, note: c.admin_note, at: c.created_at, pending_rejected: c.pending_rejected, settled_kept: c.settled_kept, commissions_created: c.commissions_created })),

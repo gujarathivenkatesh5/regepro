@@ -112,10 +112,15 @@ type AttendanceNfcTagDbRow = AttendanceNfcTagRow & { token_secret_hash?: string 
 
 async function requireBizManager(supabase: SupabaseClient<Database>, businessId: string) {
   const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
-  const [canBiz, isAdmin] = await Promise.all([
+  const [canBiz, isAdmin, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    supabase.rpc("view_as_active_for", { _business_id: businessId }),
   ]);
+  if (viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
+  if (viewAs.data === true && isAdmin.data !== true) {
+    throw new Error("Exit View-As before making changes.");
+  }
   if (canBiz.data === true || isAdmin.data === true) return userId;
   throw new Error("You don't have permission to manage attendance security for this business.");
 }
@@ -127,10 +132,15 @@ async function requireManagerOrAssignedStaff(
 ): Promise<{ userId: string; isManager: boolean }> {
   const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
   if (!userId) throw new Error("Authentication required.");
-  const [canBiz, isAdmin] = await Promise.all([
+  const [canBiz, isAdmin, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    supabase.rpc("view_as_active_for", { _business_id: businessId }),
   ]);
+  if (viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
+  if (viewAs.data === true && isAdmin.data !== true) {
+    throw new Error("Exit View-As before making changes.");
+  }
   if (canBiz.data === true || isAdmin.data === true) return { userId, isManager: true };
 
   const db = await dbAdmin();
@@ -490,6 +500,7 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
             .select("*")
             .eq("business_id", data.businessId)
             .eq("branch_id", data.branchId)
+            .eq("staff_id", data.staffId)
             .eq("nonce_hash", sha256(data.challengeNonce))
             .maybeSingle()
         : Promise.resolve({ data: null }),
@@ -515,8 +526,8 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
       { latitude: number | null; longitude: number | null; occurred_at: string } | undefined;
 
     const suppliedSecret = data.tagSecret?.trim() ?? "";
-    if (suppliedSecret && tag?.token_secret_hash) {
-      if (!timingSafeSha256Match(suppliedSecret, tag.token_secret_hash)) {
+    if (tag?.token_secret_hash) {
+      if (!suppliedSecret || !timingSafeSha256Match(suppliedSecret, tag.token_secret_hash)) {
         const rejectionReason =
           "Attendance rejected: NFC tag provisioning secret verification failed.";
         await db.from("attendance_verification_events").insert({

@@ -847,6 +847,7 @@ export type CrmCustomAction = {
 export function sanitizeCustomActionInstruction(raw: string): string {
   // Remove non-printable control characters while keeping normal newlines/tabs.
   return raw
+    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
     .trim()
     .slice(0, MAX_CUSTOM_ACTION_INSTRUCTION_LEN);

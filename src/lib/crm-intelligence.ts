@@ -449,7 +449,7 @@ function parseAvgRating(feedbackSummary: string | undefined): number | null {
 /** Extracts unfinished template placeholders like `[add price]` or `[add demo link]` from a draft. */
 export function extractDraftPlaceholders(text: string): string[] {
   const seen = new Set<string>();
-  const re = /\[([^\[\]\n]{2,60})\]/g;
+  const re = /\[([^[\]\n]{2,60})\]/g;
   for (const m of text.matchAll(re)) {
     const token = m[0].trim();
     if (/add|insert|your|link|price|date|time|name|phone|email|discount|offer|amount|url|schedule|slot|testimonial|deadline|rating/i.test(m[1] ?? "")) {

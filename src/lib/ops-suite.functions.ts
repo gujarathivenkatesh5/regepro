@@ -1238,7 +1238,7 @@ export const createPosOrder = createServerFn({ method: "POST" })
     for (const grp of ticketGroups) {
       const prefix = grp.ticketKind === "bot" ? "BOT" : "KOT";
       const ticketNo = `${prefix}-${order.order_no}-${ticketIdx++}`;
-      const { data: ticket } = await db
+      const { data: ticket, error: ticketErr } = await db
         .from<{ id: string }>("kot_tickets")
         .insert({
           business_id: data.businessId,
@@ -1260,26 +1260,29 @@ export const createPosOrder = createServerFn({ method: "POST" })
         })
         .select("id")
         .single();
-      if (ticket) {
-        await db.from("kot_ticket_items").insert(
-          grp.items.map((it) => ({
-            ticket_id: ticket.id,
-            business_id: data.businessId,
-            item_name: it.name,
-            qty: it.qty,
-            customizations: it.customizations ?? "",
-            special_note: it.specialNote ?? "",
-            status: "new",
-          })),
-        );
+      if (ticketErr || !ticket) {
+        throw new Error(ticketErr?.message ?? `Failed to create ${prefix} ticket.`);
       }
+      const { error: itemsErr } = await db.from("kot_ticket_items").insert(
+        grp.items.map((it) => ({
+          ticket_id: ticket.id,
+          business_id: data.businessId,
+          item_name: it.name,
+          qty: it.qty,
+          customizations: it.customizations ?? "",
+          special_note: it.specialNote ?? "",
+          status: "new",
+        })),
+      );
+      if (itemsErr) throw new Error(itemsErr.message);
     }
 
     if (tableRes.data) {
-      await db
+      const { error: tblErr } = await db
         .from("dining_tables")
         .update({ status: "order_placed", updated_at: new Date().toISOString() })
         .eq("id", tableRes.data.id);
+      if (tblErr) throw new Error(tblErr.message);
     }
 
     await db.from("order_status_events").insert({
@@ -2137,21 +2140,36 @@ export const saveRecipe = createServerFn({ method: "POST" })
       .select("id")
       .single();
     if (error || !recipe) throw new Error(error?.message ?? "Failed to save recipe.");
-    await db
+    const { data: prevIngredients, error: prevErr } = await db
+      .from<Record<string, unknown>>("recipe_ingredients")
+      .select("recipe_id, business_id, product_id, qty_per_serving, unit, cost_per_unit")
+      .eq("recipe_id", recipe.id)
+      .eq("business_id", data.businessId);
+    if (prevErr) throw new Error(prevErr.message);
+    const { error: delIngErr } = await db
       .from("recipe_ingredients")
       .delete()
       .eq("recipe_id", recipe.id)
       .eq("business_id", data.businessId);
-    await db.from("recipe_ingredients").insert(
-      data.ingredients.map((i) => ({
-        recipe_id: recipe.id,
-        business_id: data.businessId,
-        product_id: i.productId,
-        qty_per_serving: i.qtyPerServing,
-        unit: i.unit,
-        cost_per_unit: i.costPerUnit,
-      })),
-    );
+    if (delIngErr) throw new Error(delIngErr.message);
+    if (data.ingredients.length > 0) {
+      const { error: insIngErr } = await db.from("recipe_ingredients").insert(
+        data.ingredients.map((i) => ({
+          recipe_id: recipe.id,
+          business_id: data.businessId,
+          product_id: i.productId,
+          qty_per_serving: i.qtyPerServing,
+          unit: i.unit,
+          cost_per_unit: i.costPerUnit,
+        })),
+      );
+      if (insIngErr) {
+        if (prevIngredients && prevIngredients.length > 0) {
+          await db.from("recipe_ingredients").insert(prevIngredients);
+        }
+        throw new Error(insIngErr.message);
+      }
+    }
     return { recipeId: recipe.id, estimatedCostPerServing: calc.estimatedCostPerServing };
   });
 
@@ -2451,7 +2469,7 @@ export const toggleBusinessOpsModule = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
-    await db.from("business_module_flags").upsert(
+    const { error: flagErr } = await db.from("business_module_flags").upsert(
       {
         business_id: data.businessId,
         module_key: data.moduleKey,
@@ -2460,6 +2478,7 @@ export const toggleBusinessOpsModule = createServerFn({ method: "POST" })
       },
       { onConflict: "business_id,module_key" },
     );
+    if (flagErr) throw new Error(flagErr.message);
     return { ok: true };
   });
 

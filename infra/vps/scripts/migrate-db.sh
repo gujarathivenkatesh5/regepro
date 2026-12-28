@@ -292,6 +292,10 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/39-lift-ai-
   echo "[migrate] Lifting legacy char_length CHECK constraints on business_ai_task_settings..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/39-lift-ai-task-settings-limits.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/40-crm-lead-assistant-and-soft-delete.sql" ]]; then
+  echo "[migrate] Applying CRM lead soft-delete, DNC holds, and saved mixes/actions overlay..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/40-crm-lead-assistant-and-soft-delete.sql" >/dev/null
+fi
 if [[ "${DRY_RUN}" == "false" ]]; then
   echo "[migrate] Reloading PostgREST schema cache..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';" >/dev/null || true

@@ -35,6 +35,10 @@ async function requireMasterAdmin(ctx: AdminCtx) {
   return access;
 }
 
+function assertDbOk(label: string, res: { error?: { message: string } | null }): void {
+  if (res.error) throw new Error(`${label}: ${res.error.message}`);
+}
+
 const uuid = z.string().uuid();
 
 export const masterQrActionServer = createServerFn({ method: "POST" })
@@ -185,16 +189,19 @@ export const masterQrActionServer = createServerFn({ method: "POST" })
       }
       if (targetInvIds.length > 0) {
         for (const chunk of chunkIds(targetInvIds, 40)) {
-          await supabaseAdmin
-            .from("retired_bulk_qr_ids")
-            .upsert(
-              chunk.map((r) => ({ qr_id: r.qr_id, reason: cleanReason, retired_by: context.userId })),
-              { onConflict: "qr_id", ignoreDuplicates: true },
-            );
+          assertDbOk(
+            "retire bulk QR IDs",
+            await supabaseAdmin
+              .from("retired_bulk_qr_ids")
+              .upsert(
+                chunk.map((r) => ({ qr_id: r.qr_id, reason: cleanReason, retired_by: context.userId })),
+                { onConflict: "qr_id", ignoreDuplicates: true },
+              ),
+          );
           const ids = chunk.map((r) => r.id);
-          await supabaseAdmin.from("bulk_qr_recipients").delete().in("qr_id", ids);
-          await supabaseAdmin.from("bulk_qr_manage_links").delete().in("inventory_id", ids);
-          await supabaseAdmin.from("bulk_qr_requests").delete().in("inventory_id", ids);
+          assertDbOk("delete bulk QR recipients", await supabaseAdmin.from("bulk_qr_recipients").delete().in("qr_id", ids));
+          assertDbOk("delete bulk QR manage links", await supabaseAdmin.from("bulk_qr_manage_links").delete().in("inventory_id", ids));
+          assertDbOk("delete bulk QR requests", await supabaseAdmin.from("bulk_qr_requests").delete().in("inventory_id", ids));
         }
       }
     }
@@ -292,20 +299,23 @@ export const forceDeleteBulkBatch = createServerFn({ method: "POST" })
     const inv = (await supabaseAdmin.from("bulk_qr_inventory").select("id, qr_id").eq("batch_id", data.id)).data ?? [];
     if (inv.length > 0) {
       for (const chunk of chunkIds(inv, 40)) {
-        await supabaseAdmin
-          .from("retired_bulk_qr_ids")
-          .upsert(
-            chunk.map((r) => ({ qr_id: r.qr_id, reason, retired_by: context.userId })),
-            { onConflict: "qr_id", ignoreDuplicates: true },
-          );
+        assertDbOk(
+          "retire bulk QR IDs",
+          await supabaseAdmin
+            .from("retired_bulk_qr_ids")
+            .upsert(
+              chunk.map((r) => ({ qr_id: r.qr_id, reason, retired_by: context.userId })),
+              { onConflict: "qr_id", ignoreDuplicates: true },
+            ),
+        );
         const ids = chunk.map((r) => r.id);
-        await supabaseAdmin.from("bulk_qr_recipients").delete().in("qr_id", ids);
-        await supabaseAdmin.from("bulk_qr_manage_links").delete().in("inventory_id", ids);
-        await supabaseAdmin.from("bulk_qr_requests").delete().in("inventory_id", ids);
+        assertDbOk("delete bulk QR recipients", await supabaseAdmin.from("bulk_qr_recipients").delete().in("qr_id", ids));
+        assertDbOk("delete bulk QR manage links", await supabaseAdmin.from("bulk_qr_manage_links").delete().in("inventory_id", ids));
+        assertDbOk("delete bulk QR requests", await supabaseAdmin.from("bulk_qr_requests").delete().in("inventory_id", ids));
       }
-      await supabaseAdmin.from("bulk_qr_inventory").delete().eq("batch_id", data.id);
+      assertDbOk("delete bulk QR inventory", await supabaseAdmin.from("bulk_qr_inventory").delete().eq("batch_id", data.id));
     }
-    await supabaseAdmin.from("bulk_qr_leads").update({ batch_id: null }).eq("batch_id", data.id);
+    assertDbOk("detach bulk QR leads", await supabaseAdmin.from("bulk_qr_leads").update({ batch_id: null }).eq("batch_id", data.id));
     const del = await supabaseAdmin.from("bulk_qr_batches").delete().eq("id", data.id);
     if (del.error) throw new Error(del.error.message);
     await supabaseAdmin.from("audit_logs").insert({
@@ -391,28 +401,31 @@ export const forceDeleteBulkCampaign = createServerFn({ method: "POST" })
       deletedQrs = inv.length;
       if (inv.length > 0) {
         for (const chunk of chunkIds(inv, 40)) {
-          await supabaseAdmin
-            .from("retired_bulk_qr_ids")
-            .upsert(
-              chunk.map((r) => ({ qr_id: r.qr_id, reason, retired_by: context.userId })),
-              { onConflict: "qr_id", ignoreDuplicates: true },
-            );
+          assertDbOk(
+            "retire bulk QR IDs",
+            await supabaseAdmin
+              .from("retired_bulk_qr_ids")
+              .upsert(
+                chunk.map((r) => ({ qr_id: r.qr_id, reason, retired_by: context.userId })),
+                { onConflict: "qr_id", ignoreDuplicates: true },
+              ),
+          );
           const invIds = chunk.map((r) => r.id);
-          await supabaseAdmin.from("bulk_qr_recipients").delete().in("qr_id", invIds);
-          await supabaseAdmin.from("bulk_qr_manage_links").delete().in("inventory_id", invIds);
-          await supabaseAdmin.from("bulk_qr_requests").delete().in("inventory_id", invIds);
+          assertDbOk("delete bulk QR recipients", await supabaseAdmin.from("bulk_qr_recipients").delete().in("qr_id", invIds));
+          assertDbOk("delete bulk QR manage links", await supabaseAdmin.from("bulk_qr_manage_links").delete().in("inventory_id", invIds));
+          assertDbOk("delete bulk QR requests", await supabaseAdmin.from("bulk_qr_requests").delete().in("inventory_id", invIds));
         }
         for (const bChunk of chunkIds(batchIds, 40)) {
-          await supabaseAdmin.from("bulk_qr_inventory").delete().in("batch_id", bChunk);
+          assertDbOk("delete bulk QR inventory", await supabaseAdmin.from("bulk_qr_inventory").delete().in("batch_id", bChunk));
         }
       }
       for (const bChunk of chunkIds(batchIds, 40)) {
-        await supabaseAdmin.from("bulk_qr_leads").update({ batch_id: null }).in("batch_id", bChunk);
+        assertDbOk("detach bulk QR leads", await supabaseAdmin.from("bulk_qr_leads").update({ batch_id: null }).in("batch_id", bChunk));
       }
-      await supabaseAdmin.from("bulk_qr_batches").delete().eq("campaign_id", data.id);
+      assertDbOk("delete bulk QR batches", await supabaseAdmin.from("bulk_qr_batches").delete().eq("campaign_id", data.id));
     }
-    await supabaseAdmin.from("bulk_qr_recipients").update({ campaign_id: null }).eq("campaign_id", data.id);
-    await supabaseAdmin.from("bulk_qr_leads").update({ campaign_id: null }).eq("campaign_id", data.id);
+    assertDbOk("detach campaign recipients", await supabaseAdmin.from("bulk_qr_recipients").update({ campaign_id: null }).eq("campaign_id", data.id));
+    assertDbOk("detach campaign leads", await supabaseAdmin.from("bulk_qr_leads").update({ campaign_id: null }).eq("campaign_id", data.id));
     const del = await supabaseAdmin.from("bulk_qr_campaigns").delete().eq("id", data.id);
     if (del.error) throw new Error(del.error.message);
     await supabaseAdmin.from("audit_logs").insert({

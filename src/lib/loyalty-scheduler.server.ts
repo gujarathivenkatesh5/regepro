@@ -881,7 +881,7 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                   if (!reserved) {
                     summary.stamppass.skipped_duplicate++;
                   } else {
-                    await db.from("loyalty_gifts").insert({
+                    const { error: giftErr } = await db.from("loyalty_gifts").insert({
                       business_id: s.business_id,
                       card_kind: "birthday",
                       card_code: `BD-${cust.id.replace(/-/g, "").slice(0, 6).toUpperCase()}`,
@@ -890,6 +890,18 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                       source: "birthday_auto",
                       expires_at: new Date(now.getTime() + 30 * 86_400_000).toISOString(),
                     });
+                    if (giftErr) {
+                      await logNotification({
+                        businessId: s.business_id,
+                        customerId: cust.id,
+                        recipient: cust.email || cust.phone || cust.name,
+                        subject: `Birthday gift insert failed for ${cust.name}`,
+                        body: s.birthday_gift || "",
+                        status: "failed",
+                        providerError: giftErr.message,
+                      });
+                      continue;
+                    }
                     summary.stamppass.birthdayGiftsCreated++;
 
                     if (!consent || consent.opted_out_at || !consent.promo_email || !cust.email) {

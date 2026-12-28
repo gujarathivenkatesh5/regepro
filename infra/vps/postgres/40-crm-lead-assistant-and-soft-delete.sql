@@ -73,4 +73,46 @@ $$;
 REVOKE ALL ON FUNCTION public.crm_ai_remaining(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.crm_ai_remaining(text) TO authenticated, service_role;
 
+-- 5) Allow CRM saved mixes & custom actions in public.business_ai_task_settings.feature
+--    while preserving every existing allowed feature value.
+DO $$
+DECLARE
+  r record;
+  def text;
+  vals text[];
+  merged text[];
+BEGIN
+  IF to_regclass('public.business_ai_task_settings') IS NULL THEN
+    RETURN;
+  END IF;
+  FOR r IN
+    SELECT c.conname, c.oid
+    FROM pg_constraint c
+    WHERE c.conrelid = 'public.business_ai_task_settings'::regclass
+      AND c.contype = 'c'
+      AND pg_get_constraintdef(c.oid) ~* '\bfeature\b'
+      AND pg_get_constraintdef(c.oid) ~* '(= ANY|IN)\s*\('
+  LOOP
+    def := pg_get_constraintdef(r.oid);
+    IF def LIKE '%crm_saved_mixes%' AND def LIKE '%crm_custom_actions%' THEN
+      CONTINUE;
+    END IF;
+    SELECT array_agg(DISTINCT m[1] ORDER BY m[1])
+      INTO vals
+      FROM regexp_matches(def, '''([a-z0-9_]+)''', 'g') AS m;
+    IF vals IS NULL OR array_length(vals, 1) IS NULL THEN
+      CONTINUE;
+    END IF;
+    SELECT array_agg(DISTINCT v ORDER BY v)
+      INTO merged
+      FROM unnest(vals || ARRAY['crm_saved_mixes', 'crm_custom_actions']) AS v;
+    EXECUTE format('ALTER TABLE public.business_ai_task_settings DROP CONSTRAINT %I', r.conname);
+    EXECUTE format(
+      'ALTER TABLE public.business_ai_task_settings ADD CONSTRAINT %I CHECK (feature = ANY (ARRAY[%s]))',
+      r.conname,
+      (SELECT string_agg(quote_literal(x), ', ') FROM unnest(merged) AS x)
+    );
+  END LOOP;
+END $$;
+
 COMMIT;

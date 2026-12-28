@@ -658,7 +658,7 @@ export function FootfallGrowthEngine({
         return;
       }
 
-      let registrations = await navigator.serviceWorker.getRegistrations();
+      const registrations = await navigator.serviceWorker.getRegistrations();
       let activeReg = registrations.find((r) => r.active || r.installing || r.waiting) ?? null;
       if (!activeReg) {
         activeReg = await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });

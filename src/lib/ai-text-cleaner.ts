@@ -52,7 +52,7 @@ function stripWrappingQuotes(text: string): string {
 }
 
 function stripPreamblesAndOutros(text: string, allowOutroStrip: boolean): string {
-  let lines = text.split("\n");
+  const lines = text.split("\n");
 
   // Strip leading blank lines, dividers, and AI preamble lines (up to 4 passes).
   for (let pass = 0; pass < 4 && lines.length > 1; pass++) {

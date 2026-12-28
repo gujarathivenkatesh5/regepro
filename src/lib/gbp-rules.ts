@@ -7,7 +7,7 @@ export type GLocation = {
   categories?: { primaryCategory?: { displayName?: string; name?: string }; additionalCategories?: { displayName?: string }[] };
   regularHours?: { periods?: GPeriod[] }; specialHours?: { specialHourPeriods?: { closed?: boolean }[] }; profile?: { description?: string };
   storefrontAddress?: { addressLines?: string[]; locality?: string; administrativeArea?: string; postalCode?: string };
-  serviceArea?: { businessType?: string }; metadata?: { mapsUri?: string; placeId?: string; hasVoiceOfMerchant?: boolean };
+  serviceArea?: { businessType?: string }; metadata?: { mapsUri?: string; newReviewUri?: string; placeId?: string; hasVoiceOfMerchant?: boolean };
 };
 
 export const GBP_DAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"] as const;

@@ -161,11 +161,17 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
         qc.invalidateQueries({ queryKey: ["stamppass-suite", businessId] }),
         qc.invalidateQueries({ queryKey: ["footfall-engine", businessId] }),
         qc.invalidateQueries({ queryKey: ["stamp-cards", businessId] }),
+        qc.invalidateQueries({ queryKey: ["stamp-referrals", businessId] }),
+        qc.invalidateQueries({ queryKey: ["card-holders", businessId] }),
         qc.invalidateQueries({ queryKey: ["loyalty-accounts", businessId] }),
+        qc.invalidateQueries({ queryKey: ["loyalty-drafts", businessId] }),
+        qc.invalidateQueries({ queryKey: ["my-loyalty-limits", businessId] }),
+        qc.invalidateQueries({ queryKey: ["loyalty-customer-picker", businessId] }),
         qc.invalidateQueries({ queryKey: ["visit-packs", businessId] }),
         qc.invalidateQueries({ queryKey: ["customer-vouchers", businessId] }),
         qc.invalidateQueries({ queryKey: ["biz-promotions", businessId] }),
         qc.invalidateQueries({ queryKey: ["business-wallet-passes", businessId] }),
+        qc.invalidateQueries({ queryKey: ["unified-wallets", businessId] }),
         qc.invalidateQueries({ queryKey: ["records", "referrals", businessId] }),
         qc.invalidateQueries({ queryKey: ["records", "vouchers", businessId] }),
       ]);
@@ -192,13 +198,22 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
   };
   const cn = new Map(data.cust.map((c) => [c.id, c.name]));
   async function save() {
-    if (saving) return;
+    if (!write || saving) return;
     setSaving(true);
     try {
+      const cleaned = {
+        ...s,
+        points_per_100: Math.max(0, Number(s.points_per_100) || 0),
+        point_value: Math.max(0, Number(s.point_value) || 0),
+        referral_points: Math.max(0, Math.round(Number(s.referral_points) || 0)),
+        tiers: s.tiers
+          .filter((t) => t.name.trim())
+          .map((t) => ({ name: t.name.trim(), min: Math.max(0, Math.round(Number(t.min) || 0)) }))
+          .sort((a, b) => a.min - b.min),
+      };
       const { error } = await db.from("loyalty_settings").upsert({
         business_id: businessId,
-        ...s,
-        tiers: s.tiers.filter((t) => t.name.trim()).sort((a, b) => a.min - b.min),
+        ...cleaned,
       });
       if (error) toast.error(errorMessage(error));
       else {
@@ -408,7 +423,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
             </CardContent>
           </Card>
 
-          <LoyaltyCardsHub businessId={businessId} canWrite={write} />
+          <LoyaltyCardsHub businessId={businessId} canWrite={write} onOpenTab={setTab} />
 
           <div className="grid gap-4 lg:grid-cols-2">
             <SectionCard
@@ -523,6 +538,10 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
             canWrite={write}
             order={{ column: "created_at" }}
             currency={currency}
+            onChanged={() => {
+              void qc.invalidateQueries({ queryKey: ["customer-vouchers", businessId] });
+              void qc.invalidateQueries({ queryKey: ["loyalty", businessId] });
+            }}
             fields={[
               { key: "code", label: "Code", required: true, list: true, max: 30 },
               { key: "description", label: "Description", list: true },
@@ -575,6 +594,11 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
             description="Mark a referral as rewarded to give the referrer their points."
             canWrite={access.referrals}
             order={{ column: "created_at" }}
+            onChanged={() => {
+              void qc.invalidateQueries({ queryKey: ["loyalty", businessId] });
+              void qc.invalidateQueries({ queryKey: ["loyalty-accounts", businessId] });
+              void qc.invalidateQueries({ queryKey: ["stamp-referrals", businessId] });
+            }}
             fields={[
               {
                 key: "referrer_customer_id",
@@ -720,8 +744,8 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
                     >
                       <Plus /> Add tier
                     </Button>
-                    <Button size="sm" variant="hero" onClick={save}>
-                      Save programme
+                    <Button size="sm" variant="hero" disabled={saving} onClick={save}>
+                      {saving && <Loader2 className="animate-spin" />} Save programme
                     </Button>
                   </div>
                 )}
@@ -777,8 +801,13 @@ function AdjustDialog({
   });
   const busy = mutation.isPending;
   function save() {
-    if (!f.customer || !Number.isInteger(Number(f.points)) || !Number(f.points)) {
+    const ptsNum = Number(f.points);
+    if (!f.customer || !Number.isInteger(ptsNum) || !ptsNum) {
       toast.error("Pick a customer and whole points");
+      return;
+    }
+    if (f.kind === "signup" && ptsNum <= 0) {
+      toast.error("Sign-up bonus must be positive points");
       return;
     }
     const problem = correctionReasonProblem(f.note);
@@ -789,7 +818,7 @@ function AdjustDialog({
     mutation.mutate();
   }
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add or redeem points</DialogTitle>
@@ -840,7 +869,7 @@ function AdjustDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
           <Button variant="hero" disabled={busy} onClick={save}>

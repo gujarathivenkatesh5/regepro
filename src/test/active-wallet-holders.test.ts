@@ -53,4 +53,52 @@ describe("computeActiveWalletCounts", () => {
     expect(byId.get("dup-1")?.hasActiveWallet).toBe(false);
     expect(byId.get("dup-2")?.activeWalletCount).toBe(2);
   });
+
+  it("includes unredeemed unexpired gifts and 6-7 digit spin/challenge phone keys", () => {
+    const res = computeActiveWalletCounts({
+      customers: [
+        { id: "g1", name: "Gift Only", phone: "9876543299" },
+        { id: "g2", name: "Redeemed Gift", phone: "9876543288" },
+        { id: "s1", name: "Short Phone", phone: "123456" },
+      ],
+      cards: [],
+      packs: [],
+      vouchers: [],
+      accounts: [],
+      spinCards: [{ phone_key: "123456", frozen: false }],
+      challengeCards: [],
+      gifts: [
+        { phone_key: "9876543299", redeemed_at: null, expires_at: future },
+        { phone_key: "9876543288", redeemed_at: past, expires_at: future },
+      ],
+      nowMs,
+    });
+    expect(res.activeWalletHolderCount).toBe(2);
+    expect([...res.activeWalletCustomerIds].sort()).toEqual(["g1", "s1"]);
+  });
+
+  it("links unlinked stamp cards, visit packs, and vouchers to the same canonical customer by phone_key", () => {
+    const res = computeActiveWalletCounts({
+      customers: [
+        { id: "u1", name: "Same User", phone: "+91 98765 00001" },
+        { id: "u1-dup", name: "Same User Duplicate", phone: "9876500001" },
+        { id: "u2", name: "Frozen Only", phone: "9876500002" },
+      ],
+      cards: [
+        { customer_id: null, phone_key: "919876500001", frozen_at: null },
+        { customer_id: null, phone_key: "919876500002", frozen_at: past },
+      ],
+      packs: [{ customer_id: null, phone_key: "9876500001", status: "active", expires_at: future }],
+      vouchers: [{ customer_id: null, phone_key: "9876500001", status: "active", expires_at: future }],
+      accounts: [{ customer_id: "u1", status: "active", expires_at: future }],
+      spinCards: [],
+      challengeCards: [],
+      nowMs,
+    });
+    expect(res.activeWalletHolderCount).toBe(1);
+    const byId = new Map(res.customersWithWallet.map((c) => [c.id, c]));
+    expect(byId.get("u1")?.activeWalletCount).toBe(4);
+    expect(byId.get("u1-dup")?.hasActiveWallet).toBe(false);
+    expect(byId.get("u2")?.hasActiveWallet).toBe(false);
+  });
 });

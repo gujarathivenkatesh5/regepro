@@ -50,7 +50,9 @@ export const getGbpProfile = createServerFn({ method: "POST" })
         state:
           access.state === "not_configured"
             ? ("not_configured" as const)
-            : ("not_connected" as const),
+            : access.state === "expired"
+              ? ("expired" as const)
+              : ("not_connected" as const),
         message: access.message,
       };
     }
@@ -94,7 +96,6 @@ export const getGbpPerformance = createServerFn({ method: "POST" })
       "CALL_CLICKS",
       "WEBSITE_CLICKS",
       "BUSINESS_DIRECTION_REQUESTS",
-      "BUSINESS_CONVERSATIONS",
       "BUSINESS_BOOKINGS",
     ];
     const qs = `${metrics.map((m) => `dailyMetrics=${m}`).join("&")}&${d(start, "dailyRange.startDate")}&${d(end, "dailyRange.endDate")}`;
@@ -195,12 +196,13 @@ export const updateGbpProfile = createServerFn({ method: "POST" })
     const path = `/business_information/v1/${ref.location}?updateMask=${mask.join(",")}${data.confirm ? "" : "&validateOnly=true"}`;
     await g.fetch(path, { method: "PATCH", body });
     if (data.confirm) {
-      await context.supabase
+      const { error: repairErr } = await context.supabase
         .from("repair_items" as never)
         .update({ status: "applied", applied_at: new Date().toISOString() } as never)
         .eq("business_id", data.businessId)
         .eq("source", "gbp")
         .eq("status", "approved");
+      if (repairErr) console.error("Failed to mark GBP repair items applied:", repairErr.message);
     }
     return { ok: true, validatedOnly: !data.confirm, fields: mask };
   });

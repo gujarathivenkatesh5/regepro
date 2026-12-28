@@ -41,7 +41,13 @@ export function CustomerVouchers({ businessId, canWrite, canRedeemAtCounter, can
   });
   const [openCode, setOpenCode] = useState<string | null>(null);
   const [issue, setIssue] = useState(false);
-  const refresh = () => qc.invalidateQueries({ queryKey: key });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: ["unified-wallets", businessId] });
+    void qc.invalidateQueries({ queryKey: ["business-wallet-passes", businessId] });
+    void qc.invalidateQueries({ queryKey: ["footfall-engine", businessId] });
+    void qc.invalidateQueries({ queryKey: ["biz-promotions", businessId] });
+  };
   const money = (n: number) => formatMoney(n, currency);
   if (error) return <SectionCard title="Personal vouchers"><p className="text-sm text-destructive">Couldn't load vouchers: {errorMessage(error)}</p></SectionCard>;
   if (!data) return <div className="glass h-32 animate-pulse rounded-2xl" />;
@@ -202,15 +208,24 @@ function VoucherDialog({ businessId, code, canWrite, canCorrect, canUse, money, 
             </div>
             <p className="text-sm">Status: <span className="font-medium">{VOUCHER_STATE_LABEL[st]}</span> · {usesLeft(v)} of {v.max_uses} use{v.max_uses > 1 ? "s" : ""} left{v.revoke_reason ? ` · reason: ${v.revoke_reason}` : ""}</p>
             {canUse && st === "active" && (
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="grid gap-1.5"><Label htmlFor="cv-bill">Bill amount (optional)</Label><Input id="cv-bill" className="w-36" inputMode="decimal" value={bill} onChange={(e) => setBill(e.target.value)} /></div>
-                <Button variant="hero" disabled={busy || !canRedeem(v, amount)} onClick={() => void use()}><Ticket /> Use voucher</Button>
+              <div className="grid gap-1.5">
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="grid gap-1.5"><Label htmlFor="cv-bill">Bill amount (optional)</Label><Input id="cv-bill" className="w-36" inputMode="decimal" value={bill} onChange={(e) => setBill(e.target.value)} /></div>
+                  <Button variant="hero" disabled={busy || !canRedeem(v, amount)} onClick={() => void use()}><Ticket /> Use voucher</Button>
+                </div>
+                {v.min_order > 0 && amount < Number(v.min_order) && (
+                  <p className="text-xs text-muted-foreground">
+                    Enter a bill of at least {money(Number(v.min_order))} to use this voucher.
+                  </p>
+                )}
               </div>
             )}
             <div className="flex flex-wrap gap-2">
               {canCorrect && v.status === "active" && <Button variant="ghost" onClick={() => setReasonFor({ kind: "revoke" })}><Ban /> Cancel this voucher</Button>}
               {canWrite && (v.frozen_at
-                ? <Button variant="outline" onClick={() => setReasonFor({ kind: "activate" })}>Activate (release hold)</Button>
+                ? v.frozen_scope === "owner" || !v.frozen_scope
+                  ? <Button variant="outline" onClick={() => setReasonFor({ kind: "activate" })}>Activate (release hold)</Button>
+                  : <span className="rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">Platform hold</span>
                 : <Button variant="outline" onClick={() => setReasonFor({ kind: "hold" })}>Put on hold</Button>)}
               {canWrite && <Button variant="destructive" onClick={() => setReasonFor({ kind: "delete" })}>Delete voucher</Button>}
             </div>
@@ -261,11 +276,11 @@ function ReasonDialog({ title, hint, onClose, onSubmit }: { title: string; hint:
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent>
         <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{hint}</DialogDescription></DialogHeader>
-        <div className="grid gap-1.5"><Label htmlFor="cv-reason">Reason</Label><Input id="cv-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
-        <DialogFooter><Button variant="ghost" onClick={onClose}>Back</Button>
+        <div className="grid gap-1.5"><Label htmlFor="cv-reason">Reason</Label><Input id="cv-reason" maxLength={300} disabled={busy} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
+        <DialogFooter><Button variant="ghost" disabled={busy} onClick={onClose}>Back</Button>
           <Button variant="hero" disabled={busy || reason.trim().length < 3} onClick={async () => { setBusy(true); await onSubmit(reason.trim()); setBusy(false); }}>{busy && <Loader2 className="animate-spin" />} Confirm</Button></DialogFooter>
       </DialogContent>
     </Dialog>

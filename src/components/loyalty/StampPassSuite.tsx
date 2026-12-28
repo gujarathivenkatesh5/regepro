@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
@@ -91,6 +91,7 @@ export function StampPassSuite({
   businessName?: string;
   canWrite: boolean;
 }) {
+  const qc = useQueryClient();
   const [tab, setTab] = useState<SuiteTab>("spin");
   const [busy, setBusy] = useState(false);
   const [proof, setProof] = useState<{ customerName: string; rewardTitle: string } | null>(null);
@@ -230,6 +231,7 @@ export function StampPassSuite({
   }, [q.data?.automation]);
 
   const d = q.data;
+  const resolvedBizName = d?.businessName || businessName;
   const stampProgs = d?.stampPrograms ?? [];
   const spinProgs = d?.spinPrograms ?? [];
   const spinCards = d?.spinCards ?? [];
@@ -276,7 +278,7 @@ export function StampPassSuite({
     setEmailMode(saved?.email_mode ?? "optional");
     setBirthdayMode(saved?.birthday_mode ?? "optional");
     setExtraQuestions(Array.isArray(saved?.extra_questions_json) ? saved.extra_questions_json : []);
-  }, [activeDesignProg?.id, activeDesignProg?.color, d?.enhancements]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeDesignProg?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (d?.businessLogoUrl && !previewLogoUrl) setPreviewLogoUrl(d.businessLogoUrl);
@@ -287,7 +289,15 @@ export function StampPassSuite({
     try {
       await action();
       if (okMsg) toast.success(okMsg);
-      await q.refetch();
+      await Promise.all([
+        q.refetch(),
+        qc.invalidateQueries({ queryKey: ["loyalty", businessId] }),
+        qc.invalidateQueries({ queryKey: ["stamp-cards", businessId] }),
+        qc.invalidateQueries({ queryKey: ["card-holders", businessId] }),
+        qc.invalidateQueries({ queryKey: ["loyalty-counter-terminals", businessId] }),
+        qc.invalidateQueries({ queryKey: ["footfall-engine", businessId] }),
+        qc.invalidateQueries({ queryKey: ["unified-wallets", businessId] }),
+      ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Action failed");
     } finally {
@@ -550,7 +560,10 @@ export function StampPassSuite({
                       onClick={() => {
                         if (!window.confirm(`Delete Spin-to-Win wheel “${p.name}” and its customer passes?`)) return;
                         void run(
-                          () => deleteSpinProgFn({ data: { businessId, id: p.id } }).then(() => undefined),
+                          () =>
+                            deleteSpinProgFn({ data: { businessId, id: p.id } }).then(() => {
+                              setSpinMember((m) => (m.programId === p.id ? { ...m, programId: "" } : m));
+                            }),
                           "Spin wheel deleted",
                         );
                       }}
@@ -920,7 +933,10 @@ export function StampPassSuite({
                       onClick={() => {
                         if (!window.confirm(`Delete challenge “${p.name}” and its participant cards?`)) return;
                         void run(
-                          () => deleteChalProgFn({ data: { businessId, id: p.id } }).then(() => undefined),
+                          () =>
+                            deleteChalProgFn({ data: { businessId, id: p.id } }).then(() => {
+                              setChalMember((m) => (m.programId === p.id ? { ...m, programId: "" } : m));
+                            }),
                           "Challenge deleted",
                         );
                       }}
@@ -1441,7 +1457,8 @@ export function StampPassSuite({
                       },
                     }).then((r) => {
                       setCsvResult(r);
-                      toast.success(`Imported ${r.imported} customer(s)!`);
+                      if (r.imported > 0) toast.success(`Imported ${r.imported} customer(s)!`);
+                      else toast.info(`Imported 0 rows (${r.skipped} skipped).`);
                     }),
                   )
                 }
@@ -1484,7 +1501,7 @@ export function StampPassSuite({
           >
             <StampPassDesignGallery
               selectedColor={designColor}
-              businessName={businessName}
+              businessName={resolvedBizName}
               onSelect={(preset) => {
                 setDesignColor(preset.palette.background_color);
                 setDesignIcon(preset.icon);
@@ -1759,6 +1776,14 @@ export function StampPassSuite({
                         <Input id="sp-join-hl" maxLength={80} value={joinHeadline} onChange={(e) => setJoinHeadline(e.target.value)} placeholder="e.g. Join our VIP Coffee Club" />
                       </div>
                       <div className="grid gap-1">
+                        <Label htmlFor="sp-phone-mode" className="text-xs">Phone field</Label>
+                        <select id="sp-phone-mode" className="h-9 rounded-lg border border-input bg-card px-2.5 text-sm" value={phoneMode} onChange={(e) => setPhoneMode(e.target.value as "required" | "optional" | "hidden")}>
+                          <option value="required">Required</option>
+                          <option value="optional">Optional</option>
+                          <option value="hidden">Do not ask</option>
+                        </select>
+                      </div>
+                      <div className="grid gap-1">
                         <Label htmlFor="sp-phone-label" className="text-xs">Number label</Label>
                         <select id="sp-phone-label" className="h-9 rounded-lg border border-input bg-card px-2.5 text-sm" value={phoneLabel} onChange={(e) => setPhoneLabel(e.target.value as "phone" | "whatsapp")}>
                           <option value="phone">Mobile number</option>
@@ -1921,7 +1946,7 @@ export function StampPassSuite({
                   <div className="rounded-2xl border border-border bg-muted/35 p-3">
                     <StampCardFace
                       title={activeDesignProg.name}
-                      eyebrow={businessName}
+                      eyebrow={resolvedBizName}
                       reward={activeDesignProg.reward || "Free reward"}
                       subtitle={`${Math.round((previewProgress / 100) * activeDesignProg.stamps_required)} of ${activeDesignProg.stamps_required} stamps · ${activeDesignProg.reward || "Free reward"}`}
                       stamps={Math.round((previewProgress / 100) * activeDesignProg.stamps_required)}
@@ -1934,7 +1959,7 @@ export function StampPassSuite({
                       icon={designIcon}
                       shape={designShape}
                       platform={previewPlatform}
-                      watermarkText={businessName}
+                      watermarkText={resolvedBizName}
                       showWatermark={designWatermark}
                       {...(coverImageUrl.trim() ? { coverImageUrl: coverImageUrl.trim() } : {})}
                       treatAt={designForm.treatAt ? Number(designForm.treatAt) : null}
@@ -1966,7 +1991,7 @@ export function StampPassSuite({
               description="Printable posters (Classic, Bold, Framed, Minimal) and two-sided foldable A4 triangle table tent with tracked QR codes."
             >
               <CardPrintKit
-                businessName={businessName}
+                businessName={resolvedBizName}
                 programId={activeDesignProg.id}
                 programName={activeDesignProg.name}
                 reward={activeDesignProg.reward || "a free reward"}
@@ -1983,7 +2008,7 @@ export function StampPassSuite({
               description="Generate a 1080×1920 Instagram Story PNG with tracked QR, copy channel links, or embed 5 no-script loyalty widgets on any website."
             >
               <CardShareKit
-                businessName={businessName}
+                businessName={resolvedBizName}
                 programId={activeDesignProg.id}
                 programName={activeDesignProg.name}
                 reward={activeDesignProg.reward || "a free reward"}
@@ -2006,7 +2031,7 @@ export function StampPassSuite({
 
       {proof && (
         <LiveUsedProof
-          businessName={businessName}
+          businessName={resolvedBizName}
           customerName={proof.customerName}
           rewardTitle={proof.rewardTitle}
           onClose={() => setProof(null)}

@@ -10,6 +10,10 @@ import { renderBrandedEmailHtml } from "./email-layout";
 import { asUntypedDb, type JsonValue } from "./untyped-db";
 import { readAllPages } from "./complete-read";
 import { countryLocale } from "./world-locale";
+import { normalizeWalletPhoneKey } from "./active-wallet-holders";
+import { ACCOUNT_TYPES } from "./loyalty-accounts";
+
+const ACCOUNT_TYPE_LABEL = new Map<string, string>(ACCOUNT_TYPES.map((t) => [t.id, t.label]));
 
 type AutomationRuleRow = {
   id: string;
@@ -156,6 +160,7 @@ export interface LoyaltySchedulerTickResult {
     skipped_not_configured: number;
     skipped_consent: number;
     skipped_duplicate: number;
+    expiryAlertsLogged?: number;
     errors: number;
   };
   billing: {
@@ -335,7 +340,7 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
         .from("loyalty_notification_log")
         .select("id", { count: "exact", head: true })
         .eq("business_id", businessId)
-        .eq("status", "queued")
+        .in("status", ["queued", "sent", "delivered"])
         .gte("created_at", weekAgo);
       q = customerId ? q.eq("customer_id", customerId) : q.eq("recipient", recipient.slice(0, 255));
       const res = await q;
@@ -351,48 +356,386 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
     return true;
   };
 
-  const settingsCache = new Map<string, { quietStart: number; quietEnd: number }>();
-  const getQuietHours = async (businessId: string): Promise<{ quietStart: number; quietEnd: number }> => {
+  const settingsCache = new Map<string, { quietStart: number; quietEnd: number; weeklyLimit: number }>();
+  const getQuietHours = async (
+    businessId: string,
+  ): Promise<{ quietStart: number; quietEnd: number; weeklyLimit: number }> => {
     const cached = settingsCache.get(businessId);
     if (cached) return cached;
     const res = await db
-      .from<{ quiet_start_hour: number; quiet_end_hour: number }>("loyalty_automation_settings")
-      .select("quiet_start_hour, quiet_end_hour")
+      .from<{ quiet_start_hour: number; quiet_end_hour: number; weekly_message_limit: number }>(
+        "loyalty_automation_settings",
+      )
+      .select("quiet_start_hour, quiet_end_hour, weekly_message_limit")
       .eq("business_id", businessId)
       .maybeSingle();
     const pair = {
       quietStart: Number(res.data?.quiet_start_hour ?? 21),
       quietEnd: Number(res.data?.quiet_end_hour ?? 8),
+      weeklyLimit: Math.max(1, Number(res.data?.weekly_message_limit ?? 2)),
     };
     settingsCache.set(businessId, pair);
     return pair;
   };
 
+  const pushSubsCache = new Map<string, Map<string, Array<{ id: string; endpoint: string; p256dh: string; auth: string }>>>();
+  const getPushSubsByCustomer = async (businessId: string) => {
+    const cached = pushSubsCache.get(businessId);
+    if (cached) return cached;
+    const byCust = new Map<string, Array<{ id: string; endpoint: string; p256dh: string; auth: string }>>();
+    const res = await db
+      .from<{ id: string; customer_id: string | null; endpoint: string; p256dh: string; auth: string }>(
+        "push_subscriptions",
+      )
+      .select("id, customer_id, endpoint, p256dh, auth")
+      .eq("business_id", businessId)
+      .eq("active", true);
+    if (!res.error) {
+      for (const s of res.data ?? []) {
+        if (!s.customer_id) continue;
+        const arr = byCust.get(s.customer_id) ?? [];
+        arr.push(s);
+        byCust.set(s.customer_id, arr);
+      }
+    }
+    pushSubsCache.set(businessId, byCust);
+    return byCust;
+  };
+
+  const smsReady = Boolean(process.env["SMS_PROVIDER_WEBHOOK_URL"]?.trim());
+  const waReady = Boolean(
+    process.env["WHATSAPP_ACCESS_TOKEN"]?.trim() &&
+      process.env["WHATSAPP_PHONE_NUMBER_ID"]?.trim(),
+  );
+  const { webPushConfigured, sendWebPushNotification } = await import("./web-push.server");
+  const pushReady = webPushConfigured();
+
+  const sendPushToCustomer = async (opts: {
+    businessId: string;
+    customerId: string;
+    recipientName: string;
+    title: string;
+    body: string;
+    category: "transactional" | "promotional";
+  }): Promise<boolean> => {
+    if (!pushReady) return false;
+    const byCust = await getPushSubsByCustomer(opts.businessId);
+    const subs = byCust.get(opts.customerId) ?? [];
+    if (subs.length === 0) return false;
+    let delivered = false;
+    for (const sub of subs) {
+      const logId = await logNotification({
+        businessId: opts.businessId,
+        customerId: opts.customerId,
+        channel: "web_push",
+        category: opts.category,
+        recipient: opts.recipientName,
+        subject: opts.title,
+        body: opts.body,
+        status: "queued",
+      });
+      try {
+        const { enqueueJob, QUEUE_NAMES } = await import("../worker/queues");
+        const jobId = await enqueueJob(QUEUE_NAMES.notifications, "web_push", {
+          subscriptionId: sub.id,
+          endpoint: sub.endpoint,
+          p256dh: sub.p256dh,
+          auth: sub.auth,
+          title: opts.title,
+          body: opts.body,
+          url: `/manage/${opts.businessId}?tab=loyalty`,
+          ...(logId ? { loyaltyLogId: logId } : {}),
+        });
+        if (jobId) {
+          delivered = true;
+          continue;
+        }
+      } catch {
+        // Fallback to direct push send if queue unavailable.
+      }
+      const res = await sendWebPushNotification(sub, {
+        title: opts.title,
+        body: opts.body,
+        url: `/manage/${opts.businessId}?tab=loyalty`,
+      });
+      if (res.gone) {
+        await db.from("push_subscriptions").update({ active: false }).eq("id", sub.id);
+      } else if (res.ok) {
+        delivered = true;
+        await db
+          .from("push_subscriptions")
+          .update({ last_used_at: new Date().toISOString() })
+          .eq("id", sub.id);
+      }
+      if (logId) {
+        await db
+          .from("loyalty_notification_log")
+          .update({
+            status: res.ok ? "sent" : "failed",
+            provider_error: res.ok ? null : (res.error ?? "Web Push delivery failed").slice(0, 300),
+          })
+          .eq("id", logId);
+      }
+    }
+    return delivered;
+  };
+
+  const sendSmsToCustomer = async (opts: {
+    businessId: string;
+    customerId: string;
+    phone: string;
+    subject: string;
+    body: string;
+    category: "transactional" | "promotional";
+  }): Promise<boolean> => {
+    if (!smsReady) return false;
+    const logId = await logNotification({
+      businessId: opts.businessId,
+      customerId: opts.customerId,
+      channel: "sms",
+      category: opts.category,
+      recipient: opts.phone,
+      subject: opts.subject,
+      body: opts.body,
+      status: "queued",
+    });
+    try {
+      const { enqueueJob, QUEUE_NAMES } = await import("../worker/queues");
+      const jobId = await enqueueJob(QUEUE_NAMES.notifications, "sms", {
+        to: opts.phone,
+        text: opts.body,
+        businessId: opts.businessId,
+        customerId: opts.customerId,
+        ...(logId ? { loyaltyLogId: logId } : {}),
+      });
+      if (jobId) return true;
+    } catch {
+      // Direct fallback below.
+    }
+    try {
+      const webhookUrl = (process.env["SMS_PROVIDER_WEBHOOK_URL"] ?? "").trim();
+      const apiKey = (process.env["SMS_PROVIDER_API_KEY"] ?? "").trim();
+      const res = await fetch(webhookUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+        },
+        body: JSON.stringify({ to: opts.phone, text: opts.body, businessId: opts.businessId }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (logId) {
+        await db
+          .from("loyalty_notification_log")
+          .update({
+            status: res.ok ? "sent" : "failed",
+            provider_error: res.ok ? null : `SMS send failed (${res.status})`,
+          })
+          .eq("id", logId);
+      }
+      return res.ok;
+    } catch (err) {
+      if (logId) {
+        await db
+          .from("loyalty_notification_log")
+          .update({
+            status: "failed",
+            provider_error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+          })
+          .eq("id", logId);
+      }
+      return false;
+    }
+  };
+
+  const sendWhatsappToCustomer = async (opts: {
+    businessId: string;
+    customerId: string;
+    phone: string;
+    subject: string;
+    body: string;
+    category: "transactional" | "promotional";
+  }): Promise<boolean> => {
+    if (!waReady) return false;
+    const logId = await logNotification({
+      businessId: opts.businessId,
+      customerId: opts.customerId,
+      channel: "whatsapp",
+      category: opts.category,
+      recipient: opts.phone,
+      subject: opts.subject,
+      body: opts.body,
+      status: "queued",
+    });
+    try {
+      const { enqueueJob, QUEUE_NAMES } = await import("../worker/queues");
+      const jobId = await enqueueJob(QUEUE_NAMES.notifications, "whatsapp", {
+        to: opts.phone,
+        text: opts.body,
+        businessId: opts.businessId,
+        customerId: opts.customerId,
+        ...(logId ? { loyaltyLogId: logId } : {}),
+      });
+      if (jobId) return true;
+    } catch {
+      // Direct fallback below.
+    }
+    try {
+      const token = (process.env["WHATSAPP_ACCESS_TOKEN"] ?? "").trim();
+      const phoneId = (process.env["WHATSAPP_PHONE_NUMBER_ID"] ?? "").trim();
+      const res = await fetch(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}/messages`,
+        {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            to: opts.phone,
+            type: "text",
+            text: { body: opts.body },
+          }),
+          signal: AbortSignal.timeout(20_000),
+        },
+      );
+      if (logId) {
+        await db
+          .from("loyalty_notification_log")
+          .update({
+            status: res.ok ? "sent" : "failed",
+            provider_error: res.ok ? null : `WhatsApp send failed (${res.status})`,
+          })
+          .eq("id", logId);
+      }
+      return res.ok;
+    } catch (err) {
+      if (logId) {
+        await db
+          .from("loyalty_notification_log")
+          .update({
+            status: "failed",
+            provider_error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+          })
+          .eq("id", logId);
+      }
+      return false;
+    }
+  };
+
   const getCustomerLastVisits = async (businessId: string): Promise<Map<string, number>> => {
     const map = new Map<string, number>();
+    const bump = (customerId: string | null | undefined, iso: string | null | undefined) => {
+      if (!customerId || !iso) return;
+      const ts = Date.parse(iso);
+      if (!Number.isFinite(ts)) return;
+      const prev = map.get(customerId);
+      if (prev === undefined || ts > prev) map.set(customerId, ts);
+    };
+
     let missingTable = false;
-    const visits = await readAllPages<VisitRow>(async (from, to) => {
-      const res = await db
-        .from<VisitRow>("customer_visits")
-        .select("customer_id, visited_at")
-        .eq("business_id", businessId)
-        .order("visited_at", { ascending: false })
-        .order("id")
-        .range(from, to);
-      if (res.error && isMissingTableError(res.error)) {
-        missingTable = true;
-        return { data: [], error: null };
-      }
-      return res;
-    });
-    if (missingTable) return map;
-    for (const v of visits) {
-      if (!v.customer_id) continue;
-      const ts = Date.parse(v.visited_at);
-      if (!Number.isFinite(ts)) continue;
-      const prev = map.get(v.customer_id);
-      if (prev === undefined || ts > prev) map.set(v.customer_id, ts);
+    const [visits, cards, packs, vouchers, accounts, spinCards, chalCards, custPhones] =
+      await Promise.all([
+        readAllPages<VisitRow>(async (from, to) => {
+          const res = await db
+            .from<VisitRow>("customer_visits")
+            .select("customer_id, visited_at")
+            .eq("business_id", businessId)
+            .order("visited_at", { ascending: false })
+            .order("id")
+            .range(from, to);
+          if (res.error && isMissingTableError(res.error)) {
+            missingTable = true;
+            return { data: [], error: null };
+          }
+          return res;
+        }),
+        readAllPages<{ customer_id: string | null; phone_key: string | null; last_stamp_at: string | null }>((from, to) =>
+          db
+            .from<{ customer_id: string | null; phone_key: string | null; last_stamp_at: string | null }>("loyalty_cards")
+            .select("customer_id, phone_key, last_stamp_at")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages<{ customer_id: string | null; phone_key: string | null; sold_at: string | null }>((from, to) =>
+          db
+            .from<{ customer_id: string | null; phone_key: string | null; sold_at: string | null }>("loyalty_visit_packs")
+            .select("customer_id, phone_key, sold_at")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages<{ customer_id: string | null; phone_key: string | null; issued_at: string | null }>((from, to) =>
+          db
+            .from<{ customer_id: string | null; phone_key: string | null; issued_at: string | null }>("customer_vouchers")
+            .select("customer_id, phone_key, issued_at")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages<{ customer_id: string | null; updated_at: string | null }>((from, to) =>
+          db
+            .from<{ customer_id: string | null; updated_at: string | null }>("loyalty_accounts")
+            .select("customer_id, updated_at")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages<{ phone_key: string; last_visit_at: string | null }>((from, to) =>
+          db
+            .from<{ phone_key: string; last_visit_at: string | null }>("loyalty_spin_cards")
+            .select("phone_key, last_visit_at")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages<{ phone_key: string; last_check_in_at: string | null }>((from, to) =>
+          db
+            .from<{ phone_key: string; last_check_in_at: string | null }>("loyalty_challenge_cards")
+            .select("phone_key, last_check_in_at")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages<{ id: string; phone: string | null }>((from, to) =>
+          db
+            .from<{ id: string; phone: string | null }>("customers")
+            .select("id, phone")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
+      ]);
+    const idByPhone = new Map<string, string[]>();
+    for (const cp of custPhones) {
+      const pk = normalizeWalletPhoneKey(cp.phone);
+      if (!pk) continue;
+      const list = idByPhone.get(pk) ?? [];
+      list.push(cp.id);
+      idByPhone.set(pk, list);
     }
+    const bumpWithPhone = (
+      customerId: string | null | undefined,
+      phoneKey: string | null | undefined,
+      iso: string | null | undefined,
+    ) => {
+      if (!iso) return;
+      if (customerId) {
+        bump(customerId, iso);
+        return;
+      }
+      const pk = normalizeWalletPhoneKey(phoneKey);
+      if (!pk) return;
+      for (const cid of idByPhone.get(pk) ?? []) bump(cid, iso);
+    };
+    if (!missingTable) {
+      for (const v of visits) bump(v.customer_id, v.visited_at);
+    }
+    for (const c of cards) bumpWithPhone(c.customer_id, c.phone_key, c.last_stamp_at);
+    for (const k of packs) bumpWithPhone(k.customer_id, k.phone_key, k.sold_at);
+    for (const v of vouchers) bumpWithPhone(v.customer_id, v.phone_key, v.issued_at);
+    for (const a of accounts) bump(a.customer_id, a.updated_at);
+    for (const sc of spinCards) bumpWithPhone(null, sc.phone_key, sc.last_visit_at);
+    for (const cc of chalCards) bumpWithPhone(null, cc.phone_key, cc.last_check_in_at);
     return map;
   };
 
@@ -428,26 +771,33 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
     recipient: string;
     subject: string;
     body: string;
-    status: "queued" | "suppressed" | "failed";
+    status: "queued" | "sent" | "suppressed" | "failed";
     providerError?: string | null;
-  }) => {
+  }): Promise<string | null> => {
     try {
-      const res = await db.from("loyalty_notification_log").insert({
-        business_id: row.businessId,
-        customer_id: row.customerId ?? null,
-        channel: row.channel ?? "email",
-        category: row.category ?? "promotional",
-        recipient: row.recipient.slice(0, 255),
-        subject: row.subject.slice(0, 240),
-        body: row.body.slice(0, 1500),
-        status: row.status,
-        provider_error: row.providerError ? row.providerError.slice(0, 300) : null,
-      });
+      const res = await db
+        .from<{ id: string }>("loyalty_notification_log")
+        .insert({
+          business_id: row.businessId,
+          customer_id: row.customerId ?? null,
+          channel: row.channel ?? "email",
+          category: row.category ?? "promotional",
+          recipient: row.recipient.slice(0, 255),
+          subject: row.subject.slice(0, 240),
+          body: row.body.slice(0, 1500),
+          status: row.status,
+          provider_error: row.providerError ? row.providerError.slice(0, 300) : null,
+        })
+        .select("id")
+        .maybeSingle();
       if (res.error) {
         console.error("Failed to insert loyalty_notification_log", res.error.message);
+        return null;
       }
+      return res.data?.id ?? null;
     } catch (err) {
       console.error("Failed to insert loyalty_notification_log", err instanceof Error ? err.message : err);
+      return null;
     }
   };
 
@@ -543,7 +893,219 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
               continue;
             }
 
-            if (!consent || consent.opted_out_at || !consent.promo_email || !cust.email) {
+            if (rule.action_type === "issue_points" || rule.action_type === "issue_stamps") {
+              await db.from("loyalty_automation_executions").insert({
+                business_id: rule.business_id,
+                rule_id: rule.id,
+                customer_id: cust.id,
+                status: "skipped",
+                detail: `${rule.action_type} requires explicit reward-rule configuration`,
+                idempotency_key: dedupeKey,
+              });
+              continue;
+            }
+
+            if (consent?.opted_out_at) {
+              const ins = await db.from("loyalty_automation_executions").insert({
+                business_id: rule.business_id,
+                rule_id: rule.id,
+                customer_id: cust.id,
+                status: "skipped_consent",
+                detail: "opted_out",
+                idempotency_key: dedupeKey,
+              });
+              if (ins.error?.code === "23505") summary.rules.skipped_duplicate++;
+              else summary.rules.skipped_consent++;
+              continue;
+            }
+
+            const renderedBody = renderTemplate(template, {
+              customer_name: cust.name,
+              business_name: bizName,
+            });
+            const renderedSubject = renderTemplate(subjectTpl, {
+              customer_name: cust.name,
+              business_name: bizName,
+            });
+
+            if (rule.action_type === "create_followup") {
+              const reserve = await db.from("loyalty_automation_executions").insert({
+                business_id: rule.business_id,
+                rule_id: rule.id,
+                customer_id: cust.id,
+                status: "executed",
+                detail: "followup_notification",
+                idempotency_key: dedupeKey,
+              });
+              if (reserve.error) {
+                if (reserve.error.code === "23505") summary.rules.skipped_duplicate++;
+                else summary.rules.errors++;
+                continue;
+              }
+              await logNotification({
+                businessId: rule.business_id,
+                customerId: cust.id,
+                channel: "in_app",
+                recipient: cust.name,
+                subject: `Follow-up: ${renderedSubject}`,
+                body: renderedBody,
+                status: "queued",
+                providerError: "Follow-up logged in loyalty notifications.",
+              });
+              summary.rules.queued++;
+              ruleExecuted++;
+              continue;
+            }
+
+            if (rule.action_type === "send_in_app") {
+              if (!(await isWithinWeeklyLimit(rule.business_id, cust.name, cust.id, quiet.weeklyLimit))) {
+                summary.rules.skipped_duplicate++;
+                continue;
+              }
+              const reserve = await db.from("loyalty_automation_executions").insert({
+                business_id: rule.business_id,
+                rule_id: rule.id,
+                customer_id: cust.id,
+                status: "executed",
+                detail: "in_app_logged",
+                idempotency_key: dedupeKey,
+              });
+              if (reserve.error) {
+                if (reserve.error.code === "23505") summary.rules.skipped_duplicate++;
+                else summary.rules.errors++;
+                continue;
+              }
+              await logNotification({
+                businessId: rule.business_id,
+                customerId: cust.id,
+                channel: "in_app",
+                recipient: cust.name,
+                subject: renderedSubject,
+                body: renderedBody,
+                status: "queued",
+                providerError: "Customer in-app inbox not connected.",
+              });
+              if (consent?.promo_push) {
+                await sendPushToCustomer({
+                  businessId: rule.business_id,
+                  customerId: cust.id,
+                  recipientName: cust.name,
+                  title: renderedSubject,
+                  body: renderedBody,
+                  category: "promotional",
+                });
+              }
+              summary.rules.queued++;
+              ruleExecuted++;
+              continue;
+            }
+
+            if (rule.action_type === "send_sms") {
+              if (!consent?.promo_sms || !cust.phone) {
+                const ins = await db.from("loyalty_automation_executions").insert({
+                  business_id: rule.business_id,
+                  rule_id: rule.id,
+                  customer_id: cust.id,
+                  status: "skipped_consent",
+                  detail: !cust.phone ? "skipped_consent: missing phone" : "skipped_consent",
+                  idempotency_key: dedupeKey,
+                });
+                if (ins.error?.code === "23505") summary.rules.skipped_duplicate++;
+                else summary.rules.skipped_consent++;
+                continue;
+              }
+              if (!smsReady) {
+                summary.rules.skipped_not_configured++;
+                continue;
+              }
+              if (!(await isWithinWeeklyLimit(rule.business_id, cust.phone, cust.id, quiet.weeklyLimit))) {
+                summary.rules.skipped_duplicate++;
+                continue;
+              }
+              const reserve = await db.from("loyalty_automation_executions").insert({
+                business_id: rule.business_id,
+                rule_id: rule.id,
+                customer_id: cust.id,
+                status: "executed",
+                detail: "sms_queued",
+                idempotency_key: dedupeKey,
+              });
+              if (reserve.error) {
+                if (reserve.error.code === "23505") summary.rules.skipped_duplicate++;
+                else summary.rules.errors++;
+                continue;
+              }
+              const ok = await sendSmsToCustomer({
+                businessId: rule.business_id,
+                customerId: cust.id,
+                phone: cust.phone,
+                subject: renderedSubject,
+                body: renderedBody,
+                category: "promotional",
+              });
+              if (ok) {
+                summary.rules.queued++;
+                ruleExecuted++;
+              } else {
+                summary.rules.errors++;
+              }
+              continue;
+            }
+
+            if (rule.action_type === "send_whatsapp") {
+              if (!consent?.promo_whatsapp || !cust.phone) {
+                const ins = await db.from("loyalty_automation_executions").insert({
+                  business_id: rule.business_id,
+                  rule_id: rule.id,
+                  customer_id: cust.id,
+                  status: "skipped_consent",
+                  detail: !cust.phone ? "skipped_consent: missing phone" : "skipped_consent",
+                  idempotency_key: dedupeKey,
+                });
+                if (ins.error?.code === "23505") summary.rules.skipped_duplicate++;
+                else summary.rules.skipped_consent++;
+                continue;
+              }
+              if (!waReady) {
+                summary.rules.skipped_not_configured++;
+                continue;
+              }
+              if (!(await isWithinWeeklyLimit(rule.business_id, cust.phone, cust.id, quiet.weeklyLimit))) {
+                summary.rules.skipped_duplicate++;
+                continue;
+              }
+              const reserve = await db.from("loyalty_automation_executions").insert({
+                business_id: rule.business_id,
+                rule_id: rule.id,
+                customer_id: cust.id,
+                status: "executed",
+                detail: "whatsapp_queued",
+                idempotency_key: dedupeKey,
+              });
+              if (reserve.error) {
+                if (reserve.error.code === "23505") summary.rules.skipped_duplicate++;
+                else summary.rules.errors++;
+                continue;
+              }
+              const ok = await sendWhatsappToCustomer({
+                businessId: rule.business_id,
+                customerId: cust.id,
+                phone: cust.phone,
+                subject: renderedSubject,
+                body: renderedBody,
+                category: "promotional",
+              });
+              if (ok) {
+                summary.rules.queued++;
+                ruleExecuted++;
+              } else {
+                summary.rules.errors++;
+              }
+              continue;
+            }
+
+            // Default: send_email (plus opportunistic push when consented)
+            if (!consent || !consent.promo_email || !cust.email) {
               const ins = await db.from("loyalty_automation_executions").insert({
                 business_id: rule.business_id,
                 rule_id: rule.id,
@@ -583,14 +1145,10 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
               continue;
             }
 
-            const renderedBody = renderTemplate(template, {
-              customer_name: cust.name,
-              business_name: bizName,
-            });
-            const renderedSubject = renderTemplate(subjectTpl, {
-              customer_name: cust.name,
-              business_name: bizName,
-            });
+            if (!(await isWithinWeeklyLimit(rule.business_id, cust.email, cust.id, quiet.weeklyLimit))) {
+              summary.rules.skipped_duplicate++;
+              continue;
+            }
 
             // Reserve execution row first so concurrent ticks cannot duplicate sends.
             const reserve = await db.from("loyalty_automation_executions").insert({
@@ -607,6 +1165,14 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
               continue;
             }
 
+            const loyaltyLogId = await logNotification({
+              businessId: rule.business_id,
+              customerId: cust.id,
+              recipient: cust.email,
+              subject: renderedSubject,
+              body: renderedBody,
+              status: "queued",
+            });
             try {
               await enqueueEmail({
                 to: cust.email,
@@ -614,28 +1180,21 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                 html: toEmailHtml(renderedSubject, renderedBody, bizName),
                 text: renderedBody,
                 template: `loyalty_${rule.trigger_key}`,
-              });
-              await logNotification({
-                businessId: rule.business_id,
-                customerId: cust.id,
-                recipient: cust.email,
-                subject: renderedSubject,
-                body: renderedBody,
-                status: "queued",
+                ...(loyaltyLogId ? { loyaltyLogId } : {}),
               });
               summary.rules.queued++;
               ruleExecuted++;
             } catch (err) {
               summary.rules.errors++;
-              await logNotification({
-                businessId: rule.business_id,
-                customerId: cust.id,
-                recipient: cust.email,
-                subject: renderedSubject,
-                body: renderedBody,
-                status: "failed",
-                providerError: err instanceof Error ? err.message : String(err),
-              });
+              if (loyaltyLogId) {
+                await db
+                  .from("loyalty_notification_log")
+                  .update({
+                    status: "failed",
+                    provider_error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+                  })
+                  .eq("id", loyaltyLogId);
+              }
             }
           }
 
@@ -661,18 +1220,14 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
   }
 
   // ---------------------------------------------------------------------------
-  // (b) Active occasion_calendar entries matching today's MM-DD
+  // (b) Active occasion_calendar entries matching business/customer local MM-DD
   // ---------------------------------------------------------------------------
   try {
-    const monthUtc = now.getUTCMonth() + 1;
-    const dayUtc = now.getUTCDate();
     const occRes = await db
       .from<OccasionRow>("occasion_calendar")
       .select("*")
       .eq("enabled", true)
-      .eq("month", monthUtc)
-      .eq("day", dayUtc)
-      .limit(100);
+      .limit(200);
 
     if (occRes.error) {
       if (isMissingTableError(occRes.error)) {
@@ -683,10 +1238,13 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
       }
     } else {
       for (const occ of occRes.data ?? []) {
+        const occMmdd = `${String(occ.month).padStart(2, "0")}-${String(occ.day).padStart(2, "0")}`;
+        const bizMeta = await getBusinessMeta(occ.business_id);
+        const bizParts = localDateParts(now, bizMeta.timezone);
+        if (occMmdd !== bizParts.mmdd && occMmdd !== mmddUtc) continue;
         summary.occasions.matched++;
         try {
-          const [bizName, quiet, occCustomers, consentRows] = await Promise.all([
-            getBusinessName(occ.business_id),
+          const [quiet, occCustomers, consentRows] = await Promise.all([
             getQuietHours(occ.business_id),
             readAllPages<CustomerRow>((from, to) =>
               db
@@ -705,40 +1263,40 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                 .range(from, to),
             ),
           ]);
+          const bizName = bizMeta.name;
           const consents = new Map<string, ConsentRow>(
             consentRows.map((c) => [c.customer_id, c]),
           );
-          const channels = occ.channels ?? ["email"];
-          if (!channels.includes("email")) continue;
+          const channels = occ.channels && occ.channels.length > 0 ? occ.channels : ["email"];
 
           for (const cust of occCustomers) {
             const consent = consents.get(cust.id);
-            const parts = localDateParts(now, consent?.timezone);
+            const parts = localDateParts(now, consent?.timezone || bizMeta.timezone);
+            if (occMmdd !== parts.mmdd) continue;
             if (isQuietHour(parts.hour, quiet.quietStart, quiet.quietEnd)) {
               summary.occasions.skipped_quiet_hours++;
               continue;
             }
 
-            if (
-              !consent ||
-              consent.opted_out_at ||
-              !consent.promo_email ||
-              !consent.festival_messages ||
-              !cust.email
-            ) {
+            if (!consent || consent.opted_out_at || !consent.festival_messages) {
               summary.occasions.skipped_consent++;
               continue;
             }
 
-            const dedupeKey = `occasion:${occ.id}:${cust.id}:${dateUtc}`;
+            const dedupeKey = `occasion:${occ.id}:${cust.id}:${parts.dateStr}`;
             const reserved = await reserveTxKey(
               occ.business_id,
               dedupeKey,
               `Occasion greeting: ${occ.name}`,
-              { occasion_id: occ.id, customer_id: cust.id, status: smtpReady ? "queued" : "skipped_not_configured" },
+              { occasion_id: occ.id, customer_id: cust.id },
               "OCCASION",
             );
             if (!reserved) {
+              summary.occasions.skipped_duplicate++;
+              continue;
+            }
+
+            if (!(await isWithinWeeklyLimit(occ.business_id, cust.email || cust.phone || cust.name, cust.id, quiet.weeklyLimit))) {
               summary.occasions.skipped_duplicate++;
               continue;
             }
@@ -753,49 +1311,109 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
               },
             );
 
-            if (!smtpReady) {
-              summary.occasions.skipped_not_configured++;
-              await logNotification({
-                businessId: occ.business_id,
-                customerId: cust.id,
-                recipient: cust.email,
-                subject: occ.name,
-                body: renderedBody,
-                status: "suppressed",
-                providerError: "skipped_not_configured",
-              });
-              continue;
+            let anySent = false;
+            if (channels.includes("email") && consent.promo_email && cust.email) {
+              if (!smtpReady) {
+                summary.occasions.skipped_not_configured++;
+                await logNotification({
+                  businessId: occ.business_id,
+                  customerId: cust.id,
+                  recipient: cust.email,
+                  subject: occ.name,
+                  body: renderedBody,
+                  status: "suppressed",
+                  providerError: "skipped_not_configured",
+                });
+              } else {
+                const loyaltyLogId = await logNotification({
+                  businessId: occ.business_id,
+                  customerId: cust.id,
+                  recipient: cust.email,
+                  subject: occ.name,
+                  body: renderedBody,
+                  status: "queued",
+                });
+                try {
+                  await enqueueEmail({
+                    to: cust.email,
+                    subject: occ.name,
+                    html: toEmailHtml(occ.name, renderedBody, bizName),
+                    text: renderedBody,
+                    template: "occasion_calendar",
+                    ...(loyaltyLogId ? { loyaltyLogId } : {}),
+                  });
+                  anySent = true;
+                } catch (err) {
+                  summary.occasions.errors++;
+                  if (loyaltyLogId) {
+                    await db
+                      .from("loyalty_notification_log")
+                      .update({
+                        status: "failed",
+                        provider_error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+                      })
+                      .eq("id", loyaltyLogId);
+                  }
+                }
+              }
             }
-
-            try {
-              await enqueueEmail({
-                to: cust.email,
-                subject: occ.name,
-                html: toEmailHtml(occ.name, renderedBody, bizName),
-                text: renderedBody,
-                template: "occasion_calendar",
-              });
+            if (channels.includes("web_push") && consent.promo_push) {
+              if (
+                await sendPushToCustomer({
+                  businessId: occ.business_id,
+                  customerId: cust.id,
+                  recipientName: cust.name,
+                  title: occ.name,
+                  body: renderedBody,
+                  category: "promotional",
+                })
+              ) {
+                anySent = true;
+              }
+            }
+            if (channels.includes("whatsapp") && consent.promo_whatsapp && cust.phone && waReady) {
+              if (
+                await sendWhatsappToCustomer({
+                  businessId: occ.business_id,
+                  customerId: cust.id,
+                  phone: cust.phone,
+                  subject: occ.name,
+                  body: renderedBody,
+                  category: "promotional",
+                })
+              ) {
+                anySent = true;
+              }
+            }
+            if (channels.includes("sms") && consent.promo_sms && cust.phone && smsReady) {
+              if (
+                await sendSmsToCustomer({
+                  businessId: occ.business_id,
+                  customerId: cust.id,
+                  phone: cust.phone,
+                  subject: occ.name,
+                  body: renderedBody,
+                  category: "promotional",
+                })
+              ) {
+                anySent = true;
+              }
+            }
+            if (channels.includes("in_app") && !anySent) {
               await logNotification({
                 businessId: occ.business_id,
                 customerId: cust.id,
-                recipient: cust.email,
+                channel: "in_app",
+                recipient: cust.name,
                 subject: occ.name,
                 body: renderedBody,
                 status: "queued",
+                providerError: "Customer in-app inbox not connected.",
               });
-              summary.occasions.queued++;
-            } catch (err) {
-              summary.occasions.errors++;
-              await logNotification({
-                businessId: occ.business_id,
-                customerId: cust.id,
-                recipient: cust.email,
-                subject: occ.name,
-                body: renderedBody,
-                status: "failed",
-                providerError: err instanceof Error ? err.message : String(err),
-              });
+              anySent = true;
             }
+            if (anySent) summary.occasions.queued++;
+            else summary.occasions.skipped_consent++;
           }
         } catch (err) {
           summary.occasions.errors++;
@@ -826,7 +1444,15 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
       }
     } else {
       for (const s of spRes.data ?? []) {
-        if (!s.birthday_enabled && !s.win_back_enabled && !s.challenge_reminder_enabled) continue;
+        const expiryDays = Math.max(0, Number(s.expire_warning_days ?? 0));
+        if (
+          !s.birthday_enabled &&
+          !s.win_back_enabled &&
+          !s.challenge_reminder_enabled &&
+          expiryDays <= 0
+        ) {
+          continue;
+        }
         summary.stamppass.businessesChecked++;
         try {
           const bizMeta = await getBusinessMeta(s.business_id);
@@ -834,7 +1460,7 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
           const quietStart = Number(s.quiet_start_hour ?? 21);
           const quietEnd = Number(s.quiet_end_hour ?? 8);
           const weeklyLimit = Math.max(1, Number(s.weekly_message_limit ?? 2));
-          settingsCache.set(s.business_id, { quietStart, quietEnd });
+          settingsCache.set(s.business_id, { quietStart, quietEnd, weeklyLimit });
 
           if (s.birthday_enabled || s.win_back_enabled) {
             const [spCustomers, consentRows] = await Promise.all([
@@ -864,83 +1490,171 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
 
             for (const cust of spCustomers) {
               const consent = consents.get(cust.id);
-              const parts = localDateParts(now, consent?.timezone);
+              const parts = localDateParts(now, consent?.timezone || bizMeta.timezone);
 
               if (s.birthday_enabled && mmddOfDate(consent?.birthday) === parts.mmdd) {
-                if (isQuietHour(parts.hour, quietStart, quietEnd)) {
-                  summary.stamppass.skipped_quiet_hours++;
-                } else {
-                  const giftKey = `sp-bday:${cust.id}:${yearUtc}`;
-                  const reserved = await reserveTxKey(
-                    s.business_id,
-                    giftKey,
-                    `Birthday gift queued: ${cust.name}`,
-                    { customer_id: cust.id, birthday_gift: s.birthday_gift },
-                    "BIRTHDAY",
-                  );
-                  if (!reserved) {
-                    summary.stamppass.skipped_duplicate++;
-                  } else {
-                    const { error: giftErr } = await db.from("loyalty_gifts").insert({
+                const giftCode = `BD-${cust.id.replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+                const giftKey = `sp-bday:${cust.id}:${yearUtc}`;
+                const giftReserved = await reserveTxKey(
+                  s.business_id,
+                  giftKey,
+                  `Birthday gift queued: ${cust.name}`,
+                  { customer_id: cust.id, birthday_gift: s.birthday_gift, code: giftCode },
+                  "BIRTHDAY",
+                );
+                if (giftReserved) {
+                  const phoneKey = normalizeWalletPhoneKey(cust.phone);
+                  let giftErr: { message: string } | null = null;
+                  const insWithPhone = await db.from("loyalty_gifts").insert({
+                    business_id: s.business_id,
+                    card_kind: "birthday",
+                    card_code: giftCode,
+                    customer_name: cust.name.slice(0, 80),
+                    ...(phoneKey ? { phone_key: phoneKey } : {}),
+                    title: (s.birthday_gift || "Free birthday treat").slice(0, 120),
+                    source: "birthday_auto",
+                    expires_at: new Date(now.getTime() + 30 * 86_400_000).toISOString(),
+                  });
+                  giftErr = insWithPhone.error;
+                  if (giftErr && phoneKey) {
+                    const fallback = await db.from("loyalty_gifts").insert({
                       business_id: s.business_id,
                       card_kind: "birthday",
-                      card_code: `BD-${cust.id.replace(/-/g, "").slice(0, 6).toUpperCase()}`,
+                      card_code: giftCode,
                       customer_name: cust.name.slice(0, 80),
                       title: (s.birthday_gift || "Free birthday treat").slice(0, 120),
                       source: "birthday_auto",
                       expires_at: new Date(now.getTime() + 30 * 86_400_000).toISOString(),
                     });
-                    if (giftErr) {
-                      await logNotification({
-                        businessId: s.business_id,
-                        customerId: cust.id,
-                        recipient: cust.email || cust.phone || cust.name,
-                        subject: `Birthday gift insert failed for ${cust.name}`,
-                        body: s.birthday_gift || "",
-                        status: "failed",
-                        providerError: giftErr.message,
-                      });
-                      continue;
-                    }
+                    giftErr = fallback.error;
+                  }
+                  if (giftErr) {
+                    await logNotification({
+                      businessId: s.business_id,
+                      customerId: cust.id,
+                      recipient: cust.email || cust.phone || cust.name,
+                      subject: `Birthday gift insert failed for ${cust.name}`,
+                      body: s.birthday_gift || "",
+                      status: "failed",
+                      providerError: giftErr.message,
+                    });
+                  } else {
                     summary.stamppass.birthdayGiftsCreated++;
+                  }
+                }
 
-                    if (!consent || consent.opted_out_at || !consent.promo_email || !cust.email) {
-                      summary.stamppass.skipped_consent++;
-                    } else if (!smtpReady) {
-                      summary.stamppass.skipped_not_configured++;
-                      await logNotification({
-                        businessId: s.business_id,
-                        customerId: cust.id,
-                        recipient: cust.email,
-                        subject: `Happy Birthday from ${bizName}!`,
-                        body: s.birthday_message,
-                        status: "suppressed",
-                        providerError: "skipped_not_configured",
-                      });
-                    } else if (!(await isWithinWeeklyLimit(s.business_id, cust.email, cust.id, weeklyLimit))) {
-                      summary.stamppass.skipped_duplicate++;
-                    } else {
-                      const body = renderTemplate(
-                        s.birthday_message || "Happy Birthday {{customer_name}}!",
-                        { customer_name: cust.name, business_name: bizName, gift: s.birthday_gift },
-                      );
-                      await enqueueEmail({
-                        to: cust.email,
-                        subject: `Happy Birthday from ${bizName}!`,
-                        html: toEmailHtml(`Happy Birthday from ${bizName}!`, body, bizName),
-                        text: body,
-                        template: "stamppass_birthday",
-                      });
-                      await logNotification({
-                        businessId: s.business_id,
-                        customerId: cust.id,
-                        recipient: cust.email,
-                        subject: `Happy Birthday from ${bizName}!`,
-                        body,
-                        status: "queued",
-                      });
-                      summary.stamppass.emailsQueued++;
+                if (isQuietHour(parts.hour, quietStart, quietEnd)) {
+                  summary.stamppass.skipped_quiet_hours++;
+                } else if (!consent || consent.opted_out_at) {
+                  summary.stamppass.skipped_consent++;
+                } else {
+                  const notifKey = `sp-bday-msg:${cust.id}:${yearUtc}`;
+                  const canMsg = await reserveTxKey(
+                    s.business_id,
+                    notifKey,
+                    `Birthday wish sent: ${cust.name}`,
+                    { customer_id: cust.id, code: giftCode },
+                    "BIRTHDAY",
+                  );
+                  if (!canMsg) {
+                    summary.stamppass.skipped_duplicate++;
+                  } else if (
+                    !(await isWithinWeeklyLimit(
+                      s.business_id,
+                      cust.email || cust.phone || cust.name,
+                      cust.id,
+                      weeklyLimit,
+                    ))
+                  ) {
+                    summary.stamppass.skipped_duplicate++;
+                  } else {
+                    const rawTpl =
+                      s.birthday_message ||
+                      "Happy Birthday {{customer_name}}! Enjoy {{gift}} at {{business_name}}.";
+                    const body = `${renderTemplate(rawTpl, {
+                      customer_name: cust.name,
+                      business_name: bizName,
+                      gift: s.birthday_gift,
+                      code: giftCode,
+                    })}\n\nGift code: ${giftCode} (valid for 30 days)`;
+                    const subject = `Happy Birthday from ${bizName}!`;
+                    let dispatched = false;
+                    if (consent.promo_email && cust.email) {
+                      if (!smtpReady) {
+                        summary.stamppass.skipped_not_configured++;
+                        await logNotification({
+                          businessId: s.business_id,
+                          customerId: cust.id,
+                          recipient: cust.email,
+                          subject,
+                          body,
+                          status: "suppressed",
+                          providerError: "skipped_not_configured",
+                        });
+                      } else {
+                        const loyaltyLogId = await logNotification({
+                          businessId: s.business_id,
+                          customerId: cust.id,
+                          recipient: cust.email,
+                          subject,
+                          body,
+                          status: "queued",
+                        });
+                        await enqueueEmail({
+                          to: cust.email,
+                          subject,
+                          html: toEmailHtml(subject, body, bizName),
+                          text: body,
+                          template: "stamppass_birthday",
+                          ...(loyaltyLogId ? { loyaltyLogId } : {}),
+                        });
+                        summary.stamppass.emailsQueued++;
+                        dispatched = true;
+                      }
                     }
+                    if (consent.promo_push) {
+                      if (
+                        await sendPushToCustomer({
+                          businessId: s.business_id,
+                          customerId: cust.id,
+                          recipientName: cust.name,
+                          title: subject,
+                          body,
+                          category: "promotional",
+                        })
+                      ) {
+                        dispatched = true;
+                      }
+                    }
+                    if (consent.promo_whatsapp && cust.phone && waReady) {
+                      if (
+                        await sendWhatsappToCustomer({
+                          businessId: s.business_id,
+                          customerId: cust.id,
+                          phone: cust.phone,
+                          subject,
+                          body,
+                          category: "promotional",
+                        })
+                      ) {
+                        dispatched = true;
+                      }
+                    }
+                    if (consent.promo_sms && cust.phone && smsReady) {
+                      if (
+                        await sendSmsToCustomer({
+                          businessId: s.business_id,
+                          customerId: cust.id,
+                          phone: cust.phone,
+                          subject,
+                          body,
+                          category: "promotional",
+                        })
+                      ) {
+                        dispatched = true;
+                      }
+                    }
+                    if (!dispatched) summary.stamppass.skipped_consent++;
                   }
                 }
               }
@@ -951,7 +1665,7 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                 if (Number.isFinite(lastTs) && now.getTime() - lastTs >= winDays * 86_400_000) {
                   if (isQuietHour(parts.hour, quietStart, quietEnd)) {
                     summary.stamppass.skipped_quiet_hours++;
-                  } else if (!consent || consent.opted_out_at || !consent.promo_email || !cust.email) {
+                  } else if (!consent || consent.opted_out_at) {
                     summary.stamppass.skipped_consent++;
                   } else {
                     const winKey = `sp-winback:${cust.id}:${parts.dateStr}`;
@@ -959,48 +1673,286 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                       s.business_id,
                       winKey,
                       `Win-back reminder: ${cust.name}`,
-                      { customer_id: cust.id, status: smtpReady ? "queued" : "skipped_not_configured" },
+                      { customer_id: cust.id },
                       "WINBACK",
                     );
                     if (!reserved) {
                       summary.stamppass.skipped_duplicate++;
-                    } else if (!smtpReady) {
-                      summary.stamppass.skipped_not_configured++;
-                      await logNotification({
-                        businessId: s.business_id,
-                        customerId: cust.id,
-                        recipient: cust.email,
-                        subject: `We miss you at ${bizName}`,
-                        body: s.win_back_message,
-                        status: "suppressed",
-                        providerError: "skipped_not_configured",
-                      });
-                    } else if (!(await isWithinWeeklyLimit(s.business_id, cust.email, cust.id, weeklyLimit))) {
+                    } else if (
+                      !(await isWithinWeeklyLimit(
+                        s.business_id,
+                        cust.email || cust.phone || cust.name,
+                        cust.id,
+                        weeklyLimit,
+                      ))
+                    ) {
                       summary.stamppass.skipped_duplicate++;
                     } else {
                       const body = renderTemplate(
                         s.win_back_message || "We miss you at {{business_name}}!",
                         { customer_name: cust.name, business_name: bizName },
                       );
-                      await enqueueEmail({
-                        to: cust.email,
-                        subject: `We miss you at ${bizName}`,
-                        html: toEmailHtml(`We miss you at ${bizName}`, body, bizName),
-                        text: body,
-                        template: "stamppass_winback",
-                      });
-                      await logNotification({
-                        businessId: s.business_id,
-                        customerId: cust.id,
-                        recipient: cust.email,
-                        subject: `We miss you at ${bizName}`,
-                        body,
-                        status: "queued",
-                      });
-                      summary.stamppass.emailsQueued++;
+                      const subject = `We miss you at ${bizName}`;
+                      let dispatched = false;
+                      if (consent.promo_email && cust.email) {
+                        if (!smtpReady) {
+                          summary.stamppass.skipped_not_configured++;
+                          await logNotification({
+                            businessId: s.business_id,
+                            customerId: cust.id,
+                            recipient: cust.email,
+                            subject,
+                            body,
+                            status: "suppressed",
+                            providerError: "skipped_not_configured",
+                          });
+                        } else {
+                          const loyaltyLogId = await logNotification({
+                            businessId: s.business_id,
+                            customerId: cust.id,
+                            recipient: cust.email,
+                            subject,
+                            body,
+                            status: "queued",
+                          });
+                          await enqueueEmail({
+                            to: cust.email,
+                            subject,
+                            html: toEmailHtml(subject, body, bizName),
+                            text: body,
+                            template: "stamppass_winback",
+                            ...(loyaltyLogId ? { loyaltyLogId } : {}),
+                          });
+                          summary.stamppass.emailsQueued++;
+                          dispatched = true;
+                        }
+                      }
+                      if (consent.promo_push) {
+                        if (
+                          await sendPushToCustomer({
+                            businessId: s.business_id,
+                            customerId: cust.id,
+                            recipientName: cust.name,
+                            title: subject,
+                            body,
+                            category: "promotional",
+                          })
+                        ) {
+                          dispatched = true;
+                        }
+                      }
+                      if (consent.promo_whatsapp && cust.phone && waReady) {
+                        if (
+                          await sendWhatsappToCustomer({
+                            businessId: s.business_id,
+                            customerId: cust.id,
+                            phone: cust.phone,
+                            subject,
+                            body,
+                            category: "promotional",
+                          })
+                        ) {
+                          dispatched = true;
+                        }
+                      }
+                      if (consent.promo_sms && cust.phone && smsReady) {
+                        if (
+                          await sendSmsToCustomer({
+                            businessId: s.business_id,
+                            customerId: cust.id,
+                            phone: cust.phone,
+                            subject,
+                            body,
+                            category: "promotional",
+                          })
+                        ) {
+                          dispatched = true;
+                        }
+                      }
+                      if (!dispatched) summary.stamppass.skipped_consent++;
                     }
                   }
                 }
+              }
+            }
+          }
+
+          if (expiryDays > 0) {
+            const bizParts = localDateParts(now, bizMeta.timezone);
+            if (!isQuietHour(bizParts.hour, quietStart, quietEnd)) {
+              const horizonIso = new Date(now.getTime() + expiryDays * 86_400_000).toISOString();
+              const nowIso = now.toISOString();
+              const [expPacks, expVouchers, expAccounts, expGifts, custLookup, consentLookup] =
+                await Promise.all([
+                  db
+                    .from<{ id: string; customer_id: string | null; phone_key: string | null; name: string; expires_at: string }>(
+                      "loyalty_visit_packs",
+                    )
+                    .select("id, customer_id, phone_key, name, expires_at")
+                    .eq("business_id", s.business_id)
+                    .eq("status", "active")
+                    .gt("expires_at", nowIso)
+                    .lte("expires_at", horizonIso)
+                    .limit(100),
+                  db
+                    .from<{ id: string; customer_id: string | null; phone_key: string | null; code: string; title: string; expires_at: string }>(
+                      "customer_vouchers",
+                    )
+                    .select("id, customer_id, phone_key, code, title, expires_at")
+                    .eq("business_id", s.business_id)
+                    .eq("status", "active")
+                    .gt("expires_at", nowIso)
+                    .lte("expires_at", horizonIso)
+                    .limit(100),
+                  db
+                    .from<{ id: string; customer_id: string | null; code: string; card_type: string; expires_at: string }>(
+                      "loyalty_accounts",
+                    )
+                    .select("id, customer_id, code, card_type, expires_at")
+                    .eq("business_id", s.business_id)
+                    .eq("status", "active")
+                    .gt("expires_at", nowIso)
+                    .lte("expires_at", horizonIso)
+                    .limit(100),
+                  db
+                    .from<{ id: string; customer_name: string; phone_key?: string | null; card_code: string; title: string; expires_at: string }>(
+                      "loyalty_gifts",
+                    )
+                    .select("id, customer_name, card_code, title, expires_at")
+                    .eq("business_id", s.business_id)
+                    .is("redeemed_at", null)
+                    .gt("expires_at", nowIso)
+                    .lte("expires_at", horizonIso)
+                    .limit(100),
+                  readAllPages<CustomerRow>((from, to) =>
+                    db
+                      .from<CustomerRow>("customers")
+                      .select("id, business_id, name, email, phone")
+                      .eq("business_id", s.business_id)
+                      .order("id")
+                      .range(from, to),
+                  ),
+                  readAllPages<ConsentRow>((from, to) =>
+                    db
+                      .from<ConsentRow>("customer_consents")
+                      .select("*")
+                      .eq("business_id", s.business_id)
+                      .order("customer_id")
+                      .range(from, to),
+                  ),
+                ]);
+
+              const custById = new Map(custLookup.map((c) => [c.id, c]));
+              const custIdByPhone = new Map<string, string>();
+              for (const c of custLookup) {
+                const pk = normalizeWalletPhoneKey(c.phone);
+                if (pk && !custIdByPhone.has(pk)) custIdByPhone.set(pk, c.id);
+              }
+              const resolveCustId = (cid: string | null | undefined, pk?: string | null): string | null => {
+                if (cid && custById.has(cid)) return cid;
+                const norm = normalizeWalletPhoneKey(pk);
+                return norm ? (custIdByPhone.get(norm) ?? null) : null;
+              };
+              const consentById = new Map(consentLookup.map((c) => [c.customer_id, c]));
+              const expiryItems: Array<{
+                kind: string;
+                id: string;
+                customerId: string | null;
+                name: string;
+                label: string;
+                expiresAt: string;
+              }> = [];
+              for (const p of expPacks.data ?? []) {
+                const cid = resolveCustId(p.customer_id, p.phone_key);
+                expiryItems.push({
+                  kind: "pack",
+                  id: p.id,
+                  customerId: cid,
+                  name: custById.get(cid ?? "")?.name ?? p.name ?? "Member",
+                  label: p.name || "Visit pack",
+                  expiresAt: p.expires_at,
+                });
+              }
+              for (const v of expVouchers.data ?? []) {
+                const cid = resolveCustId(v.customer_id, v.phone_key);
+                expiryItems.push({
+                  kind: "voucher",
+                  id: v.id,
+                  customerId: cid,
+                  name: custById.get(cid ?? "")?.name ?? "Member",
+                  label: v.title || `Voucher ${v.code}`,
+                  expiresAt: v.expires_at,
+                });
+              }
+              for (const a of expAccounts.data ?? []) {
+                const cid = resolveCustId(a.customer_id);
+                const typeLabel = ACCOUNT_TYPE_LABEL.get(a.card_type) ?? "Loyalty card";
+                expiryItems.push({
+                  kind: "account",
+                  id: a.id,
+                  customerId: cid,
+                  name: custById.get(cid ?? "")?.name ?? "Member",
+                  label: `${typeLabel} ${a.code}`,
+                  expiresAt: a.expires_at,
+                });
+              }
+              for (const g of expGifts.data ?? []) {
+                const cid = resolveCustId(null, g.phone_key);
+                expiryItems.push({
+                  kind: "gift",
+                  id: g.id,
+                  customerId: cid,
+                  name: custById.get(cid ?? "")?.name ?? g.customer_name ?? g.card_code,
+                  label: g.title || `Gift ${g.card_code}`,
+                  expiresAt: g.expires_at,
+                });
+              }
+
+              for (const item of expiryItems) {
+                const expKey = `sp-expiry:${item.kind}:${item.id}:${item.expiresAt.slice(0, 10)}`;
+                const reserved = await reserveTxKey(
+                  s.business_id,
+                  expKey,
+                  `Expiry reminder: ${item.label}`,
+                  { kind: item.kind, item_id: item.id, customer_id: item.customerId },
+                  "EXPIRY",
+                );
+                if (!reserved) continue;
+                const cust = item.customerId ? custById.get(item.customerId) : undefined;
+                const con = item.customerId ? consentById.get(item.customerId) : undefined;
+                const subject = `Your ${item.label} expires soon`;
+                const body = `Hi ${item.name}, your ${item.label} at ${bizName} expires on ${item.expiresAt.slice(0, 10)}. Visit soon so you don't miss it!`;
+                await logNotification({
+                  businessId: s.business_id,
+                  customerId: item.customerId,
+                  channel: "in_app",
+                  category: "transactional",
+                  recipient: cust?.email || item.name,
+                  subject,
+                  body,
+                  status: "queued",
+                });
+                if (cust?.email && smtpReady && !con?.opted_out_at) {
+                  await enqueueEmail({
+                    to: cust.email,
+                    subject,
+                    html: toEmailHtml(subject, body, bizName),
+                    text: body,
+                    template: "loyalty_expiry_warning",
+                  });
+                }
+                if (cust && con?.promo_push && !con?.opted_out_at) {
+                  await sendPushToCustomer({
+                    businessId: s.business_id,
+                    customerId: cust.id,
+                    recipientName: cust.name,
+                    title: subject,
+                    body,
+                    category: "transactional",
+                  });
+                }
+                summary.stamppass.expiryAlertsLogged =
+                  (summary.stamppass.expiryAlertsLogged ?? 0) + 1;
               }
             }
           }
@@ -1070,15 +2022,73 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                       updated_at: now.toISOString(),
                     })
                     .eq("id", card.id);
+                  const subject = `Keep your ${prog.name} streak alive`;
+                  const body = `Day ${Number(card.balance) + 1} of ${prog.days}: check in tonight to keep your streak towards "${prog.reward}".`;
+                  // Link to CRM customer by phone_key to deliver Web Push / Email if consented.
+                  let matchedCust: CustomerRow | undefined;
+                  let matchedConsent: ConsentRow | undefined;
+                  const cardPhoneKey = normalizeWalletPhoneKey(card.phone_key);
+                  if (cardPhoneKey) {
+                    const custRes = await db
+                      .from<CustomerRow>("customers")
+                      .select("id, business_id, name, email, phone")
+                      .eq("business_id", s.business_id)
+                      .eq("phone_key", cardPhoneKey)
+                      .limit(1)
+                      .maybeSingle();
+                    if (custRes.data) {
+                      matchedCust = custRes.data;
+                      const conRes = await db
+                        .from<ConsentRow>("customer_consents")
+                        .select("*")
+                        .eq("business_id", s.business_id)
+                        .eq("customer_id", matchedCust.id)
+                        .maybeSingle();
+                      if (conRes.data) matchedConsent = conRes.data;
+                    }
+                  }
                   await logNotification({
                     businessId: s.business_id,
+                    customerId: matchedCust?.id ?? null,
                     channel: "in_app",
                     category: "transactional",
                     recipient,
-                    subject: `Keep your ${prog.name} streak alive`,
-                    body: `Day ${Number(card.balance) + 1} of ${prog.days}: check in tonight to keep your streak towards "${prog.reward}".`,
+                    subject,
+                    body,
                     status: "queued",
                   });
+                  if (matchedCust && matchedConsent && !matchedConsent.opted_out_at) {
+                    if (matchedConsent.promo_push) {
+                      await sendPushToCustomer({
+                        businessId: s.business_id,
+                        customerId: matchedCust.id,
+                        recipientName: matchedCust.name,
+                        title: subject,
+                        body,
+                        category: "transactional",
+                      });
+                    }
+                    if (matchedConsent.promo_email && matchedCust.email && smtpReady) {
+                      const loyaltyLogId = await logNotification({
+                        businessId: s.business_id,
+                        customerId: matchedCust.id,
+                        channel: "email",
+                        category: "transactional",
+                        recipient: matchedCust.email,
+                        subject,
+                        body,
+                        status: "queued",
+                      });
+                      await enqueueEmail({
+                        to: matchedCust.email,
+                        subject,
+                        html: toEmailHtml(subject, body, bizName),
+                        text: body,
+                        template: "challenge_streak_reminder",
+                        ...(loyaltyLogId ? { loyaltyLogId } : {}),
+                      });
+                    }
+                  }
                   summary.stamppass.challengeRemindersLogged++;
                 }
               }

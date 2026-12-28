@@ -10,11 +10,13 @@ export interface WalletCustomerBase {
 
 export interface WalletCardRef {
   customer_id: string | null;
+  phone_key?: string | null;
   frozen_at?: string | null;
 }
 
 export interface WalletStatusRef {
   customer_id: string | null;
+  phone_key?: string | null;
   status: string;
   frozen_at?: string | null;
   expires_at?: string | null;
@@ -25,6 +27,12 @@ export interface WalletPhoneRef {
   frozen?: boolean | null;
 }
 
+export interface WalletGiftRef {
+  phone_key: string;
+  redeemed_at?: string | null;
+  expires_at?: string | null;
+}
+
 export type WithActiveWallet<T extends WalletCustomerBase> = T & {
   hasActiveWallet: boolean;
   activeWalletCount: number;
@@ -32,7 +40,8 @@ export type WithActiveWallet<T extends WalletCustomerBase> = T & {
 
 export function normalizeWalletPhoneKey(phone: string | null | undefined): string {
   const digits = (phone ?? "").replace(/\D/g, "");
-  return digits.length >= 8 ? digits.slice(-10) : "";
+  // Match 6+ digit keys stored by StampPass and Counter QR while normalizing 10+ digits to last 10.
+  return digits.length >= 10 ? digits.slice(-10) : digits.length >= 6 ? digits : "";
 }
 
 export function isWalletExpired(expiresAt: string | null | undefined, nowMs: number): boolean {
@@ -49,6 +58,7 @@ export function computeActiveWalletCounts<T extends WalletCustomerBase>(input: {
   accounts: WalletStatusRef[];
   spinCards: WalletPhoneRef[];
   challengeCards: WalletPhoneRef[];
+  gifts?: WalletGiftRef[];
   nowMs?: number;
 }): {
   customersWithWallet: WithActiveWallet<T>[];
@@ -57,31 +67,36 @@ export function computeActiveWalletCounts<T extends WalletCustomerBase>(input: {
   orphanedContactCount: number;
 } {
   const nowMs = input.nowMs ?? Date.now();
+  const knownCustomerIds = new Set(input.customers.map((c) => c.id));
   const countByCust = new Map<string, number>();
-  const bump = (cid: string | null | undefined) => {
-    if (!cid) return;
-    countByCust.set(cid, (countByCust.get(cid) ?? 0) + 1);
+  // Track active spin, challenge, gift, and phone-only (unlinked customer_id) items by normalized phone key.
+  const phoneCardCounts = new Map<string, number>();
+  const bump = (cid: string | null | undefined, phoneKey?: string | null) => {
+    if (cid && knownCustomerIds.has(cid)) {
+      countByCust.set(cid, (countByCust.get(cid) ?? 0) + 1);
+      return;
+    }
+    const pk = normalizeWalletPhoneKey(phoneKey);
+    if (pk) phoneCardCounts.set(pk, (phoneCardCounts.get(pk) ?? 0) + 1);
   };
 
   for (const r of input.cards) {
     if (r.frozen_at) continue;
-    bump(r.customer_id);
+    bump(r.customer_id, r.phone_key);
   }
   for (const r of input.packs) {
     if (r.status !== "active" || r.frozen_at || isWalletExpired(r.expires_at, nowMs)) continue;
-    bump(r.customer_id);
+    bump(r.customer_id, r.phone_key);
   }
   for (const r of input.vouchers) {
     if (r.status !== "active" || r.frozen_at || isWalletExpired(r.expires_at, nowMs)) continue;
-    bump(r.customer_id);
+    bump(r.customer_id, r.phone_key);
   }
   for (const r of input.accounts) {
     if (r.status !== "active" || r.frozen_at || isWalletExpired(r.expires_at, nowMs)) continue;
     bump(r.customer_id);
   }
 
-  // Count active spin & challenge cards by normalized phone key.
-  const phoneCardCounts = new Map<string, number>();
   for (const r of input.spinCards) {
     if (r.frozen) continue;
     const pk = normalizeWalletPhoneKey(r.phone_key);
@@ -89,6 +104,11 @@ export function computeActiveWalletCounts<T extends WalletCustomerBase>(input: {
   }
   for (const r of input.challengeCards) {
     if (r.frozen) continue;
+    const pk = normalizeWalletPhoneKey(r.phone_key);
+    if (pk) phoneCardCounts.set(pk, (phoneCardCounts.get(pk) ?? 0) + 1);
+  }
+  for (const r of input.gifts ?? []) {
+    if (r.redeemed_at || isWalletExpired(r.expires_at, nowMs)) continue;
     const pk = normalizeWalletPhoneKey(r.phone_key);
     if (pk) phoneCardCounts.set(pk, (phoneCardCounts.get(pk) ?? 0) + 1);
   }

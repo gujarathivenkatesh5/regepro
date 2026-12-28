@@ -51,7 +51,20 @@ export function StampCards({ businessId, canWrite, access }: { businessId: strin
     },
   });
   const [edit, setEdit] = useState<(Omit<Program, "id"> & { id?: string }) | null>(null);
-  const refresh = () => qc.invalidateQueries({ queryKey: key });
+  const refresh = () => {
+    for (const k of [
+      "stamp-cards",
+      "stamp-referrals",
+      "card-holders",
+      "stamppass-suite",
+      "loyalty-counter-terminals",
+      "unified-wallets",
+      "business-wallet-passes",
+      "footfall-engine",
+    ]) {
+      void qc.invalidateQueries({ queryKey: [k, businessId] });
+    }
+  };
   if (error) return <SectionCard title="Stamp cards"><p className="text-sm text-destructive">Couldn't load stamp cards: {errorMessage(error)}</p></SectionCard>;
   if (!data) return <div className="glass h-40 animate-pulse rounded-2xl" />;
   const pmap = new Map(data.programs.map((p) => [p.id, p]));
@@ -149,7 +162,8 @@ function Counter({ businessId, programs, onDone, canStamp, canUse }: { businessI
   const pushWallet = useServerFn(pushWalletCard);
   const [input, setInput] = useState("");
   const [card, setCard] = useState<Card | null>(null);
-  const [count, setCount] = useState(1);
+  const [countText, setCountText] = useState("1");
+  const count = Math.min(10, Math.max(1, Number(countText) || 1));
   const [busy, setBusy] = useState(false);
   const [scan, setScan] = useState(false);
   async function lookup(raw: string) {
@@ -193,9 +207,16 @@ function Counter({ businessId, programs, onDone, canStamp, canUse }: { businessI
           {card.rewards_available > 0 && <p className="flex items-center gap-2 text-sm font-medium text-primary"><Gift className="h-4 w-4" /> {card.rewards_available} reward ready: {p.reward}</p>}
           {wait > 0 && <p className="text-xs text-muted-foreground">Stamped recently — next stamp allowed in {wait} min.</p>}
           <div className="flex flex-wrap items-center gap-2">
-            <Input aria-label="Stamps to add" className="w-20" inputMode="numeric" value={count} onChange={(e) => setCount(Math.min(10, Math.max(1, Number(e.target.value) || 1)))} />
-            {canStamp && <Button variant="hero" disabled={busy || wait > 0 || !p.active} onClick={() => act("stamp")}><Stamp /> Add stamp{count > 1 ? "s" : ""}</Button>}
-            {canUse && <Button variant="glass" disabled={busy || card.rewards_available < 1} onClick={() => act("redeem")}><Gift /> Use reward</Button>}
+            <Input
+              aria-label="Stamps to add"
+              className="w-20"
+              inputMode="numeric"
+              value={countText}
+              onChange={(e) => setCountText(e.target.value.replace(/\D/g, "").slice(0, 2))}
+              onBlur={() => setCountText(String(count))}
+            />
+            {canStamp && <Button variant="hero" disabled={busy || wait > 0 || !p.active || !!card.frozen_at} onClick={() => act("stamp")}><Stamp /> Add stamp{count > 1 ? "s" : ""}</Button>}
+            {canUse && <Button variant="glass" disabled={busy || card.rewards_available < 1 || !!card.frozen_at} onClick={() => act("redeem")}><Gift /> Use reward</Button>}
           </div>
         </div>
       )}
@@ -206,6 +227,8 @@ function Counter({ businessId, programs, onDone, canStamp, canUse }: { businessI
 
 export function ScanDialog({ onClose, onCode, title = "Scan card", description = "Point the camera at the QR code on the customer's card." }: { onClose: () => void; onCode: (text: string) => void; title?: string; description?: string }) {
   const video = useRef<HTMLVideoElement>(null);
+  const onCodeRef = useRef(onCode);
+  onCodeRef.current = onCode;
   const [problem, setProblem] = useState("");
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -224,12 +247,12 @@ export function ScanDialog({ onClose, onCode, title = "Scan card", description =
         canvas.width = v.videoWidth; canvas.height = v.videoHeight;
         ctx.drawImage(v, 0, 0);
         const hit = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
-        if (hit?.data) { done = true; onCode(hit.data); }
+        if (hit?.data) { done = true; onCodeRef.current(hit.data); }
       }, 300);
     }).catch(() => setProblem("Camera not available. Allow camera access or type the code instead."));
     if (!navigator.mediaDevices) setProblem("Camera not available on this device. Type the code instead.");
     return () => { window.clearInterval(timer); stream?.getTracks().forEach((t) => t.stop()); };
-  }, [onCode]);
+  }, []);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>

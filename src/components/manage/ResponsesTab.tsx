@@ -4,7 +4,7 @@ import { useSavedDraft } from "@/hooks/use-saved-draft";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { AlertTriangle, Check, ChevronDown, Copy, Download, ExternalLink, Loader2, MessageSquareReply, Plus, Save, Search, Sparkles, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Copy, Download, ExternalLink, Loader2, MessageSquareReply, Plus, RefreshCw, Save, Search, Sparkles, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,7 +16,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { readAllPages } from "@/lib/complete-read";
 import type { Tables } from "@/integrations/supabase/types";
 import { generateReviewReply } from "@/lib/growth.functions";
-import { getGoogleStatus, publishGoogleReply } from "@/lib/google-reviews.functions";
+import { Link } from "@tanstack/react-router";
+import { deleteGoogleReply, getGoogleStatus, publishGoogleReply, syncGoogleReviews } from "@/lib/google-reviews.functions";
 import { canPublishToGoogle } from "@/lib/google-reviews";
 import { REVIEW_LANGUAGES } from "@/lib/review-rules";
 import {
@@ -81,6 +82,29 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
   });
 
   const { data: platformRows = [] } = useReviewPlatforms(businessId);
+  const googleStatusFn = useServerFn(getGoogleStatus);
+  const syncGoogleFn = useServerFn(syncGoogleReviews);
+  const [syncingGoogle, setSyncingGoogle] = useState(false);
+  const inboxGoogleQ = useQuery({
+    queryKey: ["google-status", businessId],
+    queryFn: () => googleStatusFn({ data: { businessId } }),
+  });
+  async function syncFromGoogle() {
+    setSyncingGoogle(true);
+    try {
+      const r = await syncGoogleFn({ data: { businessId } });
+      toast.success(
+        `Google reviews synced: ${r.added} new, ${r.updated}${r.hasMore ? " (more available — sync again)" : ""}`,
+      );
+      void qc.invalidateQueries({ queryKey: key });
+      void inboxGoogleQ.refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Google sync failed");
+      void inboxGoogleQ.refetch();
+    } finally {
+      setSyncingGoogle(false);
+    }
+  }
   const sources = useMemo(() => platformOptions(platformRows, [...new Set(rows.map((r) => r.source))]), [platformRows, rows]);
   const [q, setQ] = useState("");
   const [fRating, setFRating] = useState("all");
@@ -143,6 +167,11 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
         description="Copy reviews here from Google or other sites, then write and approve replies. Publish directly when Google is connected, or post approved replies yourself."
         actions={
           <>
+            {inboxGoogleQ.data?.configured && inboxGoogleQ.data?.linked && (
+              <Button variant="glass" size="sm" disabled={syncingGoogle} onClick={() => void syncFromGoogle()}>
+                {syncingGoogle ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sync Google
+              </Button>
+            )}
             <Button variant="glass" size="sm" onClick={exportCsv} disabled={!filtered.length}><Download /> CSV</Button>
             <Button variant="hero" size="sm" onClick={() => setAdding(true)}><Plus /> Add review</Button>
           </>
@@ -394,14 +423,34 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
   }
 
   const publish = useServerFn(publishGoogleReply);
+  const removeReply = useServerFn(deleteGoogleReply);
   const googleStatusFn = useServerFn(getGoogleStatus);
   const googleStatusQ = useQuery({
     queryKey: ["google-status", review.business_id],
     queryFn: () => googleStatusFn({ data: { businessId: review.business_id } }),
   });
   const [publishing, setPublishing] = useState(false);
+  const [removingGoogle, setRemovingGoogle] = useState(false);
   const fromGoogle = review.source === "google" && !!review.external_id;
-  const canPublishOnGoogle = fromGoogle && Boolean(googleStatusQ.data?.configured);
+  const googleLinked = Boolean(googleStatusQ.data?.configured && googleStatusQ.data?.linked && !googleStatusQ.data?.expired);
+  const canPublishOnGoogle = fromGoogle && googleLinked;
+  const canDeleteOnGoogle = canPublishOnGoogle && review.reply_status === "posted" && review.published_via === "google";
+  async function deleteReplyOnGoogle() {
+    if (!window.confirm("Remove this reply from your Google Business Profile? You can write a new reply afterwards.")) return;
+    setRemovingGoogle(true);
+    try {
+      await removeReply({ data: { reviewId: review.id } });
+      setText("");
+      toast.success("Reply removed from Google");
+      onChanged();
+      void history.refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't remove reply from Google");
+      onChanged();
+    } finally {
+      setRemovingGoogle(false);
+    }
+  }
   async function publishNow() {
     if (!text.trim()) { toast.error("Write or generate a reply first."); return; }
     if (text.trim() !== review.reply_text.trim() || (review.reply_status !== "approved" && review.reply_status !== "posted")) {
@@ -506,17 +555,26 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="glass" disabled={Boolean(busy) || publishing} onClick={() => update("draft")}><Save /> Save draft</Button>
-          <Button variant="glass" disabled={Boolean(busy) || publishing} onClick={() => update("approved")}><Check /> Approve</Button>
+          <Button variant="glass" disabled={Boolean(busy) || publishing || removingGoogle} onClick={() => update("draft")}><Save /> Save draft</Button>
+          <Button variant="glass" disabled={Boolean(busy) || publishing || removingGoogle} onClick={() => update("approved")}><Check /> Approve</Button>
           <Button variant="glass" disabled={!text.trim()} onClick={async () => (await copyText(text.trim())) ? toast.success("Copied") : toast.error("Couldn't copy")}><Copy /> Copy</Button>
           <Button asChild variant="glass"><a href="https://business.google.com/reviews" target="_blank" rel="noreferrer"><ExternalLink /> Open Google reviews</a></Button>
-          {canPublishOnGoogle && <Button variant="hero" disabled={publishing || Boolean(busy)} onClick={publishNow}>{publishing ? <Loader2 className="animate-spin" /> : <ExternalLink />} Publish on Google</Button>}
-          <Button variant={canPublishOnGoogle ? "glass" : "hero"} disabled={Boolean(busy) || publishing} onClick={() => update("posted")}><Check /> I posted it</Button>
+          {canPublishOnGoogle && <Button variant="hero" disabled={publishing || removingGoogle || Boolean(busy)} onClick={publishNow}>{publishing ? <Loader2 className="animate-spin" /> : <ExternalLink />} {review.published_via === "google" && review.reply_status === "posted" ? "Update on Google" : "Publish on Google"}</Button>}
+          {canDeleteOnGoogle && <Button variant="outline" disabled={publishing || removingGoogle || Boolean(busy)} onClick={() => void deleteReplyOnGoogle()}>{removingGoogle ? <Loader2 className="animate-spin" /> : <Trash2 />} Remove on Google</Button>}
+          <Button variant={canPublishOnGoogle ? "glass" : "hero"} disabled={Boolean(busy) || publishing || removingGoogle} onClick={() => update("posted")}><Check /> I posted it</Button>
           <Button variant="ghost" className="ml-auto text-destructive" onClick={remove}><Trash2 /> Delete</Button>
         </div>
+        {fromGoogle && googleStatusQ.data?.configured && !googleLinked && !googleStatusQ.data?.isAdmin && (
+          <p className="text-xs text-muted-foreground">
+            <Link to="/api-center" search={{ tab: "accounts", business: review.business_id }} className="font-medium text-primary underline underline-offset-2">
+              {googleStatusQ.data.expired ? "Reconnect your Google account" : googleStatusQ.data.connected ? "Choose your Google location" : "Connect your Google account"}
+            </Link>{" "}
+            to publish this reply directly on Google.
+          </p>
+        )}
         {review.publish_error && <p className="rounded-lg bg-destructive/15 p-2 text-xs text-destructive">Last publish attempt failed: {review.publish_error}</p>}
         {googleStatusQ.isError && <p role="alert" className="text-xs text-destructive">Couldn't check Google connection status.</p>}
-        <p className="text-xs text-muted-foreground">{canPublishOnGoogle ? "This review was synced from Google: “Publish on Google” posts your approved reply there and records it." : "“I posted it” is recorded as marked by you — automatic Google publishing isn't connected right now, so ReviewGeniePro can't post or confirm it."}</p>
+        <p className="text-xs text-muted-foreground">{canPublishOnGoogle ? "This review was synced from Google: “Publish on Google” posts or updates your reply there and records it." : "“I posted it” is recorded as marked by you — automatic Google publishing isn't connected right now, so ReviewGeniePro can't post or confirm it."}</p>
 
         <details className="rounded-xl border border-border p-3">
           <summary className="cursor-pointer text-sm font-medium">Reply history ({history.data?.length ?? 0})</summary>

@@ -13,9 +13,37 @@ import { readAllPages } from "./complete-read";
 import {
   computeActiveWalletCounts,
   type WalletCardRef,
+  type WalletGiftRef,
   type WalletPhoneRef,
   type WalletStatusRef,
 } from "./active-wallet-holders";
+import { countryLocale } from "./world-locale";
+
+function localHourInTimezone(now: Date, timeZone?: string | null): number {
+  const tz = timeZone?.trim() || "UTC";
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      hour: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(now);
+    const hour = Number(parts.find((p) => p.type === "hour")?.value);
+    if (Number.isFinite(hour)) return hour % 24;
+  } catch {
+    // Fall through to UTC when timezone identifier is invalid.
+  }
+  return now.getUTCHours();
+}
+
+async function getBusinessTimezone(db: ReturnType<typeof asUntypedDb>, businessId: string): Promise<string> {
+  const { data, error } = await db
+    .from<{ timezone?: string | null; country?: string | null }>("businesses")
+    .select("timezone, country")
+    .eq("id", businessId)
+    .maybeSingle();
+  if (error) console.error("[footfall] business timezone lookup failed", error.message);
+  return data?.timezone?.trim() || countryLocale(data?.country).timezone;
+}
 
 export interface FootfallBranchRow {
   id: string;
@@ -212,6 +240,7 @@ async function enqueueOrSendSms(payload: {
   businessId: string;
   campaignId?: string | null;
   customerId?: string | null;
+  loyaltyLogId?: string | null;
 }): Promise<{ ok: boolean; status: "queued" | "sent" | "failed"; error?: string }> {
   const webhookUrl = (process.env["SMS_PROVIDER_WEBHOOK_URL"] ?? "").trim();
   const apiKey = (process.env["SMS_PROVIDER_API_KEY"] ?? "").trim();
@@ -258,6 +287,7 @@ async function enqueueOrSendWhatsapp(payload: {
   businessId: string;
   campaignId?: string | null;
   customerId?: string | null;
+  loyaltyLogId?: string | null;
 }): Promise<{ ok: boolean; status: "queued" | "sent" | "failed"; error?: string }> {
   const token = (process.env["WHATSAPP_ACCESS_TOKEN"] ?? "").trim();
   const phoneId = (process.env["WHATSAPP_PHONE_NUMBER_ID"] ?? "").trim();
@@ -383,7 +413,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       rulesRes,
       customers,
       consents,
-      giftsRes,
+      gifts,
       autoRes,
       pushSubsRes,
       wCardsRes,
@@ -469,11 +499,14 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
           .order("customer_id")
           .range(from, to),
       ),
-      db
-        .from<{ id: string; redeemed_at: string | null }>("loyalty_gifts")
-        .select("id, redeemed_at")
-        .eq("business_id", data.businessId)
-        .limit(500),
+      readAllPages<WalletGiftRef & { id: string }>((from, to) =>
+        db
+          .from<WalletGiftRef & { id: string }>("loyalty_gifts")
+          .select("id, phone_key, redeemed_at, expires_at")
+          .eq("business_id", data.businessId)
+          .order("id")
+          .range(from, to),
+      ),
       db
         .from<{ quiet_start_hour: number; quiet_end_hour: number; weekly_message_limit: number }>(
           "loyalty_automation_settings",
@@ -490,7 +523,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       readAllPages<WalletCardRef>((from, to) =>
         db
           .from<WalletCardRef>("loyalty_cards")
-          .select("customer_id, frozen_at")
+          .select("customer_id, phone_key, frozen_at")
           .eq("business_id", data.businessId)
           .order("id")
           .range(from, to),
@@ -498,7 +531,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       readAllPages<WalletStatusRef>((from, to) =>
         db
           .from<WalletStatusRef>("loyalty_visit_packs")
-          .select("customer_id, status, frozen_at, expires_at")
+          .select("customer_id, phone_key, status, frozen_at, expires_at")
           .eq("business_id", data.businessId)
           .order("id")
           .range(from, to),
@@ -506,7 +539,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       readAllPages<WalletStatusRef>((from, to) =>
         db
           .from<WalletStatusRef>("customer_vouchers")
-          .select("customer_id, status, frozen_at, expires_at")
+          .select("customer_id, phone_key, status, frozen_at, expires_at")
           .eq("business_id", data.businessId)
           .order("id")
           .range(from, to),
@@ -537,6 +570,22 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       ),
     ]);
 
+    const firstErr = [
+      branchesRes.error,
+      zonesRes.error,
+      campaignsRes.error,
+      segmentsRes.error,
+      occasionsRes.error,
+      geoRes.error,
+      notifRes.error,
+      rulesRes.error,
+      autoRes.error,
+      pushSubsRes.error,
+    ].find(Boolean);
+    if (firstErr) {
+      throw new Error(`Couldn't load loyalty workspace: ${firstErr.message}`);
+    }
+
     const {
       customersWithWallet,
       activeWalletCustomerIds,
@@ -550,10 +599,10 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       accounts: wAccRes,
       spinCards: wSpinRes,
       challengeCards: wChalRes,
+      gifts,
     });
 
     const campaigns = campaignsRes.data ?? [];
-    const gifts = giftsRes.data ?? [];
     const branches = branchesRes.data ?? [];
 
     const visitsLast7d = visits.filter((v) => v.visited_at >= d7).length;
@@ -611,8 +660,10 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       inactive30d,
       visitsLast7d,
       visitsPrev7d,
-      rewardsIssued: gifts.length,
-      rewardsRedeemed: gifts.filter((g) => !!g.redeemed_at).length,
+      rewardsIssued: gifts.length + wVchRes.length,
+      rewardsRedeemed:
+        gifts.filter((g) => !!g.redeemed_at).length +
+        wVchRes.filter((v) => v.status === "redeemed").length,
       upcomingBirthdays7d,
       activeCampaigns,
     });
@@ -1195,8 +1246,9 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
     const bLng = Number(branch.longitude);
     const distance = haversineMeters(bLat, bLng, data.lat, data.lng);
     const radius = Number(zoneRes.data?.radius_meters ?? branch.geofence_m ?? 500);
+    const bizTz = await getBusinessTimezone(db, data.businessId);
     const quiet = isQuietHour(
-      new Date().getHours(),
+      localHourInTimezone(new Date(), consentRes.data?.timezone ?? bizTz),
       Number(autoRes.data?.quiet_start_hour ?? 21),
       Number(autoRes.data?.quiet_end_hour ?? 8),
     );
@@ -1223,6 +1275,12 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
             .gte("occurred_at", sixHoursAgo),
         ])
       : [{ count: 0 }, { count: 0 }];
+    if ("error" in recentRes && recentRes.error) {
+      throw new Error(`Could not check frequency cap: ${recentRes.error.message}`);
+    }
+    if ("error" in dupRes && dupRes.error) {
+      throw new Error(`Could not check duplicate alerts: ${dupRes.error.message}`);
+    }
 
     const recentAlerts = recentRes.count ?? 0;
     const isDuplicate = (dupRes.count ?? 0) > 0;
@@ -1268,6 +1326,9 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
         .eq("id", data.customerId)
         .eq("business_id", data.businessId)
         .maybeSingle();
+      if (custRes.error) {
+        console.error("[evaluateGeofenceTest] customer lookup failed", custRes.error.message);
+      }
       const customer = custRes.data;
       const title =
         campRes.data?.offer_title || zoneRes.data?.welcome_title || "Welcome! You are nearby";
@@ -1287,6 +1348,9 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
             .eq("customer_id", customer.id)
             .eq("active", true),
         ]);
+        if (subsRes.error) {
+          console.error("[evaluateGeofenceTest] push_subscriptions lookup failed", subsRes.error.message);
+        }
         const subs = subsRes.data ?? [];
         if (webPushConfigured() && subs.length > 0) {
           let pushed = false;
@@ -1767,8 +1831,9 @@ export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
     const distance = branchHasCoords
       ? haversineMeters(Number(branch.latitude), Number(branch.longitude), data.lat, data.lng)
       : radius + 1;
+    const bizTz = await getBusinessTimezone(db, data.businessId);
     const quiet = isQuietHour(
-      new Date().getHours(),
+      localHourInTimezone(new Date(), consentRes.data?.timezone ?? bizTz),
       Number(autoRes.data?.quiet_start_hour ?? 21),
       Number(autoRes.data?.quiet_end_hour ?? 8),
     );
@@ -1921,6 +1986,7 @@ export const seedIndianOccasions = createServerFn({ method: "POST" })
       .from<OccasionCalendarRow>("occasion_calendar")
       .select("name")
       .eq("business_id", data.businessId);
+    if (existing.error) throw new Error(`Could not check existing occasions: ${existing.error.message}`);
     const names = new Set(((existing.data ?? []) as { name: string }[]).map((r) => r.name));
     const toAdd = DEFAULT_OCCASIONS.filter((o) => !names.has(o.name)).map((o) => ({
       business_id: data.businessId,
@@ -2226,15 +2292,15 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
     // Optional segment filtering using matchesSegment
     let targetCustomers = allCustomers;
     if (data.activeWalletsOnly) {
-      const [wCards, wPacks, wVch, wAcc, wSpin, wChal] = await Promise.all([
+      const [wCards, wPacks, wVch, wAcc, wSpin, wChal, wGifts] = await Promise.all([
         readAllPages<WalletCardRef>((from, to) =>
-          db.from<WalletCardRef>("loyalty_cards").select("customer_id, frozen_at").eq("business_id", data.businessId).order("id").range(from, to),
+          db.from<WalletCardRef>("loyalty_cards").select("customer_id, phone_key, frozen_at").eq("business_id", data.businessId).order("id").range(from, to),
         ),
         readAllPages<WalletStatusRef>((from, to) =>
-          db.from<WalletStatusRef>("loyalty_visit_packs").select("customer_id, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
+          db.from<WalletStatusRef>("loyalty_visit_packs").select("customer_id, phone_key, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
         ),
         readAllPages<WalletStatusRef>((from, to) =>
-          db.from<WalletStatusRef>("customer_vouchers").select("customer_id, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
+          db.from<WalletStatusRef>("customer_vouchers").select("customer_id, phone_key, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
         ),
         readAllPages<WalletStatusRef>((from, to) =>
           db.from<WalletStatusRef>("loyalty_accounts").select("customer_id, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
@@ -2245,6 +2311,9 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
         readAllPages<WalletPhoneRef>((from, to) =>
           db.from<WalletPhoneRef>("loyalty_challenge_cards").select("phone_key, frozen").eq("business_id", data.businessId).order("id").range(from, to),
         ),
+        readAllPages<WalletGiftRef>((from, to) =>
+          db.from<WalletGiftRef>("loyalty_gifts").select("phone_key, redeemed_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
+        ),
       ]);
       const { activeWalletCustomerIds } = computeActiveWalletCounts({
         customers: allCustomers,
@@ -2254,6 +2323,7 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
         accounts: wAcc,
         spinCards: wSpin,
         challengeCards: wChal,
+        gifts: wGifts,
       });
       targetCustomers = allCustomers.filter((c) => activeWalletCustomerIds.has(c.id));
     }
@@ -2277,6 +2347,9 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
               .range(from, to),
         ),
       ]);
+      if (segRes.error) {
+        throw new Error(`Could not load campaign audience segment: ${segRes.error.message}`);
+      }
       const rules = (segRes.data?.rules ?? {}) as SegmentRules;
       const nowMs = Date.now();
       const visitAgg = new Map<
@@ -2333,6 +2406,9 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
         .eq("channel", data.channel)
         .in("status", ["sent", "queued", "delivered"])
         .gte("created_at", freqCutoff);
+      if (logRes.error) {
+        throw new Error(`Could not verify campaign frequency cap: ${logRes.error.message}`);
+      }
       for (const row of logRes.data ?? []) {
         if (row.customer_id) recentlySent.add(row.customer_id);
       }
@@ -2349,6 +2425,9 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
         .select("*")
         .eq("business_id", data.businessId)
         .eq("active", true);
+      if (subsRes.error) {
+        throw new Error(`Could not load push subscriptions: ${subsRes.error.message}`);
+      }
       for (const sub of subsRes.data ?? []) {
         if (!sub.customer_id) {
           businessDeviceSubs++;
@@ -2368,6 +2447,7 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
         .eq("id", camp.branch_id)
         .eq("business_id", data.businessId)
         .maybeSingle();
+      if (bRes.error) console.error("[sendCampaignNotification] branch lookup failed", bRes.error.message);
       branchName = bRes.data?.name ?? "";
     }
 
@@ -2695,10 +2775,11 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
 
     if (data.channel === "in_app") {
       try {
+        const eligible = sent + queued;
         const bellTitle = (camp.offer_title || camp.name).slice(0, 200);
         const bellBody = (
-          sent > 0
-            ? `Campaign "${camp.name}" delivered in-app to ${sent} customer(s).${skippedNoConsent ? ` ${skippedNoConsent} skipped.` : ""}`
+          eligible > 0
+            ? `Campaign "${camp.name}" queued for ${eligible} customer(s) (owner bell alert; customer in-app inbox not connected).${skippedNoConsent ? ` ${skippedNoConsent} skipped.` : ""}`
             : `Campaign "${camp.name}" had 0 eligible customers (${skippedNoConsent} opted out, ${skippedFreqCap} frequency-capped).`
         ).slice(0, 1000);
         await db.from("notifications").insert({

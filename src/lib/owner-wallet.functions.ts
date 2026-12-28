@@ -234,8 +234,9 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
           const id = String(pr[fk]);
           const h = byId.get(id);
           if (!h) continue;
-          const q = qByFk.get(id);
           const platform = hasPlatform && pr["platform"] === "apple" ? "apple" : "google";
+          // Queue tables (`wallet_sync_queue`, etc.) track Google Wallet sync only — never bleed onto Apple rows.
+          const q = platform === "google" ? qByFk.get(id) : undefined;
           out.push({
             id: `${kind}:${platform}:${id}`,
             kind,

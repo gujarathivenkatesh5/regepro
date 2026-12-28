@@ -810,6 +810,7 @@ export function FootfallGrowthEngine({
   function applyTemplate(key: string) {
     const t = FOOTFALL_TEMPLATES.find((x) => x.key === key);
     if (!t) return;
+    setEditingCampaignId(null);
     setCampForm({
       ...campForm,
       templateKey: t.key,
@@ -1081,9 +1082,13 @@ export function FootfallGrowthEngine({
                             const next = e.target.checked
                               ? [...campForm.channels, ch.key]
                               : campForm.channels.filter((x) => x !== ch.key);
+                            if (next.length === 0) {
+                              toast.info("Keep at least one delivery channel selected.");
+                              return;
+                            }
                             setCampForm({
                               ...campForm,
-                              channels: next.length > 0 ? next : ["in_app"],
+                              channels: next,
                             });
                           }}
                         />
@@ -1665,7 +1670,10 @@ export function FootfallGrowthEngine({
                               latitude: latNum,
                               longitude: lngNum,
                             },
-                          }).then(() => undefined),
+                          }).then(() => {
+                            void qc.invalidateQueries({ queryKey: ["loyalty-counter-terminals", businessId] });
+                            void qc.invalidateQueries({ queryKey: ["unified-wallets", businessId] });
+                          }),
                         "Branch & geofence zone created!",
                       );
                     }}
@@ -2553,6 +2561,27 @@ export function FootfallGrowthEngine({
               >
                 <Activity className="size-3.5" /> Add rule
               </Button>
+              {ruleForm.triggerKey === "inactive" && (
+                <div className="grid gap-1">
+                  <Label className="text-xs">Inactive after (days)</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={ruleForm.inactiveDays}
+                    onChange={(e) => setRuleForm({ ...ruleForm, inactiveDays: e.target.value })}
+                  />
+                </div>
+              )}
+              <div className={ruleForm.triggerKey === "inactive" ? "grid gap-1 md:col-span-3" : "grid gap-1 md:col-span-4"}>
+                <Label className="text-xs">Message template</Label>
+                <Input
+                  maxLength={400}
+                  placeholder="We miss seeing you! Visit us for a special perk."
+                  value={ruleForm.message}
+                  onChange={(e) => setRuleForm({ ...ruleForm, message: e.target.value })}
+                />
+              </div>
             </div>
           )}
           <div className="grid gap-2">
@@ -2902,7 +2931,7 @@ export function FootfallGrowthEngine({
                   <Button
                     variant="hero"
                     className="w-fit"
-                    disabled={busy}
+                    disabled={busy || selectableCustomers.length === 0 || !conForm.customerId}
                     onClick={() =>
                       void run(
                         () =>
@@ -2910,7 +2939,7 @@ export function FootfallGrowthEngine({
                             data: {
                               businessId,
                               ...conForm,
-                              customerId: conForm.customerId || customers[0]?.id || "",
+                              customerId: conForm.customerId,
                               birthday: conForm.birthday || null,
                               anniversary: conForm.anniversary || null,
                             },

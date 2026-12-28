@@ -71,9 +71,11 @@ type DraftRow = {
 export function LoyaltyCardsHub({
   businessId,
   canWrite,
+  onOpenTab,
 }: {
   businessId: string;
   canWrite: boolean;
+  onOpenTab?: (tab: string) => void;
 }) {
   const qc = useQueryClient();
   const key = ["loyalty-drafts", businessId];
@@ -103,7 +105,12 @@ export function LoyaltyCardsHub({
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: ["stamp-cards", businessId] });
+    void qc.invalidateQueries({ queryKey: ["stamppass-suite", businessId] });
+    void qc.invalidateQueries({ queryKey: ["loyalty-counter-terminals", businessId] });
     void qc.invalidateQueries({ queryKey: ["visit-packs", businessId] });
+    void qc.invalidateQueries({ queryKey: ["loyalty-accounts", businessId] });
+    void qc.invalidateQueries({ queryKey: ["unified-wallets", businessId] });
+    void qc.invalidateQueries({ queryKey: ["wallet-form-options"] });
   };
   async function removeDraft(id: string) {
     const { error } = await db
@@ -156,11 +163,15 @@ export function LoyaltyCardsHub({
                 <Button
                   size="sm"
                   variant="glass"
-                  onClick={() =>
-                    document
-                      .getElementById("points-programme")
-                      ?.scrollIntoView({ behavior: "smooth" })
-                  }
+                  onClick={() => {
+                    if (onOpenTab) {
+                      onOpenTab("settings");
+                    } else {
+                      document
+                        .getElementById("points-programme")
+                        ?.scrollIntoView({ behavior: "smooth" });
+                    }
+                  }}
                 >
                   Set up points
                 </Button>
@@ -169,11 +180,22 @@ export function LoyaltyCardsHub({
                 <Button
                   size="sm"
                   variant="glass"
-                  onClick={() =>
-                    document
-                      .getElementById(t.id === "coupon" ? "personal-vouchers" : "balance-cards")
-                      ?.scrollIntoView({ behavior: "smooth" })
-                  }
+                  onClick={() => {
+                    if (onOpenTab) {
+                      onOpenTab("balances");
+                      window.setTimeout(() => {
+                        document
+                          .getElementById(
+                            t.id === "coupon" ? "personal-vouchers" : "balance-cards",
+                          )
+                          ?.scrollIntoView({ behavior: "smooth" });
+                      }, 80);
+                    } else {
+                      document
+                        .getElementById(t.id === "coupon" ? "personal-vouchers" : "balance-cards")
+                        ?.scrollIntoView({ behavior: "smooth" });
+                    }
+                  }}
                 >
                   {t.id === "coupon" ? "Manage personal vouchers" : "Manage balance cards"}
                 </Button>

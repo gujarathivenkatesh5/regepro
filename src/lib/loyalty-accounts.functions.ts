@@ -65,10 +65,13 @@ export const getLoyaltyAccount = createServerFn({ method: "GET" })
 export const saveLoyaltySourceRules = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
  .inputValidator((d: unknown) => z.object({ businessId: z.string().min(1).max(40), programId: z.string().uuid(), rules: z.union([pointsSourceRules, prepaidSourceRules]).nullable() }).parse(d))
  .handler(async ({ data, context }) => {
-  const [isMasterRes, allowed] = await Promise.all([
+  const [isMasterRes, allowed, viewAsRes] = await Promise.all([
     context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
     context.supabase.rpc("has_business_permission", { _business_id: data.businessId, _permission: "loyalty.manage" }),
+    context.supabase.rpc("view_as_active_for", { _business_id: data.businessId }),
   ]);
+  if (viewAsRes.error) throw new Error(`Couldn't verify View-As status: ${viewAsRes.error.message}`);
+  if (viewAsRes.data === true && isMasterRes.data !== true) throw new Error("Exit View-As before making changes.");
   if (isMasterRes.data !== true && (allowed.error || allowed.data !== true)) throw new Error("not_allowed");
   const saved = await context.supabase.from("loyalty_programs").update({ source_rules: data.rules }).eq("business_id", data.businessId).eq("id", data.programId).select("id").single();
   if (saved.error) throw new Error(saved.error.message);

@@ -517,36 +517,62 @@ function GoogleCard({ businessId, onSynced }: { businessId: string; onSynced: ()
     queryFn: () => status({ data: { businessId } }),
   });
   const s = q.data;
-  // Hide unavailable Google Business Profile from business owners until Master Admin configures the API.
-  if (q.isLoading || q.isError) return null;
+  if (q.isLoading) return null;
+  if (q.isError) {
+    return (
+      <SectionCard
+        title="Google Business Profile"
+        description="Could not check Google Business Profile connection status."
+      >
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span className="text-destructive">
+            {q.error instanceof Error ? q.error.message : "Status check failed."}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>
+            <RefreshCw /> Retry
+          </Button>
+        </div>
+      </SectionCard>
+    );
+  }
   if (!s?.configured) {
     if (!isAdmin) return null;
     return (
       <SectionCard
         title="Google Business Profile (Google My Business / GBP)"
-        description="Hidden from business owners until you configure and approve the platform OAuth application."
+        description="Hidden from business owners until you finish configuring and approving the platform OAuth application."
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Badge variant="outline">API not configured yet</Badge>
-          <Button asChild size="sm" variant="default">
-            <Link to="/api-center" search={{ tab: "oauth" }}>
-              Configure Google Business Profile API
-            </Link>
-          </Button>
+        <div className="space-y-3">
+          {s?.missing && s.missing.length > 0 && (
+            <div className="rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs">
+              <strong>Still required before business owners see Google login:</strong>{" "}
+              {s.missing.join(" · ")}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Badge variant="outline">API not ready yet</Badge>
+            <Button asChild size="sm" variant="default">
+              <Link to="/api-center" search={{ tab: "oauth" }}>
+                Configure Google Business Profile API
+              </Link>
+            </Button>
+          </div>
         </div>
       </SectionCard>
     );
   }
   const steps: { label: string; ok: boolean }[] = [
     { label: "Google set up by the platform administrator", ok: s.configured },
-    { label: "Your own Google account connected", ok: s.connected },
-    { label: "Your Google location chosen", ok: s.linked },
+    { label: "Your own Google account connected", ok: s.connected && !s.expired },
+    { label: "Your Google location chosen", ok: s.linked && !s.expired },
   ];
   const runSync = async () => {
     setBusy(true);
     try {
       const r = await sync({ data: { businessId } });
-      toast.success(`Google reviews synced: ${r.added} new, ${r.updated} updated`);
+      toast.success(
+        `Google reviews synced: ${r.added} new, ${r.updated} updated${r.hasMore ? " (more reviews exist — run sync again for older pages)" : ""}`,
+      );
       onSynced();
       void q.refetch();
     } catch (e) {
@@ -578,16 +604,27 @@ function GoogleCard({ businessId, onSynced }: { businessId: string; onSynced: ()
         {s.linked && (
           <p className="text-sm">
             Location: <strong>{s.linkedTitle}</strong>
-            {s.lastSynced ? ` · last synced ${new Date(s.lastSynced).toLocaleString()}` : ""}
+            {s.lastSynced ? ` · last synced ${new Date(s.lastSynced).toLocaleString()}` : " · not synced yet"}
           </p>
         )}
         {s.error && <p className="text-sm text-destructive">{s.error}</p>}
+        {isAdmin && !s.linked && (
+          <p className="rounded-lg border border-border bg-muted/40 p-2.5 text-xs text-muted-foreground">
+            The GBP OAuth application is ready for owners. Master Admin configures developer
+            applications only — sign in as this business's owner/administrator to authorize and
+            choose its Google location.
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
-          {!s.linked && s.configured && (
+          {!isAdmin && (!s.linked || s.expired) && s.configured && (
             <Button asChild variant="hero">
               <Link to="/api-center" search={{ tab: "accounts", business: businessId }}>
                 <Link2 />{" "}
-                {s.connected ? "Choose your Google location" : "Connect your Google account"}
+                {s.expired
+                  ? "Reconnect your Google account"
+                  : s.connected
+                    ? "Choose your Google location"
+                    : "Connect your Google account"}
               </Link>
             </Button>
           )}
@@ -596,7 +633,7 @@ function GoogleCard({ businessId, onSynced }: { businessId: string; onSynced: ()
               {busy ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sync Google reviews now
             </Button>
           )}
-          {s.connected && (
+          {!isAdmin && s.connected && !s.expired && (
             <Button asChild variant="outline">
               <Link to="/api-center" search={{ tab: "accounts", business: businessId }}>
                 Manage connection

@@ -21,6 +21,119 @@ import {
   type SpinPrize,
 } from "./stamppass-rules";
 import { asUntypedDb } from "./untyped-db";
+import { readAllPages } from "./complete-read";
+import { countryLocale } from "./world-locale";
+
+function localDateAndWeekday(now: Date, timeZone?: string | null): { dateStr: string; weekday: number } {
+  const tz = timeZone?.trim() || "Asia/Kolkata";
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(now);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+    const dateStr = `${get("year")}-${get("month")}-${get("day")}`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      return { dateStr, weekday: new Date(`${dateStr}T00:00:00.000Z`).getUTCDay() };
+    }
+  } catch {
+    // Fallback to UTC when timezone identifier is invalid.
+  }
+  const dateStr = now.toISOString().slice(0, 10);
+  return { dateStr, weekday: now.getUTCDay() };
+}
+
+async function getBusinessTimezone(db: ReturnType<typeof asUntypedDb>, businessId: string): Promise<string> {
+  const { data, error } = await db
+    .from<{ timezone?: string | null; country?: string | null }>("businesses")
+    .select("timezone, country")
+    .eq("id", businessId)
+    .maybeSingle();
+  if (error) console.error("[stamppass] business timezone lookup failed", error.message);
+  return data?.timezone?.trim() || countryLocale(data?.country).timezone;
+}
+
+async function ensureLinkedCustomerId(
+  db: ReturnType<typeof asUntypedDb>,
+  businessId: string,
+  name: string,
+  phone: string,
+  phoneKey: string,
+): Promise<string | null> {
+  if (phoneKey.length < 6) return null;
+  try {
+    const existing = await db
+      .from<{ id: string }>("customers")
+      .select("id")
+      .eq("business_id", businessId)
+      .eq("phone_key", phoneKey)
+      .limit(1)
+      .maybeSingle();
+    if (existing.error) {
+      console.error("[stamppass] customer lookup failed", existing.error.message);
+      return null;
+    }
+    if (existing.data?.id) return existing.data.id;
+    const ins = await db
+      .from<{ id: string }>("customers")
+      .insert({
+        business_id: businessId,
+        name: name.slice(0, 80),
+        phone: phone.slice(0, 30),
+        notes: "Added via Stamp & Pass Suite",
+      })
+      .select("id")
+      .maybeSingle();
+    if (ins.error) {
+      console.error("[stamppass] customer auto-create failed", ins.error.message);
+      return null;
+    }
+    return ins.data?.id ?? null;
+  } catch (err) {
+    console.error("[stamppass] ensureLinkedCustomerId failed", err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+async function recordStaffLoyaltyVisit(
+  db: ReturnType<typeof asUntypedDb>,
+  opts: {
+    businessId: string;
+    phoneKey: string;
+    customerName: string;
+    loyaltyRef: string;
+    notes: string;
+  },
+) {
+  try {
+    let customerId: string | null = null;
+    if (opts.phoneKey.length >= 6) {
+      const custRes = await db
+        .from<{ id: string }>("customers")
+        .select("id")
+        .eq("business_id", opts.businessId)
+        .eq("phone_key", opts.phoneKey)
+        .limit(1)
+        .maybeSingle();
+      if (custRes.error) console.error("[stamppass] visit customer match failed", custRes.error.message);
+      customerId = custRes.data?.id ?? null;
+    }
+    const { error } = await db.from("customer_visits").insert({
+      business_id: opts.businessId,
+      customer_id: customerId,
+      customer_name: opts.customerName.slice(0, 100),
+      verification_method: "staff_scan",
+      loyalty_ref: opts.loyaltyRef.slice(0, 80),
+      notes: opts.notes.slice(0, 240),
+      visited_at: new Date().toISOString(),
+    });
+    if (error) console.error("[stamppass] customer_visits insert failed", error.message);
+  } catch (err) {
+    console.error("[stamppass] recordStaffLoyaltyVisit failed", err instanceof Error ? err.message : err);
+  }
+}
 
 export interface SpinProgramRow {
   id: string;
@@ -258,12 +371,14 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
       console.error("[getStampPassSuite] automation init failed", initAuto.error.message);
     }
 
-    const [stampProgs, spinProgs, spinCards, chalProgs, chalCards, gifts, auto, tx, enhRes, bizRes, stampCardsRes] =
+    const [stampProgs, spinProgs, spinCards, chalProgs, chalCards, gifts, auto, tx, enhRes, bizRes, allCards] =
       await Promise.all([
         db
           .from<StampProgramSummaryRow>("loyalty_programs")
           .select("id, name, reward, color, stamps_required, active")
           .eq("business_id", data.businessId)
+          .eq("card_type", "stamp")
+          .is("archived_at", null)
           .order("created_at", { ascending: false }),
         db
           .from<SpinProgramRow>("loyalty_spin_programs")
@@ -309,15 +424,19 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
         .select("*")
         .eq("business_id", data.businessId),
       db
-        .from<{ logo_url?: string | null }>("businesses")
-        .select("logo_url")
+        .from<{ name?: string | null; logo_url?: string | null }>("businesses")
+        .select("name, logo_url")
         .eq("id", data.businessId)
         .maybeSingle(),
-      db
-        .from<{ total_stamps?: number; last_stamp_at?: string | null; created_at?: string }>("loyalty_cards")
-        .select("total_stamps, last_stamp_at, created_at")
-        .eq("business_id", data.businessId)
-        .limit(1000),
+      readAllPages<{ total_stamps?: number; last_stamp_at?: string | null; created_at?: string }>(
+        (from, to) =>
+          db
+            .from<{ total_stamps?: number; last_stamp_at?: string | null; created_at?: string }>("loyalty_cards")
+            .select("total_stamps, last_stamp_at, created_at")
+            .eq("business_id", data.businessId)
+            .order("id")
+            .range(from, to),
+      ),
     ]);
 
     const firstErr = [
@@ -331,7 +450,6 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
       tx.error,
       enhRes.error,
       bizRes.error,
-      stampCardsRes.error,
     ].find(Boolean);
     if (firstErr) {
       throw new Error(`Couldn't load Stamp & Pass Suite: ${firstErr.message}`);
@@ -339,7 +457,6 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
 
     const nowMs = Date.now();
     const dayMs = 86_400_000;
-    const allCards = stampCardsRes.data ?? [];
     const txRows = tx.data ?? [];
     let newRegulars = 0;
     let slippingAway = 0;
@@ -370,6 +487,7 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
       automation: auto.data ?? null,
       transactions: txRows,
       enhancements: enhRes.data ?? [],
+      businessName: bizRes.data?.name?.trim() || null,
       businessLogoUrl: bizRes.data?.logo_url ?? null,
       metrics: { newRegulars, slippingAway, goneQuiet, phoneRedemptions15m } satisfies RetentionMetrics,
     };
@@ -546,6 +664,8 @@ export const issueSpinCard = createServerFn({ method: "POST" })
       .eq("program_id", data.programId)
       .eq("phone_key", phoneKey)
       .maybeSingle();
+    if (existing.error) throw new Error(existing.error.message);
+    await ensureLinkedCustomerId(db, data.businessId, data.customerName, data.phone, phoneKey);
     if (existing.data) return existing.data;
     const { data: row, error } = await db
       .from<SpinCardRow>("loyalty_spin_cards")
@@ -576,22 +696,27 @@ export const spinCardAddVisit = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.earn");
     const db = await dbAdmin();
-    const { data: card } = await db
+    const { data: card, error: cardErr } = await db
       .from<SpinCardRow>("loyalty_spin_cards")
       .select("*")
       .eq("id", data.cardId)
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (cardErr) throw new Error(`Could not load spin card: ${cardErr.message}`);
     if (!card) throw new Error("Spin card not found.");
     if (card.frozen === true) throw new Error("This card is on hold right now.");
-    const { data: prog, error: progErr } = await db
-      .from<SpinProgramRow>("loyalty_spin_programs")
-      .select("double_days")
-      .eq("id", card.program_id)
-      .maybeSingle();
+    const [{ data: prog, error: progErr }, tz] = await Promise.all([
+      db
+        .from<SpinProgramRow>("loyalty_spin_programs")
+        .select("double_days")
+        .eq("id", card.program_id)
+        .maybeSingle(),
+      getBusinessTimezone(db, data.businessId),
+    ]);
     if (progErr) throw new Error(`Could not load spin programme: ${progErr.message}`);
+    const localDay = localDateAndWeekday(new Date(), tz);
     const doubled =
-      Array.isArray(prog?.double_days) && prog.double_days.includes(new Date().getDay());
+      Array.isArray(prog?.double_days) && prog.double_days.includes(localDay.weekday);
     const delta = doubled ? data.count * 2 : data.count;
     const prevBal = Number(card.visits_balance);
     const next = prevBal + delta;
@@ -623,6 +748,13 @@ export const spinCardAddVisit = createServerFn({ method: "POST" })
       meta: doubled ? { double: true } : {},
     });
     if (txErr) console.error("[spinCardAddVisit] tx insert failed", txErr.message);
+    await recordStaffLoyaltyVisit(db, {
+      businessId: data.businessId,
+      phoneKey: card.phone_key,
+      customerName: card.customer_name,
+      loyaltyRef: card.code,
+      notes: doubled ? "Double-day Spin-to-Win visit" : "Spin-to-Win visit",
+    });
     return { balance: next, added: delta, doubled };
   });
 
@@ -634,19 +766,21 @@ export const spinWheelDraw = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.earn");
     const db = await dbAdmin();
-    const { data: card } = await db
+    const { data: card, error: cardErr } = await db
       .from<SpinCardRow>("loyalty_spin_cards")
       .select("*")
       .eq("id", data.cardId)
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (cardErr) throw new Error(`Could not load spin card: ${cardErr.message}`);
     if (!card) throw new Error("Spin card not found.");
     if (card.frozen === true) throw new Error("This card is on hold right now.");
-    const { data: prog } = await db
+    const { data: prog, error: progErr } = await db
       .from<SpinProgramRow>("loyalty_spin_programs")
       .select("*")
       .eq("id", card.program_id)
       .maybeSingle();
+    if (progErr) throw new Error(`Could not load spin programme: ${progErr.message}`);
     if (!prog) throw new Error("Spin programme not found.");
     const cost = Math.max(1, Number(prog.visits_per_spin ?? 3));
     const currentBalance = Number(card.visits_balance);
@@ -681,23 +815,56 @@ export const spinWheelDraw = createServerFn({ method: "POST" })
 
     let giftId: string | null = null;
     if (!blank) {
-      const { data: gift } = await db
+      const { data: gift, error: giftErr } = await db
         .from<LoyaltyGiftRow>("loyalty_gifts")
         .insert({
           business_id: data.businessId,
           card_kind: "spin",
           card_code: card.code,
           customer_name: card.customer_name,
+          phone_key: card.phone_key,
           title: picked.prize.title,
           source: data.byPhone ? "phone_spin" : "counter_spin",
           expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         })
         .select("id")
         .single();
-      giftId = gift?.id ?? null;
+      if (giftErr) {
+        // Fallback retry without phone_key in case older schema omits loyalty_gifts.phone_key.
+        const retry = await db
+          .from<LoyaltyGiftRow>("loyalty_gifts")
+          .insert({
+            business_id: data.businessId,
+            card_kind: "spin",
+            card_code: card.code,
+            customer_name: card.customer_name,
+            title: picked.prize.title,
+            source: data.byPhone ? "phone_spin" : "counter_spin",
+            expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+          })
+          .select("id")
+          .single();
+        if (retry.error) {
+          console.error("[spinWheelDraw] gift insert failed", giftErr.message, retry.error.message);
+          await db
+            .from("loyalty_spin_cards")
+            .update({
+              visits_balance: currentBalance,
+              total_spins: Number(card.total_spins ?? 0),
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", card.id)
+            .eq("business_id", data.businessId)
+            .eq("visits_balance", nextBalance);
+          throw new Error("Could not save your won prize. Your spin visits were refunded — please try again.");
+        }
+        giftId = retry.data?.id ?? null;
+      } else {
+        giftId = gift?.id ?? null;
+      }
     }
 
-    await db.from("loyalty_transactions_ext").insert({
+    const { error: spinTxErr } = await db.from("loyalty_transactions_ext").insert({
       business_id: data.businessId,
       card_kind: "spin",
       card_code: card.code,
@@ -710,6 +877,7 @@ export const spinWheelDraw = createServerFn({ method: "POST" })
       created_by: context.userId,
       meta: { prize_index: picked.index, blank, ...(giftId ? { prize_gift: giftId } : {}) },
     });
+    if (spinTxErr) console.error("[spinWheelDraw] tx insert failed", spinTxErr.message);
 
     return { prize: picked.prize, prizeIndex: picked.index, blank, balance: nextBalance, giftId };
   });
@@ -723,12 +891,13 @@ export const collectOrUndoGift = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.redeem");
     const db = await dbAdmin();
-    const { data: gift } = await db
+    const { data: gift, error: giftErr } = await db
       .from<LoyaltyGiftRow>("loyalty_gifts")
       .select("*")
       .eq("id", data.giftId)
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (giftErr) throw new Error(`Could not load gift: ${giftErr.message}`);
     if (!gift) throw new Error("Gift not found.");
     const patch = data.undo
       ? { redeemed_at: null, redeemed_by: null }
@@ -778,7 +947,16 @@ export const saveChallengeProgram = createServerFn({ method: "POST" })
         closedDays: z.array(z.number().int().min(0).max(6)).max(6).default([]),
         reminderHour: z.number().int().min(12).max(22).nullable().default(19),
         finishLabel: z.string().trim().max(40).nullable().default(null),
-        finishUrl: z.string().trim().max(500).nullable().default(null),
+        finishUrl: z
+          .string()
+          .trim()
+          .max(500)
+          .nullable()
+          .default(null)
+          .refine(
+            (v) => !v || /^https?:\/\//i.test(v),
+            "Finish link must start with https:// or http://.",
+          ),
         color: hexColor.default("#5574FF"),
       })
       .parse(d),
@@ -840,6 +1018,8 @@ export const issueChallengeCard = createServerFn({ method: "POST" })
       .eq("program_id", data.programId)
       .eq("phone_key", phoneKey)
       .maybeSingle();
+    if (existing.error) throw new Error(existing.error.message);
+    await ensureLinkedCustomerId(db, data.businessId, data.customerName, data.phone, phoneKey);
     if (existing.data) return existing.data;
     const { data: row, error } = await db
       .from<ChallengeCardRow>("loyalty_challenge_cards")
@@ -864,22 +1044,26 @@ export const challengeCheckIn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.earn");
     const db = await dbAdmin();
-    const { data: card } = await db
+    const { data: card, error: cardErr } = await db
       .from<ChallengeCardRow>("loyalty_challenge_cards")
       .select("*")
       .eq("id", data.cardId)
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (cardErr) throw new Error(`Could not load challenge card: ${cardErr.message}`);
     if (!card) throw new Error("Challenge card not found.");
     if (card.frozen === true) throw new Error("This card is on hold right now.");
-    const { data: prog, error: progErr } = await db
-      .from<ChallengeProgramRow>("loyalty_challenge_programs")
-      .select("*")
-      .eq("id", card.program_id)
-      .maybeSingle();
+    const [{ data: prog, error: progErr }, tz] = await Promise.all([
+      db
+        .from<ChallengeProgramRow>("loyalty_challenge_programs")
+        .select("*")
+        .eq("id", card.program_id)
+        .maybeSingle(),
+      getBusinessTimezone(db, data.businessId),
+    ]);
     if (progErr) throw new Error(`Could not load challenge programme: ${progErr.message}`);
     if (!prog) throw new Error("Challenge programme not found.");
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = localDateAndWeekday(new Date(), tz).dateStr;
 
     if (data.redeem) {
       if (Number(card.balance) < Number(prog.days))
@@ -967,6 +1151,14 @@ export const challengeCheckIn = createServerFn({ method: "POST" })
         nextBalance >= Number(prog.days) ? "Challenge complete!" : `Day ${nextBalance} checked in`,
       idempotency_key: `chal-day:${card.id}:${todayStr}`,
       created_by: context.userId,
+    });
+    if (txErr) console.error("[challengeCheckIn] tx insert failed", txErr.message);
+    await recordStaffLoyaltyVisit(db, {
+      businessId: data.businessId,
+      phoneKey: card.phone_key,
+      customerName: card.customer_name,
+      loyaltyRef: card.code,
+      notes: `Challenge check-in · Day ${nextBalance}/${prog.days}`,
     });
 
     return {
@@ -1139,6 +1331,7 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
         consentPayload["promo_email"] = Boolean(opts.email);
         consentPayload["promo_sms"] = Boolean(opts.phone);
         consentPayload["promo_whatsapp"] = Boolean(opts.phone);
+        consentPayload["promo_push"] = Boolean(opts.phone || opts.email);
         consentPayload["festival_messages"] = true;
         consentPayload["consent_source"] = "csv_import";
         consentPayload["consented_at"] = nowIso;
@@ -1154,6 +1347,21 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
       }
     };
 
+    const findCustomerByPhone = async (phoneKey: string): Promise<string | null> => {
+      if (phoneKey.length < 6) return null;
+      const existing = await db
+        .from<{ id: string }>("customers")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("phone_key", phoneKey)
+        .limit(1)
+        .maybeSingle();
+      if (existing.error) {
+        throw new Error(`Couldn't check existing customer: ${existing.error.message}`);
+      }
+      return existing.data?.id ?? null;
+    };
+
     const ensureCustomer = async (opts: {
       name: string;
       email: string;
@@ -1162,19 +1370,8 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
       balance: number;
       birthday: string | null;
     }): Promise<string | null> => {
-      if (opts.phoneKey.length >= 6) {
-        const existing = await db
-          .from<{ id: string }>("customers")
-          .select("id")
-          .eq("business_id", data.businessId)
-          .eq("phone_key", opts.phoneKey)
-          .limit(1)
-          .maybeSingle();
-        if (existing.error) {
-          throw new Error(`Couldn't check existing customer: ${existing.error.message}`);
-        }
-        if (existing.data?.id) return existing.data.id;
-      }
+      const existingId = await findCustomerByPhone(opts.phoneKey);
+      if (existingId) return existingId;
       const ins = await db
         .from<{ id: string }>("customers")
         .insert({
@@ -1194,11 +1391,16 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
         })
         .select("id")
         .single();
+      if (ins.error) {
+        if (problems.length < 20) problems.push(`Customer link failed for ${opts.name}: ${ins.error.message}`);
+        return null;
+      }
       return ins.data?.id ?? null;
     };
 
     for (let i = 0; i < batch.length; i++) {
       const row = batch[i]!;
+      const rowNum = i + (headerless ? 1 : 2);
       const name = (row[map.name] ?? "").slice(0, 80).trim();
       const email = map.email !== null ? (row[map.email] ?? "").trim().toLowerCase() : "";
       const phone = map.phone !== null ? (row[map.phone] ?? "").trim() : "";
@@ -1209,7 +1411,7 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
 
       if (!name) {
         skipped++;
-        if (problems.length < 20) problems.push(`Row ${i + 2}: missing name`);
+        if (problems.length < 20) problems.push(`Row ${rowNum}: missing name`);
         continue;
       }
 
@@ -1217,7 +1419,7 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
         if (!data.programId || phoneKey.length < 6) {
           skipped++;
           if (problems.length < 20) {
-            problems.push(`Row ${i + 2}: valid phone required for stamp card`);
+            problems.push(`Row ${rowNum}: valid phone required for stamp card`);
           }
           continue;
         }
@@ -1225,6 +1427,8 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
         if (data.hasConsent || birthday) {
           customerId = await ensureCustomer({ name, email, phone, phoneKey, balance, birthday });
           if (customerId) await upsertConsent({ customerId, email, phone, birthday });
+        } else {
+          customerId = await findCustomerByPhone(phoneKey);
         }
         const stamps = balance % stampStampsRequired;
         const rewardsAvailable = Math.floor(balance / stampStampsRequired);
@@ -1249,7 +1453,7 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
           .maybeSingle();
         if (res.error) {
           skipped++;
-          if (problems.length < 20) problems.push(`Row ${i + (headerless ? 1 : 2)}: ${res.error.message}`);
+          if (problems.length < 20) problems.push(`Row ${rowNum}: ${res.error.message}`);
           continue;
         }
         if (!res.data) {
@@ -1260,7 +1464,7 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
         if (!data.programId || phoneKey.length < 6) {
           skipped++;
           if (problems.length < 20) {
-            problems.push(`Row ${i + 2}: valid phone required for spin card`);
+            problems.push(`Row ${rowNum}: valid phone required for spin card`);
           }
           continue;
         }
@@ -1281,7 +1485,7 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
           .maybeSingle();
         if (res.error) {
           skipped++;
-          if (problems.length < 20) problems.push(`Row ${i + (headerless ? 1 : 2)}: ${res.error.message}`);
+          if (problems.length < 20) problems.push(`Row ${rowNum}: ${res.error.message}`);
           continue;
         }
         if (!res.data) {
@@ -1296,7 +1500,7 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
         if (!data.programId || phoneKey.length < 6) {
           skipped++;
           if (problems.length < 20) {
-            problems.push(`Row ${i + 2}: valid phone required for challenge card`);
+            problems.push(`Row ${rowNum}: valid phone required for challenge card`);
           }
           continue;
         }
@@ -1317,7 +1521,7 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
           .maybeSingle();
         if (res.error) {
           skipped++;
-          if (problems.length < 20) problems.push(`Row ${i + (headerless ? 1 : 2)}: ${res.error.message}`);
+          if (problems.length < 20) problems.push(`Row ${rowNum}: ${res.error.message}`);
           continue;
         }
         if (!res.data) {
@@ -1329,6 +1533,15 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
           if (customerId) await upsertConsent({ customerId, email, phone, birthday });
         }
       } else {
+        const existingId = await findCustomerByPhone(phoneKey);
+        if (existingId) {
+          if (data.hasConsent || birthday) {
+            await upsertConsent({ customerId: existingId, email, phone, birthday });
+          }
+          skipped++;
+          if (problems.length < 20) problems.push(`Row ${rowNum}: customer already exists for this phone`);
+          continue;
+        }
         const res = await db
           .from<{ id: string }>("customers")
           .insert({
@@ -1350,7 +1563,7 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
           .single();
         if (res.error) {
           skipped++;
-          if (problems.length < 20) problems.push(`Row ${i + 2}: ${res.error.message}`);
+          if (problems.length < 20) problems.push(`Row ${rowNum}: ${res.error.message}`);
           continue;
         }
         if (res.data?.id) {

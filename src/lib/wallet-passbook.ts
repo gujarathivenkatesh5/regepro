@@ -22,6 +22,7 @@ export interface SavedPassEntry {
   title: string;
   businessName: string;
   subtitle: string;
+  cardType?: string;
   savedAt: number;
 }
 

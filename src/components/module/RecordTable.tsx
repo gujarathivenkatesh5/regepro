@@ -474,6 +474,7 @@ export type RecordTableProps = {
   headerActions?: ReactNode;
   onOpen?: ((row: Row) => void) | undefined;
   onCreated?: ((row: Row) => void | Promise<void>) | undefined;
+  onChanged?: (() => void) | undefined;
   allowEdit?: ((row: Row) => boolean) | undefined;
   select?: string | undefined;
 };
@@ -543,7 +544,10 @@ export function RecordTable(p: RecordTableProps) {
     );
   }, [data, q, filter, p.search, p.fields]);
   const listFields = p.fields.filter((f) => f.list);
-  const reload = () => qc.invalidateQueries({ queryKey: key });
+  const reload = () => {
+    void qc.invalidateQueries({ queryKey: key });
+    p.onChanged?.();
+  };
 
   if (error || refs.error || custom.error)
     return (
@@ -798,8 +802,10 @@ function RecordDialog(
     p.onClose();
   }
   async function remove() {
-    if (!p.row || !confirm("Delete this record?")) return;
+    if (!p.row || busy || !confirm("Delete this record?")) return;
+    setBusy(true);
     const { error } = await db.from(p.table).delete().eq("id", p.row.id).eq("business_id", p.businessId);
+    setBusy(false);
     if (error) toast.error(errorMessage(error));
     else {
       toast.success("Deleted");
@@ -809,7 +815,7 @@ function RecordDialog(
   }
 
   return (
-    <Dialog open onOpenChange={(o) => !o && p.onClose()}>
+    <Dialog open onOpenChange={(o) => !o && !busy && p.onClose()}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
@@ -832,11 +838,11 @@ function RecordDialog(
         </form>
         <DialogFooter className="gap-2">
           {p.row && (p.canDelete ?? p.canWrite) && (
-            <Button variant="ghost" className="mr-auto text-destructive" onClick={remove}>
+            <Button variant="ghost" className="mr-auto text-destructive" disabled={busy} onClick={remove}>
               <Trash2 /> Delete
             </Button>
           )}
-          <Button variant="ghost" onClick={p.onClose}>
+          <Button variant="ghost" disabled={busy} onClick={p.onClose}>
             Cancel
           </Button>
           <Button type="submit" form={`rf-${p.table}`} variant="hero" disabled={busy}>

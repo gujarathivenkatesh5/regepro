@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { formatMoney } from "@/lib/crm-rules";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const NO_VALUE_TYPES: readonly PromotionSettings["discountType"][] = ["free_service", "bogo"];
@@ -22,7 +23,7 @@ function toLocalDateTimeInput(iso: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function PromotionDetailsDialog({ offer, canEdit, onClose }: { offer: Tables<"promotion_offers">; canEdit: boolean; onClose: () => void }) {
+export function PromotionDetailsDialog({ offer, canEdit, currency = "INR", onClose }: { offer: Tables<"promotion_offers">; canEdit: boolean; currency?: string; onClose: () => void }) {
   const qc = useQueryClient();
   const saveFn = useServerFn(savePromotionSettings);
   const historyFn = useServerFn(getPromotionHistory);
@@ -92,8 +93,8 @@ export function PromotionDetailsDialog({ offer, canEdit, onClose }: { offer: Tab
                   <ul className="divide-y divide-border rounded-lg border border-border">
                     {history.data!.redemptions.slice(0, 50).map((r, i) => (
                       <li key={`${r.created_at}-${i}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                        <span>{r.reference} · ₹{(r.discount_paise / 100).toLocaleString("en-IN")} off · <span className="capitalize">{r.status}</span>{r.reverse_reason ? ` (${r.reverse_reason})` : ""}</span>
-                        <span className="text-muted-foreground">{new Date(r.created_at).toLocaleString("en-IN")}</span>
+                        <span>{r.reference} · {formatMoney(r.discount_paise / 100, currency)} off · <span className="capitalize">{r.status}</span>{r.reverse_reason ? ` (${r.reverse_reason})` : ""}</span>
+                        <span className="text-muted-foreground">{new Date(r.created_at).toLocaleString()}</span>
                       </li>
                     ))}
                   </ul>
@@ -106,7 +107,7 @@ export function PromotionDetailsDialog({ offer, canEdit, onClose }: { offer: Tab
                     {history.data!.claims.slice(0, 50).map((c, i) => (
                       <li key={`${c.claimed_at}-${i}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                         <span>{c.claimant_name || "Customer"} · <span className="capitalize">{c.status}</span></span>
-                        <span className="text-muted-foreground">{new Date(c.claimed_at).toLocaleString("en-IN")}</span>
+                        <span className="text-muted-foreground">{new Date(c.claimed_at).toLocaleString()}</span>
                       </li>
                     ))}
                   </ul>
@@ -119,7 +120,7 @@ export function PromotionDetailsDialog({ offer, canEdit, onClose }: { offer: Tab
                     {history.data!.changes.slice(0, 50).map((ch, i) => (
                       <li key={`${ch.created_at}-${i}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                         <span className="font-mono">{ch.action}</span>
-                        <span className="text-muted-foreground">{new Date(ch.created_at).toLocaleString("en-IN")}</span>
+                        <span className="text-muted-foreground">{new Date(ch.created_at).toLocaleString()}</span>
                       </li>
                     ))}
                   </ul>
@@ -131,9 +132,9 @@ export function PromotionDetailsDialog({ offer, canEdit, onClose }: { offer: Tab
           <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
             {field("title", "Voucher name")}
             {field("campaignName", "Campaign")}
-            {number("discountValue", noValue ? "Discount value (automatic)" : draft.discountType === "percent" ? "Percentage" : "Discount (₹)", draft.discountType !== "percent", noValue)}
-            {number("minPurchasePaise", "Minimum purchase (₹)", true)}
-            {number("maxDiscountPaise", "Maximum discount (₹), blank for none", true)}
+            {number("discountValue", noValue ? "Discount value (automatic)" : draft.discountType === "percent" ? "Percentage" : `Discount (${currency})`, draft.discountType !== "percent", noValue)}
+            {number("minPurchasePaise", `Minimum purchase (${currency})`, true)}
+            {number("maxDiscountPaise", `Maximum discount (${currency}), blank for none`, true)}
             {number("maxUses", "Usage quantity, blank for unlimited")}
             {number("perCustomerLimit", "Per-customer limit")}
             <div>

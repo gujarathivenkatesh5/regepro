@@ -226,13 +226,17 @@ export function CredentialsPanel({
     if (!form) return;
     if (form.provider === GBP_PROVIDER_ID) {
       if (!isAdmin) return;
+      if (oauthAppsQ.isPending || oauthAppsQ.isError) {
+        toast.error("Wait for existing GBP OAuth settings to load before saving.");
+        return;
+      }
       if (!form.client_id.trim()) {
         toast.error("Enter the Google OAuth Client ID.");
         return;
       }
       setSaving(true);
       try {
-        await saveOAuth({
+        const res = await saveOAuth({
           data: {
             provider: GBP_PROVIDER_ID,
             clientId: form.client_id.trim(),
@@ -247,9 +251,9 @@ export function CredentialsPanel({
           },
         });
         toast.success(
-          gbpEnabled && gbpApproved
+          res.ready
             ? "Google Business Profile API saved and enabled for business owners."
-            : "Google Business Profile OAuth application saved.",
+            : `GBP saved — still needed: ${res.missing.join(", ")}.`,
         );
         setForm(null);
         await Promise.all([
@@ -506,86 +510,112 @@ export function CredentialsPanel({
                       {c.quota_limit ? ` / ${c.quota_limit}` : ""}
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8"
-                          title="Test connection"
-                          aria-label="Test connection"
-                          disabled={!!c.revoked_at || busy === c.id}
-                          onClick={() => doTest(c)}
-                        >
-                          <Zap className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8"
-                          title="Reveal (logged)"
-                          aria-label="Reveal secrets"
-                          disabled={!!c.revoked_at}
-                          onClick={async () => {
-                            try {
-                              const r = await reveal({ data: { id: c.id } });
-                              setRevealed({ title: c.label || c.provider, secrets: r.secrets });
-                            } catch (e) {
-                              toast.error((e as Error).message);
-                            }
-                          }}
-                        >
-                          <Eye className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={!!c.revoked_at}
-                          onClick={() => edit(c)}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8"
-                          title="Rotate keys"
-                          aria-label="Rotate keys"
-                          disabled={!!c.revoked_at}
-                          onClick={() => edit(c, true)}
-                        >
-                          <RotateCw className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8"
-                          title="History"
-                          aria-label="History"
-                          onClick={async () => {
-                            try {
-                              setLog({
-                                title: c.label || c.provider,
-                                rows: await events({ data: { id: c.id } }),
-                              });
-                            } catch (e) {
-                              toast.error((e as Error).message);
-                            }
-                          }}
-                        >
-                          <History className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8"
-                          title="Revoke"
-                          aria-label="Revoke"
-                          disabled={!!c.revoked_at}
-                          onClick={() => setRevoking(c)}
-                        >
-                          <ShieldOff className="h-4 w-4" />
-                        </Button>
-                      </div>
+                      {c.provider.startsWith("oauth_app_") || c.provider.startsWith("owner_oauth_") ? (
+                        <div className="flex justify-end gap-1">
+                          {isAdmin && c.provider === "oauth_app_google_profile" ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setForm({ ...blank, provider: GBP_PROVIDER_ID })}
+                            >
+                              Manage OAuth
+                            </Button>
+                          ) : (
+                            <Button asChild size="sm" variant="outline">
+                              <Link
+                                to="/api-center"
+                                search={{
+                                  tab: isAdmin ? "oauth" : "accounts",
+                                  ...(businessId ? { business: businessId } : {}),
+                                }}
+                              >
+                                {isAdmin ? "Developer apps" : "Connected accounts"}
+                              </Link>
+                            </Button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8"
+                            title="Test connection"
+                            aria-label="Test connection"
+                            disabled={!!c.revoked_at || busy === c.id}
+                            onClick={() => doTest(c)}
+                          >
+                            <Zap className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8"
+                            title="Reveal (logged)"
+                            aria-label="Reveal secrets"
+                            disabled={!!c.revoked_at}
+                            onClick={async () => {
+                              try {
+                                const r = await reveal({ data: { id: c.id } });
+                                setRevealed({ title: c.label || c.provider, secrets: r.secrets });
+                              } catch (e) {
+                                toast.error((e as Error).message);
+                              }
+                            }}
+                          >
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={!!c.revoked_at}
+                            onClick={() => edit(c)}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8"
+                            title="Rotate keys"
+                            aria-label="Rotate keys"
+                            disabled={!!c.revoked_at}
+                            onClick={() => edit(c, true)}
+                          >
+                            <RotateCw className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8"
+                            title="History"
+                            aria-label="History"
+                            onClick={async () => {
+                              try {
+                                setLog({
+                                  title: c.label || c.provider,
+                                  rows: await events({ data: { id: c.id } }),
+                                });
+                              } catch (e) {
+                                toast.error((e as Error).message);
+                              }
+                            }}
+                          >
+                            <History className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8"
+                            title="Revoke"
+                            aria-label="Revoke"
+                            disabled={!!c.revoked_at}
+                            onClick={() => setRevoking(c)}
+                          >
+                            <ShieldOff className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -826,17 +856,47 @@ export function CredentialsPanel({
                         <Label htmlFor="gbp-dlg-callback">
                           {OAUTH_PROVIDER_FIELDS.google_profile.callbackLabel}
                         </Label>
-                        <Input
-                          id="gbp-dlg-callback"
-                          value={
-                            gbpApp?.redirectUri ||
-                            "https://reviewgeniepro.in/api/public/oauth/google_profile/return"
-                          }
-                          readOnly
-                          className="font-mono text-xs"
-                        />
+                        <div className="flex gap-2">
+                          <Input
+                            id="gbp-dlg-callback"
+                            value={
+                              gbpApp?.redirectUri ||
+                              "https://reviewgeniepro.in/api/public/oauth/google_profile/return"
+                            }
+                            readOnly
+                            className="font-mono text-xs"
+                          />
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="outline"
+                            aria-label="Copy callback URI"
+                            onClick={() =>
+                              void copyText(
+                                gbpApp?.redirectUri ||
+                                  "https://reviewgeniepro.in/api/public/oauth/google_profile/return",
+                                "Callback URI copied",
+                              )
+                            }
+                          >
+                            <Copy className="size-4" />
+                          </Button>
+                        </div>
                       </div>
                     </div>
+                    {oauthAppsQ.isPending && (
+                      <p className="text-xs text-muted-foreground">Loading current GBP OAuth settings…</p>
+                    )}
+                    {oauthAppsQ.isError && (
+                      <p role="alert" className="text-xs text-destructive">
+                        Could not load existing GBP settings. Refresh before saving.
+                      </p>
+                    )}
+                    {gbpApp && !gbpApp.ready && gbpApp.missing.length > 0 && (
+                      <div className="rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs">
+                        <strong>Still needed for owners:</strong> {gbpApp.missing.join(" · ")}
+                      </div>
+                    )}
                     <div className="space-y-2 border-t border-border/70 pt-3">
                       <label className="flex items-center gap-2 text-sm">
                         <Switch checked={gbpEnabled} onCheckedChange={setGbpEnabled} /> Enable owner
@@ -979,7 +1039,13 @@ export function CredentialsPanel({
               {form?.provider === GBP_PROVIDER_ID && !isAdmin ? "Close" : "Cancel"}
             </Button>
             {!(form?.provider === GBP_PROVIDER_ID && !isAdmin) && (
-              <Button onClick={submit} disabled={saving}>
+              <Button
+                onClick={submit}
+                disabled={
+                  saving ||
+                  (form?.provider === GBP_PROVIDER_ID && (oauthAppsQ.isPending || oauthAppsQ.isError))
+                }
+              >
                 {saving ? "Saving…" : "Save"}
               </Button>
             )}

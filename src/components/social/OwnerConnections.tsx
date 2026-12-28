@@ -25,7 +25,7 @@ export function OwnerConnections({businessId}:{businessId:string}) {
  const [busy,setBusy]=useState<string|null>(null);
  const query=useQuery({queryKey:['owner-social-connections',businessId],queryFn:()=>list({data:{businessId}})});
  async function connect(provider:SocialProvider){const popup=window.open('about:blank',`owner-oauth-${provider}`,'width=620,height=760');if(!popup){toast.error('Allow popups to connect your account.');return;}setBusy(provider);
-  try{const result=await start({data:{businessId,provider}});const waiting=waitForConsent(popup,result.callbackOrigin,provider);popup.location.href=result.authorizationUrl;const code=await waiting;await complete({data:{businessId,provider,...code}});await query.refetch();if(provider==='google_profile')await qc.invalidateQueries({queryKey:['google-status',businessId]});toast.success('Account authorized. Select its Page, channel or board.');}
+  try{const result=await start({data:{businessId,provider}});const waiting=waitForConsent(popup,result.callbackOrigin,provider);popup.location.href=result.authorizationUrl;const code=await waiting;await complete({data:{businessId,provider,...code}});await query.refetch();if(provider==='google_profile')await qc.invalidateQueries({queryKey:['google-status',businessId]});toast.success('Account authorized. Select its Page, channel, board or location.');}
   catch(error){popup.close();toast.error(error instanceof Error ? error.message:'Could not connect account.');}finally{setBusy(null);}
  }
  async function action(provider:SocialProvider,kind:'refresh'|'disconnect'|'select',accountId=''){

@@ -152,7 +152,7 @@ export const joinStampCard = createServerFn({ method: "POST" })
     try {
       const { asUntypedDb } = await import("./untyped-db");
       const udb = asUntypedDb(supabaseAdmin);
-      const { data: prog, error: progErr } = await supabaseAdmin.from("loyalty_programs").select("business_id").eq("id", data.programId).maybeSingle();
+      const { data: prog, error: progErr } = await supabaseAdmin.from("loyalty_programs").select("business_id, stamps_required").eq("id", data.programId).maybeSingle();
       if (progErr) console.error("joinStampCard program lookup failed", progErr.message);
       if (prog?.business_id) {
         // Save optional email/birthday/extra-question answers
@@ -180,6 +180,9 @@ export const joinStampCard = createServerFn({ method: "POST" })
         if (enhErr) console.error("joinStampCard enhancements lookup failed", enhErr.message);
         const bonus = Math.min(50, Math.max(0, Number(enh?.welcome_bonus ?? 0)));
         if (bonus > 0) {
+          const required = Math.max(1, Number((prog as { stamps_required?: number }).stamps_required ?? 10));
+          const bonusRewards = Math.floor(bonus / required);
+          const bonusStamps = bonus % required;
           const { data: cardRow, error: cardErr } = await supabaseAdmin
             .from("loyalty_cards")
             .select("id, total_stamps")
@@ -190,7 +193,11 @@ export const joinStampCard = createServerFn({ method: "POST" })
           if (cardRow && Number(cardRow.total_stamps ?? 0) === 0) {
             const { data: updated, error: updErr } = await supabaseAdmin
               .from("loyalty_cards")
-              .update({ stamps: bonus, total_stamps: bonus })
+              .update({
+                stamps: bonusStamps,
+                total_stamps: bonus,
+                ...(bonusRewards > 0 ? { rewards_available: bonusRewards } : {}),
+              })
               .eq("id", cardRow.id)
               .eq("business_id", prog.business_id)
               .eq("total_stamps", 0)

@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ExternalLink, RefreshCw, Save } from "lucide-react";
+import { Copy, ExternalLink, RefreshCw, Save } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { copyText } from "@/components/ids/RecordIdBadge";
 import { listOAuthApplications, saveOAuthApplication } from "@/lib/social/functions";
 import { OAUTH_PROVIDER_FIELDS, socialProvider } from "@/lib/social/providers";
 
@@ -48,6 +49,7 @@ export function OAuthApplications() {
 }
 
 function Application({ app, changed }: { app: AppRow; changed: () => void }) {
+  const qc = useQueryClient();
   const save = useServerFn(saveOAuthApplication);
   const [clientId, setClientId] = useState(app.clientId);
   const [secret, setSecret] = useState("");
@@ -59,7 +61,7 @@ function Application({ app, changed }: { app: AppRow; changed: () => void }) {
   async function submit() {
     setBusy(true);
     try {
-      await save({
+      const res = await save({
         data: {
           provider: app.provider,
           clientId,
@@ -72,7 +74,14 @@ function Application({ app, changed }: { app: AppRow; changed: () => void }) {
       });
       setSecret("");
       changed();
-      toast.success("Developer application saved. No customer account was connected.");
+      if (app.provider === "google_profile") {
+        await qc.invalidateQueries({ queryKey: ["google-status"] });
+      }
+      toast.success(
+        res.ready
+          ? "Saved and ready for business owners to connect their own accounts."
+          : `Saved — still needed before owners can connect: ${res.missing.join(", ")}.`,
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save application.");
     } finally {
@@ -101,6 +110,23 @@ function Application({ app, changed }: { app: AppRow; changed: () => void }) {
         <Badge variant={app.ready ? "default" : "outline"}>{statusLabel}</Badge>
       </div>
       <p className="text-sm text-muted-foreground">{app.approval}</p>
+      {app.provider === "google_profile" && (
+        <div className="space-y-1 rounded-lg border border-border/80 bg-muted/40 p-2.5 text-xs text-muted-foreground">
+          <p>
+            <strong>Important:</strong> Server env vars (<code>GOOGLE_OAUTH_CLIENT_ID</code> /{" "}
+            <code>GOOGLE_OAUTH_CLIENT_SECRET</code>) only power user sign-in with Google, and{" "}
+            <code>GOOGLE_BUSINESS_PROFILE_API_KEY</code> is unused. Save your GBP OAuth Client ID
+            and Secret here and turn ON <strong>both switches below</strong> so business owners
+            can connect their own accounts under <strong>Connected accounts</strong>.
+          </p>
+        </div>
+      )}
+      {!app.ready && app.missing.length > 0 && (
+        <div className="rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs text-foreground">
+          <strong>Still required before business owners see this:</strong>{" "}
+          {app.missing.join(" · ")}
+        </div>
+      )}
       <div className="space-y-1">
         <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
           Approved OAuth scopes
@@ -159,12 +185,23 @@ function Application({ app, changed }: { app: AppRow; changed: () => void }) {
           </div>
           <div className="space-y-1">
             <Label htmlFor={`${app.provider}-callback`}>{fields.callbackLabel}</Label>
-            <Input
-              id={`${app.provider}-callback`}
-              value={app.redirectUri}
-              readOnly
-              className="font-mono text-xs"
-            />
+            <div className="flex gap-2">
+              <Input
+                id={`${app.provider}-callback`}
+                value={app.redirectUri}
+                readOnly
+                className="font-mono text-xs"
+              />
+              <Button
+                type="button"
+                size="icon"
+                variant="outline"
+                aria-label="Copy callback URI"
+                onClick={() => void copyText(app.redirectUri, "Callback URI copied")}
+              >
+                <Copy className="size-4" />
+              </Button>
+            </div>
           </div>
           {fields.supportsApiVersion && (
             <div className="space-y-1">

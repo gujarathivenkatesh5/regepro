@@ -43,7 +43,13 @@ export function VisitPacks({ businessId, canWrite, access, currency }: { busines
   });
   const [openCode, setOpenCode] = useState<string | null>(null);
   const [sell, setSell] = useState<{ programId: string; name: string; phone: string } | null>(null);
-  const refresh = () => qc.invalidateQueries({ queryKey: key });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: ["unified-wallets", businessId] });
+    void qc.invalidateQueries({ queryKey: ["business-wallet-passes", businessId] });
+    void qc.invalidateQueries({ queryKey: ["footfall-engine", businessId] });
+    void qc.invalidateQueries({ queryKey: ["loyalty-drafts", businessId] });
+  };
   if (error) return <SectionCard title="Visit packs"><p className="text-sm text-destructive">Couldn't load visit packs: {errorMessage(error)}</p></SectionCard>;
   if (!data) return null;
   if (data.programs.length === 0 && data.packs.length === 0) return null;
@@ -219,7 +225,9 @@ function PackDialog({ businessId, code, programs, canWrite, access, money, onClo
                 {access.sell && <Button variant="glass" onClick={() => onRenew(pack)}><RotateCcw /> Sell another pack</Button>}
                 {access.correct && pack.status === "active" && <Button variant="ghost" onClick={() => setReasonFor({ kind: "refund" })}>Refund</Button>}
                 {canWrite && (pack.frozen_at
-                  ? <Button variant="outline" onClick={() => setReasonFor({ kind: "activate" })}>Activate (release hold)</Button>
+                  ? pack.frozen_scope === "owner" || !pack.frozen_scope
+                    ? <Button variant="outline" onClick={() => setReasonFor({ kind: "activate" })}>Activate (release hold)</Button>
+                    : <span className="rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">Platform hold</span>
                   : <Button variant="outline" onClick={() => setReasonFor({ kind: "hold" })}>Put on hold</Button>)}
                 {canWrite && <Button variant="destructive" onClick={() => setReasonFor({ kind: "delete" })}>Delete pack</Button>}
               </div>
@@ -270,16 +278,24 @@ function ReasonDialog({ title, withAmount, money, onClose, onSubmit }: { title: 
   const [reason, setReason] = useState("");
   const [amount, setAmount] = useState(withAmount === null ? "" : String(withAmount));
   const [busy, setBusy] = useState(false);
+  const parsedAmount = Number(amount);
+  const badAmount = withAmount !== null && (!Number.isFinite(parsedAmount) || parsedAmount < 0 || parsedAmount > withAmount);
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent>
         <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{withAmount === null ? "The visit goes back on the pack. This is recorded in the history." : `Record the money handed back (up to ${money(withAmount)}). The pack can't be used afterwards.`}</DialogDescription></DialogHeader>
         <div className="grid gap-3">
-          {withAmount !== null && <div className="grid gap-1.5"><Label htmlFor="vp-ramt">Amount refunded</Label><Input id="vp-ramt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>}
-          <div className="grid gap-1.5"><Label htmlFor="vp-reason">Reason</Label><Input id="vp-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
+          {withAmount !== null && (
+            <div className="grid gap-1.5">
+              <Label htmlFor="vp-ramt">Amount refunded</Label>
+              <Input id="vp-ramt" inputMode="decimal" disabled={busy} value={amount} onChange={(e) => setAmount(e.target.value)} />
+              {badAmount && <p className="text-xs text-destructive">Enter an amount between 0 and {money(withAmount)}.</p>}
+            </div>
+          )}
+          <div className="grid gap-1.5"><Label htmlFor="vp-reason">Reason</Label><Input id="vp-reason" maxLength={300} disabled={busy} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
         </div>
-        <DialogFooter><Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="hero" disabled={busy || reason.trim().length < 3} onClick={async () => { setBusy(true); await onSubmit(reason.trim(), withAmount === null ? null : Number(amount)); setBusy(false); }}>{busy && <Loader2 className="animate-spin" />} Confirm</Button></DialogFooter>
+        <DialogFooter><Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button variant="hero" disabled={busy || badAmount || reason.trim().length < 3} onClick={async () => { setBusy(true); await onSubmit(reason.trim(), withAmount === null ? null : parsedAmount); setBusy(false); }}>{busy && <Loader2 className="animate-spin" />} Confirm</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

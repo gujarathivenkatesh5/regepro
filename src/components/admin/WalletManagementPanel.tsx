@@ -155,6 +155,11 @@ export function WalletManagementPanel({
       qc.invalidateQueries({ queryKey: ["challenge-cards"] }),
       qc.invalidateQueries({ queryKey: ["loyalty-gifts"] }),
       qc.invalidateQueries({ queryKey: ["wallet-cards"] }),
+      qc.invalidateQueries({ queryKey: ["stamp-cards"] }),
+      qc.invalidateQueries({ queryKey: ["stamppass-suite"] }),
+      qc.invalidateQueries({ queryKey: ["loyalty"] }),
+      qc.invalidateQueries({ queryKey: ["owner-wallet-status"] }),
+      qc.invalidateQueries({ queryKey: ["loyalty-counter-terminals"] }),
     ]);
   };
 
@@ -612,6 +617,7 @@ export function WalletManagementPanel({
               id={openItem.id}
               businessId={businessId}
               canManage={canManage}
+              onSelectItem={(next) => setOpenItem(next)}
               onChanged={refresh}
               onDeleted={() => {
                 setOpenItem(null);
@@ -968,6 +974,7 @@ function WalletDetailDialogBody({
   id,
   businessId,
   canManage,
+  onSelectItem,
   onChanged,
   onDeleted,
 }: {
@@ -975,6 +982,7 @@ function WalletDetailDialogBody({
   id: string;
   businessId?: string | undefined;
   canManage: boolean;
+  onSelectItem: (next: { kind: WalletKind; id: string }) => void;
   onChanged: () => Promise<void>;
   onDeleted: () => void;
 }) {
@@ -1428,7 +1436,20 @@ function WalletDetailDialogBody({
                       ) : (
                         <div className="grid gap-1">
                           <Label htmlFor="wd-bal">Balance / Points</Label>
-                          <Input id="wd-bal" type="number" min={0} step="0.01" value={form["balance"] ?? "0"} onChange={(e) => setForm({ ...form, balance: e.target.value })} />
+                          <Input
+                            id="wd-bal"
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            disabled={r["card_type"] === "points" && !r["customer_id"]}
+                            value={form["balance"] ?? "0"}
+                            onChange={(e) => setForm({ ...form, balance: e.target.value })}
+                          />
+                          {r["card_type"] === "points" && !r["customer_id"] && (
+                            <p className="text-xs text-muted-foreground">
+                              Unlinked points cards cannot adjust balance.
+                            </p>
+                          )}
                         </div>
                       )}
                       <div className="grid gap-1">
@@ -1484,6 +1505,53 @@ function WalletDetailDialogBody({
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">View-only access for this wallet item.</p>
+      )}
+
+      {data.holderCards.length > 0 && (
+        <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+          <h3 className="text-sm font-semibold">
+            Other cards for this customer ({data.holderCards.length})
+          </h3>
+          <ul className="divide-y divide-border text-xs">
+            {data.holderCards.map((hc) => (
+              <li key={`${hc.kind}:${hc.id}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-medium text-foreground">{hc.label}</span>
+                    <Badge variant="outline" className="text-[10px]">
+                      {hc.statusLabel}
+                    </Badge>
+                  </div>
+                  <p className="truncate text-muted-foreground">
+                    <span className="font-mono">{hc.code}</span> · {hc.balanceLabel}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => onSelectItem({ kind: hc.kind, id: hc.id })}
+                  >
+                    Open
+                  </Button>
+                  {hc.url && (
+                    <a
+                      href={hc.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-7 items-center rounded-md px-1.5 text-primary hover:bg-muted"
+                      aria-label={`Open public card ${hc.code}`}
+                    >
+                      <ExternalLink className="size-3.5" />
+                    </a>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       <div>

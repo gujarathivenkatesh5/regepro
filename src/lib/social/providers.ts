@@ -103,8 +103,43 @@ export function socialProvider(id: SocialProvider): ProviderDefinition {
  return provider;
 }
 export type OAuthAppConfig = { enabled?: boolean; approved?: boolean; apiVersion?: string };
+export function oauthAppReadiness(
+  id: SocialProvider,
+  app: {
+    client_id: string;
+    secrets_ciphertext: string | null;
+    secrets_iv: string | null;
+    redirect_uri: string;
+    revoked_at: string | null;
+    oauth_config: OAuthAppConfig;
+  } | null,
+): { ready: boolean; missing: string[] } {
+  const missing: string[] = [];
+  if (socialProvider(id).transport !== 'direct') missing.push('Direct owner-scoped adapter');
+  if (!app || app.revoked_at) {
+    return {
+      ready: false,
+      missing: [...missing, 'OAuth Client ID', 'Client Secret', 'Enable owner consent', 'Required provider approval obtained'],
+    };
+  }
+  if (!app.client_id.trim()) missing.push('OAuth Client ID');
+  if (!app.secrets_ciphertext || !app.secrets_iv) missing.push('Client Secret');
+  if (!validCallback(app.redirect_uri, id)) missing.push('Valid published callback URI');
+  if (app.oauth_config?.enabled !== true) missing.push('Enable owner consent switch');
+  if (app.oauth_config?.approved !== true) missing.push('Required provider approval obtained switch');
+  return { ready: missing.length === 0, missing };
+}
 export function providerReady(id: SocialProvider, app: {client_id: string; secrets_ciphertext: string | null; secrets_iv: string | null; redirect_uri: string; revoked_at: string | null; oauth_config: OAuthAppConfig} | null): boolean {
- return socialProvider(id).transport === 'direct' && !!app && !app.revoked_at && !!app.client_id && !!app.secrets_ciphertext && !!app.secrets_iv && validCallback(app.redirect_uri,id) && app.oauth_config.enabled === true && app.oauth_config.approved === true;
+ return oauthAppReadiness(id, app).ready;
+}
+/** Resolves the effective request origin, honoring X-Forwarded-Proto/Host behind Nginx on VPS. */
+export function requestOrigin(request: Request): string {
+ const url = new URL(request.url);
+ const protoHeader = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+ const hostHeader = (request.headers.get('x-forwarded-host') ?? request.headers.get('host'))?.split(',')[0]?.trim();
+ const proto = protoHeader === 'https' || protoHeader === 'http' ? `${protoHeader}:` : url.protocol;
+ if (hostHeader && /^[a-z0-9.-]+(:\d{1,5})?$/i.test(hostHeader)) return `${proto}//${hostHeader}`.toLowerCase();
+ return url.origin.toLowerCase();
 }
 export function validCallback(value: string, provider: SocialProvider): boolean {
  try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password && ['reviewgeniepro.in','www.reviewgeniepro.in','rudraads.lovable.app'].includes(u.hostname) && u.pathname === `/api/public/oauth/${provider}/return` && !u.search && !u.hash; } catch { return false; }

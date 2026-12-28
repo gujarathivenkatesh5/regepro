@@ -64,7 +64,14 @@ export function BusinessWalletPassesPanel({
     try {
       const r = await retryFn({ data: { kind: row.kind, code: row.code } });
       (r.ok ? toast.success : toast.error)(r.message);
-      await qc.invalidateQueries({ queryKey: qKey });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: qKey }),
+        qc.invalidateQueries({ queryKey: ["unified-wallets", businessId] }),
+        qc.invalidateQueries({ queryKey: ["stamp-cards", businessId] }),
+        qc.invalidateQueries({ queryKey: ["stamppass-suite", businessId] }),
+        qc.invalidateQueries({ queryKey: ["loyalty", businessId] }),
+        qc.invalidateQueries({ queryKey: ["owner-wallet-status", row.kind, row.code] }),
+      ]);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not re-sync pass");
     } finally {

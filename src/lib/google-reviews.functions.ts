@@ -21,21 +21,31 @@ export const getGoogleStatus = createServerFn({ method: "POST" })
     const sb = context.supabase;
     await assertManager(sb, data.businessId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { providerReady } = await import("./social/providers");
-    const [{ data: row }, { data: isAdmin }, { data: app }, { data: conn }] = await Promise.all([
+    const { oauthAppReadiness } = await import("./social/providers");
+    const [platRes, adminRes, appRes, connRes] = await Promise.all([
       sb.from("review_platforms").select("last_synced_at, sync_error").eq("business_id", data.businessId).eq("platform_key", "google").is("branch_id", null).maybeSingle(),
       sb.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
       supabaseAdmin.from("integration_credentials").select("client_id, secrets_ciphertext, secrets_iv, redirect_uri, revoked_at, oauth_config").eq("provider", "oauth_app_google_profile").eq("scope", "platform").is("revoked_at", null).maybeSingle(),
       supabaseAdmin.from("integration_credentials").select("label, account_id, status, last_error, last_success_at").eq("business_id", data.businessId).eq("provider", "owner_oauth_google_profile").eq("scope", "business").is("revoked_at", null).maybeSingle(),
     ]);
-    const ready = providerReady("google_profile", app ? { ...app, oauth_config: (app.oauth_config ?? {}) as { enabled?: boolean; approved?: boolean } } : null);
+    if (platRes.error) throw new Error(`Could not load Google platform status: ${platRes.error.message}`);
+    if (adminRes.error) throw new Error(`Could not verify account role: ${adminRes.error.message}`);
+    if (appRes.error) throw new Error(`Could not load Google OAuth configuration: ${appRes.error.message}`);
+    if (connRes.error) throw new Error(`Could not load business Google connection: ${connRes.error.message}`);
+    const row = platRes.data;
+    const isAdmin = Boolean(adminRes.data);
+    const app = appRes.data;
+    const conn = connRes.data;
+    const readiness = oauthAppReadiness("google_profile", app ? { ...app, oauth_config: (app.oauth_config ?? {}) as { enabled?: boolean; approved?: boolean } } : null);
     return {
-      configured: ready,
+      configured: readiness.ready,
+      missing: isAdmin ? readiness.missing : [],
       connected: Boolean(conn),
-      isAdmin: Boolean(isAdmin),
+      isAdmin,
+      expired: conn?.status === "error",
       linked: Boolean(conn?.account_id),
       linkedTitle: conn?.account_id ? conn.label || "Google location" : "",
-      lastSynced: row?.last_synced_at ?? conn?.last_success_at ?? null,
+      lastSynced: row?.last_synced_at ?? null,
       error: conn?.last_error || row?.sync_error || "",
     };
   });
@@ -65,7 +75,8 @@ export const publishGoogleReply = createServerFn({ method: "POST" })
   .inputValidator((d: { reviewId: string }) => z.object({ reviewId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase;
-    const { data: review } = await sb.from("review_inbox").select("*").eq("id", data.reviewId).maybeSingle();
+    const { data: review, error: reviewErr } = await sb.from("review_inbox").select("*").eq("id", data.reviewId).maybeSingle();
+    if (reviewErr) throw new Error(`Could not load review: ${reviewErr.message}`);
     if (!review) throw new Error("Review not found");
     await assertManager(sb, review.business_id);
     const bad = canPublishToGoogle(review);
@@ -78,22 +89,72 @@ export const publishGoogleReply = createServerFn({ method: "POST" })
     if (review.source !== "google" || !/^[A-Za-z0-9_-]{1,300}$/.test(extId)) throw new Error("This review didn't come from your Google profile sync.");
     try {
       await g.fetch(`/my_business/v4/${g.locationRef}/reviews/${encodeURIComponent(extId)}`, { method: "GET" });
-    } catch {
-      throw new Error("This review wasn't found on your connected Google location. Sync reviews and try again.");
+    } catch (e) {
+      const status = (e as { status?: number } | null)?.status;
+      if (status === 404) {
+        throw new Error("This review wasn't found on your connected Google location. Sync reviews and try again.");
+      }
+      throw e;
     }
     try {
-      await g.fetch(`/my_business/v4/${g.locationRef}/reviews/${encodeURIComponent(review.external_id!)}/reply`, { method: "PUT", body: { comment: text } });
+      await g.fetch(`/my_business/v4/${g.locationRef}/reviews/${encodeURIComponent(extId)}/reply`, { method: "PUT", body: { comment: text } });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Publishing failed";
-      await sb.from("review_inbox").update({ publish_error: msg.slice(0, 500) }).eq("id", review.id);
+      const { error: errSave } = await sb.from("review_inbox").update({ publish_error: msg.slice(0, 500) }).eq("id", review.id).eq("business_id", review.business_id);
+      if (errSave) console.error("Failed to save Google publish_error:", errSave.message);
       throw e;
     }
     const now = new Date().toISOString();
     const upd = await sb.from("review_inbox").update({
       reply_status: "posted", posted_at: now, published_via: "google", publish_error: "",
       ...(review.approved_at ? {} : { approved_at: now, approved_by: context.userId }),
-    }).eq("id", review.id);
+    }).eq("id", review.id).eq("business_id", review.business_id);
     const hist = await sb.from("review_response_history").insert({ review_id: review.id, business_id: review.business_id, kind: "posted", response_text: text, created_by: context.userId });
     if (upd.error || hist.error) throw new Error("The reply was published to Google, but saving its local status failed. Please refresh to check.");
     return { ok: true, postedAt: now };
+  });
+
+export const deleteGoogleReply = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { reviewId: string }) => z.object({ reviewId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase;
+    const { data: review, error: reviewErr } = await sb.from("review_inbox").select("*").eq("id", data.reviewId).maybeSingle();
+    if (reviewErr) throw new Error(`Could not load review: ${reviewErr.message}`);
+    if (!review) throw new Error("Review not found");
+    await assertManager(sb, review.business_id);
+    const extId = String(review.external_id ?? "");
+    if (review.source !== "google" || !/^[A-Za-z0-9_-]{1,300}$/.test(extId)) {
+      throw new Error("Only reviews synced from Google can remove a reply on Google.");
+    }
+    if (review.published_via !== "google" || review.reply_status !== "posted") {
+      throw new Error("No Google-published reply is recorded for this review.");
+    }
+    const { ownerGoogle } = await import("./social/owner-google.server");
+    const g = await ownerGoogle(review.business_id);
+    if (!g.locationRef) throw new Error("Choose your Google location under Integrations & Social Media → Connected accounts first.");
+    try {
+      await g.fetch(`/my_business/v4/${g.locationRef}/reviews/${encodeURIComponent(extId)}/reply`, { method: "DELETE" });
+    } catch (e) {
+      const status = (e as { status?: number } | null)?.status;
+      if (status !== 404) throw e;
+    }
+    const upd = await sb.from("review_inbox").update({
+      reply_text: "",
+      reply_status: "unanswered",
+      posted_at: null,
+      published_via: "manual",
+      publish_error: "",
+    }).eq("id", review.id).eq("business_id", review.business_id);
+    const hist = await sb.from("review_response_history").insert({
+      review_id: review.id,
+      business_id: review.business_id,
+      kind: "edited",
+      response_text: "[Reply removed from Google]",
+      created_by: context.userId,
+    });
+    if (upd.error || hist.error) {
+      throw new Error("The reply was removed on Google, but updating the local inbox failed. Please refresh to check.");
+    }
+    return { ok: true };
   });

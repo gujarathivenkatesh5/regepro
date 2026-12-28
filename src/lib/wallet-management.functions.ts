@@ -417,7 +417,10 @@ export const listAllWallets = createServerFn({ method: "POST" })
                 .from<BizRow>("businesses")
                 .select("id,name,bid")
                 .in("id", targetBusinessIds)
-                .then((r) => (r.data ?? []))
+                .then((r) => {
+                  if (r.error) throw new Error(`Couldn't load businesses: ${r.error.message}`);
+                  return r.data ?? [];
+                })
             : readAllPages<BizRow>((a, b) =>
                 db.from<BizRow>("businesses").select("id,name,bid").order("id").range(a, b),
               ),
@@ -508,7 +511,10 @@ export const listAllWallets = createServerFn({ method: "POST" })
             scopeEq(
               db.from<SpinProgRow>("loyalty_spin_programs").select("id,name,visits_per_spin").order("id"),
             ).range(a, b),
-          ).catch(() => [] as SpinProgRow[]),
+          ).catch((e) => {
+            console.error("[listAllWallets] loyalty_spin_programs read failed", e);
+            return [] as SpinProgRow[];
+          }),
           readAllPages<SpinCardRow>((a, b) =>
             scopeEq(
               db
@@ -516,12 +522,18 @@ export const listAllWallets = createServerFn({ method: "POST" })
                 .select("id,business_id,program_id,code,customer_name,phone_key,visits_balance,total_spins,last_visit_at,frozen,created_at")
                 .order("id"),
             ).range(a, b),
-          ).catch(() => [] as SpinCardRow[]),
+          ).catch((e) => {
+            console.error("[listAllWallets] loyalty_spin_cards read failed", e);
+            return [] as SpinCardRow[];
+          }),
           readAllPages<ChalProgRow>((a, b) =>
             scopeEq(
               db.from<ChalProgRow>("loyalty_challenge_programs").select("id,name,days").order("id"),
             ).range(a, b),
-          ).catch(() => [] as ChalProgRow[]),
+          ).catch((e) => {
+            console.error("[listAllWallets] loyalty_challenge_programs read failed", e);
+            return [] as ChalProgRow[];
+          }),
           readAllPages<ChalCardRow>((a, b) =>
             scopeEq(
               db
@@ -529,7 +541,10 @@ export const listAllWallets = createServerFn({ method: "POST" })
                 .select("id,business_id,program_id,code,customer_name,phone_key,balance,completed_count,last_check_in_at,frozen,created_at")
                 .order("id"),
             ).range(a, b),
-          ).catch(() => [] as ChalCardRow[]),
+          ).catch((e) => {
+            console.error("[listAllWallets] loyalty_challenge_cards read failed", e);
+            return [] as ChalCardRow[];
+          }),
           readAllPages<GiftRow>((a, b) =>
             scopeEq(
               db
@@ -537,7 +552,10 @@ export const listAllWallets = createServerFn({ method: "POST" })
                 .select("id,business_id,card_kind,card_code,customer_name,title,source,expires_at,redeemed_at,created_at")
                 .order("id"),
             ).range(a, b),
-          ).catch(() => [] as GiftRow[]),
+          ).catch((e) => {
+            console.error("[listAllWallets] loyalty_gifts read failed", e);
+            return [] as GiftRow[];
+          }),
         ]);
 
       const bizMap = new Map(bizRows.map((b) => [b.id, b]));
@@ -924,6 +942,16 @@ export type WalletDetailEvent = {
 
 export type WalletCell = string | number | boolean | null;
 
+export type HolderCardLink = {
+  kind: WalletKind;
+  id: string;
+  code: string;
+  label: string;
+  balanceLabel: string;
+  statusLabel: string;
+  url: string;
+};
+
 export type WalletDetailResponse = {
   kind: WalletKind;
   id: string;
@@ -936,6 +964,7 @@ export type WalletDetailResponse = {
   raw: Record<string, WalletCell>;
   events: WalletDetailEvent[];
   program: Record<string, WalletCell> | null;
+  holderCards: HolderCardLink[];
   in_wallet: boolean;
   frozen: boolean;
   frozen_scope: string | null;
@@ -1183,6 +1212,183 @@ export const getWalletItemDetail = createServerFn({ method: "POST" })
       }));
     }
 
+    // Resolve all other loyalty cards/passes belonging to the same user inside this business
+    // across Stamp, Points, Prepaid, Membership, Visit Pack, Coupon/Voucher, Gift, Rewards, Spin, Challenge & Gifts.
+    const holderCards: HolderCardLink[] = [];
+    const targetCustomerId = raw["customer_id"] ? String(raw["customer_id"]) : null;
+    const rawPhone = String(raw["phone_key"] ?? raw["phone"] ?? raw["customer_phone"] ?? "");
+    const targetPhoneKey = phoneKeyOf(rawPhone);
+    const matchingCustomerIds = new Set<string>();
+    if (targetCustomerId) matchingCustomerIds.add(targetCustomerId);
+    if (targetPhoneKey.length >= 6) {
+      const custRes = await db
+        .from<{ id: string }>("customers")
+        .select("id")
+        .eq("business_id", itemBiz)
+        .eq("phone_key", targetPhoneKey);
+      if (!custRes.error) {
+        for (const c of custRes.data ?? []) matchingCustomerIds.add(c.id);
+      }
+    }
+    const custIdList = [...matchingCustomerIds].filter((v) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),
+    );
+    const safePhoneDigits = /^\d{6,10}$/.test(targetPhoneKey) ? targetPhoneKey : "";
+    const ownerOrParts: string[] = [];
+    if (custIdList.length > 0) ownerOrParts.push(`customer_id.in.(${custIdList.join(",")})`);
+    if (safePhoneDigits) ownerOrParts.push(`phone_key.ilike.%${safePhoneDigits}`);
+    const ownerOr = ownerOrParts.join(",");
+    const [peerCards, peerPacks, peerVouchers, peerAccounts, peerSpins, peerChals] =
+      await Promise.all([
+        ownerOr
+          ? db
+              .from<{ id: string; code: string; stamps: number; rewards_available: number; frozen_at: string | null; customer_id: string | null; phone_key: string | null }>(
+                "loyalty_cards",
+              )
+              .select("id,code,stamps,rewards_available,frozen_at,customer_id,phone_key")
+              .eq("business_id", itemBiz)
+              .or(ownerOr)
+              .limit(100)
+          : Promise.resolve({ data: [], error: null }),
+        ownerOr
+          ? db
+              .from<{ id: string; code: string; visits_total: number; visits_used: number; status: string; frozen_at: string | null; customer_id: string | null; phone_key: string | null }>(
+                "loyalty_visit_packs",
+              )
+              .select("id,code,visits_total,visits_used,status,frozen_at,customer_id,phone_key")
+              .eq("business_id", itemBiz)
+              .or(ownerOr)
+              .limit(100)
+          : Promise.resolve({ data: [], error: null }),
+        ownerOr
+          ? db
+              .from<{ id: string; code: string; title: string; used_count: number; max_uses: number; status: string; frozen_at: string | null; customer_id: string | null; phone_key: string | null }>(
+                "customer_vouchers",
+              )
+              .select("id,code,title,used_count,max_uses,status,frozen_at,customer_id,phone_key")
+              .eq("business_id", itemBiz)
+              .or(ownerOr)
+              .limit(100)
+          : Promise.resolve({ data: [], error: null }),
+        custIdList.length > 0
+          ? db
+              .from<{ id: string; code: string; card_type: string; balance: number; tier: string; status: string; frozen_at: string | null; customer_id: string | null }>(
+                "loyalty_accounts",
+              )
+              .select("id,code,card_type,balance,tier,status,frozen_at,customer_id")
+              .eq("business_id", itemBiz)
+              .in("customer_id", custIdList)
+              .limit(100)
+          : Promise.resolve({ data: [], error: null }),
+        safePhoneDigits
+          ? db
+              .from<{ id: string; code: string; visits_balance: number; frozen: boolean; phone_key: string }>(
+                "loyalty_spin_cards",
+              )
+              .select("id,code,visits_balance,frozen,phone_key")
+              .eq("business_id", itemBiz)
+              .ilike("phone_key", `%${safePhoneDigits}`)
+              .limit(50)
+          : Promise.resolve({ data: [], error: null }),
+        safePhoneDigits
+          ? db
+              .from<{ id: string; code: string; balance: number; frozen: boolean; phone_key: string }>(
+                "loyalty_challenge_cards",
+              )
+              .select("id,code,balance,frozen,phone_key")
+              .eq("business_id", itemBiz)
+              .ilike("phone_key", `%${safePhoneDigits}`)
+              .limit(50)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+    const samePhone = (pk: string | null | undefined) =>
+      targetPhoneKey.length >= 6 && phoneKeyOf(pk ?? "") === targetPhoneKey;
+    const sameOwner = (cid: string | null | undefined, pk?: string | null) =>
+      (Boolean(cid) && matchingCustomerIds.has(cid!)) || samePhone(pk);
+    for (const c of peerCards.data ?? []) {
+      if ((data.kind === "card" && c.id === data.id) || !sameOwner(c.customer_id, c.phone_key)) continue;
+      holderCards.push({
+        kind: "card",
+        id: c.id,
+        code: c.code,
+        label: "Stamp Card",
+        balanceLabel: `${c.stamps} stamps${c.rewards_available > 0 ? ` · ${c.rewards_available} ready` : ""}`,
+        statusLabel: c.frozen_at ? "On hold" : "Active",
+        url: `/stamp-card/${c.code}`,
+      });
+    }
+    for (const k of peerPacks.data ?? []) {
+      if ((data.kind === "pack" && k.id === data.id) || !sameOwner(k.customer_id, k.phone_key)) continue;
+      holderCards.push({
+        kind: "pack",
+        id: k.id,
+        code: k.code,
+        label: "Visit Pack",
+        balanceLabel: `${Math.max(0, k.visits_total - k.visits_used)}/${k.visits_total} left`,
+        statusLabel: k.frozen_at ? "On hold" : k.status,
+        url: `/visit-pack/${k.code}`,
+      });
+    }
+    for (const v of peerVouchers.data ?? []) {
+      if ((data.kind === "voucher" && v.id === data.id) || !sameOwner(v.customer_id, v.phone_key)) continue;
+      holderCards.push({
+        kind: "voucher",
+        id: v.id,
+        code: v.code,
+        label: v.title || "Coupon / Voucher",
+        balanceLabel: `${Math.max(0, v.max_uses - v.used_count)}/${v.max_uses} uses left`,
+        statusLabel: v.frozen_at ? "On hold" : v.status,
+        url: `/my-voucher/${v.code}`,
+      });
+    }
+    for (const a of peerAccounts.data ?? []) {
+      if (data.kind === "account" && a.id === data.id) continue;
+      holderCards.push({
+        kind: "account",
+        id: a.id,
+        code: a.code,
+        label:
+          a.card_type === "points"
+            ? "Points Card"
+            : a.card_type === "prepaid"
+              ? "Prepaid Balance Card"
+              : a.card_type === "membership"
+                ? "Membership Card"
+                : a.card_type === "gift"
+                  ? "Gift Card"
+                  : a.card_type === "rewards"
+                    ? "Rewards Card"
+                    : a.card_type,
+        balanceLabel: a.card_type === "membership" ? a.tier || "Member" : `${Number(a.balance ?? 0)}`,
+        statusLabel: a.frozen_at ? "On hold" : a.status,
+        url: `/loyalty-card/${a.code}`,
+      });
+    }
+    for (const s of peerSpins.data ?? []) {
+      if ((data.kind === "spin" && s.id === data.id) || !samePhone(s.phone_key)) continue;
+      holderCards.push({
+        kind: "spin",
+        id: s.id,
+        code: s.code,
+        label: "Spin-to-Win",
+        balanceLabel: `${s.visits_balance} visits`,
+        statusLabel: s.frozen ? "On hold" : "Active",
+        url: `/spin/${s.code}`,
+      });
+    }
+    for (const ch of peerChals.data ?? []) {
+      if ((data.kind === "challenge" && ch.id === data.id) || !samePhone(ch.phone_key)) continue;
+      holderCards.push({
+        kind: "challenge",
+        id: ch.id,
+        code: ch.code,
+        label: "Streak Challenge",
+        balanceLabel: `${ch.balance} days`,
+        statusLabel: ch.frozen ? "On hold" : "Active",
+        url: `/challenge/${ch.code}`,
+      });
+    }
+
     return {
       kind: data.kind,
       id: data.id,
@@ -1195,6 +1401,7 @@ export const getWalletItemDetail = createServerFn({ method: "POST" })
       raw: toScalarRecord(raw),
       events,
       program: program ? toScalarRecord(program) : null,
+      holderCards,
       in_wallet: inWallet,
       frozen: !!raw["frozen_at"] || raw["frozen"] === true,
       frozen_scope: raw["frozen_scope"] ? String(raw["frozen_scope"]) : null,
@@ -1520,6 +1727,14 @@ export const updateWalletItem = createServerFn({ method: "POST" })
       if (p.phone !== undefined) {
         updates["phone"] = p.phone;
         updates["phone_key"] = phoneKeyOf(p.phone);
+        if (!before.data["customer_id"] && phoneKeyOf(p.phone).length >= 8) {
+          updates["customer_id"] = await findOrCreateCustomer(
+            db,
+            itemBiz,
+            String(p.name ?? before.data["name"] ?? "Customer"),
+            p.phone,
+          );
+        }
       }
       if (p.stamps !== undefined) updates["stamps"] = p.stamps;
       if (p.rewards_available !== undefined) updates["rewards_available"] = p.rewards_available;
@@ -1563,6 +1778,14 @@ export const updateWalletItem = createServerFn({ method: "POST" })
       if (p.phone !== undefined) {
         updates["phone"] = p.phone;
         updates["phone_key"] = phoneKeyOf(p.phone);
+        if (!before.data["customer_id"] && phoneKeyOf(p.phone).length >= 8) {
+          updates["customer_id"] = await findOrCreateCustomer(
+            db,
+            itemBiz,
+            String(p.name ?? before.data["name"] ?? "Customer"),
+            p.phone,
+          );
+        }
       }
       if (p.visits_total !== undefined) updates["visits_total"] = p.visits_total;
       if (p.visits_used !== undefined) updates["visits_used"] = p.visits_used;
@@ -1590,6 +1813,7 @@ export const updateWalletItem = createServerFn({ method: "POST" })
         note: data.reason,
         created_by: context.userId,
       });
+      if (evRes.error) console.error("[updateWalletItem] pack event insert failed", evRes.error.message);
       await db.from("audit_logs").insert({
         actor_id: context.userId,
         business_id: itemBiz,
@@ -1610,6 +1834,14 @@ export const updateWalletItem = createServerFn({ method: "POST" })
       if (p.phone !== undefined) {
         updates["phone"] = p.phone;
         updates["phone_key"] = phoneKeyOf(p.phone);
+        if (!before.data["customer_id"] && phoneKeyOf(p.phone).length >= 8) {
+          updates["customer_id"] = await findOrCreateCustomer(
+            db,
+            itemBiz,
+            String(p.name ?? before.data["name"] ?? "Customer"),
+            p.phone,
+          );
+        }
       }
       if (p.title !== undefined) updates["title"] = p.title;
       if (p.reward !== undefined) updates["reward"] = p.reward;
@@ -1648,6 +1880,7 @@ export const updateWalletItem = createServerFn({ method: "POST" })
         note: data.reason,
         created_by: context.userId,
       });
+      if (evRes.error) console.error("[updateWalletItem] voucher event insert failed", evRes.error.message);
       await db.from("audit_logs").insert({
         actor_id: context.userId,
         business_id: itemBiz,

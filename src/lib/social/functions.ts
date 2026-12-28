@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { BUSINESS_ID_RE } from '@/lib/business-id';
 import { requirePermission } from '@/lib/perm.server';
-import { SOCIAL_PROVIDER_IDS, SOCIAL_PROVIDERS, socialProvider, providerReady, validCallback, oauthHash, randomOAuthValue, canUseOwnerConnection, autoRenews, type OAuthAppConfig, type SocialAsset, type SocialProvider } from './providers';
+import { SOCIAL_PROVIDER_IDS, SOCIAL_PROVIDERS, socialProvider, oauthAppReadiness, providerReady, requestOrigin, validCallback, oauthHash, randomOAuthValue, canUseOwnerConnection, autoRenews, type OAuthAppConfig, type SocialAsset, type SocialProvider } from './providers';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/integrations/supabase/types';
 type Context = {supabase: SupabaseClient<Database>;userId:string};
@@ -32,8 +32,8 @@ async function event(db:Awaited<ReturnType<typeof vault>>,id:string,userId:strin
 export const listOAuthApplications=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).handler(async({context})=>{
  await adminGate(context);const db=await vault();const {data,error}=await db.from('integration_credentials').select('id,provider,client_id,redirect_uri,oauth_config,secrets_ciphertext,secrets_iv,revoked_at').like('provider','oauth_app_%').eq('scope','platform').is('revoked_at',null);
  if(error)throw new Error('Could not load developer applications.');
- return SOCIAL_PROVIDERS.map(provider=>{const row=data?.find(r=>r.provider===`oauth_app_${provider.id}`);const config=(row?.oauth_config ?? {}) as OAuthAppConfig;
- return {provider:provider.id,name:provider.name,transport:provider.transport,approval:provider.approval,docs:provider.docs,clientId:row?.client_id ?? '',redirectUri:row?.redirect_uri ?? `https://reviewgeniepro.in/api/public/oauth/${provider.id}/return`,hasSecret:!!row?.secrets_ciphertext,enabled:config.enabled===true,approved:config.approved===true,apiVersion:config.apiVersion ?? 'v25.0',ready:providerReady(provider.id,row ? {...row,oauth_config:config} : null)};});
+ return SOCIAL_PROVIDERS.map(provider=>{const row=data?.find(r=>r.provider===`oauth_app_${provider.id}`);const config=(row?.oauth_config ?? {}) as OAuthAppConfig;const readiness=oauthAppReadiness(provider.id,row ? {...row,oauth_config:config} : null);
+ return {provider:provider.id,name:provider.name,transport:provider.transport,approval:provider.approval,docs:provider.docs,clientId:row?.client_id ?? '',redirectUri:row?.redirect_uri ?? `https://reviewgeniepro.in/api/public/oauth/${provider.id}/return`,hasSecret:!!row?.secrets_ciphertext,enabled:config.enabled===true,approved:config.approved===true,apiVersion:config.apiVersion ?? 'v25.0',ready:readiness.ready,missing:readiness.missing};});
 });
 export const saveOAuthApplication=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator((value:unknown)=>z.object({provider:providerSchema,clientId:z.string().trim().min(1).max(300),clientSecret:z.string().trim().max(4000),redirectUri:z.string().max(500),enabled:z.boolean(),approved:z.boolean(),apiVersion:z.string().regex(/^v\d{2}\.0$/).default('v25.0')}).parse(value)).handler(async({data,context})=>{
  await adminGate(context);if(!validCallback(data.redirectUri,data.provider))throw new Error('Use the exact published callback address shown for this provider.');
@@ -44,7 +44,9 @@ export const saveOAuthApplication=createServerFn({method:'POST'}).middleware([re
  const payload={provider:`oauth_app_${data.provider}`,scope:'platform',client_id:data.clientId,label:`${socialProvider(data.provider).name} OAuth application`.slice(0,120),redirect_uri:data.redirectUri,scopes:socialProvider(data.provider).scopes,oauth_config:{enabled:data.enabled,approved:data.approved,apiVersion:data.apiVersion},updated_at:new Date().toISOString(),...(encrypted ? {secrets_ciphertext:encrypted.ciphertext,secrets_iv:encrypted.iv,secret_hints:{}} : {})};
  const result=current ? await db.from('integration_credentials').update(payload).eq('id',current.id).select('id').single() : await db.from('integration_credentials').insert({...payload,created_by:context.userId}).select('id').single();
  if(result.error || !result.data)throw new Error('Could not save the developer application.');
- await event(db,result.data.id,context.userId,current ? 'updated':'created',{kind:'oauth_application',provider:data.provider});return {ok:true};
+ await event(db,result.data.id,context.userId,current ? 'updated':'created',{kind:'oauth_application',provider:data.provider});
+ const savedReadiness=oauthAppReadiness(data.provider,{client_id:data.clientId,secrets_ciphertext:encrypted ? encrypted.ciphertext : current?.secrets_ciphertext ?? null,secrets_iv:encrypted ? encrypted.iv : current?.secrets_iv ?? null,redirect_uri:data.redirectUri,revoked_at:null,oauth_config:{enabled:data.enabled,approved:data.approved,apiVersion:data.apiVersion}});
+ return {ok:true,ready:savedReadiness.ready,missing:savedReadiness.missing};
 });
 export const listOwnerConnections=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator((value:unknown)=>z.object({businessId:z.string().regex(BUSINESS_ID_RE)}).parse(value)).handler(async({data,context})=>{
  await ownerGate(context,data.businessId);const db=await vault();const {data:rows,error}=await db.from('integration_credentials').select('id,provider,label,account_id,oauth_config,token_expires_at,status,last_success_at,last_error,scopes').eq('business_id',data.businessId).eq('scope','business').like('provider','owner_oauth_%').is('revoked_at',null);
@@ -54,8 +56,8 @@ export const listOwnerConnections=createServerFn({method:'POST'}).middleware([re
 });
 export const startOwnerOAuth=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator((value:unknown)=>input.parse(value)).handler(async({data,context})=>{
  await ownerGate(context,data.businessId);const app=await getApp(data.provider);if(!app || !providerReady(data.provider,{...app,oauth_config:app.oauth_config as OAuthAppConfig}))throw new Error('This provider needs a configured, approved developer application and an owner-scoped adapter.');
- const request=getRequest();const origin=new URL(request.url).origin;
- if(origin!==new URL(app.redirect_uri).origin)throw new Error('Open the published website matching this developer application callback before connecting.');
+ const request=getRequest();const origin=requestOrigin(request);const expectedOrigin=new URL(app.redirect_uri).origin.toLowerCase();
+ if(origin!==expectedOrigin)throw new Error(`Open ${expectedOrigin} (matching the configured callback address) before connecting.`);
  const state=randomOAuthValue();const verifier=randomOAuthValue();const {sealSecrets}=await import('@/lib/integration-credentials.server');const sealed=await sealSecrets({api_key:verifier});
  if(!sealed.ciphertext || !sealed.iv)throw new Error('Could not secure authorization state.');
  const db=await vault();const {count,error:countError}=await db.from('business_oauth_sessions').select('id',{count:'exact',head:true}).eq('user_id',context.userId).eq('business_id',data.businessId).gt('expires_at',new Date().toISOString()).is('consumed_at',null);

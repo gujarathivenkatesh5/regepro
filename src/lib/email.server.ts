@@ -25,6 +25,7 @@ export type SendEmailInput = {
   groupId?: string | null;
   createdBy?: string | null;
   logId?: string | null;
+  loyaltyLogId?: string | null;
 };
 
 export type AuthEmailType =

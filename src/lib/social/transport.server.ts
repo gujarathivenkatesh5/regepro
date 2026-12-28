@@ -35,7 +35,7 @@ async function safeJson(response: Response, secrets: string[] = []): Promise<Rec
   let safe = typeof message === 'string' ? message : 'Provider access failed. Check approval and granted permissions.';
   for(const secret of secrets) if(secret) safe = safe.split(secret).join('[redacted]');
   safe = safe.replace(/(access_token|refresh_token|client_secret|code)\s*[=:]\s*[^\s&,]+/gi,'$1=[redacted]');
-  throw new Error(`Provider request failed (${response.status}): ${safe.slice(0,300)}`);
+  throw Object.assign(new Error(`Provider request failed (${response.status}): ${safe.slice(0,300)}`), { status: response.status });
  }
  return body;
 }
@@ -128,7 +128,12 @@ export async function discoverAssets(provider: SocialProvider, bag:TokenBag, ver
 export async function ownerGoogleFetch<T>(accessToken: string, path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
  const response = await fetch(googleApiUrl(path), { method: init.method ?? 'GET', headers: { Authorization: `Bearer ${accessToken}`, ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}), signal: AbortSignal.timeout(20_000) });
  try { return await safeJson(response, [accessToken]) as T; }
- catch (error) { const message = error instanceof Error ? error.message : ''; const hint = googleAccessHint(response.status, message); throw new Error(hint ? `${hint} (${message.slice(0, 200)})` : message); }
+ catch (error) {
+  const message = error instanceof Error ? error.message : '';
+  const status = (error as { status?: number } | null)?.status ?? response.status;
+  const hint = googleAccessHint(status, message);
+  throw Object.assign(new Error(hint ? `${hint} (${message.slice(0, 200)})` : message), { status });
+ }
 }
 async function discoverGoogleLocations(bag: TokenBag): Promise<SocialAsset[]> {
  const out: SocialAsset[] = []; const seen = new Set<string>(); let accPage = '';

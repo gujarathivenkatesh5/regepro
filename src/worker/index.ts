@@ -107,28 +107,54 @@ async function handleSchedulerJob(job: Job) {
   throw new Error(`Unhandled scheduler job name: ${job.name}`);
 }
 
+async function updateLoyaltyLogStatus(
+  loyaltyLogId: string | null | undefined,
+  status: "sent" | "failed",
+  providerError?: string | null,
+) {
+  if (!loyaltyLogId || !/^[0-9a-f-]{36}$/i.test(loyaltyLogId)) return;
+  try {
+    const sql = getPg();
+    await sql`
+      UPDATE public.loyalty_notification_log
+      SET status = ${status},
+          provider_error = ${providerError ? providerError.slice(0, 300) : null}
+      WHERE id = ${loyaltyLogId}::uuid
+    `;
+  } catch (err) {
+    console.error("[worker] loyalty_notification_log update failed:", err instanceof Error ? err.message : err);
+  }
+}
+
 async function handleNotificationJob(job: Job) {
+  const loyaltyLogId = (job.data as { loyaltyLogId?: string | null } | undefined)?.loyaltyLogId ?? null;
   if (job.name === "email") {
     if (!emailConfigured()) {
       throw new UnrecoverableError(
         "Email delivery is not configured (set SMTP_HOST + SMTP_FROM or RESEND_API_KEY).",
       );
     }
-    return sendEmail(job.data as SendEmailInput);
+    const res = await sendEmail(job.data as SendEmailInput);
+    await updateLoyaltyLogStatus(loyaltyLogId, "sent", null);
+    return res;
   }
   if (job.name === "whatsapp") {
     if (!whatsappConfigured()) {
       throw new UnrecoverableError("WhatsApp Cloud API is not configured (set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID).");
     }
     const { to, text, otpCode } = job.data as { to: string; text: string; otpCode?: string };
-    return sendWhatsappMessage({ to, text, ...(otpCode ? { otpCode } : {}) });
+    const res = await sendWhatsappMessage({ to, text, ...(otpCode ? { otpCode } : {}) });
+    await updateLoyaltyLogStatus(loyaltyLogId, "sent", null);
+    return res;
   }
   if (job.name === "sms") {
     if (!smsConfigured()) {
       throw new UnrecoverableError("SMS provider is not configured (set SMS_PROVIDER_WEBHOOK_URL and SMS_PROVIDER_API_KEY).");
     }
     const raw = job.data as { to?: string; text?: string; message?: string; purpose?: string };
-    return sendSmsMessage({ to: raw.to ?? "", text: raw.text ?? raw.message ?? "", ...(raw.purpose ? { purpose: raw.purpose } : {}) });
+    const res = await sendSmsMessage({ to: raw.to ?? "", text: raw.text ?? raw.message ?? "", ...(raw.purpose ? { purpose: raw.purpose } : {}) });
+    await updateLoyaltyLogStatus(loyaltyLogId, "sent", null);
+    return res;
   }
   if (job.name === "web_push") {
     const { sendWebPushNotification } = await import("../lib/web-push.server");
@@ -141,6 +167,7 @@ async function handleNotificationJob(job: Job) {
       title?: string;
       body?: string;
       url?: string;
+      subscriptionId?: string;
     };
     const sub = raw.sub ?? {
       endpoint: raw.endpoint,
@@ -166,9 +193,34 @@ async function handleNotificationJob(job: Job) {
         ...(payload.url ? { url: payload.url } : {}),
       },
     );
+    if (result.gone && raw.subscriptionId) {
+      try {
+        const sql = getPg();
+        await sql`
+          UPDATE public.push_subscriptions
+          SET active = false
+          WHERE id = ${raw.subscriptionId}::uuid
+        `;
+      } catch {
+        // Non-fatal
+      }
+    }
     if (!result.ok) {
       throw new Error(result.error ?? `Web push failed (${result.statusCode ?? "unknown"})`);
     }
+    if (raw.subscriptionId) {
+      try {
+        const sql = getPg();
+        await sql`
+          UPDATE public.push_subscriptions
+          SET last_used_at = NOW()
+          WHERE id = ${raw.subscriptionId}::uuid
+        `;
+      } catch {
+        // Non-fatal
+      }
+    }
+    await updateLoyaltyLogStatus(loyaltyLogId, "sent", null);
     return { ...result, channel: "web_push" };
   }
   throw new Error(`Unhandled notification job: ${job.name}`);
@@ -461,6 +513,13 @@ async function main() {
   for (const w of workers) {
     w.on("failed", (job, err) => {
       console.error(`[worker:${w.name}] job ${job?.name} (${job?.id}) failed:`, err.message);
+      if (w.name === QUEUE_NAMES.notifications && job) {
+        const loyaltyLogId = (job.data as { loyaltyLogId?: string | null } | undefined)?.loyaltyLogId;
+        const maxAttempts = Number(job.opts?.attempts ?? 1);
+        if (loyaltyLogId && (job.attemptsMade >= maxAttempts || err instanceof UnrecoverableError)) {
+          void updateLoyaltyLogStatus(loyaltyLogId, "failed", err.message);
+        }
+      }
     });
     w.on("error", (err) => {
       console.error(`[worker:${w.name}] worker error:`, err.message);

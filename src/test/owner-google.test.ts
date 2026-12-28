@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { googleApiUrl, googleAccessHint, locationAssets, splitLocationRef } from '@/lib/social/google-hosts';
 import { authorizationUrl, discoverAssets, exchangeToken } from '@/lib/social/transport.server';
-import { autoRenews, providerReady, socialProvider } from '@/lib/social/providers';
+import { autoRenews, oauthAppReadiness, providerReady, requestOrigin, socialProvider } from '@/lib/social/providers';
 
 afterEach(() => vi.unstubAllGlobals());
 const callback = 'https://reviewgeniepro.in/api/public/oauth/google_profile/return';
@@ -67,5 +67,40 @@ describe('business-owned Google Business Profile', () => {
   it('Google connections renew automatically instead of showing expired', () => {
     expect(autoRenews('google_profile')).toBe(true);
     expect(autoRenews('meta')).toBe(false);
+  });
+
+  it('reports exact missing setup items for Google OAuth readiness', () => {
+    const empty = oauthAppReadiness('google_profile', null);
+    expect(empty.ready).toBe(false);
+    expect(empty.missing).toContain('OAuth Client ID');
+    expect(empty.missing).toContain('Client Secret');
+    const partial = oauthAppReadiness('google_profile', {
+      client_id: 'client',
+      secrets_ciphertext: 'sealed',
+      secrets_iv: 'iv',
+      redirect_uri: callback,
+      revoked_at: null,
+      oauth_config: { enabled: true, approved: false },
+    });
+    expect(partial.ready).toBe(false);
+    expect(partial.missing).toEqual(['Required provider approval obtained switch']);
+    const full = oauthAppReadiness('google_profile', {
+      client_id: 'client',
+      secrets_ciphertext: 'sealed',
+      secrets_iv: 'iv',
+      redirect_uri: callback,
+      revoked_at: null,
+      oauth_config: { enabled: true, approved: true },
+    });
+    expect(full).toEqual({ ready: true, missing: [] });
+  });
+
+  it('resolves HTTPS origin behind reverse-proxy forwarded headers', () => {
+    const req = new Request('http://127.0.0.1:3000/api/fn', {
+      headers: { 'x-forwarded-proto': 'https', host: 'reviewgeniepro.in' },
+    });
+    expect(requestOrigin(req)).toBe('https://reviewgeniepro.in');
+    const raw = new Request('https://www.reviewgeniepro.in/api/fn');
+    expect(requestOrigin(raw)).toBe('https://www.reviewgeniepro.in');
   });
 });

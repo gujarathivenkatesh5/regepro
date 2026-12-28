@@ -58,7 +58,10 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
     queryFn: () => listOffers({ data: { businessId } }),
   });
 
-  const refresh = () => qc.invalidateQueries({ queryKey: ["biz-promotions", businessId] });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["biz-promotions", businessId] });
+    void qc.invalidateQueries({ queryKey: ["promotion-history"] });
+  };
 
   const redeemMut = useMutation({
     mutationFn: () => {
@@ -135,7 +138,7 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
 
   return (
     <div className="space-y-4">
-      {details && <PromotionDetailsDialog offer={details} canEdit={data.canManage} onClose={() => setDetails(null)} />}
+      {details && <PromotionDetailsDialog offer={details} canEdit={data.canManage} currency={bizLocale.currency} onClose={() => setDetails(null)} />}
       {data && !data.vouchersEnabled && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           Voucher & coupon creation is currently paused for this business by the platform administrator.

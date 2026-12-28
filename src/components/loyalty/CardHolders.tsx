@@ -134,7 +134,21 @@ export function CardHolders({ businessId, canWrite, canAdd, canCorrect, programs
 
 function useRefresh(businessId: string) {
   const qc = useQueryClient();
-  return () => { for (const k of ["card-holders", "stamp-cards", "stamp-referrals", "loyalty-corrections"]) void qc.invalidateQueries({ queryKey: [k, businessId] }); void qc.invalidateQueries({ queryKey: ["card-holder"] }); };
+  return () => {
+    for (const k of [
+      "card-holders",
+      "stamp-cards",
+      "stamp-referrals",
+      "loyalty-corrections",
+      "unified-wallets",
+      "business-wallet-passes",
+      "stamppass-suite",
+      "footfall-engine",
+    ]) {
+      void qc.invalidateQueries({ queryKey: [k, businessId] });
+    }
+    void qc.invalidateQueries({ queryKey: ["card-holder"] });
+  };
 }
 
 function AddHolderDialog({ businessId, programs, onClose }: { businessId: string; programs: ProgramLite[]; onClose: () => void }) {

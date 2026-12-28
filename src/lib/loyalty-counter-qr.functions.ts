@@ -249,23 +249,20 @@ export const listLoyaltyCounters = createServerFn({ method: "POST" })
           .order("position"),
         db
           .from("loyalty_programs")
-          .select("id, name")
+          .select("id, name, active")
           .eq("business_id", data.businessId)
           .eq("card_type", "stamp")
-          .eq("active", true)
           .is("archived_at", null)
           .order("created_at", { ascending: false }),
         db
           .from("loyalty_spin_programs")
-          .select("id, name")
+          .select("id, name, active")
           .eq("business_id", data.businessId)
-          .eq("active", true)
           .order("created_at", { ascending: false }),
         db
           .from("loyalty_challenge_programs")
-          .select("id, name")
+          .select("id, name, active")
           .eq("business_id", data.businessId)
-          .eq("active", true)
           .order("created_at", { ascending: false }),
         db
           .from("loyalty_counter_scans")
@@ -292,16 +289,16 @@ export const listLoyaltyCounters = createServerFn({ method: "POST" })
     return {
       terminals: (terminals.data ?? []) as LoyaltyCounterTerminal[],
       branches: (branches.data ?? []) as { id: string; name: string; display_name: string | null }[],
-      stampPrograms: ((stampProgs.data ?? []) as { id: string; name: string }[]).map((p) => ({
+      stampPrograms: ((stampProgs.data ?? []) as { id: string; name: string; active?: boolean }[]).map((p) => ({
         id: p.id,
-        label: p.name,
+        label: p.active === false ? `${p.name} (paused)` : p.name,
       })),
-      spinPrograms: ((spinProgs.data ?? []) as { id: string; name: string }[]).map((p) => ({
+      spinPrograms: ((spinProgs.data ?? []) as { id: string; name: string; active?: boolean }[]).map((p) => ({
         id: p.id,
-        label: p.name,
+        label: p.active === false ? `${p.name} (paused)` : p.name,
       })),
-      challengePrograms: ((challengeProgs.data ?? []) as { id: string; name: string }[]).map(
-        (p) => ({ id: p.id, label: p.name }),
+      challengePrograms: ((challengeProgs.data ?? []) as { id: string; name: string; active?: boolean }[]).map(
+        (p) => ({ id: p.id, label: p.active === false ? `${p.name} (paused)` : p.name }),
       ),
       accepted7d: accepted.count ?? 0,
       rejected7d: rejected.count ?? 0,
@@ -347,12 +344,16 @@ export const saveLoyaltyCounter = createServerFn({ method: "POST" })
           : data.programKind === "spin"
             ? "loyalty_spin_programs"
             : "loyalty_challenge_programs";
-      const { data: pr } = await db
+      let pq = db
         .from(progTable)
         .select("id")
         .eq("id", data.programId)
-        .eq("business_id", data.businessId)
-        .maybeSingle();
+        .eq("business_id", data.businessId);
+      if (data.programKind === "stamp") {
+        pq = pq.eq("card_type", "stamp").is("archived_at", null);
+      }
+      const { data: pr, error: prErr } = await pq.maybeSingle();
+      if (prErr) throw new Error(prErr.message);
       if (!pr) throw new Error("Selected loyalty program does not belong to this business.");
     }
     const basePatch = {
@@ -528,7 +529,7 @@ export const getLoyaltyCounterDisplay = createServerFn({ method: "POST" })
     }
     if (!allowed.data) throw new Error("Too many display requests. Please wait a moment.");
     const db = await adminDb();
-    const { data: row } = await db
+    const { data: row, error: rowErr } = await db
       .from("loyalty_counter_terminals")
       .select(
         "id, business_id, branch_id, name, program_kind, program_id, signing_secret, rotation_seconds, cooldown_hours, is_active, archived_at",
@@ -536,6 +537,10 @@ export const getLoyaltyCounterDisplay = createServerFn({ method: "POST" })
       .eq("display_key_hash", sha256Hex(data.key))
       .is("archived_at", null)
       .maybeSingle();
+    if (rowErr) {
+      console.error("[getLoyaltyCounterDisplay] terminal lookup failed", rowErr.message);
+      throw new Error("Counter display is temporarily unavailable. Please try again.");
+    }
     if (!row) return null;
 
     const t = row as {
@@ -570,6 +575,14 @@ export const getLoyaltyCounterDisplay = createServerFn({ method: "POST" })
       resolveProgramLabel(db, t.business_id, t.program_kind, t.program_id),
     ]);
 
+    if (bizRes.error) {
+      console.error("[getLoyaltyCounterDisplay] business lookup failed", bizRes.error.message);
+      throw new Error("Counter display is temporarily unavailable. Please try again.");
+    }
+    if (branchRes.error) {
+      console.error("[getLoyaltyCounterDisplay] branch lookup failed", branchRes.error.message);
+    }
+
     const biz = bizRes.data as {
       name?: string;
       timezone?: string;
@@ -578,10 +591,11 @@ export const getLoyaltyCounterDisplay = createServerFn({ method: "POST" })
     } | null;
     if (!isBusinessOpen(biz)) return null;
 
-    await db
+    const { error: seenErr } = await db
       .from("loyalty_counter_terminals")
       .update({ last_seen_at: new Date().toISOString() })
       .eq("id", t.id);
+    if (seenErr) console.error("[getLoyaltyCounterDisplay] last_seen_at update failed", seenErr.message);
 
     const serverMs = Date.now();
     const stepMs = t.rotation_seconds * 1000;
@@ -651,13 +665,17 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
     }
 
     const db = await adminDb();
-    const { data: row } = await db
+    const { data: row, error: termErr } = await db
       .from("loyalty_counter_terminals")
       .select(
         "id, business_id, branch_id, name, program_kind, program_id, signing_secret, rotation_seconds, cooldown_hours, is_active, archived_at",
       )
       .eq("id", parsed.terminalId)
       .maybeSingle();
+    if (termErr) {
+      console.error("[claimLoyaltyCounterQr] terminal lookup failed", termErr.message);
+      throw new Error("Loyalty check-in is temporarily unavailable. Please try again.");
+    }
     if (!row) throw new Error("Counter terminal not found.");
 
     const t = row as {
@@ -679,7 +697,7 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       reason: string,
       resolvedProgramId: string | null = t.program_id,
     ) => {
-      await db.from("loyalty_counter_scans").insert({
+      const { error: logErr } = await db.from("loyalty_counter_scans").insert({
         terminal_id: t.id,
         business_id: t.business_id,
         branch_id: t.branch_id,
@@ -691,6 +709,26 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
         outcome,
         reason,
       });
+      if (logErr) console.error("[claimLoyaltyCounterQr] scan log failed", logErr.message);
+    };
+
+    const recordCounterVisit = async (opts: {
+      customerId: string | null;
+      customerName: string;
+      loyaltyRef: string;
+      notes: string;
+    }) => {
+      const { error: visitErr } = await db.from("customer_visits").insert({
+        business_id: t.business_id,
+        branch_id: t.branch_id,
+        customer_id: opts.customerId,
+        customer_name: opts.customerName.slice(0, 100),
+        verification_method: "customer_qr",
+        loyalty_ref: opts.loyaltyRef.slice(0, 80),
+        notes: opts.notes.slice(0, 240),
+        visited_at: new Date().toISOString(),
+      });
+      if (visitErr) console.error("[claimLoyaltyCounterQr] customer_visits insert failed", visitErr.message);
     };
 
     if (t.archived_at || !t.is_active) {
@@ -698,11 +736,15 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       throw new Error("This loyalty counter is currently paused.");
     }
 
-    const { data: bizRow } = await db
+    const { data: bizRow, error: bizErr } = await db
       .from("businesses")
       .select("name, timezone, deleted_at, account_status")
       .eq("id", t.business_id)
       .maybeSingle();
+    if (bizErr) {
+      console.error("[claimLoyaltyCounterQr] business lookup failed", bizErr.message);
+      throw new Error("Loyalty check-in is temporarily unavailable. Please try again.");
+    }
     const biz = bizRow as {
       name?: string;
       timezone?: string;
@@ -841,16 +883,32 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
         throw new Error("Stamp cards are currently paused for this business.");
       }
 
-      const { data: pRow, error: pErr } = await db
-        .from("loyalty_programs")
-        .select("id, name, stamps_required, reward")
-        .eq("id", prog.id)
-        .maybeSingle();
+      const [{ data: pRow, error: pErr }, { data: enhRow, error: enhErr }] = await Promise.all([
+        db
+          .from("loyalty_programs")
+          .select("id, name, stamps_required, reward")
+          .eq("id", prog.id)
+          .maybeSingle(),
+        db
+          .from("loyalty_card_enhancements")
+          .select("double_days, welcome_bonus")
+          .eq("program_id", prog.id)
+          .eq("business_id", t.business_id)
+          .maybeSingle(),
+      ]);
       if (pErr) {
         console.error("[claimLoyaltyCounterQr] stamp program lookup failed", pErr);
         throw new Error("Could not load loyalty program. Please try again.");
       }
+      if (enhErr) {
+        console.error("[claimLoyaltyCounterQr] stamp enhancements lookup failed", enhErr.message);
+      }
       const required = Math.max(1, Number((pRow as { stamps_required?: number } | null)?.stamps_required ?? 10));
+      const enh = enhRow as { double_days?: number[] | null; welcome_bonus?: number | null } | null;
+      const doubled =
+        Array.isArray(enh?.double_days) && enh.double_days.includes(localDay.weekday);
+      const stampDelta = doubled ? 2 : 1;
+      const welcomeBonus = Math.max(0, Number(enh?.welcome_bonus ?? 0));
       const { data: matchedCustomer, error: mcErr } = await db
         .from("customers")
         .select("id")
@@ -895,8 +953,9 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       let code = card?.code ?? "";
       let cardId = card?.id ?? "";
       const beforeRewards = card?.rewards_available ?? 0;
-      let newStamps = (card?.stamps ?? 0) + 1;
-      const newTotal = (card?.total_stamps ?? 0) + 1;
+      const addedTotal = card ? stampDelta : stampDelta + welcomeBonus;
+      let newStamps = (card?.stamps ?? 0) + addedTotal;
+      const newTotal = (card?.total_stamps ?? 0) + addedTotal;
       let newRewards = beforeRewards;
       let rewardsGained = 0;
       while (newStamps >= required) {
@@ -964,8 +1023,12 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
           business_id: t.business_id,
           card_id: cardId,
           kind: "stamp",
-          amount: 1,
-          note: `Counter QR: ${t.name}`,
+          amount: addedTotal,
+          note: doubled
+            ? `Double-day Counter QR: ${t.name}`
+            : !card && welcomeBonus > 0
+              ? `Counter QR (+${welcomeBonus} welcome bonus): ${t.name}`
+              : `Counter QR: ${t.name}`,
         });
         if (ev1Err) console.error("[claimLoyaltyCounterQr] stamp event failed", ev1Err.message);
         if (rewardUnlocked) {
@@ -980,7 +1043,16 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
         }
       }
 
-      await finalizeScanReason(reserved.id, rewardUnlocked ? "reward_unlocked" : "stamp_added");
+      await recordCounterVisit({
+        customerId: card?.customer_id ?? matchedCustomerId,
+        customerName,
+        loyaltyRef: code || cardId,
+        notes: `Stamp QR check-in (${t.name})${doubled ? " · Double day" : ""}`,
+      });
+      await finalizeScanReason(
+        reserved.id,
+        rewardUnlocked ? "reward_unlocked" : doubled ? "stamp_double_added" : "stamp_added",
+      );
       return {
         ok: true as const,
         kind: "stamp" as const,
@@ -992,12 +1064,12 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
         cardUrl: `/stamp-card/${code}`,
         message: rewardUnlocked
           ? `Congratulations! You unlocked a reward on ${prog.label}!`
-          : `+1 stamp added! (${newStamps} / ${required} toward your reward)`,
+          : `+${addedTotal} stamp${addedTotal > 1 ? "s" : ""}${doubled ? " (double day!)" : ""} added! (${newStamps} / ${required} toward your reward)`,
       };
     }
 
     if (t.program_kind === "spin") {
-      const [{ data: spinProg }, { data: existing }] = await Promise.all([
+      const [spinProgRes, existingRes, mcRes] = await Promise.all([
         db
           .from("loyalty_spin_programs")
           .select("id, double_days")
@@ -1009,8 +1081,26 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
           .eq("program_id", prog.id)
           .eq("phone_key", phoneKey)
           .maybeSingle(),
+        db
+          .from("customers")
+          .select("id")
+          .eq("business_id", t.business_id)
+          .eq("phone_key", phoneKey)
+          .limit(1)
+          .maybeSingle(),
       ]);
-      const card = existing as {
+      if (spinProgRes.error) {
+        console.error("[claimLoyaltyCounterQr] spin program lookup failed", spinProgRes.error.message);
+        throw new Error("Could not load spin programme. Please try again.");
+      }
+      if (existingRes.error) {
+        console.error("[claimLoyaltyCounterQr] spin card lookup failed", existingRes.error.message);
+        throw new Error("Could not load spin card. Please try again.");
+      }
+      if (mcRes.error) console.error("[claimLoyaltyCounterQr] spin customer match failed", mcRes.error.message);
+      const matchedCustomerId = (mcRes.data as { id?: string } | null)?.id ?? null;
+      const spinProg = spinProgRes.data;
+      const card = existingRes.data as {
         id: string;
         code: string;
         visits_balance: number;
@@ -1085,6 +1175,12 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
         meta: { terminal_id: t.id, doubled },
       });
       if (spinTxErr) console.error("[claimLoyaltyCounterQr] spin tx insert failed", spinTxErr.message);
+      await recordCounterVisit({
+        customerId: matchedCustomerId,
+        customerName,
+        loyaltyRef: cardCode,
+        notes: `Spin-to-Win QR check-in (${t.name})${doubled ? " · Double day" : ""}`,
+      });
       await finalizeScanReason(reserved.id, doubled ? "spin_double_visit_added" : "spin_visit_added");
       return {
         ok: true as const,
@@ -1097,7 +1193,7 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
     }
 
     // challenge
-    const [{ data: chalProg }, { data: existing }] = await Promise.all([
+    const [chalProgRes, existingRes, mcRes] = await Promise.all([
       db
         .from("loyalty_challenge_programs")
         .select("id, days, rest_per, rest_days, closed_days")
@@ -1109,8 +1205,26 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
         .eq("program_id", prog.id)
         .eq("phone_key", phoneKey)
         .maybeSingle(),
+      db
+        .from("customers")
+        .select("id")
+        .eq("business_id", t.business_id)
+        .eq("phone_key", phoneKey)
+        .limit(1)
+        .maybeSingle(),
     ]);
-    const card = existing as {
+    if (chalProgRes.error) {
+      console.error("[claimLoyaltyCounterQr] challenge program lookup failed", chalProgRes.error.message);
+      throw new Error("Could not load challenge programme. Please try again.");
+    }
+    if (existingRes.error) {
+      console.error("[claimLoyaltyCounterQr] challenge card lookup failed", existingRes.error.message);
+      throw new Error("Could not load challenge card. Please try again.");
+    }
+    if (mcRes.error) console.error("[claimLoyaltyCounterQr] challenge customer match failed", mcRes.error.message);
+    const matchedCustomerId = (mcRes.data as { id?: string } | null)?.id ?? null;
+    const chalProg = chalProgRes.data;
+    const card = existingRes.data as {
       id: string;
       code: string;
       balance: number;
@@ -1207,7 +1321,7 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       throw err;
     }
 
-    await db.from("loyalty_transactions_ext").insert({
+    const { error: chalTxErr } = await db.from("loyalty_transactions_ext").insert({
       business_id: t.business_id,
       card_kind: "challenge",
       card_code: cardCode,
@@ -1220,6 +1334,13 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
           : `Day ${newStreak} checked in (${t.name})`,
       idempotency_key: `chal-day:${cardId}:${localDay.dateStr}`,
       meta: { terminal_id: t.id, lost_streak: caught.lostStreak },
+    });
+    if (chalTxErr) console.error("[claimLoyaltyCounterQr] challenge tx insert failed", chalTxErr.message);
+    await recordCounterVisit({
+      customerId: matchedCustomerId,
+      customerName,
+      loyaltyRef: cardCode,
+      notes: `Challenge QR check-in (${t.name}) · Day ${newStreak}/${challengeDays}`,
     });
     await finalizeScanReason(
       reserved.id,

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { usePlatformAccess, useSession } from "@/hooks/use-auth";
 import { toast } from "sonner";
-import { CheckCircle2, Loader2, Play, Plus, Sparkles, Wand2 } from "lucide-react";
+import { CheckCircle2, ExternalLink, Link2, Loader2, MessageSquareReply, Play, Plus, RefreshCw, Sparkles, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,6 +18,7 @@ import { formatMoney } from "@/lib/crm-rules";
 import { runSeoAudit } from "@/lib/seo-audit.functions";
 import { explainAudit, suggestKeywords, writeCaptions } from "@/lib/studio.functions";
 import { getGbpPerformance, getGbpProfile, updateGbpProfile } from "@/lib/gbp.functions";
+import { getGoogleStatus, syncGoogleReviews } from "@/lib/google-reviews.functions";
 import { GBP_DAYS, listingMismatches, periodsToDays, type DayHours } from "@/lib/gbp-rules";
 import type { Finding } from "@/lib/seo-audit";
 import { KeywordPlanner, loadExistingKeywords } from "@/components/seo/KeywordPlanner";
@@ -336,12 +337,20 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
   const getP = useServerFn(getGbpProfile);
   const getPerf = useServerFn(getGbpPerformance);
   const upd = useServerFn(updateGbpProfile);
+  const googleStatusFn = useServerFn(getGoogleStatus);
+  const syncReviewsFn = useServerFn(syncGoogleReviews);
   const prof = useQuery({
     queryKey: ["gbp", businessId],
     queryFn: () => getP({ data: { businessId } }),
     retry: false,
   });
+  const googleStatus = useQuery({
+    queryKey: ["google-status", businessId],
+    queryFn: () => googleStatusFn({ data: { businessId } }),
+    enabled: isAdmin || prof.data?.state === "ok",
+  });
   const [days, setDays] = useState(30);
+  const [syncing, setSyncing] = useState(false);
   const perf = useQuery({
     queryKey: ["gbp-perf", businessId, days],
     queryFn: () => getPerf({ data: { businessId, days } }),
@@ -361,6 +370,21 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
     setChecked(false);
     setBusy(false);
   }, [businessId]);
+  async function syncReviews() {
+    setSyncing(true);
+    try {
+      const r = await syncReviewsFn({ data: { businessId } });
+      toast.success(
+        `Google reviews synced: ${r.added} new, ${r.updated}${r.hasMore ? " (more available — sync again)" : ""}`,
+      );
+      void qc.invalidateQueries({ queryKey: ["review-inbox", businessId] });
+      void googleStatus.refetch();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setSyncing(false);
+    }
+  }
   if (prof.isLoading) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   if (prof.error)
     return (
@@ -369,6 +393,7 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
   // Hide unavailable Google Business Profile from business owners until Master Admin configures the API.
   if (prof.data?.state === "not_configured") {
     if (!isAdmin) return null;
+    const missing = googleStatus.data?.missing ?? [];
     return (
       <NeedsSetup title="Google Business Profile API not configured yet (Master Admin)">
         <p className="mb-3">
@@ -376,6 +401,11 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
           <strong>Google Business Profile (Google My Business / GBP)</strong> OAuth application to
           enable it for businesses.
         </p>
+        {missing.length > 0 && (
+          <p className="mb-3 rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs">
+            <strong>Still required:</strong> {missing.join(" · ")}
+          </p>
+        )}
         <Button asChild size="sm">
           <Link to="/api-center" search={{ tab: "oauth" }}>
             Open Developer applications
@@ -384,19 +414,61 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
       </NeedsSetup>
     );
   }
+  if (prof.data?.state === "expired")
+    return (
+      <NeedsSetup title="Reconnect your Google account">
+        <p className="mb-3">
+          {prof.data.message ?? "Your Google Business Profile authorization expired or was revoked."}
+        </p>
+        {isAdmin ? (
+          <p className="text-xs text-muted-foreground">
+            Sign in as this business's owner/administrator to reconnect its Google account.
+          </p>
+        ) : (
+          <Button asChild size="sm">
+            <Link to="/api-center" search={{ tab: "accounts", business: businessId }}>
+              <Link2 /> Reconnect Google account
+            </Link>
+          </Button>
+        )}
+      </NeedsSetup>
+    );
   if (prof.data?.state === "not_connected")
     return (
       <NeedsSetup title="Connect your own Google account">
-        {prof.data.message ??
-          "Connect your own Google account under Integrations & Social Media → Connected accounts."}{" "}
-        Your profile, insights and edits appear here once it is connected and a location is chosen.
+        <p className="mb-3">
+          {prof.data.message ??
+            "Connect your own Google account under Integrations & Social Media → Connected accounts."}{" "}
+          Your profile, insights and edits appear here once it is connected and a location is chosen.
+        </p>
+        {isAdmin ? (
+          <p className="text-xs text-muted-foreground">
+            Master Admin configures developer applications only. Sign in as this business's
+            owner/administrator to connect its Google account.
+          </p>
+        ) : (
+          <Button asChild size="sm">
+            <Link to="/api-center" search={{ tab: "accounts", business: businessId }}>
+              <Link2 /> Connect Google account
+            </Link>
+          </Button>
+        )}
       </NeedsSetup>
     );
   if (prof.data?.state === "not_linked")
     return (
       <NeedsSetup title="Choose your Google profile">
-        After connecting your own Google account, pick this business's profile under Integrations
-        &amp; Social Media → Connected accounts.
+        <p className="mb-3">
+          After connecting your own Google account, pick this business's profile under Integrations
+          &amp; Social Media → Connected accounts.
+        </p>
+        {!isAdmin && (
+          <Button asChild size="sm">
+            <Link to="/api-center" search={{ tab: "accounts", business: businessId }}>
+              <Link2 /> Choose Google location
+            </Link>
+          </Button>
+        )}
       </NeedsSetup>
     );
   const loc = prof.data!.location!;
@@ -466,17 +538,79 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
       </div>
       <SectionCard
         title={loc.title ?? "Google profile"}
-        description={`${loc.categories?.primaryCategory?.displayName ?? ""}${loc.metadata?.mapsUri ? "" : ""}`}
+        description={[
+          loc.categories?.primaryCategory?.displayName,
+          ...(loc.categories?.additionalCategories ?? []).map((c) => c.displayName).filter(Boolean),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         actions={
-          loc.metadata?.mapsUri ? (
-            <Button asChild size="sm" variant="glass">
-              <a href={loc.metadata.mapsUri} target="_blank" rel="noreferrer">
-                Open on Google Maps
-              </a>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="glass" disabled={syncing} onClick={() => void syncReviews()}>
+              {syncing ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sync reviews
             </Button>
-          ) : undefined
+            <Button asChild size="sm" variant="glass">
+              <Link to="/manage/$businessId" params={{ businessId }} search={{ tab: "responses" }}>
+                <MessageSquareReply /> Reply studio
+              </Link>
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => { void prof.refetch(); void perf.refetch(); }}>
+              <RefreshCw /> Refresh
+            </Button>
+            {loc.metadata?.mapsUri && (
+              <Button asChild size="sm" variant="glass">
+                <a href={loc.metadata.mapsUri} target="_blank" rel="noreferrer">
+                  <ExternalLink /> Maps
+                </a>
+              </Button>
+            )}
+            {loc.metadata?.newReviewUri && (
+              <Button asChild size="sm" variant="outline">
+                <a href={loc.metadata.newReviewUri} target="_blank" rel="noreferrer">
+                  <ExternalLink /> Review link
+                </a>
+              </Button>
+            )}
+          </div>
         }
       >
+        {(loc.storefrontAddress || loc.serviceArea || loc.metadata?.placeId || (loc.specialHours?.specialHourPeriods?.length ?? 0) > 0) && (
+          <div className="mb-3 grid gap-1 rounded-lg border border-border/70 bg-muted/30 p-3 text-xs text-muted-foreground sm:grid-cols-2">
+            {loc.storefrontAddress && (
+              <p>
+                <strong>Address:</strong>{" "}
+                {[
+                  ...(loc.storefrontAddress.addressLines ?? []),
+                  loc.storefrontAddress.locality,
+                  loc.storefrontAddress.administrativeArea,
+                  loc.storefrontAddress.postalCode,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              </p>
+            )}
+            {!loc.storefrontAddress && loc.serviceArea?.businessType && (
+              <p>
+                <strong>Service area:</strong> {loc.serviceArea.businessType.replace(/_/g, " ").toLowerCase()}
+              </p>
+            )}
+            {loc.metadata?.placeId && (
+              <p className="break-all">
+                <strong>Place ID:</strong> <code>{loc.metadata.placeId}</code>
+              </p>
+            )}
+            {(loc.specialHours?.specialHourPeriods?.length ?? 0) > 0 && (
+              <p>
+                <strong>Special / holiday hours:</strong> {loc.specialHours!.specialHourPeriods!.length} saved on Google
+              </p>
+            )}
+            {googleStatus.data?.lastSynced && (
+              <p>
+                <strong>Last review sync:</strong> {new Date(googleStatus.data.lastSynced).toLocaleString()}
+              </p>
+            )}
+          </div>
+        )}
         {comp.missing.length > 0 && (
           <p className="mb-3 text-sm">
             Still missing: <span className="text-muted-foreground">{comp.missing.join(", ")}</span>

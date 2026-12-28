@@ -64,6 +64,7 @@ export async function ownerGoogle(businessId: string): Promise<OwnerGoogle> {
 /** Business IDs whose owner connected Google and picked a location (for the scheduled review sync). */
 export async function ownerGoogleBusinesses(limit = 25): Promise<string[]> {
   const { supabaseAdmin: db } = await import('@/integrations/supabase/client.server');
-  const { data } = await db.from('integration_credentials').select('business_id').eq('scope', 'business').eq('provider', 'owner_oauth_google_profile').is('revoked_at', null).neq('account_id', '').neq('status', 'error').order('last_success_at', { ascending: true, nullsFirst: true }).limit(limit);
+  const { data, error } = await db.from('integration_credentials').select('business_id').eq('scope', 'business').eq('provider', 'owner_oauth_google_profile').is('revoked_at', null).neq('account_id', '').neq('status', 'error').order('last_success_at', { ascending: true, nullsFirst: true }).limit(limit);
+  if (error) throw new Error(`Could not list connected Google businesses: ${error.message}`);
   return (data ?? []).map((r) => r.business_id).filter((x): x is string => !!x);
 }

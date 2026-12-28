@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   Check,
   CheckCircle2,
   Download,
+  FileJson,
+  FileSpreadsheet,
   KanbanSquare,
   List,
   Loader2,
@@ -15,6 +17,7 @@ import {
   Phone,
   Plus,
   Search,
+  Star,
   Trash2,
   Upload,
   UserCheck,
@@ -37,14 +40,24 @@ import type { PermissionSet } from "@/lib/people-rules";
 import {
   conversionRate, findDuplicates, formatMoney, LEAD_BUSINESS_CATEGORY_MAX_LEN,
   LEAD_BUSINESS_NAME_MAX_LEN, LEAD_CONTACT_PERSON_MAX_LEN, LEAD_SOURCES, LEAD_STAGES,
-  leadScore, LOST_REASONS, MAX_CSV_LEAD_ROWS, mergeLeadEntityCustom, parseLeadsCsv,
+  leadScore, LOST_REASONS, mergeLeadEntityCustom,
   pipelineValue, readLeadEntityInfo, scoreBand, sourceLabel, stageLabel,
-  type ImportedLead, type LeadEntityType,
+  type LeadEntityType,
 } from "@/lib/crm-rules";
+import {
+  buildLosslessLeadExport,
+  buildXlsxBlob,
+  leadIntelSearchText,
+  mergeLeadCustomNonDestructive,
+  readLeadIntel,
+  triggerBlobDownload,
+} from "@/lib/crm-lead-import";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/components/people/usePeopleRefs";
 import { ActivityPanel } from "./ActivityPanel";
 import { AiPanel } from "./AiPanel";
+import { LeadImportWizard } from "./LeadImportWizard";
+import { LeadIntelSection } from "./LeadIntelSection";
 import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
 import { downloadSampleCsv } from "@/lib/csv-tools";
 
@@ -88,15 +101,6 @@ function formatAnswerValue(v: unknown): string {
   }
 }
 
-type PendingImport = {
-  fresh: ImportedLead[];
-  dup: number;
-  inCsvDup: number;
-  skipped: number;
-  invalidValue: number;
-  truncated: boolean;
-};
-
 export function PipelineTab({ businessId, perms }: { businessId: string; perms: PermissionSet }) {
   const qc = useQueryClient();
   const acc = crmAccess(perms);
@@ -137,6 +141,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   const [source, setSource] = useState("all");
   const [stageFilter, setStageFilter] = useState("all");
   const [who, setWho] = useState("all");
+  const [intelFilter, setIntelFilter] = useState("all");
   const [colLimits, setColLimits] = useState<Record<string, number>>({});
   const [expandAllCols, setExpandAllCols] = useState(false);
   const [listLimit, setListLimit] = useState(100);
@@ -147,10 +152,9 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   const [customLostReason, setCustomLostReason] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [exportingXlsx, setExportingXlsx] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setOpenId(null);
@@ -159,6 +163,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     setSource("all");
     setStageFilter("all");
     setWho("all");
+    setIntelFilter("all");
     setColLimits({});
     setExpandAllCols(false);
     setListLimit(100);
@@ -166,15 +171,15 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     setOtherLostMode(false);
     setCustomLostReason("");
     setDragId(null);
-    setPendingImport(null);
+    setImportOpen(false);
     setBulkBusy(false);
-    setImporting(false);
+    setExportingXlsx(false);
     setBusyLeadIds(new Set());
   }, [businessId]);
 
   useEffect(() => {
     setPicked(new Set());
-  }, [businessId, q, source, stageFilter, who]);
+  }, [businessId, q, source, stageFilter, who, intelFilter]);
 
   const leads = data?.leads ?? [];
   const team = refs.data?.team ?? [];
@@ -218,16 +223,27 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     const s = q.trim().toLowerCase();
     return leads.filter((l) => {
       const ent = readLeadEntityInfo(l.custom);
+      const intel = intelFilter !== "all" ? readLeadIntel(l.custom) : null;
+      const matchesIntel =
+        !intel ||
+        intelFilter === "all" ||
+        (intelFilter === "has_whatsapp" && intel.hasWhatsapp) ||
+        (intelFilter === "has_website" && Boolean(intel.website)) ||
+        (intelFilter === "no_website" && !intel.website) ||
+        (intelFilter === "has_rating" && intel.bestRating !== null) ||
+        (intelFilter === "low_rating" && intel.bestRating !== null && intel.bestRating < 4);
       return (
+        matchesIntel &&
         (source === "all" || l.source === source) &&
         (who === "all" || (who === NONE ? !l.assigned_staff_id : l.assigned_staff_id === who)) &&
         (!s ||
           [l.name, ent.businessName, ent.businessCategory, ent.contactPerson, ent.entityType, l.phone, l.email, l.interest, l.message, l.notes].some((x) =>
             x.toLowerCase().includes(s),
-          ))
+          ) ||
+          leadIntelSearchText(l.custom).includes(s))
       );
     });
-  }, [leads, q, source, who]);
+  }, [leads, q, source, who, intelFilter]);
 
   const rows = useMemo(
     () => (stageFilter === "all" ? baseRows : baseRows.filter((l) => l.status === stageFilter)),
@@ -325,99 +341,6 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     });
   }
 
-  async function prepareImportCsv(file: File) {
-    if (importing) return;
-    if (file.size > 2_000_000) { toast.error("File is too large (max 2 MB)"); return; }
-    let text: string;
-    try {
-      text = await file.text();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not read CSV file.");
-      return;
-    }
-    const { leads: rowsIn, skipped, skippedInvalid, truncated, headers } = parseLeadsCsv(text);
-    if (!rowsIn.length) {
-      const cols = headers.length ? ` Found columns: ${headers.slice(0, 8).join(", ")}.` : "";
-      toast.error(`No valid rows with a name/business and a phone, contact, or email were found.${cols}`);
-      return;
-    }
-    const seen: { id: string; name: string; phone: string; email: string }[] = [];
-    const fresh: ImportedLead[] = [];
-    let dup = 0;
-    let inCsvDup = 0;
-    for (let i = 0; i < rowsIn.length; i++) {
-      const r = rowsIn[i]!;
-      if (findDuplicates(r, leads).length > 0) {
-        dup++;
-        continue;
-      }
-      if (findDuplicates(r, seen).length > 0) {
-        inCsvDup++;
-        continue;
-      }
-      seen.push({ id: `csv-${i}`, name: r.name, phone: r.phone, email: r.email });
-      fresh.push(r);
-    }
-    if (fresh.length === 0) {
-      toast.info(
-        `No new leads to import (${dup} existing duplicate(s), ${inCsvDup} in-file duplicate(s), ${skipped} skipped${truncated ? `, truncated at ${MAX_CSV_LEAD_ROWS} rows` : ""}).`,
-      );
-      return;
-    }
-    setPendingImport({ fresh, dup, inCsvDup, skipped, invalidValue: skippedInvalid, truncated });
-  }
-
-  async function executeImport() {
-    if (!pendingImport || importing) return;
-    const { fresh, dup, inCsvDup, truncated } = pendingImport;
-    setImporting(true);
-    let inserted = 0;
-    let failed = false;
-    try {
-      for (let i = 0; i < fresh.length; i += 200) {
-        // Map strictly to DB columns (never spread client-only fields that PostgREST rejects with PGRST204).
-        const batch = fresh.slice(i, i + 200).map((r) => {
-          const custom = mergeLeadEntityCustom({}, {
-            ...(r.entityType ? { entityType: r.entityType } : {}),
-            ...(r.businessCategory ? { businessCategory: r.businessCategory } : {}),
-            ...(r.contactPerson ? { contactPerson: r.contactPerson } : {}),
-          });
-          return {
-            business_id: businessId,
-            name: r.name.slice(0, 120),
-            phone: r.phone.slice(0, 30),
-            email: r.email.slice(0, 255),
-            interest: r.interest.slice(0, 200),
-            value: r.value,
-            source: r.source.slice(0, 60) || "csv_import",
-            ...(r.notes ? { notes: r.notes.slice(0, 2000) } : {}),
-            ...(r.expected_close ? { expected_close: r.expected_close } : {}),
-            ...(r.consent !== undefined ? { consent: r.consent } : {}),
-            ...(Object.keys(custom).length > 0 ? { custom: custom as NonNullable<Json> } : {}),
-          };
-        });
-        const { error } = await supabase.from("leads").insert(batch);
-        if (error) {
-          failed = true;
-          toast.error(`Import stopped after ${inserted} lead(s): ${error.message}`);
-          break;
-        }
-        inserted += batch.length;
-      }
-      if (!failed) {
-        const notes: string[] = [];
-        if (dup) notes.push(`${dup} duplicate skipped`);
-        if (inCsvDup) notes.push(`${inCsvDup} in-file duplicate skipped`);
-        if (truncated) notes.push(`rows past ${MAX_CSV_LEAD_ROWS} not imported`);
-        toast.success(`Imported ${inserted} lead(s)${notes.length ? ` (${notes.join(", ")})` : ""}`);
-      }
-      setPendingImport(null);
-      refresh();
-    } finally {
-      setImporting(false);
-    }
-  }
-
   if (error || refs.error) return (
     <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
       <span>{(error ?? refs.error) instanceof Error ? (error ?? refs.error)!.message : "Couldn't load leads pipeline."}</span>
@@ -460,28 +383,86 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
               {expandAllCols ? "Compact columns" : "Show all leads"}
             </Button>
           )}
-          <Button size="sm" variant="glass" disabled={!rows.length} onClick={() => downloadCsv(`leads_${businessId}.csv`,
-            ["Date", "Name", "Type", "Business category", "Contact person", "Phone", "Email", "Interest", "Message", "Source", "Page", "Campaign", "Stage", "Value", "Expected close", "Assigned to", "Score", "Lost reason", "Notes"],
-            rows.map((l) => {
-              const ent = readLeadEntityInfo(l.custom);
-              return [l.created_at, l.name, ent.entityType || "auto", ent.businessCategory, ent.contactPerson, l.phone, l.email, l.interest, l.message, sourceLabel(l.source), pageName(l.landing_page_id), l.campaign, stageLabel(l.status), l.value, l.expected_close ?? "", teamName(team, l.assigned_staff_id), leadScore(l), l.lost_reason, l.notes];
-            }))}><Download className="size-4" /> CSV</Button>
-          {acc.manage && <>
-            <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" aria-label="Import leads from CSV" onChange={(e) => { const f = e.target.files?.[0]; if (f) void prepareImportCsv(f); e.target.value = ""; }} />
-            <Button size="sm" variant="ghost" onClick={() => downloadSampleCsv("crmLeads")}><Download className="size-4" /> Sample CSV</Button>
-            <Button size="sm" variant="glass" disabled={importing} onClick={() => fileRef.current?.click()}>
-              {importing ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Import CSV
+          <Button
+            size="sm"
+            variant="glass"
+            disabled={!rows.length}
+            onClick={() => {
+              const exp = buildLosslessLeadExport(rows, {
+                pageName,
+                assignedName: (id) => teamName(team, id),
+                scoreOf: (l) => leadScore(l as unknown as Lead),
+                stageLabel,
+                sourceLabel,
+              });
+              downloadCsv(`leads_${businessId}.csv`, exp.headers, exp.rows);
+            }}
+          >
+            <Download className="size-4" /> CSV
+          </Button>
+          <Button
+            size="sm"
+            variant="glass"
+            disabled={!rows.length || exportingXlsx}
+            onClick={async () => {
+              setExportingXlsx(true);
+              try {
+                const exp = buildLosslessLeadExport(rows, {
+                  pageName,
+                  assignedName: (id) => teamName(team, id),
+                  scoreOf: (l) => leadScore(l as unknown as Lead),
+                  stageLabel,
+                  sourceLabel,
+                });
+                const blob = await buildXlsxBlob("Leads", exp.headers, exp.rows);
+                triggerBlobDownload(`leads_${businessId}.xlsx`, blob);
+              } catch (e) {
+                toast.error(e instanceof Error ? e.message : "Could not export Excel file.");
+              } finally {
+                setExportingXlsx(false);
+              }
+            }}
+          >
+            {exportingXlsx ? <Loader2 className="size-4 animate-spin" /> : <FileSpreadsheet className="size-4" />} Excel
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!rows.length}
+            onClick={() => {
+              const blob = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });
+              triggerBlobDownload(`leads_${businessId}.json`, blob);
+            }}
+          >
+            <FileJson className="size-4" /> JSON
+          </Button>
+          {acc.manage && (
+            <Button size="sm" variant="glass" onClick={() => setImportOpen(true)}>
+              <Upload className="size-4" /> Import leads
             </Button>
-          </>}
+          )}
           {(acc.manage || acc.own) && <Button size="sm" variant="hero" onClick={() => setOpenId("new")}><Plus className="size-4" /> New lead</Button>}
         </>}
       >
-        <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_180px_200px]">
+        <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_170px_170px_180px]">
           <div className="relative min-w-0 sm:col-span-2 lg:col-span-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input className="h-9 pl-9" placeholder="Search name, phone, message" value={q} onChange={(e) => { setQ(e.target.value); setListLimit(100); }} aria-label="Search leads" />
+            <Input className="h-9 pl-9" placeholder="Search name, phone, city, pincode, category, custom fields" value={q} onChange={(e) => { setQ(e.target.value); setListLimit(100); }} aria-label="Search leads" />
           </div>
           <SimpleSelect id="ld-src" value={source} onChange={(v) => { setSource(v); setListLimit(100); }} options={[{ value: "all", label: "Any source" }, ...[...new Set(leads.map((l) => l.source))].map((s) => ({ value: s, label: sourceLabel(s) }))]} />
+          <SimpleSelect
+            id="ld-intel"
+            value={intelFilter}
+            onChange={(v) => { setIntelFilter(v); setListLimit(100); }}
+            options={[
+              { value: "all", label: "All profiles" },
+              { value: "has_whatsapp", label: "WhatsApp listed" },
+              { value: "has_website", label: "Has website" },
+              { value: "no_website", label: "Missing website" },
+              { value: "has_rating", label: "Has rating" },
+              { value: "low_rating", label: "Rating below 4.0" },
+            ]}
+          />
           {acc.seeAll && <SimpleSelect id="ld-who" value={who} onChange={(v) => { setWho(v); setListLimit(100); }} options={[{ value: "all", label: "Anyone" }, { value: NONE, label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.full_name }))]} />}
         </div>
         {leads.length > 0 && (
@@ -833,27 +814,13 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
         </DialogContent>
       </Dialog>
 
-      <ConfirmActionDialog
-        open={!!pendingImport}
-        onOpenChange={(o) => !o && !importing && setPendingImport(null)}
-        title={pendingImport ? `Import ${pendingImport.fresh.length} lead(s)?` : "Import leads?"}
-        {...(pendingImport
-          ? {
-              description:
-                [
-                  pendingImport.dup ? `${pendingImport.dup} existing duplicate(s) skipped.` : "",
-                  pendingImport.inCsvDup ? `${pendingImport.inCsvDup} duplicate row(s) inside this file skipped.` : "",
-                  pendingImport.skipped ? `${pendingImport.skipped} incomplete/invalid row(s) skipped.` : "",
-                  pendingImport.invalidValue ? `(${pendingImport.invalidValue} had negative or invalid deal values.)` : "",
-                  pendingImport.truncated ? `Warning: rows beyond the ${MAX_CSV_LEAD_ROWS.toLocaleString()}-row limit will NOT be imported.` : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ") || "All rows passed duplicate and format checks.",
-            }
-          : {})}
-        confirmLabel="Import leads"
-        busy={importing}
-        onConfirm={executeImport}
+      <LeadImportWizard
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        businessId={businessId}
+        existingLeads={leads}
+        onImported={refresh}
+        onDownloadSample={() => downloadSampleCsv("crmLeads")}
       />
     </div>
   );
@@ -920,6 +887,15 @@ function LeadCard({
           <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-1.5 text-xs">
             <div className="flex flex-wrap items-center gap-1">
               <ScoreBadge l={l} />
+              {(() => {
+                const intel = readLeadIntel(l.custom);
+                return intel.bestRating !== null ? (
+                  <Badge variant="outline" className="gap-0.5 px-1 py-0 text-[10px] tabular-nums">
+                    <Star className="size-2.5 fill-primary text-primary" /> {intel.bestRating}
+                    {intel.totalReviews !== null ? ` (${intel.totalReviews})` : ""}
+                  </Badge>
+                ) : null;
+              })()}
               {l.value > 0 && <span className="tabular-nums text-foreground">{currency ? formatMoney(l.value, currency) : l.value.toFixed(2)}</span>}
             </div>
             <span className="max-w-[110px] truncate text-muted-foreground">{teamName(team, l.assigned_staff_id)}</span>
@@ -1075,25 +1051,25 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
       const { data: customerId, error } = await supabase.rpc("convert_lead_to_customer", { _lead_id: lead.id });
       if (error) { toast.error(errorText(error)); return; }
       const ent = readLeadEntityInfo(lead.custom);
-      if (customerId && (ent.businessName || ent.businessCategory || ent.entityType || ent.contactPerson)) {
+      if (customerId) {
         const custRes = await supabase
           .from("customers")
-          .select("name, company, category, custom")
+          .select("name, company, category, address, custom")
           .eq("id", customerId)
           .eq("business_id", businessId)
           .maybeSingle();
         if (!custRes.error && custRes.data) {
-          const patch: { company?: string; category?: string; custom?: NonNullable<Json> } = {};
+          const patch: { company?: string; category?: string; address?: string; custom?: NonNullable<Json> } = {};
+          const intel = readLeadIntel(lead.custom);
           const nextCompany = ent.businessName || (ent.entityType === "business" ? lead.name : "");
           if (nextCompany && !custRes.data.company?.trim()) patch.company = nextCompany.slice(0, 120);
           if (ent.businessCategory && !custRes.data.category?.trim()) patch.category = ent.businessCategory.slice(0, 60);
-          if (ent.entityType || ent.contactPerson) {
-            patch.custom = mergeLeadEntityCustom(custRes.data.custom, {
-              ...(ent.entityType ? { entityType: ent.entityType } : {}),
-              ...(ent.contactPerson ? { contactPerson: ent.contactPerson } : {}),
-            }) as NonNullable<Json>;
+          if (intel.address && !custRes.data.address?.trim()) patch.address = intel.address.slice(0, 300);
+          const mergedCustom = mergeLeadCustomNonDestructive(custRes.data.custom, lead.custom);
+          if (Object.keys(mergedCustom).length > 0) {
+            patch.custom = mergedCustom as NonNullable<Json>;
           }
-          if (patch.company || patch.category || patch.custom) {
+          if (patch.company || patch.category || patch.address || patch.custom) {
             await supabase
               .from("customers")
               .update(patch)
@@ -1286,6 +1262,13 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
             </div>
           ))}
         </dl>
+      )}
+      {lead && (
+        <LeadIntelSection
+          custom={lead.custom}
+          country={refs.data?.country}
+          dnc={linkedCustomerDnc}
+        />
       )}
     </form>
   );

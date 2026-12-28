@@ -24,6 +24,7 @@ import {
 import { ActivityPanel, type TimelineExtra } from "./ActivityPanel";
 import { AiPanel } from "./AiPanel";
 import { CustomerDeleteDialog } from "./CustomerDeleteDialog";
+import { LeadIntelSection } from "./LeadIntelSection";
 import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
 
 type Customer = Tables<"customers">;
@@ -472,6 +473,13 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
       </fieldset>
       <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="cu-notes">Notes</Label><Textarea id="cu-notes" rows={3} maxLength={4000} disabled={!canEdit} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
       {dups.length > 0 && <p className="rounded-lg bg-warning/15 p-2 text-sm sm:col-span-2">Possible duplicate of {dups.slice(0, 3).map((d) => `“${d.name}” (${d.code})`).join(", ")} — same phone or email.</p>}
+      {customer && (
+        <LeadIntelSection
+          custom={customer.custom}
+          country={refs.data?.country}
+          dnc={isDnc}
+        />
+      )}
     </form>
   );
 

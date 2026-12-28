@@ -52,6 +52,10 @@ import {
   type RecordFacts,
 } from "./crm-prompts";
 import {
+  IMPORT_INTERNAL_CUSTOM_KEYS,
+  summarizeLeadIntelForAi,
+} from "./crm-lead-import";
+import {
   conversionRate,
   groupLeads,
   isOpen,
@@ -341,12 +345,41 @@ async function loadRecordFacts(opts: {
     const resolvedCategory =
       leadEntity.businessCategory || linkedCust?.category || linkedEntity.businessCategory || "";
     const resolvedContactPerson = leadEntity.contactPerson || linkedEntity.contactPerson || "";
+    const structuredExcludeKeys = new Set([
+      ...IMPORT_INTERNAL_CUSTOM_KEYS,
+      "contacts",
+      "ratings_by_platform",
+      "open_hours",
+      "photo_urls",
+      "photo_count",
+      "individual_reviews",
+      "extra_fields",
+      "products",
+      "services",
+      "subcategory",
+      "year_established",
+      "address",
+      "area",
+      "city",
+      "district",
+      "state",
+      "country",
+      "pincode",
+      "website",
+      "listing_url",
+      "listing_id",
+    ]);
     const flattenedCustom = flattenRecordJson(l.custom) ?? {};
-    const rawCustomAttrs = Object.fromEntries(
-      Object.entries(flattenedCustom).filter(
-        ([k]) => !LEAD_ENTITY_CUSTOM_KEYS.has(k.toLowerCase()),
+    const rawCustomAttrs = {
+      ...summarizeLeadIntelForAi(l.custom),
+      ...Object.fromEntries(
+        Object.entries(flattenedCustom).filter(
+          ([k]) =>
+            !LEAD_ENTITY_CUSTOM_KEYS.has(k.toLowerCase()) &&
+            !structuredExcludeKeys.has(k.toLowerCase()),
+        ),
       ),
-    );
+    };
 
     return {
       business,
@@ -500,11 +533,17 @@ async function loadRecordFacts(opts: {
     c.company || custEntity.businessName || (custEntity.entityType === "business" ? c.name : "");
   const custCategory = c.category || custEntity.businessCategory || "";
   const flattenedCustCustom = flattenRecordJson(c.custom) ?? {};
-  const cleanedCustCustom = Object.fromEntries(
-    Object.entries(flattenedCustCustom).filter(
-      ([k]) => !LEAD_ENTITY_CUSTOM_KEYS.has(k.toLowerCase()),
+  const cleanedCustCustom = {
+    ...summarizeLeadIntelForAi(c.custom),
+    ...Object.fromEntries(
+      Object.entries(flattenedCustCustom).filter(
+        ([k]) =>
+          !LEAD_ENTITY_CUSTOM_KEYS.has(k.toLowerCase()) &&
+          !IMPORT_INTERNAL_CUSTOM_KEYS.has(k.toLowerCase()) &&
+          !["contacts", "ratings_by_platform", "open_hours", "photo_urls", "photo_count", "individual_reviews", "extra_fields", "products", "services", "subcategory", "year_established", "address", "area", "city", "district", "state", "country", "pincode", "website", "listing_url", "listing_id"].includes(k.toLowerCase()),
+      ),
     ),
-  );
+  };
 
   return {
     business,

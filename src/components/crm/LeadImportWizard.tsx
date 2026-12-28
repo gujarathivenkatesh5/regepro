@@ -1,0 +1,871 @@
+import { useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  Bookmark,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  Star,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
+import { SimpleSelect } from "@/components/manage/shared";
+import { supabase } from "@/integrations/supabase/client";
+import type { Json, Tables } from "@/integrations/supabase/types";
+import { downloadCsvFile } from "@/lib/csv-tools";
+import {
+  analyzeImportColumns,
+  buildMappedRecords,
+  buildXlsxBlob,
+  deleteMappingTemplate,
+  detectImportSource,
+  IMPORT_FIELD_OPTIONS,
+  LEAD_IMPORT_SOURCES,
+  loadMappingTemplates,
+  matchesDuplicateLead,
+  MAX_UNIVERSAL_IMPORT_ROWS,
+  mergeLeadCustomNonDestructive,
+  parseImportFile,
+  saveMappingTemplate,
+  triggerBlobDownload,
+  type ColumnAnalysis,
+  type DuplicatePolicy,
+  type ImportMappingTemplate,
+  type ImportTable,
+  type ImportTargetField,
+  type LeadImportSourceKey,
+  type MappedImportRow,
+} from "@/lib/crm-lead-import";
+import { sourceLabel } from "@/lib/crm-rules";
+
+type Lead = Tables<"leads">;
+type WizardStep = "upload" | "map" | "preview" | "done";
+
+type ImportResult = {
+  created: number;
+  merged: number;
+  skippedDuplicates: number;
+  skippedInvalid: number;
+  failed: number;
+  truncated: number;
+  unmappedColumns: string[];
+  issues: { rowNumber: number; name: string; status: string; reason: string }[];
+};
+
+const CONFIDENCE_VARIANT: Record<ColumnAnalysis["confidence"], "secondary" | "outline" | "destructive"> = {
+  high: "secondary",
+  medium: "outline",
+  ambiguous: "destructive",
+  custom: "outline",
+};
+
+const CONFIDENCE_LABEL: Record<ColumnAnalysis["confidence"], string> = {
+  high: "High",
+  medium: "Medium",
+  ambiguous: "Review",
+  custom: "Custom",
+};
+
+export function LeadImportWizard({
+  open,
+  onOpenChange,
+  businessId,
+  existingLeads,
+  onImported,
+  onDownloadSample,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  businessId: string;
+  existingLeads: Lead[];
+  onImported: () => void;
+  onDownloadSample: () => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [step, setStep] = useState<WizardStep>("upload");
+  const [reading, setReading] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  const [fileName, setFileName] = useState("");
+  const [table, setTable] = useState<ImportTable | null>(null);
+  const [sourceKey, setSourceKey] = useState<LeadImportSourceKey>("generic");
+  const [columns, setColumns] = useState<ColumnAnalysis[]>([]);
+  const [mappings, setMappings] = useState<ImportTargetField[]>([]);
+  const [duplicatePolicy, setDuplicatePolicy] = useState<DuplicatePolicy>("merge");
+  const [templateName, setTemplateName] = useState("");
+  const [templates, setTemplates] = useState<ImportMappingTemplate[]>(() =>
+    loadMappingTemplates(businessId),
+  );
+  const [result, setResult] = useState<ImportResult | null>(null);
+
+  const resetAll = () => {
+    setStep("upload");
+    setReading(false);
+    setImporting(false);
+    setProgress(0);
+    setFileName("");
+    setTable(null);
+    setSourceKey("generic");
+    setColumns([]);
+    setMappings([]);
+    setDuplicatePolicy("merge");
+    setTemplateName("");
+    setResult(null);
+    setTemplates(loadMappingTemplates(businessId));
+  };
+
+  async function handleFile(file: File) {
+    if (reading || importing) return;
+    setReading(true);
+    try {
+      const parsed = await parseImportFile(file);
+      if (!parsed.headers.length || !parsed.rows.length) {
+        toast.error("No data rows found in this file.");
+        return;
+      }
+      const detectedSource = detectImportSource(parsed.headers, parsed.rows);
+      const savedTemplates = loadMappingTemplates(businessId);
+      setTemplates(savedTemplates);
+      const matchedTpl = savedTemplates.find((t) => t.sourceKey === detectedSource) ?? null;
+      const analyzed = analyzeImportColumns(parsed.headers, parsed.rows, matchedTpl);
+
+      setFileName(file.name);
+      setTable(parsed);
+      setSourceKey(detectedSource);
+      setColumns(analyzed);
+      setMappings(analyzed.map((c) => c.target));
+      setResult(null);
+      setStep("map");
+
+      if (parsed.rows.length > MAX_UNIVERSAL_IMPORT_ROWS) {
+        toast.warning(
+          `File has ${parsed.rows.length.toLocaleString()} rows. Only the first ${MAX_UNIVERSAL_IMPORT_ROWS.toLocaleString()} rows will be imported.`,
+        );
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not read this file.");
+    } finally {
+      setReading(false);
+    }
+  }
+
+  function applyTemplate(tplId: string) {
+    if (!table) return;
+    const tpl = templates.find((t) => t.id === tplId);
+    if (!tpl) return;
+    const analyzed = analyzeImportColumns(table.headers, table.rows, tpl);
+    setSourceKey(tpl.sourceKey);
+    setColumns(analyzed);
+    setMappings(analyzed.map((c) => c.target));
+    toast.success(`Applied template "${tpl.name}"`);
+  }
+
+  function handleSaveTemplate() {
+    if (!table) return;
+    const name = templateName.trim() || `${sourceLabel(sourceKey)} mapping`;
+    const map: Record<string, ImportTargetField> = {};
+    table.headers.forEach((h, i) => {
+      map[h] = mappings[i] ?? "custom";
+    });
+    const next = saveMappingTemplate(businessId, { name, sourceKey, mappings: map });
+    setTemplates(next);
+    setTemplateName("");
+    toast.success(`Saved mapping template "${name}"`);
+  }
+
+  function handleDeleteTemplate(id: string) {
+    const next = deleteMappingTemplate(businessId, id);
+    setTemplates(next);
+    toast.success("Template deleted");
+  }
+
+  function swapColumns(idxA: number, idxB: number) {
+    setMappings((prev) => {
+      const next = [...prev];
+      const tmp = next[idxA]!;
+      next[idxA] = next[idxB]!;
+      next[idxB] = tmp;
+      return next;
+    });
+    toast.success("Swapped column mappings");
+  }
+
+  const mappedRecords = useMemo<MappedImportRow[]>(() => {
+    if (!table || (step !== "preview" && step !== "done")) return [];
+    return buildMappedRecords({
+      headers: table.headers,
+      rows: table.rows,
+      mappings,
+      sourceKey,
+      fileName,
+    });
+  }, [table, step, mappings, sourceKey, fileName]);
+
+  const previewStats = useMemo(() => {
+    if (!mappedRecords.length) {
+      return { valid: 0, invalid: 0, existingDup: 0, inFileDup: 0, withWarnings: 0 };
+    }
+    const seen: { id: string; name: string; phone: string; email: string; custom?: unknown }[] = [];
+    let valid = 0;
+    let invalid = 0;
+    let existingDup = 0;
+    let inFileDup = 0;
+    let withWarnings = 0;
+    for (const r of mappedRecords) {
+      if (r.warnings.length) withWarnings++;
+      if (!r.valid) {
+        invalid++;
+        continue;
+      }
+      if (matchesDuplicateLead(r, existingLeads)) {
+        existingDup++;
+      } else if (matchesDuplicateLead(r, seen)) {
+        inFileDup++;
+      } else {
+        seen.push({ id: `tmp-${r.rowNumber}`, name: r.name, phone: r.phone, email: r.email, custom: r.custom });
+      }
+      valid++;
+    }
+    return { valid, invalid, existingDup, inFileDup, withWarnings };
+  }, [mappedRecords, existingLeads]);
+
+  const ambiguousCount = useMemo(
+    () => columns.filter((c) => c.confidence === "ambiguous" || c.warnings.length > 0).length,
+    [columns],
+  );
+  const customCount = useMemo(() => mappings.filter((m) => m === "custom").length, [mappings]);
+
+  async function runImport() {
+    if (!table || importing) return;
+    setImporting(true);
+    setProgress(0);
+    const allRows = buildMappedRecords({
+      headers: table.headers,
+      rows: table.rows,
+      mappings,
+      sourceKey,
+      fileName,
+    });
+    const unmappedColumns = table.headers.filter((_, idx) => mappings[idx] === "custom");
+    const knownLeads: { id: string; name: string; phone: string; email: string; interest: string; notes: string; value: number; custom: unknown }[] =
+      existingLeads.map((l) => ({
+        id: l.id,
+        name: l.name,
+        phone: l.phone,
+        email: l.email,
+        interest: l.interest,
+        notes: l.notes,
+        value: Number(l.value),
+        custom: l.custom,
+      }));
+
+    let created = 0;
+    let merged = 0;
+    let skippedDuplicates = 0;
+    let skippedInvalid = 0;
+    let failed = 0;
+    const issues: ImportResult["issues"] = [];
+    const toInsert: MappedImportRow[] = [];
+    const toMerge: { existing: (typeof knownLeads)[number]; row: MappedImportRow }[] = [];
+
+    for (const r of allRows) {
+      if (!r.valid) {
+        skippedInvalid++;
+        issues.push({ rowNumber: r.rowNumber, name: r.name || "(blank)", status: "skipped_invalid", reason: r.invalidReason });
+        continue;
+      }
+      if (r.warnings.length) {
+        issues.push({ rowNumber: r.rowNumber, name: r.name, status: "warning", reason: r.warnings.join(" | ") });
+      }
+      const match = duplicatePolicy === "create" ? null : matchesDuplicateLead(r, knownLeads);
+      if (match) {
+        if (duplicatePolicy === "skip") {
+          skippedDuplicates++;
+          issues.push({ rowNumber: r.rowNumber, name: r.name, status: "skipped_duplicate", reason: `Matches existing lead "${match.name}"` });
+        } else {
+          const target = knownLeads.find((k) => k.id === match.id);
+          if (target) {
+            toMerge.push({ existing: target, row: r });
+            target.custom = mergeLeadCustomNonDestructive(target.custom, r.custom);
+            if (!target.phone && r.phone) target.phone = r.phone;
+            if (!target.email && r.email) target.email = r.email;
+            if (!target.interest && r.interest) target.interest = r.interest;
+          }
+        }
+        continue;
+      }
+      toInsert.push(r);
+      if (duplicatePolicy !== "create") {
+        knownLeads.push({
+          id: `pending-${r.rowNumber}`,
+          name: r.name,
+          phone: r.phone,
+          email: r.email,
+          interest: r.interest,
+          notes: r.notes,
+          value: r.value,
+          custom: r.custom,
+        });
+      }
+    }
+
+    const totalOps = Math.max(1, toInsert.length + toMerge.length);
+    let doneOps = 0;
+
+    try {
+      for (let i = 0; i < toInsert.length; i += 200) {
+        const slice = toInsert.slice(i, i + 200);
+        const batch = slice.map((r) => ({
+          business_id: businessId,
+          name: r.name,
+          phone: r.phone,
+          email: r.email,
+          interest: r.interest,
+          value: r.value,
+          source: r.source,
+          ...(r.notes ? { notes: r.notes } : {}),
+          ...(r.expected_close ? { expected_close: r.expected_close } : {}),
+          ...(r.consent !== undefined ? { consent: r.consent } : {}),
+          custom: r.custom as NonNullable<Json>,
+        }));
+        const { error } = await supabase.from("leads").insert(batch);
+        if (error) {
+          failed += slice.length;
+          issues.push({
+            rowNumber: slice[0]?.rowNumber ?? 0,
+            name: `Batch ${i + 1}-${i + slice.length}`,
+            status: "error",
+            reason: error.message,
+          });
+        } else {
+          created += slice.length;
+        }
+        doneOps += slice.length;
+        setProgress(Math.round((doneOps / totalOps) * 100));
+      }
+
+      for (const { existing, row } of toMerge) {
+        if (existing.id.startsWith("pending-")) {
+          // Deduplicated within this same upload; record skip instead of updating a non-persisted ID
+          skippedDuplicates++;
+          doneOps += 1;
+          setProgress(Math.round((doneOps / totalOps) * 100));
+          continue;
+        }
+        const patch: {
+          phone?: string;
+          email?: string;
+          interest?: string;
+          notes?: string;
+          custom: NonNullable<Json>;
+        } = {
+          custom: existing.custom as NonNullable<Json>,
+        };
+        if (!existing.phone && row.phone) patch.phone = row.phone;
+        if (!existing.email && row.email) patch.email = row.email;
+        if (!existing.interest && row.interest) patch.interest = row.interest;
+        if (!existing.notes && row.notes) patch.notes = row.notes;
+        const { error } = await supabase
+          .from("leads")
+          .update(patch)
+          .eq("id", existing.id)
+          .eq("business_id", businessId);
+        if (error) {
+          failed++;
+          issues.push({ rowNumber: row.rowNumber, name: row.name, status: "error", reason: error.message });
+        } else {
+          merged++;
+        }
+        doneOps += 1;
+        setProgress(Math.round((doneOps / totalOps) * 100));
+      }
+
+      const finalResult: ImportResult = {
+        created,
+        merged,
+        skippedDuplicates,
+        skippedInvalid,
+        failed,
+        truncated: Math.max(0, table.rows.length - MAX_UNIVERSAL_IMPORT_ROWS),
+        unmappedColumns,
+        issues,
+      };
+      setResult(finalResult);
+      setStep("done");
+      setProgress(100);
+      if (failed === 0) {
+        toast.success(`Imported ${created} new and merged ${merged} existing lead(s).`);
+      } else {
+        toast.error(`Finished with ${failed} error(s). Created ${created}, merged ${merged}.`);
+      }
+      onImported();
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  async function downloadReport(kind: "csv" | "xlsx") {
+    if (!result) return;
+    const header = ["Row", "Lead / Batch", "Status", "Details"];
+    const rows = [
+      ...result.issues.map((i) => [i.rowNumber, i.name, i.status, i.reason]),
+      ...(result.unmappedColumns.length
+        ? [[0, "Custom / Unmapped columns", "preserved", result.unmappedColumns.join(", ")]]
+        : []),
+    ];
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (kind === "csv") {
+      downloadCsvFile(`lead-import-report-${stamp}.csv`, header, rows);
+    } else {
+      const blob = await buildXlsxBlob("Import Report", header, rows);
+      triggerBlobDownload(`lead-import-report-${stamp}.xlsx`, blob);
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (importing) return;
+        if (!next) resetAll();
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-5xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <FileSpreadsheet className="size-5 text-primary" />
+            Universal Lead Import
+          </DialogTitle>
+          <DialogDescription>
+            Upload CSV, Excel (.xlsx), or JSON exports from any directory or lead grabber. All columns are preserved — zero silent field loss.
+          </DialogDescription>
+        </DialogHeader>
+
+        {/* Step indicator */}
+        <div className="flex flex-wrap gap-2 text-xs">
+          {(
+            [
+              ["upload", "1. Upload"],
+              ["map", "2. Map & validate"],
+              ["preview", "3. Preview & dedupe"],
+              ["done", "4. Report"],
+            ] as const
+          ).map(([id, label]) => (
+            <Badge key={id} variant={step === id ? "default" : "outline"}>
+              {label}
+            </Badge>
+          ))}
+        </div>
+
+        {/* STEP 1: UPLOAD */}
+        {step === "upload" && (
+          <div className="grid gap-4 py-4">
+            <div className="rounded-xl border border-dashed border-border bg-secondary/20 p-8 text-center">
+              <Upload className="mx-auto mb-3 size-8 text-primary" />
+              <p className="font-medium text-foreground">Drop or choose a lead export file</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Supports CSV, TSV, Excel (.xlsx), and JSON up to {MAX_UNIVERSAL_IMPORT_ROWS.toLocaleString()} rows per import (max 15 MB).
+              </p>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".csv,.tsv,.txt,.xlsx,.json,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                className="hidden"
+                aria-label="Choose lead import file"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleFile(f);
+                  e.target.value = "";
+                }}
+              />
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <Button variant="hero" disabled={reading} onClick={() => fileRef.current?.click()}>
+                  {reading ? <Loader2 className="animate-spin" /> : <Upload />} Choose file
+                </Button>
+                <Button variant="outline" onClick={onDownloadSample}>
+                  <Download /> Sample CSV
+                </Button>
+              </div>
+            </div>
+
+            {templates.length > 0 && (
+              <div className="rounded-xl border border-border bg-card p-3">
+                <p className="mb-2 text-xs font-semibold text-foreground">Saved mapping templates ({templates.length})</p>
+                <ul className="grid gap-1.5 text-xs">
+                  {templates.map((t) => (
+                    <li key={t.id} className="flex items-center justify-between gap-2 rounded border border-border px-2.5 py-1.5">
+                      <span>
+                        <span className="font-medium">{t.name}</span>{" "}
+                        <span className="text-muted-foreground">· {sourceLabel(t.sourceKey)}</span>
+                      </span>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-6 text-destructive"
+                        aria-label={`Delete template ${t.name}`}
+                        onClick={() => handleDeleteTemplate(t.id)}
+                      >
+                        <Trash2 className="size-3" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* STEP 2: MAP & VALIDATE */}
+        {step === "map" && table && (
+          <div className="grid gap-3">
+            <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-border bg-secondary/20 p-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-foreground">{fileName}</p>
+                <p className="text-xs text-muted-foreground">
+                  {table.rows.length.toLocaleString()} rows · {table.headers.length} columns · {table.format.toUpperCase()}
+                  {table.trailingEmptyCollapsed ? " · trailing empty column collapsed" : ""}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <SimpleSelect
+                  id="imp-source"
+                  label="Detected source"
+                  value={sourceKey}
+                  onChange={(v) => setSourceKey(v as LeadImportSourceKey)}
+                  className="w-48"
+                  options={LEAD_IMPORT_SOURCES.map((s) => ({ value: s.key, label: s.label }))}
+                />
+                {templates.length > 0 && (
+                  <SimpleSelect
+                    id="imp-tpl"
+                    label="Apply template"
+                    value=""
+                    placeholder="Choose…"
+                    onChange={applyTemplate}
+                    className="w-44"
+                    options={templates.map((t) => ({ value: t.id, label: t.name }))}
+                  />
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {ambiguousCount > 0 && (
+                <Badge variant="destructive" className="gap-1">
+                  <AlertTriangle className="size-3" /> {ambiguousCount} column(s) flagged — please verify
+                </Badge>
+              )}
+              <Badge variant="outline">{customCount} preserved as custom field(s)</Badge>
+              <Badge variant="secondary">Every row&apos;s raw payload is stored</Badge>
+            </div>
+
+            <div className="max-h-[48vh] overflow-auto rounded-xl border border-border">
+              <table className="w-full min-w-[760px] text-left text-xs">
+                <thead className="sticky top-0 bg-muted text-muted-foreground">
+                  <tr>
+                    <th className="p-2.5">Source column</th>
+                    <th className="p-2.5">Samples</th>
+                    <th className="p-2.5">Type</th>
+                    <th className="p-2.5">Map to CRM field</th>
+                    <th className="p-2.5">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border bg-card">
+                  {columns.map((col, idx) => {
+                    const current = mappings[idx] ?? "custom";
+                    return (
+                      <tr key={`${col.header}-${idx}`} className={col.warnings.length ? "bg-warning/5" : ""}>
+                        <td className="p-2.5 align-top">
+                          <p className="font-medium text-foreground break-words">{col.header}</p>
+                          <p className="text-[10px] text-muted-foreground tabular-nums">{col.nonEmptyCount} filled</p>
+                        </td>
+                        <td className="max-w-[200px] p-2.5 align-top text-muted-foreground">
+                          {col.samples.length ? (
+                            <p className="line-clamp-2 break-words">{col.samples.join(" · ")}</p>
+                          ) : (
+                            <span>— (empty)</span>
+                          )}
+                        </td>
+                        <td className="p-2.5 align-top">
+                          <Badge variant="outline" className="text-[10px]">{col.detectedType}</Badge>
+                        </td>
+                        <td className="p-2.5 align-top">
+                          <select
+                            aria-label={`Map ${col.header}`}
+                            className="h-8 w-52 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                            value={current}
+                            onChange={(e) => {
+                              const val = e.target.value as ImportTargetField;
+                              setMappings((prev) => prev.map((x, i) => (i === idx ? val : x)));
+                            }}
+                          >
+                            {(["Business", "Contact", "Reputation", "Hours & Media", "Lead", "Other"] as const).map((g) => (
+                              <optgroup key={g} label={g}>
+                                {IMPORT_FIELD_OPTIONS.filter((o) => o.group === g).map((o) => (
+                                  <option key={o.value} value={o.value}>{o.label}</option>
+                                ))}
+                              </optgroup>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="p-2.5 align-top">
+                          <div className="flex flex-col gap-1">
+                            <Badge variant={CONFIDENCE_VARIANT[col.confidence]} className="w-fit text-[10px]">
+                              {CONFIDENCE_LABEL[col.confidence]}
+                            </Badge>
+                            {col.warnings.map((w, wi) => (
+                              <p key={wi} className="text-[10px] leading-snug text-warning">{w}</p>
+                            ))}
+                            {col.swapWithIndex !== null && col.swapWithIndex > idx && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="mt-0.5 h-6 w-fit gap-1 px-2 text-[10px]"
+                                onClick={() => swapColumns(idx, col.swapWithIndex!)}
+                              >
+                                <ArrowLeftRight className="size-3" /> Swap back
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/20 p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  className="h-8 w-52 text-xs"
+                  placeholder="Template name (e.g. JD Hyderabad)"
+                  value={templateName}
+                  onChange={(e) => setTemplateName(e.target.value)}
+                />
+                <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={handleSaveTemplate}>
+                  <Bookmark className="size-3.5" /> Save mapping
+                </Button>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="ghost" onClick={resetAll}>Change file</Button>
+                <Button type="button" variant="hero" onClick={() => setStep("preview")}>
+                  Preview records
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 3: PREVIEW & DEDUPE */}
+        {step === "preview" && table && (
+          <div className="grid gap-3">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="rounded-lg border border-border bg-card p-2.5 text-center">
+                <p className="text-lg font-bold tabular-nums text-foreground">{previewStats.valid}</p>
+                <p className="text-[11px] text-muted-foreground">Valid leads</p>
+              </div>
+              <div className="rounded-lg border border-border bg-card p-2.5 text-center">
+                <p className="text-lg font-bold tabular-nums text-foreground">{previewStats.existingDup}</p>
+                <p className="text-[11px] text-muted-foreground">Match existing</p>
+              </div>
+              <div className="rounded-lg border border-border bg-card p-2.5 text-center">
+                <p className="text-lg font-bold tabular-nums text-foreground">{previewStats.inFileDup}</p>
+                <p className="text-[11px] text-muted-foreground">In-file duplicates</p>
+              </div>
+              <div className="rounded-lg border border-border bg-card p-2.5 text-center">
+                <p className="text-lg font-bold tabular-nums text-foreground">{previewStats.invalid}</p>
+                <p className="text-[11px] text-muted-foreground">Skipped (no contact/name)</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/20 p-3">
+              <div className="grid gap-1">
+                <Label htmlFor="imp-dup-policy" className="text-xs font-semibold">Duplicate handling</Label>
+                <p className="text-[11px] text-muted-foreground">
+                  Merge keeps valid existing values untouched and appends new phones, emails, ratings, and custom fields.
+                </p>
+              </div>
+              <SimpleSelect
+                id="imp-dup-policy"
+                value={duplicatePolicy}
+                onChange={(v) => setDuplicatePolicy(v as DuplicatePolicy)}
+                className="w-64"
+                options={[
+                  { value: "merge", label: "Merge (fill blanks & keep all contacts)" },
+                  { value: "skip", label: "Skip duplicates" },
+                  { value: "create", label: "Create separate leads" },
+                ]}
+              />
+            </div>
+
+            <div className="max-h-[42vh] overflow-auto rounded-xl border border-border">
+              <table className="w-full min-w-[740px] text-left text-xs">
+                <thead className="sticky top-0 bg-muted text-muted-foreground">
+                  <tr>
+                    <th className="p-2.5">#</th>
+                    <th className="p-2.5">Lead / Business</th>
+                    <th className="p-2.5">Contacts</th>
+                    <th className="p-2.5">Location</th>
+                    <th className="p-2.5">Reputation</th>
+                    <th className="p-2.5">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border bg-card">
+                  {mappedRecords.slice(0, 12).map((r) => {
+                    const dup = r.valid ? matchesDuplicateLead(r, existingLeads) : null;
+                    return (
+                      <tr key={r.rowNumber}>
+                        <td className="p-2.5 tabular-nums text-muted-foreground">{r.rowNumber}</td>
+                        <td className="p-2.5">
+                          <p className="font-medium text-foreground">{r.name || "—"}</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {[r.businessCategory, r.intel.products.slice(0, 2).join(", ")].filter(Boolean).join(" · ")}
+                          </p>
+                        </td>
+                        <td className="p-2.5">
+                          <p className="text-foreground">{r.phone || "—"}</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {r.intel.contacts.length} contact(s){r.intel.hasWhatsapp ? " · WA listed" : ""}
+                          </p>
+                        </td>
+                        <td className="p-2.5 text-muted-foreground">
+                          {[r.intel.city, r.intel.state, r.intel.pincode].filter(Boolean).join(", ") || "—"}
+                        </td>
+                        <td className="p-2.5 tabular-nums">
+                          {r.intel.bestRating !== null || r.intel.totalReviews !== null ? (
+                            <span className="inline-flex items-center gap-1">
+                              {r.intel.bestRating !== null && (
+                                <span className="inline-flex items-center gap-0.5 text-primary">
+                                  <Star className="size-3 fill-primary text-primary" /> {r.intel.bestRating}
+                                </span>
+                              )}
+                              {r.intel.totalReviews !== null && (
+                                <span className="text-muted-foreground">({r.intel.totalReviews})</span>
+                              )}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="p-2.5">
+                          {!r.valid ? (
+                            <Badge variant="destructive" className="text-[10px]">{r.invalidReason}</Badge>
+                          ) : dup ? (
+                            <Badge variant="outline" className="text-[10px]">
+                              {duplicatePolicy === "merge" ? "Merge" : duplicatePolicy === "skip" ? "Skip dup" : "Create new"}
+                            </Badge>
+                          ) : (
+                            <Badge variant="secondary" className="text-[10px]">New</Badge>
+                          )}
+                          {r.warnings.length > 0 && (
+                            <p className="mt-0.5 text-[10px] text-warning">{r.warnings[0]}</p>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {importing && (
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">Importing leads… {progress}%</p>
+                <Progress value={progress} />
+              </div>
+            )}
+
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="ghost" disabled={importing} onClick={() => setStep("map")}>
+                Back to mapping
+              </Button>
+              <Button
+                type="button"
+                variant="hero"
+                disabled={importing || previewStats.valid === 0}
+                onClick={() => void runImport()}
+              >
+                {importing && <Loader2 className="animate-spin" />}
+                Import {previewStats.valid.toLocaleString()} lead(s)
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+
+        {/* STEP 4: REPORT */}
+        {step === "done" && result && (
+          <div className="grid gap-4">
+            <div className="flex items-start gap-3 rounded-xl border border-border bg-secondary/20 p-4">
+              <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-success" />
+              <div className="space-y-1 text-sm">
+                <p className="font-semibold text-foreground">Import complete</p>
+                <p className="text-xs text-muted-foreground">
+                  Created <b>{result.created}</b> · Merged <b>{result.merged}</b> · Skipped duplicates <b>{result.skippedDuplicates}</b> · Skipped invalid <b>{result.skippedInvalid}</b> · Failed <b>{result.failed}</b>
+                  {result.truncated > 0 ? ` · Over limit (not imported): ${result.truncated}` : ""}
+                </p>
+              </div>
+            </div>
+
+            {result.unmappedColumns.length > 0 && (
+              <div className="rounded-xl border border-border bg-card p-3 text-xs">
+                <p className="font-semibold text-foreground">Custom / unmapped columns preserved ({result.unmappedColumns.length})</p>
+                <p className="mt-1 text-muted-foreground">{result.unmappedColumns.join(", ")}</p>
+              </div>
+            )}
+
+            {result.issues.length > 0 && (
+              <div className="max-h-56 overflow-auto rounded-xl border border-border">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-muted text-muted-foreground">
+                    <tr>
+                      <th className="p-2">Row</th>
+                      <th className="p-2">Lead</th>
+                      <th className="p-2">Status</th>
+                      <th className="p-2">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border bg-card">
+                    {result.issues.slice(0, 100).map((it, idx) => (
+                      <tr key={idx}>
+                        <td className="p-2 tabular-nums text-muted-foreground">{it.rowNumber || "—"}</td>
+                        <td className="p-2 font-medium text-foreground">{it.name}</td>
+                        <td className="p-2"><Badge variant="outline" className="text-[10px]">{it.status}</Badge></td>
+                        <td className="p-2 text-muted-foreground">{it.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" onClick={() => void downloadReport("csv")}>
+                <Download /> Report CSV
+              </Button>
+              <Button type="button" variant="outline" onClick={() => void downloadReport("xlsx")}>
+                <FileSpreadsheet /> Report Excel
+              </Button>
+              <Button type="button" variant="hero" onClick={() => { resetAll(); onOpenChange(false); }}>
+                Done
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

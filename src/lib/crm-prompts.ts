@@ -19,25 +19,25 @@ const quote = (s: string, max = 4000) => quoteData(s, max);
 const quoteInline = (s: string, max = 200) => quoteData(s, max).replace(/[\r\n]+/g, " ");
 
 export const CRM_DRAFT_STYLES = [
-  { id: "friendly", label: "Friendly & warm", hint: "Approachable, natural, and conversational" },
+  { id: "friendly", label: "Friendly", hint: "Approachable, natural, and conversational" },
   { id: "clean", label: "Professional", hint: "Polished, clear, and neutral business tone" },
   { id: "consultative", label: "Consultative", hint: "Helpful advisor guiding with smart questions" },
-  { id: "executive", label: "Executive / formal", hint: "Poised, respectful, and boardroom-ready" },
-  { id: "persuasive", label: "Value-focused", hint: "Clear benefits & outcomes without hype" },
-  { id: "direct", label: "Crisp & direct", hint: "Short, punchy, straight to the point" },
-  { id: "empathetic", label: "Empathetic & patient", hint: "Calm, reassuring for hesitant leads" },
-  { id: "local_trust", label: "Local & personal", hint: "Neighborly, community-first warmth" },
-  { id: "storytelling", label: "Problem → outcome", hint: "Relatable mini-story framing" },
+  { id: "executive", label: "Formal", hint: "Poised, respectful, and boardroom-ready" },
+  { id: "persuasive", label: "Value", hint: "Clear benefits & outcomes without hype" },
+  { id: "direct", label: "Direct", hint: "Short, punchy, straight to the point" },
+  { id: "empathetic", label: "Calm", hint: "Calm, reassuring for hesitant leads" },
+  { id: "local_trust", label: "Local", hint: "Neighborly, community-first warmth" },
+  { id: "storytelling", label: "Story", hint: "Relatable mini-story framing" },
 ] as const;
 export type CrmDraftStyle = (typeof CRM_DRAFT_STYLES)[number]["id"];
 
 export const CRM_DECORATIVE_ITEMS = [
-  { id: "emojis", label: "Include emojis", hint: "Tasteful icons (👋 ✨ ✅)" },
-  { id: "headings", label: "Short headings", hint: "Max 2–3 *bold* section titles" },
-  { id: "bullets", label: "Clean bullets", hint: "Scannable • bullet lists" },
-  { id: "numbered_steps", label: "Numbered steps", hint: "1️⃣ 2️⃣ 3️⃣ or 1. 2. 3. flow" },
-  { id: "line_spacing", label: "Airy spacing", hint: "Short 1–2 line paragraphs" },
-  { id: "opt_out_line", label: "Opt-in / opt-out line", hint: "Polite permission note" },
+  { id: "emojis", label: "Emojis", hint: "Tasteful icons (👋 ✨ ✅)" },
+  { id: "headings", label: "Headings", hint: "Max 2–3 *bold* section titles" },
+  { id: "bullets", label: "Bullets", hint: "Scannable • bullet lists" },
+  { id: "numbered_steps", label: "Steps", hint: "1️⃣ 2️⃣ 3️⃣ or 1. 2. 3. flow" },
+  { id: "line_spacing", label: "Spacing", hint: "Short 1–2 line paragraphs" },
+  { id: "opt_out_line", label: "Opt-out", hint: "Polite permission / opt-out line" },
 ] as const;
 export type CrmDecorativeOption = (typeof CRM_DECORATIVE_ITEMS)[number]["id"];
 export const DEFAULT_CRM_DECORATIVE: readonly CrmDecorativeOption[] = [
@@ -55,14 +55,14 @@ export const CRM_LENGTHS = [
 export type CrmDraftLength = (typeof CRM_LENGTHS)[number]["id"];
 
 export const CRM_GOALS = [
-  { id: "auto", label: "Auto (best for stage)" },
-  { id: "book_demo", label: "Book a call / visit / slot" },
-  { id: "get_reply", label: "Get a simple reply" },
-  { id: "ask_permission", label: "Ask permission (opt-in)" },
-  { id: "close_deal", label: "Move deal forward / close" },
-  { id: "re_engage", label: "Warmly reconnect" },
-  { id: "share_quote", label: "Share quote / options" },
-  { id: "collect_feedback", label: "Check in / collect feedback" },
+  { id: "auto", label: "Auto" },
+  { id: "book_demo", label: "Book call" },
+  { id: "get_reply", label: "Get reply" },
+  { id: "ask_permission", label: "Ask opt-in" },
+  { id: "close_deal", label: "Close deal" },
+  { id: "re_engage", label: "Reconnect" },
+  { id: "share_quote", label: "Send quote" },
+  { id: "collect_feedback", label: "Feedback" },
 ] as const;
 export type CrmDraftGoal = (typeof CRM_GOALS)[number]["id"];
 
@@ -578,46 +578,46 @@ export const CRM_REFINE_MODES = [
 export type CrmRefineMode = (typeof CRM_REFINE_MODES)[number]["id"];
 
 export const CRM_SALES_FRAMEWORKS = [
-  { id: "auto", label: "Auto (best for stage)", hint: "Automatically matches framework to stage and vertical" },
-  { id: "trust_first", label: "Trust & social proof", hint: "Lead with credibility, transparency, and real feedback/proof" },
-  { id: "ethical_urgency", label: "Ethical urgency & scarcity", hint: "Highlight real deadlines or limited slots — never fake timers" },
-  { id: "roi_value", label: "ROI & value case", hint: "Frame time/value outcomes using verified facts & placeholders" },
-  { id: "consultative", label: "Consultative & calm", hint: "Low-pressure advisory discovery tailored to their needs" },
-  { id: "fomo_authentic", label: "Authentic FOMO", hint: "Honest opportunity cost of waiting — zero hype or fabricated claims" },
-  { id: "loss_aversion", label: "Cost of inaction", hint: "Clarify real friction/risks of staying with the status quo" },
+  { id: "auto", label: "Auto", hint: "Automatically matches framework to stage and vertical" },
+  { id: "trust_first", label: "Trust", hint: "Lead with credibility, transparency, and real feedback/proof" },
+  { id: "ethical_urgency", label: "Urgency", hint: "Highlight real deadlines or limited slots — never fake timers" },
+  { id: "roi_value", label: "ROI", hint: "Frame time/value outcomes using verified facts & placeholders" },
+  { id: "consultative", label: "Advisory", hint: "Low-pressure advisory discovery tailored to their needs" },
+  { id: "fomo_authentic", label: "FOMO", hint: "Honest opportunity cost of waiting — zero hype or fabricated claims" },
+  { id: "loss_aversion", label: "Risk", hint: "Clarify real friction/risks of staying with the status quo" },
 ] as const;
 export type CrmSalesFramework = (typeof CRM_SALES_FRAMEWORKS)[number]["id"];
 
 export const CRM_TASKS = [
   // Deep Analysis, Strategy, Coaching & Playbooks
-  { id: "full_analysis", label: "Full analysis", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Executive diagnostic across every CRM attribute, vertical, SLA, and risk." },
+  { id: "full_analysis", label: "Analysis", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Executive diagnostic across every CRM attribute, vertical, SLA, and risk." },
   { id: "battlecard", label: "Deal plan", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Winning strategy, buyer drivers, objections, and stage exit criteria." },
-  { id: "competitor_analysis", label: "Competitor positioning", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Honest differentiation vs alternatives without invented competitor claims." },
-  { id: "persuasion_playbook", label: "Build trust", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Ethical urgency, scarcity, social proof, and trust-building levers." },
-  { id: "roi_value_case", label: "ROI & value", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Verified facts, assumptions, and editable ROI estimate framework." },
-  { id: "negotiation_closing", label: "Negotiation & closing", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Value anchoring, concession rules, and stage-matched closing moves." },
-  { id: "retention_growth", label: "Retention & upsell", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Repeat-visit, cross-sell, loyalty, referral, or recovery playbook." },
-  { id: "sales_coaching", label: "Sales & call coaching", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Objective rep coaching on cadence, SLA discipline, and next-call tips." },
-  { id: "sequence", label: "Follow-up sequence", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Logical Day 0/2/5/10 multi-touch plan with stop rules." },
-  { id: "summary", label: "Summarise", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Crisp 6-bullet brief of who they are, stage, risks, and open items." },
+  { id: "competitor_analysis", label: "Competitors", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Honest differentiation vs alternatives without invented competitor claims." },
+  { id: "persuasion_playbook", label: "Trust", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Ethical urgency, scarcity, social proof, and trust-building levers." },
+  { id: "roi_value_case", label: "ROI", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Verified facts, assumptions, and editable ROI estimate framework." },
+  { id: "negotiation_closing", label: "Negotiate", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Value anchoring, concession rules, and stage-matched closing moves." },
+  { id: "retention_growth", label: "Retention", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Repeat-visit, cross-sell, loyalty, referral, or recovery playbook." },
+  { id: "sales_coaching", label: "Coaching", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Objective rep coaching on cadence, SLA discipline, and next-call tips." },
+  { id: "sequence", label: "Sequence", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Logical Day 0/2/5/10 multi-touch plan with stop rules." },
+  { id: "summary", label: "Summary", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Crisp 6-bullet brief of who they are, stage, risks, and open items." },
   { id: "next_step", label: "Next step", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Single best next move, timing, channel, and backup options." },
-  { id: "intent", label: "Qualify & intent", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Intent label, 0–100 qualification estimate, and open questions." },
+  { id: "intent", label: "Qualify", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Intent label, 0–100 qualification estimate, and open questions." },
   { id: "objections", label: "Objections", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Likeliest hesitations paired with calm, fact-based responses." },
-  { id: "data_gaps", label: "Missing info", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Missing CRM fields, why each matters, and polite questions." },
+  { id: "data_gaps", label: "Missing", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Missing CRM fields, why each matters, and polite questions." },
   // Message, outreach & call drafts (draft-only; manual review before sending)
-  { id: "whatsapp_intro", label: "Introduction", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Tailored intro with value points, how it works, and CTA." },
+  { id: "whatsapp_intro", label: "Intro", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Tailored intro with value points, how it works, and CTA." },
   { id: "whatsapp_how_it_works", label: "How it works", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Simple step-by-step explanation tied to your real services." },
-  { id: "whatsapp_value", label: "How it helps them", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Outcome-focused message matched to their vertical & enquiry." },
-  { id: "whatsapp_consent", label: "Ask permission", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Optional polite opt-in draft with easy opt-out." },
-  { id: "whatsapp", label: "WhatsApp follow-up", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Stage-aware follow-up tied to recent activity and quotes." },
-  { id: "whatsapp_reengage", label: "Gentle check-in", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Zero-pressure reconnect message for quiet leads/customers." },
-  { id: "trust_social_proof", label: "Trust & social proof", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Credibility draft using verified proof or testimonial placeholders." },
-  { id: "closing_nudge", label: "Closing nudge", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Respectful ethical urgency nudge for open quotes or stalling deals." },
-  { id: "marketing_angle", label: "Marketing hooks", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "3 ethical campaign hooks using real services & value placeholders." },
+  { id: "whatsapp_value", label: "Value", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Outcome-focused message matched to their vertical & enquiry." },
+  { id: "whatsapp_consent", label: "Opt-in", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Optional polite opt-in draft with easy opt-out." },
+  { id: "whatsapp", label: "Follow-up", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Stage-aware follow-up tied to recent activity and quotes." },
+  { id: "whatsapp_reengage", label: "Check-in", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Zero-pressure reconnect message for quiet leads/customers." },
+  { id: "trust_social_proof", label: "Proof", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Credibility draft using verified proof or testimonial placeholders." },
+  { id: "closing_nudge", label: "Nudge", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Respectful ethical urgency nudge for open quotes or stalling deals." },
+  { id: "marketing_angle", label: "Hooks", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "3 ethical campaign hooks using real services & value placeholders." },
   { id: "email", label: "Email", scope: "record", group: "drafts", category: "closing", tier: "light", hint: "Subject line + tailored email body + sender sign-off." },
   { id: "proposal", label: "Proposal", scope: "record", group: "drafts", category: "closing", tier: "standard", hint: "Structured proposal outline with [add price] placeholders." },
-  { id: "call_script", label: "Opening script", scope: "record", group: "drafts", category: "closing", tier: "light", hint: "Opening, 1-line intro, customisable questions, and wrap-up." },
-  { id: "call_conversation_script", label: "Conversation script", scope: "record", group: "drafts", category: "closing", tier: "standard", hint: "Full voice call talk-track: opening, discovery dialogue, objection branches, closing, and voicemail." },
+  { id: "call_script", label: "Opening", scope: "record", group: "drafts", category: "closing", tier: "light", hint: "Opening, 1-line intro, customisable questions, and wrap-up." },
+  { id: "call_conversation_script", label: "Full call", scope: "record", group: "drafts", category: "closing", tier: "standard", hint: "Full voice call talk-track: opening, discovery dialogue, objection branches, closing, and voicemail." },
   // Business scope
   { id: "pipeline", label: "Pipeline insights", scope: "business", group: "insights", category: "strategy", tier: "standard", hint: "Bottlenecks, lead-source conversion, lost causes, and weekly plan." },
 ] as const;

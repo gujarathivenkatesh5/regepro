@@ -126,6 +126,7 @@ import {
   type CrmTask,
   type RecordAnalysisPayload,
 } from "@/lib/crm-prompts";
+import { languageLabel } from "@/lib/language-script";
 import { REVIEW_LANGUAGES } from "@/lib/review-rules";
 import { errorText } from "@/components/people/usePeopleRefs";
 import { cn } from "@/lib/utils";
@@ -478,7 +479,15 @@ export function AiPanel({
     setPrefs(loadSavedAiPrefs(businessId));
   }, [businessId]);
 
-  const effectiveDecorative = decorative;
+  const isCallOnly =
+    !activeCustomAction &&
+    selectedTasks.length > 0 &&
+    selectedTasks.every(
+      (t) => t === "call_script" || t === "call_conversation_script" || t === "sales_coaching",
+    );
+  const effectiveDecorative = isCallOnly
+    ? decorative.filter((d) => d === "opt_out_line")
+    : decorative;
 
   function updateDecorative(next: CrmDecorativeOption[]) {
     setDecorative(next);
@@ -1019,7 +1028,7 @@ export function AiPanel({
         (lastTasks.length > 1
           ? `Custom Playbook (${lastTasks.length}): ${lastTasks.map((t) => taskLabel(t)).join(", ")}`
           : taskLabel(lastTasks[0] ?? "whatsapp_intro"));
-      const rawNote = `[AI Draft · ${title} · ${activeLanguage}]\n${out.trim()}`;
+      const rawNote = `[AI Draft · ${title} · ${languageLabel(activeLanguage)}]\n${out.trim()}`;
       const codePoints = Array.from(rawNote);
       const truncated = codePoints.length > 2000;
       const summary = truncated
@@ -1193,7 +1202,7 @@ export function AiPanel({
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
             <span className="flex items-center gap-1.5">
               <SlidersHorizontal className="size-3.5 text-primary" aria-hidden />
-              Language ({language})
+              Language ({languageLabel(language)})
             </span>
             <ChevronDown className="size-3.5 -rotate-90 text-muted-foreground transition-transform group-open:rotate-0" />
           </summary>
@@ -1203,7 +1212,7 @@ export function AiPanel({
               label="Language"
               value={language}
               onChange={(v) => updatePrefs({ language: v as LangId })}
-              options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))}
+              options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))}
             />
           </div>
         </details>
@@ -1309,11 +1318,11 @@ export function AiPanel({
         </div>
       </div>
 
-      {/* E.1: Top row — 3 recommended actions (none for Do Not Contact) */}
+      {/* E.1: Top row — 3 recommended actions (none for Do Not Contact); deduped from tab rows below */}
       {recommendations.length > 0 && (
         <div className="grid gap-1.5">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Recommended next
+            Recommended
           </p>
           <div className="flex flex-wrap gap-2">
             {recommendations.map((recId) => {
@@ -1343,7 +1352,7 @@ export function AiPanel({
         </div>
       )}
 
-      {/* E.2: Four clean tabs with cross-tab Custom mix */}
+      {/* E.2: Four clean tabs with cross-tab Custom mix (no duplicates with Recommended above) */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as AiTabId)} className="min-w-0">
         <TabsList className="grid w-full grid-cols-4 sm:w-auto sm:inline-flex">
           {AI_TABS.map((tab) => {
@@ -1366,11 +1375,16 @@ export function AiPanel({
         </TabsList>
 
         {AI_TABS.map((tab) => {
+          const recSet = new Set<string>(recommendations);
+          const visibleTasks = tab.tasks.filter((t) => !recSet.has(t.id));
           const tabCustomActions = customActions.filter((a) => a.kind === tab.id);
           return (
             <TabsContent key={tab.id} value={tab.id} className="mt-2.5">
               <div className="flex flex-wrap gap-2">
-                {tab.tasks.map((t) => {
+                {visibleTasks.length === 0 && tabCustomActions.length === 0 && (
+                  <p className="text-xs text-muted-foreground">Shown in Recommended above.</p>
+                )}
+                {visibleTasks.map((t) => {
                   const taskId = t.id as CrmTask;
                   const Icon = TASK_ICONS[taskId] ?? Sparkles;
                   const isSelected = !activeCustomAction && selectedTasks.includes(taskId);
@@ -1486,14 +1500,14 @@ export function AiPanel({
       {/* F.4: One-shot custom request for this draft (never saved) */}
       <div className="grid gap-1">
         <Label htmlFor={`${uid}-once`} className="text-[11px] font-medium text-muted-foreground">
-          Custom request for this draft (one-time, not saved)
+          Extra note (one-time)
         </Label>
         <Input
           id={`${uid}-once`}
           maxLength={2000}
           value={customRequestOnce}
           onChange={(e) => setCustomRequestOnce(e.target.value)}
-          placeholder="e.g. Mention weekend availability only, keep under 60 words…"
+          placeholder="e.g. Mention weekend slots, under 60 words…"
           className="h-8 bg-background text-xs"
         />
       </div>
@@ -1504,7 +1518,7 @@ export function AiPanel({
           <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-foreground sm:text-[13px]">
             <span>{activeTitle}</span>
             <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
-              {activeLanguage}
+              {languageLabel(activeLanguage)}
             </Badge>
             {selectedHasCached && (
               <Badge variant="outline" className="border-success/40 bg-success/10 px-1.5 py-0 text-[10px] font-normal text-success">
@@ -1525,10 +1539,12 @@ export function AiPanel({
                   : "Runs only when you click Generate."}
               </span>
               {missingCount > 0 && (
-                <span className="inline-flex items-center gap-1 text-foreground/80">
+                <span
+                  className="inline-flex items-center gap-1 text-foreground/80"
+                  title={`Missing: ${intel!.missingFields.join(", ")}`}
+                >
                   <Info className="size-3 shrink-0 text-primary" aria-hidden />
-                  Missing {missingCount}: {intel!.missingFields.slice(0, 3).join(", ")}
-                  {missingCount > 3 ? "…" : ""} (non-blocking)
+                  Missing {missingCount} fields
                 </span>
               )}
             </p>
@@ -1589,123 +1605,139 @@ export function AiPanel({
         </div>
       </div>
 
-      {/* Collapsible Row 1: Language (Customer + Strategy), Style & Formatting Checklist */}
-      <details className="group overflow-hidden rounded-xl border border-border bg-background/80">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <SlidersHorizontal className="size-3.5 shrink-0 text-primary" aria-hidden />
-            <span>Language &amp; style options</span>
-            <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
-              Customer: {language} · Strategy: {strategyLanguage}
-            </Badge>
-          </span>
-          <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0" />
-        </summary>
-        <div className="grid gap-3 border-t border-border/70 p-3">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            <SimpleSelect
-              id={`${uid}-lang`}
-              label="Customer language (Messages & calls)"
-              value={language}
-              onChange={(v) => updatePrefs({ language: v as LangId }, true)}
-              options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))}
-            />
-            <SimpleSelect
-              id={`${uid}-strat-lang`}
-              label="Strategy language (Plan & analyse)"
-              value={strategyLanguage}
-              onChange={(v) => updatePrefs({ strategyLanguage: v as LangId }, true)}
-              options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))}
-            />
-            <SimpleSelect
-              id={`${uid}-framework`}
-              label="Sales lens"
-              value={framework}
-              onChange={(v) => updatePrefs({ framework: v as CrmSalesFramework })}
-              options={CRM_SALES_FRAMEWORKS.map((f) => ({ value: f.id, label: f.label }))}
-            />
-            {selectedUsesOutreach && (
-              <>
+      {/* Collapsible Row 1: Language, tone & formatting */}
+      {(() => {
+        const visibleDecorItems = isCallOnly
+          ? CRM_DECORATIVE_ITEMS.filter((item) => item.id === "opt_out_line")
+          : CRM_DECORATIVE_ITEMS;
+        const isWaPresetActive =
+          effectiveDecorative.length === WHATSAPP_PRESET.length &&
+          WHATSAPP_PRESET.every((p) => effectiveDecorative.includes(p));
+        const isPlainActive = effectiveDecorative.length === 0;
+        return (
+          <details className="group overflow-hidden rounded-xl border border-border bg-background/80">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <SlidersHorizontal className="size-3.5 shrink-0 text-primary" aria-hidden />
+                <span>Options</span>
+                <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
+                  {languageLabel(language)} · {languageLabel(strategyLanguage)}
+                </Badge>
+              </span>
+              <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0" />
+            </summary>
+            <div className="grid gap-3 border-t border-border/70 p-3">
+              <div className="grid grid-cols-1 items-end gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 <SimpleSelect
-                  id={`${uid}-style`}
-                  label="Draft style"
-                  value={style}
-                  onChange={(v) => updatePrefs({ style: v as CrmDraftStyle })}
-                  options={CRM_DRAFT_STYLES.map((s) => ({ value: s.id, label: s.label }))}
+                  id={`${uid}-lang`}
+                  label="Language"
+                  value={language}
+                  onChange={(v) => updatePrefs({ language: v as LangId }, true)}
+                  options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))}
                 />
                 <SimpleSelect
-                  id={`${uid}-length`}
-                  label="Length"
-                  value={length}
-                  onChange={(v) => updatePrefs({ length: v as CrmDraftLength })}
-                  options={CRM_LENGTHS.map((l) => ({ value: l.id, label: l.label }))}
+                  id={`${uid}-strat-lang`}
+                  label="Plan language"
+                  value={strategyLanguage}
+                  onChange={(v) => updatePrefs({ strategyLanguage: v as LangId }, true)}
+                  options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))}
                 />
                 <SimpleSelect
-                  id={`${uid}-goal`}
-                  label="Primary goal"
-                  value={goal}
-                  onChange={(v) => updatePrefs({ goal: v as CrmDraftGoal })}
-                  options={CRM_GOALS.map((g) => ({ value: g.id, label: g.label }))}
+                  id={`${uid}-framework`}
+                  label="Angle"
+                  value={framework}
+                  onChange={(v) => updatePrefs({ framework: v as CrmSalesFramework })}
+                  options={CRM_SALES_FRAMEWORKS.map((f) => ({ value: f.id, label: f.label }))}
                 />
-              </>
-            )}
-          </div>
-          {selectedUsesOutreach && (
-            <div className="grid gap-2 border-t border-border/60 pt-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-foreground">
-                  Formatting checklist ({effectiveDecorative.length}/{CRM_DECORATIVE_ITEMS.length})
-                </span>
-                <div className="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-6 px-2 text-[11px]"
-                    onClick={() => updateDecorative([...WHATSAPP_PRESET])}
-                  >
-                    WhatsApp-ready
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-2 text-[11px]"
-                    onClick={() => updateDecorative([])}
-                  >
-                    Plain text
-                  </Button>
+                {selectedUsesOutreach && (
+                  <>
+                    <SimpleSelect
+                      id={`${uid}-style`}
+                      label="Tone"
+                      value={style}
+                      onChange={(v) => updatePrefs({ style: v as CrmDraftStyle })}
+                      options={CRM_DRAFT_STYLES.map((s) => ({ value: s.id, label: s.label }))}
+                    />
+                    <SimpleSelect
+                      id={`${uid}-length`}
+                      label="Length"
+                      value={length}
+                      onChange={(v) => updatePrefs({ length: v as CrmDraftLength })}
+                      options={CRM_LENGTHS.map((l) => ({ value: l.id, label: l.label }))}
+                    />
+                    <SimpleSelect
+                      id={`${uid}-goal`}
+                      label="Goal"
+                      value={goal}
+                      onChange={(v) => updatePrefs({ goal: v as CrmDraftGoal })}
+                      options={CRM_GOALS.map((g) => ({ value: g.id, label: g.label }))}
+                    />
+                  </>
+                )}
+              </div>
+              {selectedUsesOutreach && (
+                <div className="grid gap-2 border-t border-border/60 pt-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-foreground">
+                      Formatting ({visibleDecorItems.filter((i) => effectiveDecorative.includes(i.id)).length}/{visibleDecorItems.length})
+                    </span>
+                    {!isCallOnly && (
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={isWaPresetActive ? "secondary" : "outline"}
+                          aria-pressed={isWaPresetActive}
+                          className="h-6 px-2 text-[11px]"
+                          onClick={() => updateDecorative([...WHATSAPP_PRESET])}
+                        >
+                          WhatsApp
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={isPlainActive ? "secondary" : "ghost"}
+                          aria-pressed={isPlainActive}
+                          className="h-6 px-2 text-[11px]"
+                          onClick={() => updateDecorative([])}
+                        >
+                          Plain
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                    {visibleDecorItems.map((item) => {
+                      const checked = effectiveDecorative.includes(item.id);
+                      const cid = `${uid}-dec-${item.id}`;
+                      return (
+                        <label
+                          key={item.id}
+                          htmlFor={cid}
+                          title={item.hint}
+                          className={cn(
+                            "flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs transition-colors",
+                            checked
+                              ? "border-primary/40 bg-primary/5 text-foreground"
+                              : "border-border bg-background text-muted-foreground hover:border-primary/30",
+                          )}
+                        >
+                          <Checkbox
+                            id={cid}
+                            checked={checked}
+                            onCheckedChange={() => toggleDecorative(item.id)}
+                          />
+                          <span className="truncate font-medium">{item.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                {CRM_DECORATIVE_ITEMS.map((item) => {
-                  const checked = effectiveDecorative.includes(item.id);
-                  const cid = `${uid}-dec-${item.id}`;
-                  return (
-                    <label
-                      key={item.id}
-                      htmlFor={cid}
-                      className={cn(
-                        "flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs",
-                        checked
-                          ? "border-primary/40 bg-primary/5 text-foreground"
-                          : "border-border bg-background text-muted-foreground",
-                      )}
-                    >
-                      <Checkbox
-                        id={cid}
-                        checked={checked}
-                        onCheckedChange={() => toggleDecorative(item.id)}
-                      />
-                      <span className="truncate font-medium">{item.label}</span>
-                    </label>
-                  );
-                })}
-              </div>
+              )}
             </div>
-          )}
-        </div>
-      </details>
+          </details>
+        );
+      })()}
 
       {/* Collapsible Row 2: Shared prompt & call questions (strictly collapsed by default!) */}
       <CrmCustomPromptInline state={sharedPrompt} />
@@ -1716,7 +1748,7 @@ export function AiPanel({
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
             <span className="flex min-w-0 flex-wrap items-center gap-1.5">
               <UserCog className="size-3.5 shrink-0 text-primary" aria-hidden />
-              <span>Draft inputs</span>
+              <span>Inputs</span>
               {ambiguousFlags.length > 0 && (
                 <Badge variant="outline" className="border-warning/50 bg-warning-container/60 px-1.5 py-0 text-[10px] text-foreground">
                   {ambiguousFlags.length} ambiguous
@@ -1794,10 +1826,10 @@ export function AiPanel({
               )}
               <span className="truncate">
                 {diagQ.isLoading && !analysis && !intel
-                  ? "Attributes analysed (loading…)"
+                  ? "Details used (loading…)"
                   : diagQ.error
-                    ? "Attributes analysed (retry needed)"
-                    : `Attributes analysed (${analysis?.items.length ?? 0})${analysis?.recipient.label ? ` · ${analysis.recipient.label}` : ""}`}
+                    ? "Details used (retry)"
+                    : `Details used (${analysis?.items.length ?? 0})${analysis?.recipient.label ? ` · ${analysis.recipient.label}` : ""}`}
               </span>
             </span>
             <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0" />
@@ -1848,7 +1880,7 @@ export function AiPanel({
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
           <span className="flex items-center gap-1.5">
             <Layers className="size-3.5 shrink-0 text-primary" aria-hidden />
-            <span>Saved mixes &amp; custom actions</span>
+            <span>Mixes</span>
             {(savedMixes.length > 0 || customActions.length > 0) && (
               <Badge variant="outline" className="px-1.5 py-0 text-[10px] tabular-nums text-muted-foreground">
                 {savedMixes.length + customActions.length}
@@ -1905,7 +1937,7 @@ export function AiPanel({
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
             <span className="flex items-center gap-1.5">
               <History className="size-3.5 shrink-0 text-primary" aria-hidden />
-              <span>Draft history</span>
+              <span>History</span>
               <Badge variant="outline" className="px-1.5 py-0 text-[10px] tabular-nums text-muted-foreground">
                 {draftHistory.length}
               </Badge>

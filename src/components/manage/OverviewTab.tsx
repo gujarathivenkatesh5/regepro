@@ -28,6 +28,7 @@ import type { Tables } from "@/integrations/supabase/types";
 import { profileCompletion } from "@/lib/review-rules";
 import { recommendedTools } from "@/lib/growth-rules";
 import { getBusinessType } from "@/lib/business-types";
+import { languageLabel } from "@/lib/language-script";
 import { InstallApp } from "@/components/system/InstallApp";
 import { GrowthLaunchpad } from "./GrowthLaunchpad";
 
@@ -197,7 +198,7 @@ export function OverviewTab({
   const lists = [
     { title: "Popular services", items: topCounts(rows.flatMap((r) => r.services)) },
     { title: "Popular checklist picks", items: topCounts(rows.flatMap((r) => r.checklist)) },
-    { title: "Languages", items: topCounts(rows.map((r) => r.language)) },
+    { title: "Languages", items: topCounts(rows.map((r) => languageLabel(r.language))) },
   ];
 
   return (

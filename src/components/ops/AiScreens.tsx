@@ -52,6 +52,7 @@ import { db, errorMessage } from "@/lib/db";
 import { askStudio, runStudioTool } from "@/lib/studio.functions";
 import { cleanAiOutput } from "@/lib/ai-text-cleaner";
 import { STUDIO_ASSISTANTS, STUDIO_STARTER_PROMPTS, STUDIO_TOOLS, type StudioAssistant, type StudioTool } from "@/lib/studio-prompts";
+import { languageLabel } from "@/lib/language-script";
 import { REVIEW_LANGUAGES } from "@/lib/review-rules";
 import { attendanceInsights, type AttRow } from "@/lib/attendance-insights";
 import { createApiKey, createWebhookEndpoint, deleteWebhookEndpoint, listBusinessWebhooks, testWebhook, updateWebhookEndpoint } from "@/lib/integrations.functions";
@@ -186,7 +187,7 @@ export function AiStudioScreen({ businessId, perms }: ModuleProps) {
           <Label htmlFor="st-q">Ask the {cur.label.toLowerCase()}</Label>
           <Textarea id="st-q" rows={3} maxLength={2000} value={q} onChange={(e) => setQ(e.target.value)} placeholder={cur.hint} />
           <div className="flex flex-wrap items-center gap-2">
-            <SimpleSelect id="st-lang" value={lang} onChange={setLang} className="w-48" options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))} />
+            <SimpleSelect id="st-lang" value={lang} onChange={setLang} className="w-full sm:w-72" options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))} />
             <Button variant="hero" disabled={busy || q.trim().length < 3} onClick={send}>{busy ? <Loader2 className="animate-spin" /> : <Send />} Ask {cur.label}</Button>
           </div>
         </div>

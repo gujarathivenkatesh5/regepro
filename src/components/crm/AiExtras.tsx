@@ -35,6 +35,7 @@ import {
   type SelectablePhone,
 } from "@/lib/crm-lead-assistant";
 import { getEntityModelMeta } from "@/lib/crm-rules";
+import { languageLabel } from "@/lib/language-script";
 import { cn } from "@/lib/utils";
 
 /** Confirmation prompt shown after opening WhatsApp — logs activity ONLY on explicit Yes (B.1). */
@@ -677,7 +678,7 @@ export function DraftHistorySection({
                   {d.customActionName || d.tasks.join(", ")}
                 </span>
                 <Badge variant="outline" className="text-[10px]">
-                  {d.language}
+                  {languageLabel(d.language)}
                 </Badge>
                 {outOfDate && (
                   <Badge variant="outline" className="border-warning/50 bg-warning-container/60 text-[10px] text-foreground">

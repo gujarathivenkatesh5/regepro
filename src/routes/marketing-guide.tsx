@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { languageLabel } from "@/lib/language-script";
 import { SiteFooter, SiteHeader, CallLink, WhatsAppLink } from "@/components/brand/BrandContact";
 import {
   AUDIENCE_PLAYBOOKS,
@@ -527,7 +528,7 @@ function MarketingGuidePage() {
                         <Badge variant="outline" className="gap-1">
                           <Icon className="size-3" /> {t.channel.toUpperCase()}
                         </Badge>
-                        <Badge variant="secondary">{t.language}</Badge>
+                        <Badge variant="secondary">{languageLabel(t.language)}</Badge>
                       </div>
                     </div>
                     {t.subject && (

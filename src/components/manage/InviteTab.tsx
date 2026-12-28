@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { INVITE_LANGUAGES, inviteMessage, inviteShareHref, normalizeContact, slugify, type InviteLanguage } from "@/lib/growth-rules";
+import { languageLabel } from "@/lib/language-script";
 import { CREATABLE_QR_KINDS, qrPermanentLink, qrTypeLabel } from "@/lib/review-qr";
 import { QrCodeDialog } from "./ReviewQrPanel";
 import { invitationBlockMessage, reviewInvitationBlock } from "@/lib/review-invitation-rules";
@@ -503,7 +504,7 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
         <div className="grid min-w-0 content-start gap-3.5">
           <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
             <SimpleSelect id="inv-ch" label="Channel" value={channel} onChange={(v) => { setChannel(v as typeof channel); setConsent(false); }} options={[{ value: "whatsapp", label: "WhatsApp" }, { value: "sms", label: "SMS" }, { value: "email", label: "Email" }, { value: "link", label: "Copy message (receipt, website…)" }]} />
-            <SimpleSelect id="inv-lang" label="Language" value={language} onChange={(v) => { setLanguage(v as InviteLanguage); setEdited(false); }} options={INVITE_LANGUAGES.map((l) => ({ value: l, label: l }))} />
+            <SimpleSelect id="inv-lang" label="Language" value={language} onChange={(v) => { setLanguage(v as InviteLanguage); setEdited(false); }} options={INVITE_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))} />
           </div>
           <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="grid min-w-0 gap-1.5">
@@ -647,7 +648,7 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                         <span className="capitalize">{i.channel}</span>
                         <span>·</span>
-                        <span>{i.language}</span>
+                        <span>{languageLabel(i.language)}</span>
                         <span>·</span>
                         <span>{new Date(i.created_at).toLocaleString()}</span>
                       </div>

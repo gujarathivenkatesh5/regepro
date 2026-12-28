@@ -724,7 +724,7 @@ export function CrmCustomPromptInline({
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-xs font-medium text-foreground hover:bg-secondary/35 [&::-webkit-details-marker]:hidden">
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           <BrainCircuit className="size-3.5 shrink-0 text-primary" aria-hidden />
-          <span className="truncate font-semibold">Shared prompt &amp; call questions</span>
+          <span className="truncate font-semibold">Saved prompt</span>
           {state.dirty ? (
             <Badge variant="outline" className="border-warning/50 bg-warning-container px-1.5 py-0 text-[10px] text-foreground">
               Unsaved

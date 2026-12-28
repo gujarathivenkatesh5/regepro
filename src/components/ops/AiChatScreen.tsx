@@ -18,6 +18,7 @@ import { db, errorMessage } from "@/lib/db";
 import { regenerateChatReply, sendChatMessage } from "@/lib/studio.functions";
 import { STUDIO_ASSISTANTS, type StudioAssistant } from "@/lib/studio-prompts";
 import { chatToMarkdown, sortConversations, type ChatConversation, type ChatMessage } from "@/lib/ai-chat-rules";
+import { languageLabel } from "@/lib/language-script";
 
 const LANGS = ["English", "Hindi", "Telugu", "Tamil", "Kannada", "Marathi", "Bengali", "Gujarati", "Malayalam"];
 
@@ -197,7 +198,7 @@ export function AiChatScreen({ businessId, perms }: ModuleProps) {
           <Textarea aria-label="Your message" rows={3} maxLength={4000} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={STUDIO_ASSISTANTS.find((s) => s.id === assistant)?.hint}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(draft); } }} />
           <div className="flex flex-wrap items-center gap-2">
-            <SimpleSelect id="chat-lang" value={language} onChange={setLanguage} options={LANGS.map((l) => ({ value: l, label: l }))} />
+            <SimpleSelect id="chat-lang" value={language} onChange={setLanguage} className="w-full sm:w-56" options={LANGS.map((l) => ({ value: l, label: languageLabel(l) }))} />
             <Button type="submit" variant="hero" disabled={busy || !draft.trim()}>{busy ? <Loader2 className="animate-spin" /> : <Send />} Send</Button>
             <span className="text-xs text-muted-foreground">Enter to send · Shift+Enter for a new line</span>
           </div>

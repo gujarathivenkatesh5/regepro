@@ -191,16 +191,22 @@ export function PlaybookPreview({
           : SECTION_META[section.kind];
         const Icon = meta.Icon;
         const canSendWa =
-          !blocked && !isComplianceHold && section.kind === "whatsapp" && Boolean(waDigits);
+          !blocked &&
+          !isComplianceHold &&
+          (section.kind === "whatsapp" || section.kind === "proposal") &&
+          Boolean(waDigits);
         const canSendEmail =
-          !blocked && !isComplianceHold && section.kind === "email" && Boolean(recipientEmail?.trim());
+          !blocked &&
+          !isComplianceHold &&
+          (section.kind === "email" || section.kind === "proposal") &&
+          Boolean(recipientEmail?.trim());
         const emailParts = canSendEmail ? splitEmailDraft(section.body) : null;
         const waUrl = canSendWa
           ? `https://wa.me/${waDigits}?text=${encodeURIComponent(section.body)}`
           : "";
         const mailUrl =
           canSendEmail && emailParts
-            ? `mailto:${encodeURIComponent(recipientEmail!.trim())}?subject=${encodeURIComponent(emailParts.subject)}&body=${encodeURIComponent(emailParts.body)}`
+            ? `mailto:${encodeURIComponent(recipientEmail!.trim())}?subject=${encodeURIComponent(emailParts.subject || section.heading)}&body=${encodeURIComponent(emailParts.body)}`
             : "";
 
         return (

@@ -115,7 +115,6 @@ import {
   CRM_TASKS,
   DEFAULT_CRM_DECORATIVE,
   isRecordOutreachTask,
-  isRecordWhatsappTask,
   MAX_COMBINED_TASKS,
   parsePlaybookSections,
   type CrmDecorativeOption,
@@ -692,10 +691,11 @@ export function AiPanel({
     toast.info("Restored previous draft.");
   }
 
-  function handlePillClick(task: CrmTask) {
+  function handlePillClick(task: CrmTask, switchTab = false) {
     if (scope === "business") return;
     setGenError(null);
     setActiveCustomAction(null);
+    if (switchTab) setActiveTab(tabForTaskId(task));
     if (!customMode) {
       setSelectedTasks([task]);
       setActiveTab(tabForTaskId(task));
@@ -1095,9 +1095,6 @@ export function AiPanel({
   const isStructuredPlaybook = playbookSections.length > 0;
   const waSection = playbookSections.find((s) => s.kind === "whatsapp");
   const emailSection = playbookSections.find((s) => s.kind === "email");
-  const singleEmailMode = !isStructuredPlaybook && lastTasks.length === 1 && lastTasks[0] === "email";
-  const allLastWhatsapp =
-    lastTasks.length > 0 && lastTasks.every((t) => t !== "sequence" && isRecordWhatsappTask(t));
   const selectedUsesOutreach =
     activeCustomAction
       ? activeCustomAction.kind === "message" || activeCustomAction.kind === "call"
@@ -1291,8 +1288,10 @@ export function AiPanel({
               setActiveCustomAction(null);
               setCustomMode((prev) => {
                 const next = !prev;
-                if (!next && selectedTasks.length > 1) {
-                  setSelectedTasks([selectedTasks[0]!]);
+                if (!next && selectedTasks.length > 0) {
+                  const first = selectedTasks[0]!;
+                  if (selectedTasks.length > 1) setSelectedTasks([first]);
+                  setActiveTab(tabForTaskId(first));
                 }
                 return next;
               });
@@ -1326,7 +1325,8 @@ export function AiPanel({
                   key={id}
                   type="button"
                   disabled={busy}
-                  onClick={() => handlePillClick(id)}
+                  aria-pressed={isSelected}
+                  onClick={() => handlePillClick(id, true)}
                   className={cn(
                     "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors disabled:opacity-50",
                     isSelected
@@ -1347,15 +1347,19 @@ export function AiPanel({
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as AiTabId)} className="min-w-0">
         <TabsList className="grid w-full grid-cols-4 sm:w-auto sm:inline-flex">
           {AI_TABS.map((tab) => {
-            const countInTab = tab.tasks.filter((t) => selectedTasks.includes(t.id as CrmTask)).length;
+            const countInTab = activeCustomAction
+              ? activeCustomAction.kind === tab.id ? 1 : 0
+              : tab.tasks.filter((t) => selectedTasks.includes(t.id as CrmTask)).length;
             return (
-              <TabsTrigger key={tab.id} value={tab.id} className="gap-1 text-xs">
+              <TabsTrigger key={tab.id} value={tab.id} className="gap-1.5 text-xs">
                 <span>{tab.label}</span>
-                {customMode && countInTab > 0 && (
+                {customMode && countInTab > 0 ? (
                   <span className="rounded bg-primary/15 px-1 text-[10px] font-semibold tabular-nums text-primary">
                     {countInTab}
                   </span>
-                )}
+                ) : !customMode && countInTab > 0 && activeTab !== tab.id ? (
+                  <span className="size-1.5 rounded-full bg-primary" aria-label="Has selected action" />
+                ) : null}
               </TabsTrigger>
             );
           })}
@@ -2144,12 +2148,27 @@ export function AiPanel({
                 Save note
               </Button>
             )}
-            {!outboundBlocked &&
+            {!isDoNotContact &&
+              !dncCheckPending &&
               waDigits &&
-              (waSection || (!isStructuredPlaybook && allLastWhatsapp)) &&
+              out.trim() &&
               (() => {
-                const waBody = waSection ? waSection.body : out;
+                const waBody = (waSection ? waSection.body : out).trim();
                 const waUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(waBody)}`;
+                if (hasPlaceholders) {
+                  return (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="hero"
+                      disabled
+                      title="Remove placeholder brackets (e.g. [add link]) before sending"
+                      className="h-9 text-xs font-medium"
+                    >
+                      <MessageCircle className="size-3.5" /> Open WhatsApp
+                    </Button>
+                  );
+                }
                 if (waUrl.length > MAX_OUTBOUND_URL_LEN) {
                   return (
                     <Button
@@ -2177,12 +2196,28 @@ export function AiPanel({
                   </Button>
                 );
               })()}
-            {!outboundBlocked &&
+            {!isDoNotContact &&
+              !dncCheckPending &&
               recipientEmail?.trim() &&
-              (emailSection || singleEmailMode) &&
+              out.trim() &&
               (() => {
                 const parts = splitEmailDraft(emailSection ? emailSection.body : out);
-                const mailUrl = `mailto:${encodeURIComponent(recipientEmail.trim())}?subject=${encodeURIComponent(parts.subject)}&body=${encodeURIComponent(parts.body)}`;
+                const subject = parts.subject || resultTitle;
+                const mailUrl = `mailto:${encodeURIComponent(recipientEmail.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(parts.body)}`;
+                if (hasPlaceholders) {
+                  return (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled
+                      title="Remove placeholder brackets (e.g. [add link]) before sending"
+                      className="h-9 text-xs font-medium"
+                    >
+                      <Mail className="size-3.5" /> Email
+                    </Button>
+                  );
+                }
                 if (mailUrl.length > MAX_OUTBOUND_URL_LEN) {
                   return (
                     <Button

@@ -173,6 +173,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   const [otherLostMode, setOtherLostMode] = useState(false);
   const [customLostReason, setCustomLostReason] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [pickedDeleted, setPickedDeleted] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [exportingXlsx, setExportingXlsx] = useState(false);
@@ -181,6 +182,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   useEffect(() => {
     setOpenId(null);
     setPicked(new Set());
+    setPickedDeleted(new Set());
     setQ("");
     setSource("all");
     setStageFilter("all");
@@ -392,12 +394,20 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     if (!ids.length || bulkBusy) return;
     setBulkBusy(true);
     try {
-      const res = await softDeleteFn({ data: { businessId, leadIds: ids } });
-      if (res.failed === 0) {
-        toast.success(`Moved ${res.succeeded} lead(s) to Deleted leads.`);
+      let succeeded = 0;
+      let failed = 0;
+      let firstErr = "";
+      for (const batch of chunkIds(ids, 100)) {
+        const res = await softDeleteFn({ data: { businessId, leadIds: batch } });
+        succeeded += res.succeeded;
+        failed += res.failed;
+        if (!firstErr && res.errors[0]?.reason) firstErr = res.errors[0].reason;
+      }
+      if (failed === 0) {
+        toast.success(`Moved ${succeeded} lead(s) to Deleted leads.`);
       } else {
         toast.warning(
-          `Moved ${res.succeeded} lead(s); ${res.failed} failed${res.errors[0]?.reason ? ` (${res.errors[0].reason})` : ""}.`,
+          `Moved ${succeeded} lead(s); ${failed} failed${firstErr ? ` (${firstErr})` : ""}.`,
         );
       }
       setPicked(new Set());
@@ -415,14 +425,23 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     if (!ids.length || bulkBusy) return;
     setBulkBusy(true);
     try {
-      const res = await restoreFn({ data: { businessId, leadIds: ids } });
-      if (res.failed === 0) {
-        toast.success(`Restored ${res.succeeded} lead(s).`);
+      let succeeded = 0;
+      let failed = 0;
+      let firstErr = "";
+      for (const batch of chunkIds(ids, 100)) {
+        const res = await restoreFn({ data: { businessId, leadIds: batch } });
+        succeeded += res.succeeded;
+        failed += res.failed;
+        if (!firstErr && res.errors[0]?.reason) firstErr = res.errors[0].reason;
+      }
+      if (failed === 0) {
+        toast.success(`Restored ${succeeded} lead(s).`);
       } else {
         toast.warning(
-          `Restored ${res.succeeded}; ${res.failed} failed${res.errors[0]?.reason ? ` (${res.errors[0].reason})` : ""}.`,
+          `Restored ${succeeded}; ${failed} failed${firstErr ? ` (${firstErr})` : ""}.`,
         );
       }
+      setPickedDeleted(new Set());
       refresh();
     } catch (e) {
       toast.error(errorText(e));
@@ -439,18 +458,27 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     }
     setPermBusy(true);
     try {
-      const res = await permanentDeleteFn({
-        data: { businessId, leadIds: permDeleteIds, confirmText: "DELETE" },
-      });
-      if (res.failed === 0) {
-        toast.success(`Permanently deleted ${res.succeeded} lead(s). Linked customer history and quotations were kept.`);
+      let succeeded = 0;
+      let failed = 0;
+      let firstErr = "";
+      for (const batch of chunkIds(permDeleteIds, 100)) {
+        const res = await permanentDeleteFn({
+          data: { businessId, leadIds: batch, confirmText: "DELETE" },
+        });
+        succeeded += res.succeeded;
+        failed += res.failed;
+        if (!firstErr && res.errors[0]?.reason) firstErr = res.errors[0].reason;
+      }
+      if (failed === 0) {
+        toast.success(`Permanently deleted ${succeeded} lead(s). Linked customer history and quotations were kept.`);
       } else {
         toast.warning(
-          `Deleted ${res.succeeded}; ${res.failed} failed${res.errors[0]?.reason ? ` (${res.errors[0].reason})` : ""}.`,
+          `Deleted ${succeeded}; ${failed} failed${firstErr ? ` (${firstErr})` : ""}.`,
         );
       }
       setPermDeleteIds(null);
       setPermConfirmText("");
+      setPickedDeleted(new Set());
       refresh();
     } catch (e) {
       toast.error(errorText(e));
@@ -636,47 +664,117 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
           ) : (
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/25 px-3 py-2 text-xs text-muted-foreground">
-                <span>
-                  {deletedLeads.length} deleted lead(s). No automatic purge. Linked customer history &amp; quotations are preserved on permanent delete.
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={bulkBusy}
-                  className="h-7 text-xs"
-                  onClick={() => void handleRestoreIds(deletedLeads.map((l) => l.id))}
-                >
-                  <RotateCcw className="size-3" /> Restore all
-                </Button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label className="flex cursor-pointer items-center gap-1.5 font-medium text-foreground">
+                    <Checkbox
+                      aria-label={`Select all ${deletedLeads.length} deleted leads`}
+                      checked={deletedLeads.length > 0 && deletedLeads.every((l) => pickedDeleted.has(l.id))}
+                      onCheckedChange={(c) => {
+                        setPickedDeleted(c ? new Set(deletedLeads.map((l) => l.id)) : new Set());
+                      }}
+                    />
+                    <span>Select all ({deletedLeads.length})</span>
+                  </label>
+                  <span>
+                    {deletedLeads.length} deleted lead(s). No automatic purge. Linked customer history &amp; quotations are preserved on permanent delete.
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {pickedDeleted.size > 0 && (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={bulkBusy || permBusy}
+                        className="h-7 text-xs"
+                        onClick={() => void handleRestoreIds([...pickedDeleted])}
+                      >
+                        <RotateCcw className="size-3" /> Restore selected ({pickedDeleted.size})
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={bulkBusy || permBusy}
+                        className="h-7 text-xs"
+                        onClick={() => {
+                          setPermDeleteIds([...pickedDeleted]);
+                          setPermConfirmText("");
+                        }}
+                      >
+                        <Trash2 className="size-3" /> Delete selected ({pickedDeleted.size})
+                      </Button>
+                    </>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={bulkBusy || permBusy}
+                    className="h-7 text-xs"
+                    onClick={() => void handleRestoreIds(deletedLeads.map((l) => l.id))}
+                  >
+                    <RotateCcw className="size-3" /> Restore all
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={bulkBusy || permBusy}
+                    className="h-7 text-xs"
+                    onClick={() => {
+                      setPermDeleteIds(deletedLeads.map((l) => l.id));
+                      setPermConfirmText("");
+                    }}
+                  >
+                    <Trash2 className="size-3" /> Delete all permanently
+                  </Button>
+                </div>
               </div>
               <ul className="space-y-2">
                 {deletedLeads.map((l) => {
                   const meta = readLeadDeletedMeta(l.custom);
                   const isDnc = readLeadDncFlag(l.custom).active;
+                  const checked = pickedDeleted.has(l.id);
                   return (
                     <li
                       key={l.id}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3 text-xs"
                     >
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-medium text-foreground">{l.name}</span>
-                          <Badge variant="outline" className="text-[10px]">
-                            Stage: {stageLabel(l.status)}
-                          </Badge>
-                          {isDnc && <Badge variant="destructive" className="text-[10px]">Do Not Contact</Badge>}
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                        <Checkbox
+                          className="mt-0.5"
+                          aria-label={`Select deleted lead ${l.name}`}
+                          checked={checked}
+                          onCheckedChange={(c) => {
+                            setPickedDeleted((prev) => {
+                              const next = new Set(prev);
+                              if (c) next.add(l.id);
+                              else next.delete(l.id);
+                              return next;
+                            });
+                          }}
+                        />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-foreground">{l.name}</span>
+                            <Badge variant="outline" className="text-[10px]">
+                              Stage: {stageLabel(l.status)}
+                            </Badge>
+                            {isDnc && <Badge variant="destructive" className="text-[10px]">Do Not Contact</Badge>}
+                          </div>
+                          <p className="text-muted-foreground">
+                            {[
+                              l.phone || l.email || "No contact",
+                              meta?.at ? `Deleted ${new Date(meta.at).toLocaleString()}` : "",
+                              meta?.byEmail ? `by ${meta.byEmail}` : "",
+                              meta?.reason ? `Reason: ${meta.reason}` : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
                         </div>
-                        <p className="text-muted-foreground">
-                          {[
-                            l.phone || l.email || "No contact",
-                            meta?.at ? `Deleted ${new Date(meta.at).toLocaleString()}` : "",
-                            meta?.byEmail ? `by ${meta.byEmail}` : "",
-                            meta?.reason ? `Reason: ${meta.reason}` : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                         <Button

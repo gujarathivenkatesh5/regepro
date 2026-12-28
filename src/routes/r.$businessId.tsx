@@ -568,13 +568,15 @@ function ReviewPage() {
     );
   }
 
-  // Always show the star rating first; when gender filtering is enabled, ask gender after rating before the rest of the flow.
-  const showAfterGender = !askGender || genderAnswered;
   // The owner's journey for the chosen rating decides what opens first and what else is offered.
   const step = stepFor(journey, rating);
   const actions = step ? actionsFor(step) : null;
   const questions = questionsFor(journey, rating);
   const active: JourneyAction | null = rating ? (chosenAction ?? firstActionFor(journey, rating, answers)) : null;
+  const isPrivateFeedback = active === "private_feedback" && Boolean(actions?.privateFeedback);
+  // Always show the star rating first; skip gender filtering completely on the Private feedback form.
+  const needsGenderStep = askGender && !isPrivateFeedback;
+  const showAfterGender = !needsGenderStep || genderAnswered;
   const answersOk = () => {
     const c = checkAnswers(journey, rating, answers);
     if (!c.ok) toast.error(c.error);
@@ -601,7 +603,7 @@ function ReviewPage() {
         </p>
       )}
 
-      {qrStaff.state !== "none" && (qrStaff.state !== "ok" || !gender || !business.is_gender_specific || scannedStaffVisible) && (
+      {qrStaff.state !== "none" && (qrStaff.state !== "ok" || !gender || !needsGenderStep || scannedStaffVisible) && (
         <StaffQrCard lookup={qrStaff} />
       )}
 
@@ -622,9 +624,14 @@ function ReviewPage() {
             onChange={(r) => {
               setRating(r);
               setChosenAction(null);
+              const nextStep = stepFor(journey, r);
+              const nextActions = nextStep ? actionsFor(nextStep) : null;
+              const nextActive = firstActionFor(journey, r, answers);
+              const nextNeedsGender =
+                askGender && !(nextActive === "private_feedback" && Boolean(nextActions?.privateFeedback));
               requestAnimationFrame(() => {
                 const target =
-                  (askGender && !genderAnswered
+                  (nextNeedsGender && !genderAnswered
                     ? document.getElementById("review-gender-card")
                     : null) ??
                   document.getElementById("review-location-title") ??
@@ -637,7 +644,7 @@ function ReviewPage() {
         </div>
       </section>
 
-      {askGender && rating > 0 && !genderAnswered && (
+      {needsGenderStep && rating > 0 && !genderAnswered && (
         <section
           id="review-gender-card"
           className="glass mt-4 animate-float-in rounded-3xl p-4 text-center motion-reduce:animate-none sm:p-5"
@@ -677,7 +684,7 @@ function ReviewPage() {
         </section>
       )}
 
-      {askGender && genderAnswered && (
+      {needsGenderStep && genderAnswered && (
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2 animate-pop-in motion-reduce:animate-none">
           <button
             type="button"
@@ -791,12 +798,12 @@ function ReviewPage() {
         <PrivateFeedbackForm
           key={rating}
           step={step}
-          services={visibleServices}
+          services={departmentServices}
           onSubmit={async (v) => {
             if (!answersOk()) throw new Error("");
             const loc = chosenLocation(locations, place);
             const locationLabel = loc ? locationLine(loc) : place.kind === "other" ? place.note.trim() : "";
-            const r = await sendFeedback({ data: { businessId: business.id, rating, gender, ...v, source, answers, staffCode: scanned?.code || null, ...(locationLabel ? { locationLabel } : {}) } });
+            const r = await sendFeedback({ data: { businessId: business.id, rating, gender: "", ...v, source, answers, staffCode: scanned?.code || null, ...(locationLabel ? { locationLabel } : {}) } });
             safeSessionSet(
               "rgp_feedback",
               JSON.stringify({
@@ -836,8 +843,10 @@ function ReviewPage() {
                 variant="glass"
                 onClick={() => {
                   setChosenAction("ai_review");
-                  if (!showAfterGender) {
-                    document.getElementById("review-gender-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  if (askGender && !genderAnswered) {
+                    requestAnimationFrame(() => {
+                      document.getElementById("review-gender-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    });
                   }
                 }}
               >
@@ -849,9 +858,9 @@ function ReviewPage() {
                 variant="glass"
                 onClick={() => {
                   setChosenAction("private_feedback");
-                  if (!showAfterGender) {
-                    document.getElementById("review-gender-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
-                  }
+                  requestAnimationFrame(() => {
+                    document.getElementById("fb-comments")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  });
                 }}
               >
                 <MessageSquareLock /> Send private feedback

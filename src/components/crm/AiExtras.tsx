@@ -31,11 +31,10 @@ import {
   type LeadAiB2bExtras,
   type LeadAiB2cExtras,
   type LeadDraftEntry,
-  type LeadTypeChoice,
   type ResolvedLeadType,
   type SelectablePhone,
 } from "@/lib/crm-lead-assistant";
-import { CRM_ENTITY_MODELS, getEntityModelMeta } from "@/lib/crm-rules";
+import { getEntityModelMeta } from "@/lib/crm-rules";
 import { cn } from "@/lib/utils";
 
 /** Confirmation prompt shown after opening WhatsApp — logs activity ONLY on explicit Yes (B.1). */
@@ -83,9 +82,38 @@ export function DidYouSendItBanner({
   );
 }
 
-/** B2C/B2B editable AI input model, multi-phone picker, ambiguous warnings, and removable custom fields (D.1–D.10). */
+const ORG_INPUT_FIELD_KEYS = new Set([
+  "business name",
+  "category",
+  "subcategory",
+  "products",
+  "services",
+  "contact person",
+  "role",
+  "decision maker",
+  "website",
+  "year established",
+  "opening hours",
+  "ratings",
+  "ratings per platform",
+  "company size",
+  "budget",
+  "buying timeline",
+  "current solution",
+]);
+
+const CONSUMER_INPUT_FIELD_KEYS = new Set([
+  "need",
+  "preferred time",
+  "budget",
+  "past purchases",
+  "visits",
+  "loyalty",
+]);
+
+/** Editable draft-only overrides for the type chosen in Details, multi-phone picker, ambiguous warnings, and removable custom fields. */
 export function LeadTypeInputsSection({
-  leadTypeChoice,
+  recordKind = "lead",
   resolvedType,
   leadTypeConfirmed,
   b2c,
@@ -97,7 +125,6 @@ export function LeadTypeInputsSection({
   excludedCustomKeys,
   canEdit,
   savingConfirm,
-  onChangeType,
   onChangeB2c,
   onChangeB2b,
   onSelectPhone,
@@ -105,7 +132,7 @@ export function LeadTypeInputsSection({
   onToggleCustomKey,
   onSaveToCrm,
 }: {
-  leadTypeChoice: LeadTypeChoice;
+  recordKind?: "lead" | "customer";
   resolvedType: ResolvedLeadType;
   leadTypeConfirmed: boolean;
   b2c: LeadAiB2cExtras;
@@ -117,7 +144,6 @@ export function LeadTypeInputsSection({
   excludedCustomKeys: string[];
   canEdit: boolean;
   savingConfirm: boolean;
-  onChangeType: (next: LeadTypeChoice) => void;
   onChangeB2c: (patch: Partial<LeadAiB2cExtras>) => void;
   onChangeB2b: (patch: Partial<LeadAiB2bExtras>) => void;
   onSelectPhone: (num: string) => void;
@@ -125,60 +151,40 @@ export function LeadTypeInputsSection({
   onToggleCustomKey: (key: string) => void;
   onSaveToCrm: () => void;
 }) {
-  const effectiveType: ResolvedLeadType =
-    leadTypeChoice !== "auto" ? leadTypeChoice : resolvedType;
+  const effectiveType: ResolvedLeadType = resolvedType;
   const activeMeta = effectiveType === "unclear" ? null : getEntityModelMeta(effectiveType);
   const showConsumerExtras = isConsumerResolvedType(effectiveType);
   const showOrgExtras = isOrgResolvedType(effectiveType);
+  const typeFieldLabel = recordKind === "customer" ? "Customer type" : "Lead type";
+  const dedupeKeys = showOrgExtras
+    ? ORG_INPUT_FIELD_KEYS
+    : showConsumerExtras
+      ? CONSUMER_INPUT_FIELD_KEYS
+      : null;
+  const visibleCustomFieldKeys = dedupeKeys
+    ? customFieldKeys.filter((k) => !dedupeKeys.has(k.trim().toLowerCase().replace(/_/g, " ")))
+    : customFieldKeys;
 
   return (
     <div className="grid gap-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Label htmlFor="ai-rel-type" className="text-xs font-semibold text-foreground">
-            Relationship type
-          </Label>
-          <div className="flex flex-wrap gap-1 rounded-lg border border-border bg-secondary/40 p-0.5">
-            {(
-              [
-                { value: "auto", label: "Auto", title: "Auto-detect relationship type" },
-                ...CRM_ENTITY_MODELS.map((m) => ({
-                  value: m.id,
-                  label: m.shortLabel,
-                  title: `${m.label} — ${m.description}`,
-                })),
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                title={opt.title}
-                aria-pressed={leadTypeChoice === opt.value}
-                onClick={() => onChangeType(opt.value as LeadTypeChoice)}
-                className={cn(
-                  "rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
-                  leadTypeChoice === opt.value
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <span className="text-xs font-semibold text-foreground">{typeFieldLabel}:</span>
           {effectiveType === "unclear" ? (
             <Badge variant="outline" className="border-warning/50 bg-warning-container/60 text-[10px] text-foreground">
-              Lead type not confirmed
+              Unconfirmed
             </Badge>
           ) : (
             <Badge variant="secondary" className="text-[10px]">
               {activeMeta?.shortLabel ?? effectiveType}
-              {showOrgExtras ? " · Organization inputs" : " · Consumer / employee inputs"}
-              {!leadTypeConfirmed && leadTypeChoice === "auto" ? " (auto)" : ""}
+              {!leadTypeConfirmed ? " (auto)" : ""}
             </Badge>
           )}
+          <span className="text-[11px] text-muted-foreground">
+            Change in Details → {typeFieldLabel}
+          </span>
         </div>
-        {canEdit && (
+        {canEdit && (showConsumerExtras || showOrgExtras) && (
           <Button
             type="button"
             size="sm"
@@ -326,18 +332,18 @@ export function LeadTypeInputsSection({
 
       {effectiveType === "unclear" && (
         <p className="rounded-lg border border-border/70 bg-secondary/20 p-2.5 text-[11px] text-muted-foreground">
-          Relationship type is not confirmed yet — the AI will use neutral wording and shared contact details only. Pick <strong>B2C</strong>, <strong>B2B</strong>, <strong>B2B2C</strong>, <strong>D2C</strong>, <strong>B2G</strong>, <strong>B2E</strong>, or <strong>B2B2B</strong> above to unlock matching optional fields (switching never deletes typed values).
+          {typeFieldLabel} is not set yet — select it in <strong>Details → {typeFieldLabel}</strong> for tailored AI drafts. Until then, the AI uses neutral wording and shared contact details only.
         </p>
       )}
 
-      {/* D.10: Removable custom fields for this draft */}
-      {customFieldKeys.length > 0 && (
+      {/* D.10: Removable custom fields for this draft (deduped against editable inputs above) */}
+      {visibleCustomFieldKeys.length > 0 && (
         <div className="grid gap-1.5 border-t border-border/60 pt-2">
           <span className="text-[11px] font-semibold text-foreground">
             Custom fields included in draft (click to toggle)
           </span>
           <div className="flex flex-wrap gap-1.5">
-            {customFieldKeys.map((k) => {
+            {visibleCustomFieldKeys.map((k) => {
               const excluded = excludedCustomKeys.includes(k);
               return (
                 <button

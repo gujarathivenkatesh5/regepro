@@ -48,7 +48,8 @@ const VALID_RECORD_TASK_SET = new Set<string>(RECORD_TASK_IDS);
 type AuthContext = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any;
-  user?: { id?: string; email?: string | null };
+  userId?: string;
+  claims?: Record<string, unknown>;
 };
 
 type CallerAccess = {
@@ -76,8 +77,9 @@ function assertRpcOk(label: string, res: { error?: { message: string } | null })
 
 async function resolveCallerAccess(ctx: AuthContext, businessId: string): Promise<CallerAccess> {
   const sb = ctx.supabase;
-  const userId = ctx.user?.id ?? "";
-  const userEmail = ctx.user?.email ?? "";
+  const userId = ctx.userId ?? "";
+  const rawEmail = ctx.claims?.["email"];
+  const userEmail = typeof rawEmail === "string" ? rawEmail : "";
   if (!userId) throw new Error("Please sign in again.");
 
   const [masterRes, manageBizRes, crmManageRes, crmViewRes, crmOwnRes, viewAsRes] =

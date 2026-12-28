@@ -732,7 +732,7 @@ export const markFollowUpContacted = createServerFn({ method: "POST" })
         if (leadErr) throw new Error(leadErr.message);
       }
 
-      const actorId = (context as { user?: { id?: string } }).user?.id ?? null;
+      const actorId = context.userId ?? null;
       const insertPayload: Record<string, unknown> = {
         business_id: data.businessId,
         kind: channelToActivityKind(data.channel),

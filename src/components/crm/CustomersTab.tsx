@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
-import { computeLeadContentRevision, isDeletedLead } from "@/lib/crm-lead-assistant";
+import { computeLeadContentRevision, isDeletedLead, mergeLeadAiPrefs } from "@/lib/crm-lead-assistant";
 import { readAllPages } from "@/lib/complete-read";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { countryLocale, formatPhoneForWhatsApp } from "@/lib/world-locale";
@@ -367,14 +367,20 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
     if (tooManyTags || hasLongTag) {
       toast.warning("Tags are limited to 20 items of up to 30 characters each; extras were trimmed.");
     }
+    const prevEntityType = readLeadEntityInfo(customer?.custom).entityType;
+    const nextEntityType = f.entity_type === NONE ? "" : (f.entity_type as LeadEntityType);
+    let mergedCustom: Record<string, unknown> = mergeLeadEntityCustom(customer?.custom, {
+      entityType: nextEntityType,
+      contactPerson: f.contact_person,
+    });
+    if (customer && nextEntityType !== prevEntityType) {
+      mergedCustom = mergeLeadAiPrefs(mergedCustom, { leadTypeOverride: "auto" });
+    }
     const values = {
       name: f.name.trim(), phone: f.phone.trim(), email: trimmedEmail.toLowerCase(), company: f.company.trim(), address: f.address.trim(),
       category: f.category.trim(), source: f.source, notes: f.notes.trim(), status: f.status,
       tags: cleanedTags,
-      custom: mergeLeadEntityCustom(customer?.custom, {
-        entityType: f.entity_type === NONE ? "" : (f.entity_type as LeadEntityType),
-        contactPerson: f.contact_person,
-      }) as NonNullable<Json>,
+      custom: mergedCustom as NonNullable<Json>,
       consent_whatsapp: f.wa, consent_email: f.em, consent_sms: f.sms,
       ...(acc.manage ? { assigned_staff_id: f.assigned === NONE ? null : f.assigned, branch_id: f.branch === NONE ? null : f.branch } : {}),
     };

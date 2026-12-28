@@ -59,6 +59,7 @@ import {
   computeLeadContentRevision,
   isDeletedLead,
   markLeadDncCustom,
+  mergeLeadAiPrefs,
   readLeadDeletedMeta,
   readLeadDncFlag,
   stripLeadInternalKeysForCustomer,
@@ -1359,15 +1360,21 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
       toast.error("Deal value must be a valid number between 0 and 999,999,999,999");
       return;
     }
+    const prevEntityType = readLeadEntityInfo(lead?.custom).entityType;
+    const nextEntityType = f.entity_type === NONE ? "" : (f.entity_type as LeadEntityType);
+    let mergedCustom: Record<string, unknown> = mergeLeadEntityCustom(lead?.custom, {
+      entityType: nextEntityType,
+      businessName: f.business_name,
+      businessCategory: f.business_category,
+      contactPerson: f.contact_person,
+    });
+    if (lead && nextEntityType !== prevEntityType) {
+      mergedCustom = mergeLeadAiPrefs(mergedCustom, { leadTypeOverride: "auto" });
+    }
     const values = {
       name: f.name.trim(), phone: f.phone.trim(), email: trimmedEmail.toLowerCase(), interest: f.interest.trim(), notes: f.notes.trim(),
       value, expected_close: f.expected_close || null, source: f.source, consent: f.consent,
-      custom: mergeLeadEntityCustom(lead?.custom, {
-        entityType: f.entity_type === NONE ? "" : (f.entity_type as LeadEntityType),
-        businessName: f.business_name,
-        businessCategory: f.business_category,
-        contactPerson: f.contact_person,
-      }) as NonNullable<Json>,
+      custom: mergedCustom as NonNullable<Json>,
       ...(acc.manage ? { assigned_staff_id: f.assigned === NONE ? null : f.assigned, branch_id: f.branch === NONE ? null : f.branch } : {}),
     };
     setBusy(true);
@@ -1603,7 +1610,7 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
           ? `AI assistant will tailor drafts for ${entityTypeShortLabel(f.entity_type)} (consumer / direct / employee tone).`
           : isBusinessType
             ? `AI assistant will tailor drafts for ${entityTypeShortLabel(f.entity_type)} (organization / partner / government tone).`
-            : "One unified Name field (no duplicate box). Pick B2C, B2B, B2B2C, D2C, B2G, B2E, or B2B2B for sharper AI drafts."}
+            : "One unified Name field. Select Lead type above for tailored AI drafts."}
       </p>
       {([["email", "Email", 255], ["interest", "Interested in", 200]] as const).map(([k, label, max]) => (
         <div key={k} className="grid gap-1.5"><Label htmlFor={`ld-${k}`}>{label}</Label><Input id={`ld-${k}`} maxLength={max} disabled={!canEdit} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></div>

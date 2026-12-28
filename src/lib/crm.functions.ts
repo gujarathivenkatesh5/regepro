@@ -1021,7 +1021,7 @@ export const analyzeCrmRecord = createServerFn({ method: "POST" })
       quota: { limit: number; used: number; remaining: number; windowMinutes: number };
     }> => {
       const sb = context.supabase;
-      const userId = (context as { user?: { id?: string } }).user?.id ?? "";
+      const userId = context.userId ?? "";
       const nowMs = Date.now();
       const [rawFacts, quota] = await Promise.all([
         loadRecordFacts({
@@ -1175,7 +1175,7 @@ export const crmAssist = createServerFn({ method: "POST" })
       };
 
       if (data.task === "pipeline") {
-        const userId = (context as { user?: { id?: string } }).user?.id;
+        const userId = context.userId;
         const [masterRes, manageBizRes, crmManageRes, crmViewRes, crmOwnRes, crmReportsRes] = await Promise.all([
           userId ? sb.rpc("has_role", { _user_id: userId, _role: "admin" }) : Promise.resolve({ data: false, error: null }),
           sb.rpc("can_manage_business", { _business_id: data.businessId }),
@@ -1318,14 +1318,15 @@ export const crmAssist = createServerFn({ method: "POST" })
       const nowMs = Date.now();
       const rawFacts = await loadRecordFacts({
         client: sb,
-        currentUserId: (context as { user?: { id?: string } }).user?.id ?? null,
+        currentUserId: context.userId ?? null,
         businessId: data.businessId,
         leadId: data.leadId,
         customerId: data.customerId,
         nowMs,
       });
-      const userId = (context as { user?: { id?: string } }).user?.id ?? "";
-      const userEmail = (context as { user?: { email?: string | null } }).user?.email ?? "";
+      const userId = context.userId ?? "";
+      const rawClaimEmail = (context.claims as Record<string, unknown> | undefined)?.["email"];
+      const userEmail = typeof rawClaimEmail === "string" ? rawClaimEmail : "";
       const rawMeta = (rawFacts as RecordFacts & { __meta?: RecordDiagMeta }).__meta;
       const isRefinement = Boolean(data.refineMode && data.currentDraft?.trim());
       if (isRefinement && isDoNotContactRecord(rawFacts)) {

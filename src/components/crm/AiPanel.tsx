@@ -563,7 +563,7 @@ export function AiPanel({
     if (!diagQ.data || loadedPrefsFor === recordKey) return;
     setLoadedPrefsFor(recordKey);
     const p = diagQ.data.aiPrefs ?? {};
-    setLeadTypeChoice(p.leadTypeOverride ?? "auto");
+    setLeadTypeChoice("auto");
     setB2cInputs(diagQ.data.b2cDefaults ?? {});
     setB2bInputs(diagQ.data.b2bDefaults ?? {});
     setSelectedPhone(p.selectedPhone ?? "");
@@ -1063,7 +1063,6 @@ export function AiPanel({
         data: {
           businessId,
           ...recordTarget,
-          entityType: leadTypeChoice === "auto" ? "" : leadTypeChoice,
           ...(b2bInputs.businessName !== undefined ? { businessName: b2bInputs.businessName } : {}),
           ...(b2bInputs.category !== undefined ? { businessCategory: b2bInputs.category } : {}),
           ...(b2bInputs.contactPerson !== undefined ? { contactPerson: b2bInputs.contactPerson } : {}),
@@ -1707,13 +1706,13 @@ export function AiPanel({
       {/* Collapsible Row 2: Shared prompt & call questions (strictly collapsed by default!) */}
       <CrmCustomPromptInline state={sharedPrompt} />
 
-      {/* Collapsible Row 3: Relationship Inputs (B2C / B2B / B2B2C / D2C / B2G / B2E / B2B2B), Multi-Phone & Custom Fields */}
+      {/* Collapsible Row 3: Draft inputs (optional overrides for Details type, multi-phone & custom fields) */}
       {hasRecord && (
         <details className="group overflow-hidden rounded-xl border border-border bg-background/80">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
             <span className="flex min-w-0 flex-wrap items-center gap-1.5">
               <UserCog className="size-3.5 shrink-0 text-primary" aria-hidden />
-              <span>Relationship inputs (B2C, B2B, B2B2C, D2C, B2G, B2E, B2B2B), phones &amp; custom fields</span>
+              <span>Draft inputs</span>
               {ambiguousFlags.length > 0 && (
                 <Badge variant="outline" className="border-warning/50 bg-warning-container/60 px-1.5 py-0 text-[10px] text-foreground">
                   {ambiguousFlags.length} ambiguous
@@ -1729,7 +1728,7 @@ export function AiPanel({
           </summary>
           <div className="border-t border-border/70 p-3">
             <LeadTypeInputsSection
-              leadTypeChoice={leadTypeChoice}
+              recordKind={leadId ? "lead" : "customer"}
               resolvedType={resolvedLeadType}
               leadTypeConfirmed={leadTypeConfirmed}
               b2c={b2cInputs}
@@ -1741,14 +1740,6 @@ export function AiPanel({
               excludedCustomKeys={excludedCustomKeys}
               canEdit={canEdit}
               savingConfirm={savingConfirm}
-              onChangeType={(next) => {
-                setLeadTypeChoice(next);
-                if (recordTarget && canEdit) {
-                  void savePrefsFn({
-                    data: { businessId, ...recordTarget, leadTypeOverride: next },
-                  }).catch(() => {});
-                }
-              }}
               onChangeB2c={(patch) => setB2cInputs((prev) => ({ ...prev, ...patch }))}
               onChangeB2b={(patch) => setB2bInputs((prev) => ({ ...prev, ...patch }))}
               onSelectPhone={(num) => {

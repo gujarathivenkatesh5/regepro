@@ -516,4 +516,17 @@ describe("CRM AI Assistant & Lead Management (A–F)", () => {
     expect(pipelineSrc).toContain("stripLeadInternalKeysForCustomer");
     expect(pipelineSrc).toContain("if (syncErr)");
   });
+
+  it("19. Server functions read requireSupabaseAuth context.userId and claims.email (never context.user)", () => {
+    for (const rel of [
+      "src/lib/crm-leads.functions.ts",
+      "src/lib/crm.functions.ts",
+      "src/lib/followups.functions.ts",
+    ]) {
+      const src = readFileSync(resolve(process.cwd(), rel), "utf8");
+      expect(src).not.toMatch(/\b(ctx|context)\.user\b/);
+    }
+    const crmLeadsSrc = readFileSync(resolve(process.cwd(), "src/lib/crm-leads.functions.ts"), "utf8");
+    expect(crmLeadsSrc).toContain("const userId = ctx.userId");
+  });
 });

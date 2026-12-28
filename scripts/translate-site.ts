@@ -42,7 +42,9 @@ async function translate<T>(part: T, language: string, kind: string): Promise<T>
   ].filter(Boolean).join("\n");
   for (let attempt = 1; attempt <= 3; attempt++) {
     const r = await generateResponse({ model: MODEL, input: `${rules}\n\n${JSON.stringify(part, null, 1)}`, reasoning: { effort: "low" } });
-    const text = (r.output ?? []).flatMap((o: any) => (o.type === "message" ? o.content.map((c: any) => c.text ?? "") : [])).join("");
+    const text = ((r.output ?? []) as Array<{ type?: string; content?: Array<{ text?: string }> }>)
+      .flatMap((o) => (o.type === "message" ? (o.content ?? []).map((c) => c.text ?? "") : []))
+      .join("");
     try {
       const json = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```\s*$/g, "").trim());
       const err = shape(part, json);

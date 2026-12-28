@@ -147,7 +147,7 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
       supabaseAdmin.from("smart_codes").select("id", { count: "exact", head: true }).is("removed_at", null),
       supabaseAdmin.from("feedback").select("id", { count: "exact", head: true }).is("deleted_at", null).is("archived_at", null),
       supabaseAdmin.from("review_drafts").select("id", { count: "exact", head: true }),
-      supabaseAdmin.from("leads").select("id", { count: "exact", head: true }),
+      supabaseAdmin.from("leads").select("id", { count: "exact", head: true }).is("custom->>_deleted", null),
     ]);
 
     const healthRules: HealthRules = { ...DEFAULT_HEALTH_RULES, ...((settingsRes.data?.health_rules as Partial<HealthRules> | null) ?? {}) };

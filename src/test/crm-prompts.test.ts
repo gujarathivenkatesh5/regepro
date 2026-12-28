@@ -106,7 +106,7 @@ describe("crm-prompts", () => {
 
   it("detects business names, person names, and person-at-business accurately", () => {
     expect(detectRecipientKind("Sri Lakshmi Salon").kind).toBe("business");
-    expect(detectRecipientKind("Sri Lakshmi Salon").greetingHint).toContain("NEVER split");
+    expect(detectRecipientKind("Sri Lakshmi Salon").greetingHint).toContain("NEVER treat it as a person's name");
     expect(detectRecipientKind("Ananya Sharma").kind).toBe("person");
     expect(detectRecipientKind("Ramesh", "Apex Dental Clinic").kind).toBe("person_at_business");
     expect(detectRecipientKind("Ramesh", "Apex Dental Clinic").greetingHint).toContain("Apex Dental Clinic");
@@ -131,7 +131,8 @@ describe("crm-prompts", () => {
     expect(labels).toContain("Pipeline stage");
     expect(labels).toContain("Acquisition");
     expect(labels).toContain("Owner / branch");
-    expect(labels).toContain("Consent & contact");
+    expect(labels).toContain("Contact details");
+    expect(labels).not.toContain("Consent & contact");
     expect(labels.some((l) => l.startsWith("Extra fields"))).toBe(true);
   });
 
@@ -151,7 +152,10 @@ describe("crm-prompts", () => {
     );
     expect(prompt).toContain("Pre-computed CRM Diagnostics");
     expect(prompt).toContain("Detected vertical: Salon, Spa & Beauty");
-    expect(prompt).toContain("Priority: URGENT");
+    // D.13: Internal priority/score never leaks into customer-facing message drafts.
+    expect(prompt).not.toContain("Priority: URGENT");
+    const internalPrompt = buildRecordPrompt("full_analysis", { ...BASE_FACTS, intelligence }, "English");
+    expect(internalPrompt).toContain("Priority: URGENT");
     expect(prompt).toContain("MANDATORY PROCESS");
     expect(prompt).toContain("Venkatesh");
     expect(prompt).toContain("Business name");
@@ -160,32 +164,34 @@ describe("crm-prompts", () => {
     expect(prompt).toContain("Consultative and advisory");
     expect(prompt).toContain("Decorative formatting checklist");
     expect(prompt).toContain("Emojis: ON");
-    expect(prompt).toContain("contact consent not yet recorded");
+    expect(prompt).not.toContain("contact consent not yet recorded");
     expect(prompt).toContain("Never invent prices");
   });
 
-  it("builds safe fenced refinement prompts preserving opt-in requirement when unconsented", () => {
+  it("builds safe fenced refinement prompts without forcing opt-in lines when consent is missing", () => {
     const prompt = buildRefinePrompt({
       currentDraft: 'Hi """team""" check this out',
       mode: "more_emojis",
       language: "English",
+      formatMode: "whatsapp",
       hasConsent: false,
     });
     expect(prompt).toContain("'''team'''");
     expect(prompt).not.toContain('"""team"""');
-    expect(prompt).toContain("opt-in / opt-out permission line");
+    expect(prompt).not.toContain("opt-in / opt-out permission line");
     expect(prompt).toContain("tasteful emojis");
   });
 
-  it("turns off emojis and headings cleanly when unchecked in the decorative checklist", () => {
+  it("turns off emojis, headings, and opt-out footer cleanly when unchecked in the decorative checklist", () => {
     const prompt = buildRecordPrompt(
       "whatsapp_value",
-      { ...BASE_FACTS, style: "executive", decorative: [], hasConsent: true },
+      { ...BASE_FACTS, style: "executive", decorative: [], hasConsent: false },
       "English",
     );
     expect(prompt).toContain("Executive and formal");
     expect(prompt).toContain("Emojis: OFF");
     expect(prompt).toContain("Short headings: OFF");
+    expect(prompt).toContain("Opt-in / opt-out line: OFF");
     expect(prompt).not.toContain("contact consent not yet recorded");
   });
 
@@ -440,7 +446,7 @@ describe("crm-prompts", () => {
     expect(combined).toContain("## Send Checklist & Next Action");
     expect(combined).toContain("When is a good time to visit?");
     expect(combined).toContain("Decorative formatting checklist");
-    expect(combined).toContain("contact consent not yet recorded");
+    expect(combined).not.toContain("contact consent not yet recorded");
     expect(combined).toContain("[Fact]");
 
     // Single item falls back directly to buildRecordPrompt with explicit outreach phase.
@@ -601,7 +607,7 @@ describe("crm-prompts", () => {
     const b2c = detectRecipientKind("Littlebaby Studioz", "Littlebaby Studioz", "individual");
     expect(b2c.kind).toBe("person");
     expect(b2c.label).toContain("B2C");
-    expect(b2c.greetingHint).toContain("END CUSTOMER");
+    expect(b2c.greetingHint).toContain("End customer (Individual / B2C)");
 
     const b2b = detectRecipientKind("Priya", "", "business");
     expect(b2b.kind).toBe("business");

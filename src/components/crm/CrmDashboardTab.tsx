@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
+import { isDeletedLead } from "@/lib/crm-lead-assistant";
 import { readAllPages } from "@/lib/complete-read";
 import { ALL_COUNTRY_OPTIONS } from "@/lib/world-locale";
 import type { PermissionSet } from "@/lib/people-rules";
@@ -57,7 +58,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
         readAllPages((from, to) =>
           supabase
             .from("leads")
-            .select("id, name, status, value, created_at, won_at, stage_changed_at, assigned_staff_id")
+            .select("id, name, status, value, created_at, won_at, stage_changed_at, assigned_staff_id, custom")
             .eq("business_id", businessId)
             .order("id")
             .range(from, to),
@@ -82,9 +83,12 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
         supabase.from("sales_targets").select("staff_id, amount").eq("business_id", businessId).eq("month", month),
       ]);
       if (targets.error) throw targets.error;
+      const activeLeads = leads.filter((l) => !isDeletedLead(l));
+      const activeLeadIds = new Set(activeLeads.map((l) => l.id));
+      const deletedLeadIdSet = new Set(leads.filter((l) => isDeletedLead(l)).map((l) => l.id));
       return {
-        acts,
-        leads: leads.map((l) => ({ ...l, value: Number(l.value) })),
+        acts: acts.filter((a) => !a.lead_id || activeLeadIds.has(a.lead_id) || !deletedLeadIdSet.has(a.lead_id)),
+        leads: activeLeads.map((l) => ({ ...l, value: Number(l.value) })),
         customers,
         quotes,
         targets: targets.data ?? [],

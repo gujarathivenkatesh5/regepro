@@ -12,8 +12,9 @@ import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
+import { isDeletedLead } from "@/lib/crm-lead-assistant";
 import { readAllPages } from "@/lib/complete-read";
-import type { Tables } from "@/integrations/supabase/types";
+import type { Json, Tables } from "@/integrations/supabase/types";
 import { can, type PermissionSet } from "@/lib/people-rules";
 import { formatMoney, localDateYmd, parseStrictDecimal, quoteTotals, roundMoney, type QuoteItem } from "@/lib/crm-rules";
 import { invoicePaymentStatus } from "@/lib/ops-rules";
@@ -105,16 +106,16 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
             .order("id")
             .range(from, to),
         ),
-        readAllPages<LinkedLead>((from, to) =>
+        readAllPages<LinkedLead & { custom?: Json }>((from, to) =>
           supabase
             .from("leads")
-            .select("id, name, status")
+            .select("id, name, status, custom")
             .eq("business_id", businessId)
             .not("status", "in", "(won,lost)")
             .order("created_at", { ascending: false })
             .order("id", { ascending: false })
             .range(from, to),
-        ),
+        ).then((rows) => rows.filter((l) => !isDeletedLead(l)).map(({ id, name, status }) => ({ id, name, status }))),
       ]);
       const openLeadIds = new Set(openLeads.map((l) => l.id));
       const missingLeadIds = [...new Set(quotes.map((x) => x.lead_id).filter((id): id is string => !!id && !openLeadIds.has(id)))];

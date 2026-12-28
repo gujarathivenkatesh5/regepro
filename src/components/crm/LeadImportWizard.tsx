@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
   AlertTriangle,
@@ -45,6 +46,8 @@ import {
   type LeadImportSourceKey,
   type MappedImportRow,
 } from "@/lib/crm-lead-import";
+import { markLeadDncCustom } from "@/lib/crm-lead-assistant";
+import { checkDncMatches, restoreLeads } from "@/lib/crm-leads.functions";
 import { sourceLabel } from "@/lib/crm-rules";
 
 type Lead = Tables<"leads">;
@@ -53,10 +56,13 @@ type WizardStep = "upload" | "map" | "preview" | "done";
 type ImportResult = {
   created: number;
   merged: number;
+  restored: number;
   skippedDuplicates: number;
+  skippedDeleted: number;
   skippedInvalid: number;
   failed: number;
   truncated: number;
+  dncPreserved: number;
   unmappedColumns: string[];
   issues: { rowNumber: number; name: string; status: string; reason: string }[];
 };
@@ -80,6 +86,7 @@ export function LeadImportWizard({
   onOpenChange,
   businessId,
   existingLeads,
+  deletedLeads = [],
   onImported,
   onDownloadSample,
 }: {
@@ -87,9 +94,13 @@ export function LeadImportWizard({
   onOpenChange: (open: boolean) => void;
   businessId: string;
   existingLeads: Lead[];
+  deletedLeads?: Lead[];
   onImported: () => void;
   onDownloadSample: () => void;
 }) {
+  const restoreLeadsFn = useServerFn(restoreLeads);
+  const checkDncFn = useServerFn(checkDncMatches);
+  const [deletedMatchPolicy, setDeletedMatchPolicy] = useState<"skip" | "restore">("skip");
   const fileRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<WizardStep>("upload");
   const [reading, setReading] = useState(false);
@@ -213,12 +224,13 @@ export function LeadImportWizard({
 
   const previewStats = useMemo(() => {
     if (!mappedRecords.length) {
-      return { valid: 0, invalid: 0, existingDup: 0, inFileDup: 0, withWarnings: 0 };
+      return { valid: 0, invalid: 0, existingDup: 0, deletedDup: 0, inFileDup: 0, withWarnings: 0 };
     }
     const seen: { id: string; name: string; phone: string; email: string; custom?: unknown }[] = [];
     let valid = 0;
     let invalid = 0;
     let existingDup = 0;
+    let deletedDup = 0;
     let inFileDup = 0;
     let withWarnings = 0;
     for (const r of mappedRecords) {
@@ -229,6 +241,8 @@ export function LeadImportWizard({
       }
       if (matchesDuplicateLead(r, existingLeads)) {
         existingDup++;
+      } else if (deletedLeads.length > 0 && matchesDuplicateLead(r, deletedLeads)) {
+        deletedDup++;
       } else if (matchesDuplicateLead(r, seen)) {
         inFileDup++;
       } else {
@@ -236,8 +250,8 @@ export function LeadImportWizard({
       }
       valid++;
     }
-    return { valid, invalid, existingDup, inFileDup, withWarnings };
-  }, [mappedRecords, existingLeads]);
+    return { valid, invalid, existingDup, deletedDup, inFileDup, withWarnings };
+  }, [mappedRecords, existingLeads, deletedLeads]);
 
   const ambiguousCount = useMemo(
     () => columns.filter((c) => c.confidence === "ambiguous" || c.warnings.length > 0).length,
@@ -271,11 +285,15 @@ export function LeadImportWizard({
 
     let created = 0;
     let merged = 0;
+    let restored = 0;
     let skippedDuplicates = 0;
+    let skippedDeleted = 0;
     let skippedInvalid = 0;
     let failed = 0;
+    let dncPreserved = 0;
     const issues: ImportResult["issues"] = [];
     const toInsert: MappedImportRow[] = [];
+    const toRestoreIds = new Set<string>();
     const toMerge: { existing: (typeof knownLeads)[number]; row: MappedImportRow }[] = [];
 
     for (const r of allRows) {
@@ -287,6 +305,7 @@ export function LeadImportWizard({
       if (r.warnings.length) {
         issues.push({ rowNumber: r.rowNumber, name: r.name, status: "warning", reason: r.warnings.join(" | ") });
       }
+      const deletedMatch = deletedLeads.length > 0 ? matchesDuplicateLead(r, deletedLeads) : null;
       const match = duplicatePolicy === "create" ? null : matchesDuplicateLead(r, knownLeads);
       if (match) {
         if (duplicatePolicy === "skip") {
@@ -301,6 +320,16 @@ export function LeadImportWizard({
             if (!target.email && r.email) target.email = r.email;
             if (!target.interest && r.interest) target.interest = r.interest;
           }
+        }
+        continue;
+      }
+      if (deletedMatch) {
+        if (deletedMatchPolicy === "restore") {
+          toRestoreIds.add(deletedMatch.id);
+          issues.push({ rowNumber: r.rowNumber, name: r.name, status: "restored_deleted", reason: `Matched deleted lead "${deletedMatch.name}" — queued for restore.` });
+        } else {
+          skippedDeleted++;
+          issues.push({ rowNumber: r.rowNumber, name: r.name, status: "skipped_deleted", reason: `Matched deleted lead "${deletedMatch.name}" (skipped per choice).` });
         }
         continue;
       }
@@ -319,25 +348,78 @@ export function LeadImportWizard({
       }
     }
 
-    const totalOps = Math.max(1, toInsert.length + toMerge.length);
+    const totalOps = Math.max(1, toInsert.length + toMerge.length + toRestoreIds.size);
     let doneOps = 0;
 
     try {
+      // C.7: Restore deleted matches explicitly chosen by the user.
+      const restoreArr = [...toRestoreIds];
+      for (let i = 0; i < restoreArr.length; i += 200) {
+        const chunk = restoreArr.slice(i, i + 200);
+        try {
+          const res = await restoreLeadsFn({ data: { businessId, leadIds: chunk } });
+          restored += res.succeeded;
+          failed += res.failed;
+          for (const err of res.errors) {
+            issues.push({ rowNumber: 0, name: err.id, status: "error", reason: `Restore failed: ${err.reason}` });
+          }
+        } catch (e) {
+          failed += chunk.length;
+          issues.push({
+            rowNumber: 0,
+            name: `Restore batch ${i + 1}`,
+            status: "error",
+            reason: e instanceof Error ? e.message : "Restore failed",
+          });
+        }
+        doneOps += chunk.length;
+        setProgress(Math.round((doneOps / totalOps) * 100));
+      }
+
+      // C.8: Preserve historical Do Not Contact holds when re-adding deleted/DNC contacts via import.
       for (let i = 0; i < toInsert.length; i += 200) {
         const slice = toInsert.slice(i, i + 200);
-        const batch = slice.map((r) => ({
-          business_id: businessId,
-          name: r.name,
-          phone: r.phone,
-          email: r.email,
-          interest: r.interest,
-          value: r.value,
-          source: r.source,
-          ...(r.notes ? { notes: r.notes } : {}),
-          ...(r.expected_close ? { expected_close: r.expected_close } : {}),
-          ...(r.consent !== undefined ? { consent: r.consent } : {}),
-          custom: r.custom as NonNullable<Json>,
-        }));
+        let dncSet = new Set<number>();
+        try {
+          const dncRes = await checkDncFn({
+            data: {
+              businessId,
+              contacts: slice.map((r) => ({ phone: r.phone, email: r.email })),
+            },
+          });
+          dncSet = new Set(dncRes.blockedIndices);
+        } catch (e) {
+          failed += slice.length;
+          issues.push({
+            rowNumber: slice[0]?.rowNumber ?? 0,
+            name: `DNC check batch ${i + 1}-${i + slice.length}`,
+            status: "error",
+            reason: `Could not verify Do Not Contact holds before import: ${e instanceof Error ? e.message : "error"}`,
+          });
+          doneOps += slice.length;
+          setProgress(Math.round((doneOps / totalOps) * 100));
+          continue;
+        }
+        const batch = slice.map((r, idx) => {
+          const isBlocked = dncSet.has(idx);
+          if (isBlocked) dncPreserved += 1;
+          const customData = isBlocked
+            ? markLeadDncCustom(r.custom, "Do Not Contact preserved from previous record")
+            : r.custom;
+          return {
+            business_id: businessId,
+            name: r.name,
+            phone: r.phone,
+            email: r.email,
+            interest: r.interest,
+            value: r.value,
+            source: r.source,
+            ...(r.notes ? { notes: r.notes } : {}),
+            ...(r.expected_close ? { expected_close: r.expected_close } : {}),
+            ...(isBlocked ? { consent: false } : r.consent !== undefined ? { consent: r.consent } : {}),
+            custom: customData as NonNullable<Json>,
+          };
+        });
         const { error } = await supabase.from("leads").insert(batch);
         if (error) {
           failed += slice.length;
@@ -393,10 +475,13 @@ export function LeadImportWizard({
       const finalResult: ImportResult = {
         created,
         merged,
+        restored,
         skippedDuplicates,
+        skippedDeleted,
         skippedInvalid,
         failed,
         truncated: Math.max(0, table.rows.length - MAX_UNIVERSAL_IMPORT_ROWS),
+        dncPreserved,
         unmappedColumns,
         issues,
       };
@@ -404,9 +489,11 @@ export function LeadImportWizard({
       setStep("done");
       setProgress(100);
       if (failed === 0) {
-        toast.success(`Imported ${created} new and merged ${merged} existing lead(s).`);
+        toast.success(
+          `Imported ${created} new, merged ${merged}${restored ? `, restored ${restored}` : ""}${dncPreserved ? ` (${dncPreserved} DNC hold preserved)` : ""}.`,
+        );
       } else {
-        toast.error(`Finished with ${failed} error(s). Created ${created}, merged ${merged}.`);
+        toast.error(`Finished with ${failed} error(s). Created ${created}, merged ${merged}, restored ${restored}.`);
       }
       onImported();
     } finally {
@@ -673,7 +760,7 @@ export function LeadImportWizard({
         {/* STEP 3: PREVIEW & DEDUPE */}
         {step === "preview" && table && (
           <div className="grid gap-3">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               <div className="rounded-lg border border-border bg-card p-2.5 text-center">
                 <p className="text-lg font-bold tabular-nums text-foreground">{previewStats.valid}</p>
                 <p className="text-[11px] text-muted-foreground">Valid leads</p>
@@ -681,6 +768,10 @@ export function LeadImportWizard({
               <div className="rounded-lg border border-border bg-card p-2.5 text-center">
                 <p className="text-lg font-bold tabular-nums text-foreground">{previewStats.existingDup}</p>
                 <p className="text-[11px] text-muted-foreground">Match existing</p>
+              </div>
+              <div className="rounded-lg border border-border bg-card p-2.5 text-center">
+                <p className="text-lg font-bold tabular-nums text-foreground">{previewStats.deletedDup}</p>
+                <p className="text-[11px] text-muted-foreground">Match deleted</p>
               </div>
               <div className="rounded-lg border border-border bg-card p-2.5 text-center">
                 <p className="text-lg font-bold tabular-nums text-foreground">{previewStats.inFileDup}</p>
@@ -691,6 +782,29 @@ export function LeadImportWizard({
                 <p className="text-[11px] text-muted-foreground">Skipped (no contact/name)</p>
               </div>
             </div>
+
+            {previewStats.deletedDup > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/45 bg-warning-container/40 p-3">
+                <div className="grid gap-1">
+                  <Label htmlFor="imp-deleted-policy" className="text-xs font-semibold">
+                    Deleted lead matches ({previewStats.deletedDup})
+                  </Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    These rows match leads in Deleted leads. Choose whether to restore them (keeping stage, history, and Do Not Contact holds) or skip them.
+                  </p>
+                </div>
+                <SimpleSelect
+                  id="imp-deleted-policy"
+                  value={deletedMatchPolicy}
+                  onChange={(v) => setDeletedMatchPolicy(v as "skip" | "restore")}
+                  className="w-56"
+                  options={[
+                    { value: "skip", label: "Skip deleted matches" },
+                    { value: "restore", label: "Restore deleted matches" },
+                  ]}
+                />
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/20 p-3">
               <div className="grid gap-1">
@@ -727,6 +841,7 @@ export function LeadImportWizard({
                 <tbody className="divide-y divide-border bg-card">
                   {mappedRecords.slice(0, 12).map((r) => {
                     const dup = r.valid ? matchesDuplicateLead(r, existingLeads) : null;
+                    const deletedDup = r.valid && !dup && deletedLeads.length > 0 ? matchesDuplicateLead(r, deletedLeads) : null;
                     return (
                       <tr key={r.rowNumber}>
                         <td className="p-2.5 tabular-nums text-muted-foreground">{r.rowNumber}</td>
@@ -767,6 +882,10 @@ export function LeadImportWizard({
                           ) : dup ? (
                             <Badge variant="outline" className="text-[10px]">
                               {duplicatePolicy === "merge" ? "Merge" : duplicatePolicy === "skip" ? "Skip dup" : "Create new"}
+                            </Badge>
+                          ) : deletedDup ? (
+                            <Badge variant="outline" className="border-warning/50 bg-warning-container/60 text-[10px] text-foreground">
+                              {deletedMatchPolicy === "restore" ? "Restore deleted" : "Skip deleted"}
                             </Badge>
                           ) : (
                             <Badge variant="secondary" className="text-[10px]">New</Badge>
@@ -814,7 +933,8 @@ export function LeadImportWizard({
               <div className="space-y-1 text-sm">
                 <p className="font-semibold text-foreground">Import complete</p>
                 <p className="text-xs text-muted-foreground">
-                  Created <b>{result.created}</b> · Merged <b>{result.merged}</b> · Skipped duplicates <b>{result.skippedDuplicates}</b> · Skipped invalid <b>{result.skippedInvalid}</b> · Failed <b>{result.failed}</b>
+                  Created <b>{result.created}</b> · Merged <b>{result.merged}</b> · Restored <b>{result.restored}</b> · Skipped duplicates <b>{result.skippedDuplicates}</b> · Skipped deleted <b>{result.skippedDeleted}</b> · Skipped invalid <b>{result.skippedInvalid}</b> · Failed <b>{result.failed}</b>
+                  {result.dncPreserved > 0 ? ` · Do Not Contact holds preserved: ${result.dncPreserved}` : ""}
                   {result.truncated > 0 ? ` · Over limit (not imported): ${result.truncated}` : ""}
                 </p>
               </div>

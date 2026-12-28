@@ -77,11 +77,18 @@ function buildMessage(
   item: FollowUpSegmentItem,
   links: FollowUpActionLinks,
 ): string {
-  const recipient = detectRecipientKind(item.name, item.company);
+  const recipient = detectRecipientKind(
+    item.name,
+    item.company,
+    item.entityType,
+    item.contactPerson,
+  );
   const first =
     recipient.kind === "business"
       ? `${item.name.trim()} team`
-      : item.name.trim().split(/\s+/)[0] || "there";
+      : recipient.kind === "person_at_business" && item.contactPerson?.trim()
+        ? item.contactPerson.trim().split(/\s+/)[0] || item.name.trim()
+        : item.name.trim().split(/\s+/)[0] || "there";
   const url = buildTargetUrl(links, item.sourceTag);
   const cta = url
     ? links.offerPath

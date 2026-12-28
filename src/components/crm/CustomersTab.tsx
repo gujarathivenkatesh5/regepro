@@ -12,14 +12,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
+import { computeLeadContentRevision, isDeletedLead } from "@/lib/crm-lead-assistant";
 import { readAllPages } from "@/lib/complete-read";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { countryLocale, formatPhoneForWhatsApp } from "@/lib/world-locale";
 import type { PermissionSet } from "@/lib/people-rules";
 import {
-  CUSTOMER_STATUSES, findDuplicates, formatMoney, LEAD_CONTACT_PERSON_MAX_LEN,
-  LEAD_SOURCES, mergeLeadEntityCustom, phoneKey, readLeadEntityInfo, sourceLabel,
-  stageLabel, type LeadEntityType,
+  CRM_ENTITY_MODELS, CUSTOMER_STATUSES, ENTITY_TYPE_SELECT_OPTIONS, entityTypeShortLabel,
+  findDuplicates, formatMoney, isConsumerEntityType, isOrgEntityType,
+  LEAD_CONTACT_PERSON_MAX_LEN, LEAD_SOURCES, mergeLeadEntityCustom, phoneKey,
+  readLeadEntityInfo, sourceLabel, stageLabel, type LeadEntityType,
 } from "@/lib/crm-rules";
 import { ActivityPanel, type TimelineExtra } from "./ActivityPanel";
 import { AiPanel } from "./AiPanel";
@@ -30,13 +32,7 @@ import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
 type Customer = Tables<"customers">;
 const NONE = "__none__";
 const STATUS = Object.fromEntries(CUSTOMER_STATUSES.map((s) => [s.value, s.label])) as Record<string, string>;
-const ENTITY_TYPE_OPTIONS: { value: string; label: string }[] = [
-  { value: NONE, label: "Auto-detect" },
-  { value: "individual", label: "End customer (Individual / B2C)" },
-  { value: "business", label: "Business / Organization (B2B)" },
-];
-const entityBadgeLabel = (t: LeadEntityType) =>
-  t === "business" ? "B2B" : t === "individual" ? "B2C" : "";
+const entityBadgeLabel = (t: LeadEntityType) => entityTypeShortLabel(t);
 
 function dialDigits(phone: string | null | undefined, country?: string | null): string {
   const raw = (phone ?? "").trim();
@@ -94,6 +90,7 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
   });
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
+  const [entityFilter, setEntityFilter] = useState("all");
   const [tag, setTag] = useState("all");
   const [visibleLimit, setVisibleLimit] = useState(200);
   const [openId, setOpenId] = useState<string | "new" | null>(null);
@@ -101,6 +98,7 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
   useEffect(() => {
     setQ("");
     setStatus("all");
+    setEntityFilter("all");
     setTag("all");
     setVisibleLimit(200);
     setOpenId(null);
@@ -126,6 +124,8 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
     void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
     void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
     void qc.invalidateQueries({ queryKey: ["customer-360", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-ai-diag", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-lead-drafts", businessId] });
   };
 
   const tags = useMemo(() => [...new Set(customers.flatMap((c) => c.tags))].sort(), [customers]);
@@ -133,10 +133,13 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
     const s = q.trim().toLowerCase();
     return customers.filter((c) => {
       const ent = readLeadEntityInfo(c.custom);
-      return (status === "all" || c.status === status) && (tag === "all" || c.tags.includes(tag))
-        && (!s || [c.name, c.phone, c.email, c.company, c.category, ent.contactPerson, ent.entityType, c.code, c.notes, ...c.tags].some((x) => x.toLowerCase().includes(s)));
+      const matchesEntity =
+        entityFilter === "all" ||
+        (entityFilter === NONE ? !ent.entityType : ent.entityType === entityFilter);
+      return (status === "all" || c.status === status) && matchesEntity && (tag === "all" || c.tags.includes(tag))
+        && (!s || [c.name, c.phone, c.email, c.company, c.category, ent.contactPerson, ent.entityType, entityTypeShortLabel(ent.entityType), c.code, c.notes, ...c.tags].some((x) => x.toLowerCase().includes(s)));
     });
-  }, [customers, q, status, tag]);
+  }, [customers, q, status, entityFilter, tag]);
   const team = refs.data?.team ?? [];
   const branches = refs.data?.branches ?? [];
   const branchName = (id: string | null) => (id ? branches.find((b) => b.id === id)?.name ?? "" : "");
@@ -166,16 +169,26 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
             ["Code", "Name", "Type", "Business / Entity", "Contact Person", "Phone", "Email", "Address", "Category", "Source", "Status", "Tags", "Assigned to", "Branch", "WhatsApp consent", "Email consent", "SMS consent", "Notes", "Added"],
             rows.map((c) => {
               const ent = readLeadEntityInfo(c.custom);
-              return [c.code, c.name, ent.entityType || "auto", c.company, ent.contactPerson, c.phone, c.email, c.address, c.category, sourceLabel(c.source), STATUS[c.status] ?? c.status, c.tags.join("; "), teamName(team, c.assigned_staff_id), branchName(c.branch_id), c.consent_whatsapp ? "yes" : "no", c.consent_email ? "yes" : "no", c.consent_sms ? "yes" : "no", c.notes, c.created_at.slice(0, 10)];
+              return [c.code, c.name, entityTypeShortLabel(ent.entityType) || ent.entityType || "auto", c.company, ent.contactPerson, c.phone, c.email, c.address, c.category, sourceLabel(c.source), STATUS[c.status] ?? c.status, c.tags.join("; "), teamName(team, c.assigned_staff_id), branchName(c.branch_id), c.consent_whatsapp ? "yes" : "no", c.consent_email ? "yes" : "no", c.consent_sms ? "yes" : "no", c.notes, c.created_at.slice(0, 10)];
             }))}><Download /> CSV</Button>
           {(acc.manage || acc.own) && <Button size="sm" variant="hero" onClick={() => setOpenId("new")}><Plus /> Add customer</Button>}
         </>}
       >
-        <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_180px_180px]">
+        <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_160px_160px_160px]">
           <div className="relative min-w-0 sm:col-span-2 lg:col-span-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input className="h-9 pl-9" placeholder="Search name, phone, code, tag" value={q} onChange={(e) => { setQ(e.target.value); setVisibleLimit(200); }} aria-label="Search customers" />
           </div>
+          <SimpleSelect
+            id="cu-entity-filter"
+            value={entityFilter}
+            onChange={(v) => { setEntityFilter(v); setVisibleLimit(200); }}
+            options={[
+              { value: "all", label: "All types" },
+              { value: NONE, label: "Auto / unconfirmed" },
+              ...CRM_ENTITY_MODELS.map((m) => ({ value: m.id, label: m.shortLabel })),
+            ]}
+          />
           <SimpleSelect id="cu-status" value={status} onChange={(v) => { setStatus(v); setVisibleLimit(200); }} options={[{ value: "all", label: "Any status" }, ...CUSTOMER_STATUSES.map((s) => ({ value: s.value, label: s.label }))]} />
           <SimpleSelect id="cu-tag" value={tag} onChange={(v) => { setTag(v); setVisibleLimit(200); }} options={[{ value: "all", label: "Any tag" }, ...tags.map((t) => ({ value: t, label: t }))]} />
         </div>
@@ -233,7 +246,7 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
   );
 }
 
-type RelatedLeadRow = { id: string; status: string; interest: string; value: number; created_at: string; won_at: string | null };
+type RelatedLeadRow = { id: string; status: string; interest: string; value: number; created_at: string; won_at: string | null; custom?: unknown };
 type RelatedQuoteRow = { id: string; number: string; title: string; total: number; status: string; created_at: string };
 type RelatedFeedbackRow = { id: string; rating: number; comments: string; kind: string; phone: string; email: string; created_at: string };
 type RelatedInviteRow = { id: string; channel: string; recipient: string; created_at: string };
@@ -276,13 +289,13 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
         readAllPages<RelatedLeadRow>((from, to) =>
           supabase
             .from("leads")
-            .select("id, status, interest, value, created_at, won_at")
+            .select("id, status, interest, value, created_at, won_at, custom")
             .eq("business_id", businessId)
             .eq("customer_id", c.id)
             .order("created_at", { ascending: false })
             .order("id", { ascending: false })
             .range(from, to),
-        ),
+        ).then((rows) => rows.filter((l) => !isDeletedLead(l))),
         readAllPages<RelatedQuoteRow>((from, to) =>
           supabase
             .from("quotations")
@@ -359,7 +372,7 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
       category: f.category.trim(), source: f.source, notes: f.notes.trim(), status: f.status,
       tags: cleanedTags,
       custom: mergeLeadEntityCustom(customer?.custom, {
-        entityType: f.entity_type === "individual" || f.entity_type === "business" ? f.entity_type : "",
+        entityType: f.entity_type === NONE ? "" : (f.entity_type as LeadEntityType),
         contactPerson: f.contact_person,
       }) as NonNullable<Json>,
       consent_whatsapp: f.wa, consent_email: f.em, consent_sms: f.sms,
@@ -382,8 +395,8 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
   const dial = customer ? dialDigits(customer.phone, refs.data?.country) : "";
   const isDnc = customer?.status === "do_not_contact";
 
-  const isBusinessType = f.entity_type === "business";
-  const isIndividualType = f.entity_type === "individual";
+  const isBusinessType = isOrgEntityType(f.entity_type === NONE ? "" : f.entity_type);
+  const isIndividualType = isConsumerEntityType(f.entity_type === NONE ? "" : f.entity_type);
   const hasDistinctCompany =
     Boolean(f.company.trim()) && f.company.trim().toLowerCase() !== f.name.trim().toLowerCase();
 
@@ -401,7 +414,7 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
         disabled={!canEdit}
         value={f.entity_type}
         onChange={(v) => setF({ ...f, entity_type: v })}
-        options={ENTITY_TYPE_OPTIONS}
+        options={[...ENTITY_TYPE_SELECT_OPTIONS]}
       />
       <div className="grid gap-1.5">
         <Label htmlFor="cu-category">
@@ -536,7 +549,19 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
                 recipientEmail={isDnc ? null : customer.email}
                 recipientName={customer.name}
                 canEdit={canEdit}
-                recordUpdatedAt={customer.updated_at}
+                canManage={acc.manage}
+                linkedCustomerDnc={isDnc}
+                recordUpdatedAt={computeLeadContentRevision({
+                  name: customer.name,
+                  phone: customer.phone,
+                  email: customer.email,
+                  status: customer.status,
+                  notes: customer.notes,
+                  source: customer.source,
+                  assigned_staff_id: customer.assigned_staff_id,
+                  branch_id: customer.branch_id,
+                  custom: customer.custom,
+                })}
                 hasConsent={
                   !isDnc &&
                   Boolean(customer.consent_whatsapp || customer.consent_email || customer.consent_sms)

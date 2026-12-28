@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -13,11 +14,17 @@ import {
   MapPin,
   MessageCircle,
   Phone,
+  ShieldAlert,
   Star,
   Tag,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  readLeadAiPrefs,
+  readLeadAmbiguousFlags,
+  readLeadDncFlag,
+} from "@/lib/crm-lead-assistant";
 import { readLeadIntel } from "@/lib/crm-lead-import";
 import { sourceLabel } from "@/lib/crm-rules";
 import { formatPhoneForWhatsApp } from "@/lib/world-locale";
@@ -82,8 +89,14 @@ export function LeadIntelSection({
   const hasReviews = intel.individualReviews.length > 0;
   const hasExtra = Object.keys(intel.extraFields).length > 0;
   const hasRaw = Object.keys(intel.rawPayload).length > 0 || intel.sourceRecords.length > 0;
+  const dncFlag = readLeadDncFlag(custom);
+  const aiPrefs = readLeadAiPrefs(custom);
+  const ambiguousFlags = readLeadAmbiguousFlags(custom, aiPrefs.resolvedAmbiguousFields ?? []);
 
   if (
+    !dnc &&
+    !dncFlag.active &&
+    ambiguousFlags.length === 0 &&
     !hasRatings &&
     !hasContacts &&
     !hasLocation &&
@@ -111,6 +124,32 @@ export function LeadIntelSection({
           </Badge>
         )}
       </div>
+
+      {(dnc || dncFlag.active) && (
+        <div role="status" className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive-container/40 px-2.5 py-2 text-xs text-destructive">
+          <ShieldAlert className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            <strong>Do Not Contact hold active.</strong>{" "}
+            {dncFlag.reason || "Outreach and WhatsApp sending are blocked for this record."}
+          </span>
+        </div>
+      )}
+
+      {ambiguousFlags.length > 0 && (
+        <div className="grid gap-1 rounded-lg border border-warning/50 bg-warning-container/40 px-2.5 py-2 text-xs text-foreground">
+          <p className="flex items-center gap-1.5 font-semibold">
+            <AlertTriangle className="size-3.5 text-warning" />
+            Ambiguous imported values ({ambiguousFlags.length}) — excluded from AI until verified
+          </p>
+          <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-foreground/90">
+            {ambiguousFlags.map((f, i) => (
+              <li key={`${f.field}-${i}`}>
+                <strong className="capitalize">{f.field.replace(/_/g, " ")}:</strong> {f.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {hasRatings && (
         <div className="grid gap-1.5">

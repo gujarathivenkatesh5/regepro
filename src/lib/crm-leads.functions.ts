@@ -1,0 +1,1239 @@
+// Server functions for CRM Lead lifecycle (soft delete, restore, permanent delete),
+// DNC key persistence across delete/re-add, per-lead AI prefs/draft history/thumbs,
+// saved mixes, custom actions, and hourly AI quota status.
+// All writes verify JWT, tenant, View-As block, role permission, and branch scoping server-side.
+
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { readAllPages } from "@/lib/complete-read";
+import { asUntypedDb } from "@/lib/untyped-db";
+import type { Json } from "@/integrations/supabase/types";
+import {
+  appendLeadDraftHistory,
+  clearLeadDeletedCustom,
+  computeLeadContentRevision,
+  CRM_AI_HOURLY_LIMIT,
+  isDeletedLead,
+  markLeadDeletedCustom,
+  markLeadDncCustom,
+  MAX_CUSTOM_ACTION_INSTRUCTION_LEN,
+  MAX_CUSTOM_ACTIONS,
+  MAX_SAVED_MIXES,
+  mergeLeadAiPrefs,
+  normalizeDncMatchKeys,
+  parseCustomActionsJson,
+  parseSavedMixesJson,
+  readLeadDeletedMeta,
+  readLeadDncFlag,
+  readLeadDraftHistory,
+  sanitizeCustomActionInstruction,
+  updateLeadDraftThumb,
+  type CrmCustomAction,
+  type CrmSavedMix,
+  type LeadDraftEntry,
+} from "./crm-lead-assistant";
+import {
+  mergeLeadEntityCustom,
+  phoneKey,
+  readLeadEntityInfo,
+  stageLabel,
+} from "./crm-rules";
+import { CRM_TASKS } from "./crm-prompts";
+
+const RECORD_TASK_IDS = CRM_TASKS.filter((t) => t.scope === "record").map((t) => t.id);
+const VALID_RECORD_TASK_SET = new Set<string>(RECORD_TASK_IDS);
+
+type AuthContext = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any;
+  user?: { id?: string; email?: string | null };
+};
+
+type CallerAccess = {
+  userId: string;
+  userEmail: string;
+  isAdmin: boolean;
+  isOwnerOrBizMgr: boolean;
+  canManage: boolean;
+  canViewAll: boolean;
+  canOwn: boolean;
+  isViewAs: boolean;
+  staffId: string | null;
+  branchId: string | null;
+};
+
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function assertRpcOk(label: string, res: { error?: { message: string } | null }): void {
+  if (res.error) throw new Error(`Couldn't verify CRM permissions (${label}): ${res.error.message}`);
+}
+
+async function resolveCallerAccess(ctx: AuthContext, businessId: string): Promise<CallerAccess> {
+  const sb = ctx.supabase;
+  const userId = ctx.user?.id ?? "";
+  const userEmail = ctx.user?.email ?? "";
+  if (!userId) throw new Error("Please sign in again.");
+
+  const [masterRes, manageBizRes, crmManageRes, crmViewRes, crmOwnRes, viewAsRes] =
+    await Promise.all([
+      sb.rpc("has_role", { _user_id: userId, _role: "admin" }),
+      sb.rpc("can_manage_business", { _business_id: businessId }),
+      sb.rpc("has_business_permission", { _business_id: businessId, _permission: "crm.manage" }),
+      sb.rpc("has_business_permission", { _business_id: businessId, _permission: "crm.view" }),
+      sb.rpc("has_business_permission", { _business_id: businessId, _permission: "crm.own" }),
+      sb.rpc("view_as_active_for", { _business_id: businessId }),
+    ]);
+  assertRpcOk("has_role", masterRes);
+  assertRpcOk("can_manage_business", manageBizRes);
+  assertRpcOk("crm.manage", crmManageRes);
+  assertRpcOk("crm.view", crmViewRes);
+  assertRpcOk("crm.own", crmOwnRes);
+  assertRpcOk("view_as_active_for", viewAsRes);
+
+  const isAdmin = masterRes.data === true;
+  const isOwnerOrBizMgr = manageBizRes.data === true;
+  const canManage = isAdmin || isOwnerOrBizMgr || crmManageRes.data === true;
+  const canViewAll = canManage || crmViewRes.data === true;
+  const canOwn = crmOwnRes.data === true;
+  const isViewAs = viewAsRes.data === true;
+
+  let staffId: string | null = null;
+  let branchId: string | null = null;
+  if (!isAdmin && !isOwnerOrBizMgr) {
+    const { data: staffRow, error: staffErr } = await sb
+      .from("staff_members")
+      .select("id, branch_id")
+      .eq("business_id", businessId)
+      .eq("user_id", userId)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (staffErr) throw new Error(`Couldn't verify staff branch assignment: ${staffErr.message}`);
+    staffId = staffRow?.id ?? null;
+    branchId = staffRow?.branch_id ?? null;
+  }
+
+  return {
+    userId,
+    userEmail,
+    isAdmin,
+    isOwnerOrBizMgr,
+    canManage,
+    canViewAll,
+    canOwn,
+    isViewAs,
+    staffId,
+    branchId,
+  };
+}
+
+function canManageLeadBranch(
+  access: CallerAccess,
+  leadBranchId: string | null | undefined,
+): boolean {
+  if (!access.canManage) return false;
+  if (access.isAdmin || access.isOwnerOrBizMgr) return true;
+  if (!access.branchId) return true;
+  return leadBranchId === access.branchId;
+}
+
+function canAccessLeadRecord(
+  access: CallerAccess,
+  lead: { branch_id?: string | null; assigned_staff_id?: string | null },
+): boolean {
+  if (access.isAdmin || access.isOwnerOrBizMgr) return true;
+  if (access.branchId && lead.branch_id !== access.branchId) return false;
+  if (access.canViewAll) return true;
+  if (access.canOwn && access.staffId && lead.assigned_staff_id === access.staffId) return true;
+  return false;
+}
+
+async function writeAudit(
+  businessId: string,
+  actorId: string,
+  action: string,
+  details: Record<string, unknown>,
+): Promise<void> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { error } = await supabaseAdmin.from("audit_logs").insert({
+    actor_id: actorId,
+    business_id: businessId,
+    action,
+    details: details as NonNullable<Json>,
+  });
+  if (error) {
+    throw new Error(`Couldn't write audit log (${action}): ${error.message}`);
+  }
+}
+
+async function hashDncKeys(
+  businessId: string,
+  phone: string | null | undefined,
+  email: string | null | undefined,
+): Promise<string[]> {
+  const raw = normalizeDncMatchKeys(phone, email);
+  return Promise.all(raw.map((k) => sha256Hex(`${businessId}:${k}`)));
+}
+
+/** Records hashed phone/email DNC holds in `audit_logs` so deleting & re-adding a lead never clears DNC (C.8). */
+async function recordDncHoldIfApplicable(opts: {
+  businessId: string;
+  actorId: string;
+  lead: {
+    id: string;
+    phone?: string | null;
+    email?: string | null;
+    customer_id?: string | null;
+    custom?: unknown;
+  };
+  linkedCustomerStatus?: string | null;
+  reason?: string;
+}): Promise<boolean> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const isDnc =
+    readLeadDncFlag(opts.lead.custom).active ||
+    opts.linkedCustomerStatus === "do_not_contact";
+  if (!isDnc) return false;
+  const hashes = await hashDncKeys(opts.businessId, opts.lead.phone, opts.lead.email);
+  if (!hashes.length) return false;
+  const { error } = await supabaseAdmin.from("audit_logs").insert({
+    actor_id: opts.actorId,
+    business_id: opts.businessId,
+    action: "crm.lead.dnc_hold",
+    details: {
+      lead_id: opts.lead.id,
+      hashes,
+      reason: (opts.reason ?? "Do Not Contact preserved across lead deletion").slice(0, 200),
+    } as NonNullable<Json>,
+  });
+  if (error) {
+    throw new Error(`Couldn't persist Do Not Contact hold before deletion: ${error.message}`);
+  }
+  return true;
+}
+
+/** Checks both historical `crm.lead.dnc_hold` hashes and live `customers.status = 'do_not_contact'`. */
+export async function findDncMatchedHashes(
+  businessId: string,
+  contacts: readonly { phone?: string | null | undefined; email?: string | null | undefined }[],
+): Promise<Set<string>> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const allHashes = new Set<string>();
+  const targetPks = new Set<string>();
+  const targetEmails = new Set<string>();
+  for (const c of contacts) {
+    for (const h of await hashDncKeys(businessId, c.phone, c.email)) allHashes.add(h);
+    const pk = phoneKey(c.phone ?? "");
+    if (pk.length >= 7) targetPks.add(pk);
+    const em = (c.email ?? "").trim().toLowerCase();
+    if (em) targetEmails.add(em);
+  }
+  const matched = new Set<string>();
+  if (!allHashes.size && !targetPks.size && !targetEmails.size) return matched;
+
+  const [auditRows, dncCustomers] = await Promise.all([
+    readAllPages<{ details: Json }>((from, to) =>
+      supabaseAdmin
+        .from("audit_logs")
+        .select("details")
+        .eq("business_id", businessId)
+        .eq("action", "crm.lead.dnc_hold")
+        .order("id")
+        .range(from, to),
+    ),
+    readAllPages<{ phone: string; email: string }>((from, to) =>
+      supabaseAdmin
+        .from("customers")
+        .select("phone, email")
+        .eq("business_id", businessId)
+        .eq("status", "do_not_contact")
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+
+  for (const row of auditRows) {
+    const det = row.details && typeof row.details === "object" && !Array.isArray(row.details)
+      ? (row.details as Record<string, unknown>)
+      : {};
+    const hashes = Array.isArray(det["hashes"]) ? det["hashes"] : [];
+    for (const h of hashes) {
+      if (typeof h === "string" && allHashes.has(h)) matched.add(h);
+    }
+  }
+  for (const cust of dncCustomers) {
+    const custHashes = await hashDncKeys(businessId, cust.phone, cust.email);
+    for (const h of custHashes) {
+      if (allHashes.has(h)) matched.add(h);
+    }
+  }
+  return matched;
+}
+
+export async function isContactBlockedByDncHistory(
+  businessId: string,
+  phone: string | null | undefined,
+  email: string | null | undefined,
+): Promise<boolean> {
+  const matched = await findDncMatchedHashes(businessId, [{ phone, email }]);
+  return matched.size > 0;
+}
+
+// ---------- Soft Delete / Restore / Permanent Delete (C.1–C.9) ----------
+type BulkLeadResult = {
+  succeeded: number;
+  failed: number;
+  succeededIds: string[];
+  errors: { id: string; reason: string }[];
+};
+
+export const softDeleteLeads = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        leadIds: z.array(z.string().uuid()).min(1).max(200),
+        reason: z.string().max(300).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<BulkLeadResult> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before deleting leads.");
+    if (!access.canManage) {
+      throw new Error("Only the owner, admin, or staff with CRM Manage permission can delete leads.");
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const uniqueIds = [...new Set(data.leadIds)];
+    const { data: rows, error } = await supabaseAdmin
+      .from("leads")
+      .select("id, name, status, phone, email, branch_id, customer_id, custom")
+      .eq("business_id", data.businessId)
+      .in("id", uniqueIds);
+    if (error) throw new Error(`Couldn't load leads for deletion: ${error.message}`);
+
+    const rowMap = new Map((rows ?? []).map((r) => [r.id, r]));
+    const custIds = [...new Set((rows ?? []).map((r) => r.customer_id).filter((x): x is string => !!x))];
+    const custStatusMap = new Map<string, string>();
+    if (custIds.length) {
+      const { data: custRows, error: custErr } = await supabaseAdmin
+        .from("customers")
+        .select("id, status")
+        .eq("business_id", data.businessId)
+        .in("id", custIds);
+      if (custErr) throw new Error(`Couldn't verify linked customer statuses: ${custErr.message}`);
+      for (const c of custRows ?? []) custStatusMap.set(c.id, c.status);
+    }
+
+    const succeededIds: string[] = [];
+    const errors: { id: string; reason: string }[] = [];
+    const nowIso = new Date().toISOString();
+
+    for (const id of uniqueIds) {
+      const lead = rowMap.get(id);
+      if (!lead) {
+        errors.push({ id, reason: "Lead not found in this business." });
+        continue;
+      }
+      if (!canManageLeadBranch(access, lead.branch_id)) {
+        errors.push({ id, reason: "You don't have delete permission for this lead's branch." });
+        continue;
+      }
+      if (isDeletedLead(lead)) {
+        errors.push({ id, reason: "Lead is already in Deleted leads." });
+        continue;
+      }
+      try {
+        const linkedStatus = lead.customer_id ? (custStatusMap.get(lead.customer_id) ?? null) : null;
+        await recordDncHoldIfApplicable({
+          businessId: data.businessId,
+          actorId: access.userId,
+          lead,
+          linkedCustomerStatus: linkedStatus,
+          reason: data.reason || "Soft-deleted while Do Not Contact was active",
+        });
+        const nextCustom = markLeadDeletedCustom(lead.custom, {
+          at: nowIso,
+          by: access.userId,
+          byEmail: access.userEmail,
+          reason: (data.reason ?? "").trim(),
+          fromStatus: lead.status,
+        });
+        const { error: updErr } = await supabaseAdmin
+          .from("leads")
+          .update({ custom: nextCustom as NonNullable<Json> })
+          .eq("id", lead.id)
+          .eq("business_id", data.businessId);
+        if (updErr) {
+          errors.push({ id, reason: updErr.message });
+          continue;
+        }
+        await writeAudit(data.businessId, access.userId, "crm.lead.soft_delete", {
+          lead_id: lead.id,
+          name: lead.name,
+          stage: lead.status,
+          branch_id: lead.branch_id,
+          customer_id: lead.customer_id,
+          reason: (data.reason ?? "").trim(),
+          actor_email: access.userEmail,
+        });
+        succeededIds.push(id);
+      } catch (e) {
+        errors.push({ id, reason: e instanceof Error ? e.message : "Delete failed." });
+      }
+    }
+
+    return {
+      succeeded: succeededIds.length,
+      failed: errors.length,
+      succeededIds,
+      errors,
+    };
+  });
+
+export const restoreLeads = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        leadIds: z.array(z.string().uuid()).min(1).max(200),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<BulkLeadResult> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before restoring leads.");
+    if (!access.canManage) {
+      throw new Error("Only the owner, admin, or staff with CRM Manage permission can restore leads.");
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const uniqueIds = [...new Set(data.leadIds)];
+    const { data: rows, error } = await supabaseAdmin
+      .from("leads")
+      .select("id, name, status, phone, email, branch_id, custom")
+      .eq("business_id", data.businessId)
+      .in("id", uniqueIds);
+    if (error) throw new Error(`Couldn't load deleted leads: ${error.message}`);
+
+    const rowMap = new Map((rows ?? []).map((r) => [r.id, r]));
+    const succeededIds: string[] = [];
+    const errors: { id: string; reason: string }[] = [];
+
+    for (const id of uniqueIds) {
+      const lead = rowMap.get(id);
+      if (!lead) {
+        errors.push({ id, reason: "Lead not found in this business." });
+        continue;
+      }
+      if (!canManageLeadBranch(access, lead.branch_id)) {
+        errors.push({ id, reason: "You don't have restore permission for this lead's branch." });
+        continue;
+      }
+      if (!isDeletedLead(lead)) {
+        errors.push({ id, reason: "Lead is not in Deleted leads." });
+        continue;
+      }
+      try {
+        let nextCustom = clearLeadDeletedCustom(lead.custom);
+        // Never allow restore to clear a historical DNC hold (C.8).
+        const blocked = await isContactBlockedByDncHistory(data.businessId, lead.phone, lead.email);
+        if (blocked && !readLeadDncFlag(nextCustom).active) {
+          nextCustom = markLeadDncCustom(nextCustom, "Do Not Contact preserved on restore");
+        }
+        const { error: updErr } = await supabaseAdmin
+          .from("leads")
+          .update({ custom: nextCustom as NonNullable<Json> })
+          .eq("id", lead.id)
+          .eq("business_id", data.businessId);
+        if (updErr) {
+          errors.push({ id, reason: updErr.message });
+          continue;
+        }
+        await writeAudit(data.businessId, access.userId, "crm.lead.restore", {
+          lead_id: lead.id,
+          name: lead.name,
+          stage: lead.status,
+          branch_id: lead.branch_id,
+          actor_email: access.userEmail,
+        });
+        succeededIds.push(id);
+      } catch (e) {
+        errors.push({ id, reason: e instanceof Error ? e.message : "Restore failed." });
+      }
+    }
+
+    return {
+      succeeded: succeededIds.length,
+      failed: errors.length,
+      succeededIds,
+      errors,
+    };
+  });
+
+export const permanentDeleteLeads = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        leadIds: z.array(z.string().uuid()).min(1).max(200),
+        confirmText: z.string().trim(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<BulkLeadResult> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before permanently deleting leads.");
+    if (!access.canManage) {
+      throw new Error("Only the owner, admin, or staff with CRM Manage permission can permanently delete leads.");
+    }
+    if (data.confirmText !== "DELETE") {
+      throw new Error('Type "DELETE" to confirm permanent deletion.');
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const uniqueIds = [...new Set(data.leadIds)];
+    const { data: rows, error } = await supabaseAdmin
+      .from("leads")
+      .select("id, name, status, phone, email, branch_id, customer_id, custom")
+      .eq("business_id", data.businessId)
+      .in("id", uniqueIds);
+    if (error) throw new Error(`Couldn't load deleted leads: ${error.message}`);
+
+    const rowMap = new Map((rows ?? []).map((r) => [r.id, r]));
+    const custIds = [...new Set((rows ?? []).map((r) => r.customer_id).filter((x): x is string => !!x))];
+    const custStatusMap = new Map<string, string>();
+    if (custIds.length) {
+      const { data: custRows, error: custErr } = await supabaseAdmin
+        .from("customers")
+        .select("id, status")
+        .eq("business_id", data.businessId)
+        .in("id", custIds);
+      if (custErr) throw new Error(`Couldn't verify linked customer statuses: ${custErr.message}`);
+      for (const c of custRows ?? []) custStatusMap.set(c.id, c.status);
+    }
+
+    const succeededIds: string[] = [];
+    const errors: { id: string; reason: string }[] = [];
+
+    for (const id of uniqueIds) {
+      const lead = rowMap.get(id);
+      if (!lead) {
+        errors.push({ id, reason: "Lead not found in this business." });
+        continue;
+      }
+      if (!canManageLeadBranch(access, lead.branch_id)) {
+        errors.push({ id, reason: "You don't have delete permission for this lead's branch." });
+        continue;
+      }
+      if (!isDeletedLead(lead)) {
+        errors.push({ id, reason: "Move this lead to Deleted leads before permanent deletion." });
+        continue;
+      }
+      try {
+        const linkedStatus = lead.customer_id ? (custStatusMap.get(lead.customer_id) ?? null) : null;
+        await recordDncHoldIfApplicable({
+          businessId: data.businessId,
+          actorId: access.userId,
+          lead,
+          linkedCustomerStatus: linkedStatus,
+          reason: "Permanently deleted while Do Not Contact was active",
+        });
+
+        // C.5: Never erase a linked customer's activities or quotations — detach lead_id FIRST!
+        const detachActsRes = await supabaseAdmin
+          .from("crm_activities")
+          .update({ lead_id: null })
+          .eq("business_id", data.businessId)
+          .eq("lead_id", lead.id)
+          .not("customer_id", "is", null);
+        if (detachActsRes.error) {
+          errors.push({ id, reason: `Couldn't detach linked customer activities: ${detachActsRes.error.message}` });
+          continue;
+        }
+
+        const detachQuotesRes = await supabaseAdmin
+          .from("quotations")
+          .update({ lead_id: null })
+          .eq("business_id", data.businessId)
+          .eq("lead_id", lead.id);
+        if (detachQuotesRes.error) {
+          errors.push({ id, reason: `Couldn't detach quotations: ${detachQuotesRes.error.message}` });
+          continue;
+        }
+
+        // Write audit record before deleting the row (preserves stage, name, branch, customer linkage).
+        await writeAudit(data.businessId, access.userId, "crm.lead.permanent_delete", {
+          lead_id: lead.id,
+          name: lead.name,
+          stage: lead.status,
+          branch_id: lead.branch_id,
+          customer_id: lead.customer_id,
+          actor_email: access.userEmail,
+        });
+
+        const { error: delErr } = await supabaseAdmin
+          .from("leads")
+          .delete()
+          .eq("id", lead.id)
+          .eq("business_id", data.businessId);
+        if (delErr) {
+          errors.push({ id, reason: delErr.message });
+          continue;
+        }
+        succeededIds.push(id);
+      } catch (e) {
+        errors.push({ id, reason: e instanceof Error ? e.message : "Permanent delete failed." });
+      }
+    }
+
+    return {
+      succeeded: succeededIds.length,
+      failed: errors.length,
+      succeededIds,
+      errors,
+    };
+  });
+
+export const listDeletedLeads = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (!access.canManage) {
+      throw new Error("Only the owner, admin, or staff with CRM Manage permission can view Deleted leads.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const rows = await readAllPages<{
+      id: string;
+      name: string;
+      phone: string;
+      email: string;
+      status: string;
+      value: number;
+      source: string;
+      branch_id: string | null;
+      customer_id: string | null;
+      interest: string;
+      created_at: string;
+      custom: Json;
+    }>((from, to) =>
+      supabaseAdmin
+        .from("leads")
+        .select("id, name, phone, email, status, value, source, branch_id, customer_id, interest, created_at, custom")
+        .eq("business_id", data.businessId)
+        .order("updated_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    );
+    return rows
+      .filter((r) => isDeletedLead(r) && canManageLeadBranch(access, r.branch_id))
+      .map((r) => {
+        const meta = readLeadDeletedMeta(r.custom);
+        return {
+          id: r.id,
+          name: r.name,
+          phone: r.phone,
+          email: r.email,
+          status: r.status,
+          stageLabel: stageLabel(r.status),
+          value: Number(r.value),
+          source: r.source,
+          interest: r.interest,
+          customerId: r.customer_id,
+          branchId: r.branch_id,
+          deletedAt: meta?.at ?? "",
+          deletedByEmail: meta?.byEmail ?? "",
+          reason: meta?.reason ?? "",
+          isDnc: readLeadDncFlag(r.custom).active,
+        };
+      });
+  });
+
+export const checkDncMatches = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        contacts: z
+          .array(
+            z.object({
+              phone: z.string().max(40).optional(),
+              email: z.string().max(260).optional(),
+            }),
+          )
+          .max(200),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (!access.canViewAll && !access.canOwn) {
+      throw new Error("You don't have CRM access in this business.");
+    }
+    const matched = await findDncMatchedHashes(data.businessId, data.contacts);
+    const blockedIndices: number[] = [];
+    for (let i = 0; i < data.contacts.length; i++) {
+      const c = data.contacts[i]!;
+      const hashes = await hashDncKeys(data.businessId, c.phone, c.email);
+      if (hashes.some((h) => matched.has(h))) blockedIndices.push(i);
+    }
+    return { blockedIndices };
+  });
+
+const entityTypeZod = z.enum([
+  "individual",
+  "business",
+  "b2b2c",
+  "d2c",
+  "b2g",
+  "b2e",
+  "b2b2b",
+]);
+const leadTypeChoiceZod = z.enum([
+  "auto",
+  "individual",
+  "business",
+  "b2b2c",
+  "d2c",
+  "b2g",
+  "b2e",
+  "b2b2b",
+]);
+const entityTypeOptionalEmptyZod = z.enum([
+  "",
+  "individual",
+  "business",
+  "b2b2c",
+  "d2c",
+  "b2g",
+  "b2e",
+  "b2b2b",
+]);
+
+// ---------- Per-lead / per-customer AI prefs, confirmed CRM field save, draft history & thumbs ----------
+export const saveLeadAiPrefs = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        leadId: z.string().uuid().optional(),
+        customerId: z.string().uuid().optional(),
+        leadTypeOverride: leadTypeChoiceZod.optional(),
+        customerLanguage: z.string().max(80).optional(),
+        strategyLanguage: z.string().max(80).optional(),
+        selectedPhone: z.string().max(40).optional(),
+        excludedCustomKeys: z.array(z.string().max(80)).max(100).optional(),
+        resolvedAmbiguousFields: z.array(z.string().max(60)).max(50).optional(),
+      })
+      .refine((v) => Boolean(v.leadId) !== Boolean(v.customerId), {
+        message: "Provide either leadId or customerId.",
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before updating record preferences.");
+    if (!access.canManage && !access.canOwn) {
+      throw new Error("You don't have edit permission for this record.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const isLead = Boolean(data.leadId);
+    const table = isLead ? "leads" : "customers";
+    const id = (data.leadId ?? data.customerId)!;
+    const { data: rec, error } = await asUntypedDb(supabaseAdmin)
+      .from<{ id: string; branch_id: string | null; assigned_staff_id: string | null; custom: Json }>(table)
+      .select("id, branch_id, assigned_staff_id, custom")
+      .eq("id", id)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!rec || (isLead && isDeletedLead(rec))) throw new Error(isLead ? "Lead not found." : "Customer not found.");
+    if (!canAccessLeadRecord(access, rec)) throw new Error("You don't have access to this record.");
+
+    const nextCustom = mergeLeadAiPrefs(rec.custom, {
+      ...(data.leadTypeOverride !== undefined ? { leadTypeOverride: data.leadTypeOverride } : {}),
+      ...(data.customerLanguage !== undefined ? { customerLanguage: data.customerLanguage } : {}),
+      ...(data.strategyLanguage !== undefined ? { strategyLanguage: data.strategyLanguage } : {}),
+      ...(data.selectedPhone !== undefined ? { selectedPhone: data.selectedPhone } : {}),
+      ...(data.excludedCustomKeys !== undefined ? { excludedCustomKeys: data.excludedCustomKeys } : {}),
+      ...(data.resolvedAmbiguousFields !== undefined
+        ? { resolvedAmbiguousFields: data.resolvedAmbiguousFields }
+        : {}),
+    });
+    const { data: saved, error: updErr } = await asUntypedDb(supabaseAdmin)
+      .from<{ updated_at: string }>(table)
+      .update({ custom: nextCustom as NonNullable<Json> })
+      .eq("id", rec.id)
+      .eq("business_id", data.businessId)
+      .select("updated_at")
+      .single();
+    if (updErr) throw new Error(updErr.message);
+    return { ok: true, updatedAt: saved?.updated_at ?? new Date().toISOString() };
+  });
+
+export const saveLeadEntityConfirm = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        leadId: z.string().uuid().optional(),
+        customerId: z.string().uuid().optional(),
+        entityType: entityTypeOptionalEmptyZod.optional(),
+        businessName: z.string().max(120).optional(),
+        businessCategory: z.string().max(60).optional(),
+        contactPerson: z.string().max(120).optional(),
+        interest: z.string().max(200).optional(),
+        notes: z.string().max(2000).optional(),
+        preferredTime: z.string().max(80).optional(),
+      })
+      .refine((v) => Boolean(v.leadId) !== Boolean(v.customerId), {
+        message: "Provide either leadId or customerId.",
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before saving changes to a record.");
+    if (!access.canManage && !access.canOwn) {
+      throw new Error("You don't have edit permission for this record.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const isLead = Boolean(data.leadId);
+    const table = isLead ? "leads" : "customers";
+    const id = (data.leadId ?? data.customerId)!;
+    const { data: rec, error } = await asUntypedDb(supabaseAdmin)
+      .from<{ id: string; branch_id: string | null; assigned_staff_id: string | null; custom: Json }>(table)
+      .select("id, branch_id, assigned_staff_id, custom")
+      .eq("id", id)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!rec || (isLead && isDeletedLead(rec))) throw new Error(isLead ? "Lead not found." : "Customer not found.");
+    if (!canAccessLeadRecord(access, rec)) throw new Error("You don't have access to this record.");
+
+    const existingEnt = readLeadEntityInfo(rec.custom);
+    const mergedCustom = mergeLeadEntityCustom(rec.custom, {
+      entityType: data.entityType !== undefined ? data.entityType : existingEnt.entityType,
+      businessName: data.businessName !== undefined ? data.businessName : existingEnt.businessName,
+      businessCategory:
+        data.businessCategory !== undefined ? data.businessCategory : existingEnt.businessCategory,
+      contactPerson:
+        data.contactPerson !== undefined ? data.contactPerson : existingEnt.contactPerson,
+    });
+    const patch: Record<string, unknown> = { custom: mergedCustom };
+    if (isLead) {
+      if (data.interest !== undefined) patch["interest"] = data.interest.trim();
+      if (data.notes !== undefined) patch["notes"] = data.notes.trim();
+      if (data.preferredTime !== undefined) patch["preferred_time"] = data.preferredTime.trim();
+    } else {
+      if (data.businessName !== undefined) patch["company"] = data.businessName.trim();
+      if (data.businessCategory !== undefined) patch["category"] = data.businessCategory.trim();
+      if (data.notes !== undefined) patch["notes"] = data.notes.trim();
+    }
+
+    const { data: saved, error: updErr } = await asUntypedDb(supabaseAdmin)
+      .from<{ updated_at: string }>(table)
+      .update(patch)
+      .eq("id", rec.id)
+      .eq("business_id", data.businessId)
+      .select("updated_at")
+      .single();
+    if (updErr) throw new Error(updErr.message);
+    return { ok: true, updatedAt: saved?.updated_at ?? new Date().toISOString() };
+  });
+
+export const listLeadDrafts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        leadId: z.string().uuid().optional(),
+        customerId: z.string().uuid().optional(),
+      })
+      .refine((v) => Boolean(v.leadId) !== Boolean(v.customerId), {
+        message: "Provide either leadId or customerId.",
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<{ drafts: LeadDraftEntry[]; updatedAt: string }> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (!access.canViewAll && !access.canOwn) {
+      throw new Error("You don't have CRM access in this business.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const isLead = Boolean(data.leadId);
+    const table = isLead ? "leads" : "customers";
+    const id = (data.leadId ?? data.customerId)!;
+    const { data: rec, error } = await asUntypedDb(supabaseAdmin)
+      .from<Record<string, unknown>>(table)
+      .select("*")
+      .eq("id", id)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!rec || (isLead && isDeletedLead(rec as { custom?: unknown }))) {
+      throw new Error(isLead ? "Lead not found." : "Customer not found.");
+    }
+    if (
+      !canAccessLeadRecord(access, {
+        branch_id: (rec["branch_id"] as string | null | undefined) ?? null,
+        assigned_staff_id: (rec["assigned_staff_id"] as string | null | undefined) ?? null,
+      })
+    ) {
+      throw new Error("You don't have access to this record.");
+    }
+    return {
+      drafts: readLeadDraftHistory(rec["custom"]),
+      updatedAt: computeLeadContentRevision(rec as Parameters<typeof computeLeadContentRevision>[0]),
+    };
+  });
+
+export const rateLeadDraft = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        leadId: z.string().uuid().optional(),
+        customerId: z.string().uuid().optional(),
+        draftId: z.string().min(1).max(80),
+        thumb: z.enum(["up", "down"]).nullable(),
+      })
+      .refine((v) => Boolean(v.leadId) !== Boolean(v.customerId), {
+        message: "Provide either leadId or customerId.",
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before rating drafts.");
+    if (!access.canViewAll && !access.canOwn) {
+      throw new Error("You don't have CRM access in this business.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const isLead = Boolean(data.leadId);
+    const table = isLead ? "leads" : "customers";
+    const id = (data.leadId ?? data.customerId)!;
+    const { data: rec, error } = await asUntypedDb(supabaseAdmin)
+      .from<{ id: string; branch_id: string | null; assigned_staff_id: string | null; custom: Json }>(table)
+      .select("id, branch_id, assigned_staff_id, custom")
+      .eq("id", id)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!rec || (isLead && isDeletedLead(rec))) throw new Error(isLead ? "Lead not found." : "Customer not found.");
+    if (!canAccessLeadRecord(access, rec)) throw new Error("You don't have access to this record.");
+
+    const nextCustom = updateLeadDraftThumb(rec.custom, data.draftId, data.thumb);
+    const { error: updErr } = await asUntypedDb(supabaseAdmin)
+      .from(table)
+      .update({ custom: nextCustom as NonNullable<Json> })
+      .eq("id", rec.id)
+      .eq("business_id", data.businessId);
+    if (updErr) throw new Error(updErr.message);
+    return { ok: true };
+  });
+
+/** Server-internal helper called after generating a draft on a lead OR customer — never writes `crm_activities` (F.5). */
+export async function appendDraftToRecordServer(opts: {
+  businessId: string;
+  table: "leads" | "customers";
+  recordId: string;
+  entry: LeadDraftEntry;
+}): Promise<void> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: rec, error } = await asUntypedDb(supabaseAdmin)
+    .from<Record<string, unknown>>(opts.table)
+    .select("*")
+    .eq("id", opts.recordId)
+    .eq("business_id", opts.businessId)
+    .maybeSingle();
+  if (error || !rec || (opts.table === "leads" && isDeletedLead(rec as { custom?: unknown }))) return;
+  const entry = {
+    ...opts.entry,
+    recordUpdatedAt:
+      opts.entry.recordUpdatedAt ||
+      computeLeadContentRevision(rec as Parameters<typeof computeLeadContentRevision>[0]),
+  };
+  const nextCustom = appendLeadDraftHistory(rec["custom"], entry);
+  await asUntypedDb(supabaseAdmin)
+    .from(opts.table)
+    .update({ custom: nextCustom as NonNullable<Json> })
+    .eq("id", opts.recordId)
+    .eq("business_id", opts.businessId);
+}
+
+export async function appendDraftToLeadServer(opts: {
+  businessId: string;
+  leadId: string;
+  entry: LeadDraftEntry;
+}): Promise<void> {
+  return appendDraftToRecordServer({
+    businessId: opts.businessId,
+    table: "leads",
+    recordId: opts.leadId,
+    entry: opts.entry,
+  });
+}
+
+export { entityTypeZod };
+
+// ---------- Saved Mixes & Custom Actions (F.2–F.3) ----------
+const SAVED_MIXES_FEATURE = "crm_saved_mixes";
+const CUSTOM_ACTIONS_FEATURE = "crm_custom_actions";
+
+async function readFeatureJsonRow(businessId: string, feature: string): Promise<string> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data, error } = await supabaseAdmin
+    .from("business_ai_task_settings")
+    .select("instructions")
+    .eq("business_id", businessId)
+    .eq("feature", feature)
+    .maybeSingle();
+  if (error) return "";
+  return data?.instructions ?? "";
+}
+
+async function writeFeatureJsonRow(
+  businessId: string,
+  feature: string,
+  payloadJson: string,
+): Promise<void> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { error } = await supabaseAdmin.from("business_ai_task_settings").upsert(
+    {
+      business_id: businessId,
+      feature,
+      enabled: false,
+      instructions: payloadJson,
+      business_context: "",
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "business_id,feature" },
+  );
+  if (error) {
+    if (error.code === "23514" || /check constraint/i.test(error.message)) {
+      throw new Error(
+        `This database rejects storing "${feature}" in business_ai_task_settings yet. Apply the optional CRM SQL migration to enable server-saved mixes/custom actions.`,
+      );
+    }
+    throw new Error(`Couldn't save ${feature}: ${error.message}`);
+  }
+}
+
+export const listCrmSavedMixes = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
+  .handler(async ({ data, context }): Promise<CrmSavedMix[]> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (!access.canViewAll && !access.canOwn) return [];
+    const raw = await readFeatureJsonRow(data.businessId, SAVED_MIXES_FEATURE);
+    return parseSavedMixesJson(raw);
+  });
+
+export const saveCrmSavedMix = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        id: z.string().max(80).optional(),
+        name: z.string().trim().min(1).max(60),
+        tasks: z.array(z.string()).min(1).max(10),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<CrmSavedMix[]> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before saving mixes.");
+    if (!access.canViewAll && !access.canOwn) {
+      throw new Error("You don't have CRM access in this business.");
+    }
+    const cleanTasks = [...new Set(data.tasks.filter((t) => VALID_RECORD_TASK_SET.has(t)))].slice(0, 10);
+    if (!cleanTasks.length) throw new Error("Select at least one valid action.");
+    const existing = parseSavedMixesJson(await readFeatureJsonRow(data.businessId, SAVED_MIXES_FEATURE));
+    const nowIso = new Date().toISOString();
+    const id = data.id?.trim() || `mix_${crypto.randomUUID().slice(0, 12)}`;
+    const nextItem: CrmSavedMix = { id, name: data.name, tasks: cleanTasks, updatedAt: nowIso };
+    const idx = existing.findIndex((m) => m.id === id);
+    const next = idx >= 0
+      ? existing.map((m, i) => (i === idx ? nextItem : m))
+      : [nextItem, ...existing].slice(0, MAX_SAVED_MIXES);
+    await writeFeatureJsonRow(data.businessId, SAVED_MIXES_FEATURE, JSON.stringify(next));
+    return next;
+  });
+
+export const deleteCrmSavedMix = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        id: z.string().min(1).max(80),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<CrmSavedMix[]> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before deleting mixes.");
+    if (!access.canViewAll && !access.canOwn) {
+      throw new Error("You don't have CRM access in this business.");
+    }
+    const existing = parseSavedMixesJson(await readFeatureJsonRow(data.businessId, SAVED_MIXES_FEATURE));
+    const next = existing.filter((m) => m.id !== data.id);
+    await writeFeatureJsonRow(data.businessId, SAVED_MIXES_FEATURE, JSON.stringify(next));
+    return next;
+  });
+
+export const listCrmCustomActions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
+  .handler(async ({ data, context }): Promise<CrmCustomAction[]> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (!access.canViewAll && !access.canOwn) return [];
+    const raw = await readFeatureJsonRow(data.businessId, CUSTOM_ACTIONS_FEATURE);
+    return parseCustomActionsJson(raw);
+  });
+
+export const saveCrmCustomAction = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        id: z.string().max(80).optional(),
+        name: z.string().trim().min(1).max(60),
+        instruction: z.string().trim().min(5).max(MAX_CUSTOM_ACTION_INSTRUCTION_LEN),
+        kind: z.enum(["message", "call", "plan", "analyse"]).default("message"),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<CrmCustomAction[]> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before saving custom actions.");
+    if (!access.canManage) {
+      throw new Error("Only the owner, admin, or staff with CRM Manage permission can manage custom actions.");
+    }
+    const instruction = sanitizeCustomActionInstruction(data.instruction);
+    if (instruction.length < 5) throw new Error("Enter a short instruction (at least 5 characters).");
+    const existing = parseCustomActionsJson(await readFeatureJsonRow(data.businessId, CUSTOM_ACTIONS_FEATURE));
+    const nowIso = new Date().toISOString();
+    const id = data.id?.trim() || `act_${crypto.randomUUID().slice(0, 12)}`;
+    const nextItem: CrmCustomAction = {
+      id,
+      name: data.name,
+      instruction,
+      kind: data.kind,
+      updatedAt: nowIso,
+      createdBy: access.userId,
+    };
+    const idx = existing.findIndex((a) => a.id === id);
+    const next = idx >= 0
+      ? existing.map((a, i) => (i === idx ? nextItem : a))
+      : [nextItem, ...existing].slice(0, MAX_CUSTOM_ACTIONS);
+    await writeFeatureJsonRow(data.businessId, CUSTOM_ACTIONS_FEATURE, JSON.stringify(next));
+    await writeAudit(data.businessId, access.userId, "crm.ai.custom_action_saved", {
+      action_id: id,
+      name: data.name,
+      kind: data.kind,
+      actor_email: access.userEmail,
+    });
+    return next;
+  });
+
+export const deleteCrmCustomAction = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        id: z.string().min(1).max(80),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<CrmCustomAction[]> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before deleting custom actions.");
+    if (!access.canManage) {
+      throw new Error("Only the owner, admin, or staff with CRM Manage permission can delete custom actions.");
+    }
+    const existing = parseCustomActionsJson(await readFeatureJsonRow(data.businessId, CUSTOM_ACTIONS_FEATURE));
+    const next = existing.filter((a) => a.id !== data.id);
+    await writeFeatureJsonRow(data.businessId, CUSTOM_ACTIONS_FEATURE, JSON.stringify(next));
+    await writeAudit(data.businessId, access.userId, "crm.ai.custom_action_deleted", {
+      action_id: data.id,
+      actor_email: access.userEmail,
+    });
+    return next;
+  });
+
+// ---------- Hourly CRM AI quota status (F.6) ----------
+export async function recordCrmAiRequestAudit(
+  businessId: string,
+  userId: string,
+  taskLabel: string,
+): Promise<void> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  await supabaseAdmin
+    .from("audit_logs")
+    .insert({
+      actor_id: userId,
+      business_id: businessId,
+      action: "crm.ai.request",
+      details: { task: taskLabel.slice(0, 80) } as NonNullable<Json>,
+    })
+    .then(() => {}, () => {});
+}
+
+export async function readCrmAiQuotaCount(userId: string): Promise<{
+  limit: number;
+  used: number;
+  remaining: number;
+  windowMinutes: number;
+}> {
+  if (!userId) {
+    return { limit: CRM_AI_HOURLY_LIMIT, used: 0, remaining: CRM_AI_HOURLY_LIMIT, windowMinutes: 60 };
+  }
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const { count, error } = await supabaseAdmin
+    .from("audit_logs")
+    .select("id", { count: "exact", head: true })
+    .eq("actor_id", userId)
+    .eq("action", "crm.ai.request")
+    .gte("created_at", since);
+  const used = error ? 0 : Math.min(CRM_AI_HOURLY_LIMIT, count ?? 0);
+  return {
+    limit: CRM_AI_HOURLY_LIMIT,
+    used,
+    remaining: Math.max(0, CRM_AI_HOURLY_LIMIT - used),
+    windowMinutes: 60,
+  };
+}
+
+export const getCrmAiQuotaStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (!access.canViewAll && !access.canOwn) {
+      throw new Error("You don't have CRM access in this business.");
+    }
+    return readCrmAiQuotaCount(access.userId);
+  });
+
+export { readFeatureJsonRow };

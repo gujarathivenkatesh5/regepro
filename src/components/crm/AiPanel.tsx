@@ -18,6 +18,7 @@ import {
   GraduationCap,
   Handshake,
   HelpCircle,
+  History,
   Info,
   Layers,
   ListChecks,
@@ -37,17 +38,30 @@ import {
   Sparkles,
   Swords,
   Target,
+  ThumbsDown,
+  ThumbsUp,
   Undo2,
+  UserCog,
   Wand2,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { SimpleSelect } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import { CrmCustomPromptInline, useCrmCustomPrompt } from "./CrmCustomPromptCard";
+import {
+  DidYouSendItBanner,
+  DraftHistorySection,
+  LeadTypeInputsSection,
+  SavedMixesAndCustomActions,
+} from "./AiExtras";
 import {
   copyTextSafely,
   MAX_OUTBOUND_URL_LEN,
@@ -56,6 +70,36 @@ import {
 } from "./PlaybookPreview";
 import { useCrmRefs } from "./useCrmRefs";
 import { analyzeCrmRecord, crmAssist } from "@/lib/crm.functions";
+import {
+  deleteCrmCustomAction,
+  deleteCrmSavedMix,
+  listCrmCustomActions,
+  listCrmSavedMixes,
+  listLeadDrafts,
+  rateLeadDraft,
+  saveCrmCustomAction,
+  saveCrmSavedMix,
+  saveLeadAiPrefs,
+  saveLeadEntityConfirm,
+} from "@/lib/crm-leads.functions";
+import {
+  AI_TABS,
+  CRM_AI_HOURLY_LIMIT,
+  isConsumerResolvedType,
+  isDraftOutOfDate,
+  isOrgResolvedType,
+  recommendTopActions,
+  tabForTaskId,
+  type AiTabId,
+  type CrmCustomAction,
+  type CrmCustomActionKind,
+  type CrmSavedMix,
+  type LeadAiB2bExtras,
+  type LeadAiB2cExtras,
+  type LeadDraftEntry,
+  type LeadTypeChoice,
+  type ResolvedLeadType,
+} from "@/lib/crm-lead-assistant";
 import { formatPhoneForWhatsApp } from "@/lib/world-locale";
 import {
   extractDraftPlaceholders,
@@ -128,7 +172,6 @@ const WHATSAPP_PRESET: readonly CrmDecorativeOption[] = [
   "bullets",
   "numbered_steps",
   "line_spacing",
-  "opt_out_line",
 ];
 
 function loadSavedDecorative(businessId: string): CrmDecorativeOption[] {
@@ -146,8 +189,10 @@ function loadSavedDecorative(businessId: string): CrmDecorativeOption[] {
   }
 }
 
+type LangId = (typeof REVIEW_LANGUAGES)[number];
 type SavedAiPrefs = {
-  language: (typeof REVIEW_LANGUAGES)[number];
+  language: LangId;
+  strategyLanguage: LangId;
   style: CrmDraftStyle;
   length: CrmDraftLength;
   goal: CrmDraftGoal;
@@ -156,6 +201,7 @@ type SavedAiPrefs = {
 
 const DEFAULT_AI_PREFS: SavedAiPrefs = {
   language: "English",
+  strategyLanguage: "English",
   style: "friendly",
   length: "balanced",
   goal: "auto",
@@ -177,7 +223,11 @@ function loadSavedAiPrefs(businessId: string): SavedAiPrefs {
     return {
       language:
         typeof p.language === "string" && VALID_LANGS.has(p.language)
-          ? (p.language as SavedAiPrefs["language"])
+          ? (p.language as LangId)
+          : "English",
+      strategyLanguage:
+        typeof p.strategyLanguage === "string" && VALID_LANGS.has(p.strategyLanguage)
+          ? (p.strategyLanguage as LangId)
           : "English",
       style:
         typeof p.style === "string" && VALID_STYLES.has(p.style)
@@ -206,7 +256,7 @@ function saveAiPrefs(businessId: string, prefs: SavedAiPrefs) {
   try {
     window.localStorage.setItem(`rgp.crm.aiPrefs.${businessId}`, JSON.stringify(prefs));
   } catch {
-    // ignore storage quota / privacy mode errors
+    // ignore storage errors
   }
 }
 
@@ -215,7 +265,7 @@ function saveDecorative(businessId: string, items: readonly CrmDecorativeOption[
   try {
     window.localStorage.setItem(`rgp.crm.decorative.${businessId}`, JSON.stringify(items));
   } catch {
-    // ignore storage quota / privacy mode errors
+    // ignore storage errors
   }
 }
 
@@ -254,16 +304,26 @@ type CachedResult = {
   tasks: CrmTask[];
   analysis?: RecordAnalysisPayload;
   intelligence?: IntelligenceBrief;
+  fieldsUsed?: string[];
+  recordUpdatedAt?: string;
+  draftId?: string;
+  isDnc?: boolean;
 };
 
-/**
- * Clean Smart CRM AI Assistant matching the minimal pill layout:
- * - Two clean pill groups with icons (Strategy & Analysis / WhatsApp, Intro & Outreach).
- * - Optional "Custom" multi-select toggle to combine up to 10 pills into one cohesive playbook.
- * - Strictly on-demand: zero AI calls on load, selection, or option changes.
- * - Shared prompt & call questions + Attributes analysed tucked cleanly in collapsible rows.
- * - High-contrast, large, comfortable generated text box across mobile, tablet, and desktop.
- */
+type UndoSnapshot = {
+  text: string;
+  tasks: CrmTask[];
+  fieldsUsed: string[];
+  draftId: string | null;
+  recordUpdatedAt: string;
+  isManuallyEdited: boolean;
+};
+
+type PendingReplaceAction =
+  | { kind: "generate"; tasks: readonly CrmTask[]; force: boolean; customAction?: CrmCustomAction }
+  | { kind: "refine"; mode: CrmRefineMode }
+  | { kind: "loadDraft"; draft: LeadDraftEntry };
+
 export function AiPanel({
   businessId,
   leadId,
@@ -271,11 +331,11 @@ export function AiPanel({
   scope,
   phone,
   recipientEmail,
-  recipientName,
-  hasConsent,
+  hasConsent: _hasConsent,
   linkedCustomerDnc,
   recordUpdatedAt,
   canEdit = false,
+  canManage = false,
 }: {
   businessId: string;
   leadId?: string;
@@ -288,12 +348,24 @@ export function AiPanel({
   linkedCustomerDnc?: boolean | undefined;
   recordUpdatedAt?: string | undefined;
   canEdit?: boolean | undefined;
+  canManage?: boolean | undefined;
 }) {
   const uid = useId();
   const qc = useQueryClient();
   const refs = useCrmRefs(businessId);
   const analyzeFn = useServerFn(analyzeCrmRecord);
   const run = useServerFn(crmAssist);
+  const savePrefsFn = useServerFn(saveLeadAiPrefs);
+  const saveEntityConfirmFn = useServerFn(saveLeadEntityConfirm);
+  const listDraftsFn = useServerFn(listLeadDrafts);
+  const rateDraftFn = useServerFn(rateLeadDraft);
+  const listMixesFn = useServerFn(listCrmSavedMixes);
+  const saveMixFn = useServerFn(saveCrmSavedMix);
+  const deleteMixFn = useServerFn(deleteCrmSavedMix);
+  const listCustomActionsFn = useServerFn(listCrmCustomActions);
+  const saveCustomActionFn = useServerFn(saveCrmCustomAction);
+  const deleteCustomActionFn = useServerFn(deleteCrmCustomAction);
+
   const resultRef = useRef<HTMLDivElement | null>(null);
   const reqIdRef = useRef(0);
   const inFlightKeyRef = useRef<string | null>(null);
@@ -303,32 +375,70 @@ export function AiPanel({
   recordKeyRef.current = recordKey;
 
   const defaultSelected: CrmTask[] = scope === "business" ? ["pipeline"] : ["whatsapp_intro"];
+  const [activeTab, setActiveTab] = useState<AiTabId>("message");
   const [selectedTasks, setSelectedTasks] = useState<CrmTask[]>(defaultSelected);
+  const [activeCustomAction, setActiveCustomAction] = useState<CrmCustomAction | null>(null);
   const [customMode, setCustomMode] = useState(false);
+  const [gentleCheckIn, setGentleCheckIn] = useState(false);
+  const [shortSummary, setShortSummary] = useState(false);
+  const [customRequestOnce, setCustomRequestOnce] = useState("");
   const [resultView, setResultView] = useState<"preview" | "edit">("preview");
   const [busy, setBusy] = useState(false);
   const [busyRefine, setBusyRefine] = useState<CrmRefineMode | null>(null);
   const [savingNote, setSavingNote] = useState(false);
+  const [savingConfirm, setSavingConfirm] = useState(false);
   const [loggingWa, setLoggingWa] = useState(false);
+  const [pendingWaConfirm, setPendingWaConfirm] = useState<{ body: string } | null>(null);
   const [lastTasks, setLastTasks] = useState<CrmTask[]>([]);
+  const [lastCustomActionName, setLastCustomActionName] = useState<string | null>(null);
   const [fromCache, setFromCache] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<SavedAiPrefs>(() => loadSavedAiPrefs(businessId));
-  const { language, style, length, goal, framework } = prefs;
+  const { language, strategyLanguage, style, length, goal, framework } = prefs;
   const [decorative, setDecorative] = useState<CrmDecorativeOption[]>(() =>
     loadSavedDecorative(businessId),
   );
   const sharedPrompt = useCrmCustomPrompt(businessId);
   const [out, setOut] = useState("");
+  const [isManuallyEdited, setIsManuallyEdited] = useState(false);
+  const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
+  const [pendingReplace, setPendingReplace] = useState<PendingReplaceAction | null>(null);
+  const [fieldsUsed, setFieldsUsed] = useState<string[]>([]);
+  const [draftRecordUpdatedAt, setDraftRecordUpdatedAt] = useState<string>("");
+  const [currentDraftId, setCurrentDraftId] = useState<string | null>(null);
+  const [currentThumb, setCurrentThumb] = useState<"up" | "down" | null>(null);
+  const [remainingQuota, setRemainingQuota] = useState<number | null>(null);
   const [analysisOverride, setAnalysisOverride] = useState<RecordAnalysisPayload | null>(null);
   const [intelOverride, setIntelOverride] = useState<IntelligenceBrief | null>(null);
 
-  function updatePrefs(patch: Partial<SavedAiPrefs>) {
+  // Per-lead B2C/B2B editable overrides (switching type NEVER deletes typed fields!)
+  const [leadTypeChoice, setLeadTypeChoice] = useState<LeadTypeChoice>("auto");
+  const [b2cInputs, setB2cInputs] = useState<LeadAiB2cExtras>({});
+  const [b2bInputs, setB2bInputs] = useState<LeadAiB2bExtras>({});
+  const [selectedPhone, setSelectedPhone] = useState<string>("");
+  const [excludedCustomKeys, setExcludedCustomKeys] = useState<string[]>([]);
+  const [resolvedAmbiguous, setResolvedAmbiguous] = useState<string[]>([]);
+  const [loadedPrefsFor, setLoadedPrefsFor] = useState<string>("");
+
+  const recordTarget = leadId ? { leadId } : customerId ? { customerId } : null;
+  const recordDraftKey = ["crm-lead-drafts", businessId, leadId ?? customerId ?? null] as const;
+
+  function updatePrefs(patch: Partial<SavedAiPrefs>, persistRecord = false) {
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
       saveAiPrefs(businessId, next);
       return next;
     });
+    if (persistRecord && recordTarget && canEdit && scope === "record") {
+      void savePrefsFn({
+        data: {
+          businessId,
+          ...recordTarget,
+          ...(patch.language ? { customerLanguage: patch.language } : {}),
+          ...(patch.strategyLanguage ? { strategyLanguage: patch.strategyLanguage } : {}),
+        },
+      }).catch(() => {});
+    }
   }
 
   useEffect(() => {
@@ -337,15 +447,30 @@ export function AiPanel({
     setBusy(false);
     setBusyRefine(null);
     setSavingNote(false);
+    setPendingWaConfirm(null);
     setOut("");
+    setIsManuallyEdited(false);
+    setUndoStack([]);
+    setPendingReplace(null);
+    setFieldsUsed([]);
+    setDraftRecordUpdatedAt("");
+    setCurrentDraftId(null);
+    setCurrentThumb(null);
     setLastTasks([]);
+    setLastCustomActionName(null);
     setFromCache(false);
     setGenError(null);
+    setActiveTab("message");
     setSelectedTasks(scope === "business" ? ["pipeline"] : ["whatsapp_intro"]);
+    setActiveCustomAction(null);
     setCustomMode(false);
+    setGentleCheckIn(false);
+    setShortSummary(false);
+    setCustomRequestOnce("");
     setResultView("preview");
     setAnalysisOverride(null);
     setIntelOverride(null);
+    setLoadedPrefsFor("");
   }, [businessId, leadId, customerId, scope]);
 
   useEffect(() => {
@@ -354,12 +479,7 @@ export function AiPanel({
     setPrefs(loadSavedAiPrefs(businessId));
   }, [businessId]);
 
-  const effectiveDecorative = useMemo<CrmDecorativeOption[]>(() => {
-    if (hasConsent === false && !decorative.includes("opt_out_line")) {
-      return [...decorative, "opt_out_line"];
-    }
-    return decorative;
-  }, [decorative, hasConsent]);
+  const effectiveDecorative = decorative;
 
   function updateDecorative(next: CrmDecorativeOption[]) {
     setDecorative(next);
@@ -367,14 +487,12 @@ export function AiPanel({
   }
 
   function toggleDecorative(id: CrmDecorativeOption) {
-    if (id === "opt_out_line" && hasConsent === false) return;
     const next = decorative.includes(id)
       ? decorative.filter((x) => x !== id)
       : [...decorative, id];
     updateDecorative(next);
   }
 
-  // Only pass unsaved focusNote when instructions or businessContext actually differ from the loaded saved baseline.
   const savedInstructions = sharedPrompt.query.data?.instructions?.trim() ?? "";
   const savedContext = sharedPrompt.query.data?.businessContext?.trim() ?? "";
   const draftInstructions = sharedPrompt.draft.instructions.trim();
@@ -419,27 +537,119 @@ export function AiPanel({
       }),
   });
 
+  const savedMixesQ = useQuery({
+    queryKey: ["crm-saved-mixes", businessId],
+    enabled: scope === "record",
+    staleTime: 60_000,
+    queryFn: () => listMixesFn({ data: { businessId } }),
+  });
+
+  const customActionsQ = useQuery({
+    queryKey: ["crm-custom-actions", businessId],
+    enabled: scope === "record",
+    staleTime: 60_000,
+    queryFn: () => listCustomActionsFn({ data: { businessId } }),
+  });
+
+  const draftsQ = useQuery({
+    queryKey: recordDraftKey,
+    enabled: scope === "record" && Boolean(recordTarget),
+    staleTime: 30_000,
+    queryFn: () => listDraftsFn({ data: { businessId, ...recordTarget! } }),
+  });
+
+  // Hydrate per-lead saved prefs & B2C/B2B pre-filled defaults ONCE per record load.
+  useEffect(() => {
+    if (!diagQ.data || loadedPrefsFor === recordKey) return;
+    setLoadedPrefsFor(recordKey);
+    const p = diagQ.data.aiPrefs ?? {};
+    setLeadTypeChoice(p.leadTypeOverride ?? "auto");
+    setB2cInputs(diagQ.data.b2cDefaults ?? {});
+    setB2bInputs(diagQ.data.b2bDefaults ?? {});
+    setSelectedPhone(p.selectedPhone ?? "");
+    setExcludedCustomKeys(p.excludedCustomKeys ?? []);
+    setResolvedAmbiguous(p.resolvedAmbiguousFields ?? []);
+    if (diagQ.data.quota) setRemainingQuota(diagQ.data.quota.remaining);
+    if (p.customerLanguage && VALID_LANGS.has(p.customerLanguage)) {
+      setPrefs((prev) => ({ ...prev, language: p.customerLanguage as LangId }));
+    }
+    if (p.strategyLanguage && VALID_LANGS.has(p.strategyLanguage)) {
+      setPrefs((prev) => ({ ...prev, strategyLanguage: p.strategyLanguage as LangId }));
+    }
+  }, [diagQ.data, loadedPrefsFor, recordKey]);
+
   const intel = intelOverride ?? diagQ.data?.intelligence ?? null;
   const analysis = analysisOverride ?? diagQ.data?.analysis ?? null;
-  const isDoNotContact = Boolean(linkedCustomerDnc) || intel?.outreachPhase === "do_not_contact";
+  const effectiveUpdatedAt = recordUpdatedAt || diagQ.data?.recordUpdatedAt || "";
+  const isDoNotContact =
+    Boolean(linkedCustomerDnc) ||
+    Boolean(diagQ.data?.isDnc) ||
+    intel?.outreachPhase === "do_not_contact";
   const dncCheckPending = scope === "record" && (diagQ.isLoading || Boolean(diagQ.error));
-  const outboundBlocked = isDoNotContact || dncCheckPending;
+
+  const resolvedLeadType: ResolvedLeadType =
+    leadTypeChoice !== "auto"
+      ? leadTypeChoice
+      : diagQ.data?.resolvedLeadType ?? "unclear";
+  const leadTypeConfirmed =
+    leadTypeChoice !== "auto" || Boolean(diagQ.data?.leadTypeConfirmed);
+  const selectablePhones = diagQ.data?.selectablePhones ?? [];
+  const activePhone = selectedPhone || phone || selectablePhones[0]?.number || "";
+  const waDigits = activePhone ? formatPhoneForWhatsApp(activePhone, refs.data?.country) : "";
+  const ambiguousFlags = useMemo(
+    () =>
+      (diagQ.data?.ambiguousFlags ?? []).filter(
+        (f) => !resolvedAmbiguous.includes(f.field.toLowerCase()),
+      ),
+    [diagQ.data?.ambiguousFlags, resolvedAmbiguous],
+  );
+  const removableCustomKeys = diagQ.data?.removableCustomFields ?? [];
 
   const sortedLastKey = [...lastTasks].sort().join(",");
+  const isStrategySelection =
+    !activeCustomAction &&
+    selectedTasks.length === 1 &&
+    (tabForTaskId(selectedTasks[0]!) === "plan" || tabForTaskId(selectedTasks[0]!) === "analyse");
+  const activeLanguage = isStrategySelection ? strategyLanguage : language;
+  const isNonEnglish = activeLanguage !== "English" && activeLanguage !== "Indian English";
 
-  function buildCacheKey(tasks: readonly CrmTask[]): string {
-    const usesOutreach = tasks.some((t) => isRecordOutreachTask(t));
-    const usesCall = tasks.includes("call_script") || tasks.includes("call_conversation_script");
+  const recommendations = useMemo(() => {
+    if (scope !== "record" || isDoNotContact) return [];
+    const avgMatch = intel ? undefined : null;
+    return recommendTopActions({
+      stage: analysis?.items.find((i) => i.label === "Pipeline stage")?.value.split(" · ")[0],
+      outreachPhase: intel?.outreachPhase,
+      overdueFollowUps: intel?.risks.some((r) => r.includes("overdue")) ? 1 : 0,
+      hasSentQuote: intel?.outreachPhase === "quote_followup",
+      isQuiet: intel?.momentum === "silent",
+      avgRating: avgMatch,
+      isDnc: isDoNotContact,
+      kind: leadId ? "lead" : "customer",
+    });
+  }, [scope, isDoNotContact, intel, analysis, leadId]);
+
+  function buildCacheKey(tasks: readonly CrmTask[], customAct?: CrmCustomAction | null): string {
+    const usesOutreach = !customAct && tasks.some((t) => isRecordOutreachTask(t));
+    const usesCall =
+      customAct?.kind === "call" ||
+      tasks.includes("call_script") ||
+      tasks.includes("call_conversation_script");
     return JSON.stringify([
       businessId,
       leadId ?? "",
       customerId ?? "",
-      recordUpdatedAt ?? "",
-      hasConsent === true ? "1" : hasConsent === false ? "0" : "",
+      effectiveUpdatedAt,
       isDoNotContact ? "dnc" : "",
-      intel?.outreachPhase ?? "",
+      leadTypeChoice,
+      selectedPhone,
+      [...excludedCustomKeys].sort().join(","),
+      customAct?.id ?? "",
+      gentleCheckIn ? "g" : "",
+      shortSummary ? "s" : "",
+      customRequestOnce.trim(),
       [...tasks].sort().join(","),
       language,
+      strategyLanguage,
       framework,
       usesOutreach ? style : "",
       usesOutreach ? length : "",
@@ -453,17 +663,55 @@ export function AiPanel({
     ]);
   }
 
+  function pushUndoSnapshot() {
+    if (!out) return;
+    setUndoStack((prev) => [
+      {
+        text: out,
+        tasks: [...lastTasks],
+        fieldsUsed: [...fieldsUsed],
+        draftId: currentDraftId,
+        recordUpdatedAt: draftRecordUpdatedAt,
+        isManuallyEdited,
+      },
+      ...prev.slice(0, 9),
+    ]);
+  }
+
+  function handleUndo() {
+    const [top, ...rest] = undoStack;
+    if (!top) return;
+    setOut(top.text);
+    setLastTasks(top.tasks);
+    setFieldsUsed(top.fieldsUsed);
+    setCurrentDraftId(top.draftId);
+    setDraftRecordUpdatedAt(top.recordUpdatedAt);
+    setIsManuallyEdited(top.isManuallyEdited);
+    setUndoStack(rest);
+    setFromCache(false);
+    toast.info("Restored previous draft.");
+  }
+
   function handlePillClick(task: CrmTask) {
     if (scope === "business") return;
     setGenError(null);
+    setActiveCustomAction(null);
     if (!customMode) {
       setSelectedTasks([task]);
-      const cached = cacheRef.current.get(buildCacheKey([task]));
-      if (cached) {
-        setLastTasks([...cached.tasks]);
-        setOut(cached.text);
-        setResultView(/^##\s+/m.test(cached.text) ? "preview" : "edit");
-        setFromCache(true);
+      setActiveTab(tabForTaskId(task));
+      // B.2: Keep manual edits when switching actions — never auto-replace edited text!
+      if (!isManuallyEdited) {
+        const cached = cacheRef.current.get(buildCacheKey([task]));
+        if (cached) {
+          setLastTasks([...cached.tasks]);
+          setLastCustomActionName(null);
+          setOut(cached.text);
+          setFieldsUsed(cached.fieldsUsed ?? []);
+          setDraftRecordUpdatedAt(cached.recordUpdatedAt ?? "");
+          setCurrentDraftId(cached.draftId ?? null);
+          setResultView(/^##\s+/m.test(cached.text) ? "preview" : "edit");
+          setFromCache(true);
+        }
       }
       return;
     }
@@ -477,17 +725,78 @@ export function AiPanel({
     });
   }
 
-  async function go(tasksToRun: readonly CrmTask[], forceRegenerate = false) {
-    if (!tasksToRun.length) {
+  function requestGenerate(
+    tasksToRun: readonly CrmTask[],
+    forceRegenerate = false,
+    customAct?: CrmCustomAction,
+  ) {
+    if (isManuallyEdited && out.trim()) {
+      setPendingReplace({
+        kind: "generate",
+        tasks: tasksToRun,
+        force: forceRegenerate,
+        ...(customAct ? { customAction: customAct } : {}),
+      });
+      return;
+    }
+    void go(tasksToRun, forceRegenerate, customAct);
+  }
+
+  function requestRefine(mode: CrmRefineMode) {
+    if (isManuallyEdited && out.trim()) {
+      setPendingReplace({ kind: "refine", mode });
+      return;
+    }
+    void refine(mode);
+  }
+
+  function requestLoadDraft(draft: LeadDraftEntry) {
+    if (isManuallyEdited && out.trim()) {
+      setPendingReplace({ kind: "loadDraft", draft });
+      return;
+    }
+    applyLoadedDraft(draft);
+  }
+
+  function applyLoadedDraft(draft: LeadDraftEntry) {
+    pushUndoSnapshot();
+    setOut(draft.text);
+    setLastTasks(draft.tasks as CrmTask[]);
+    setLastCustomActionName(draft.customActionName ?? null);
+    setFieldsUsed(draft.fieldsUsed ?? []);
+    setDraftRecordUpdatedAt(draft.recordUpdatedAt ?? "");
+    setCurrentDraftId(draft.id);
+    setCurrentThumb(draft.thumb ?? null);
+    setIsManuallyEdited(false);
+    setFromCache(false);
+    setResultView(/^##\s+/m.test(draft.text) ? "preview" : "edit");
+    requestAnimationFrame(() =>
+      resultRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
+    );
+  }
+
+  async function go(
+    tasksToRun: readonly CrmTask[],
+    forceRegenerate = false,
+    customAct?: CrmCustomAction,
+  ) {
+    const useCustom = customAct ?? activeCustomAction;
+    if (!useCustom && !tasksToRun.length) {
       toast.error("Select at least one option first.");
       return;
     }
-    const cacheKey = buildCacheKey(tasksToRun);
+    const cacheKey = buildCacheKey(tasksToRun, useCustom);
     if (!forceRegenerate) {
       const cached = cacheRef.current.get(cacheKey);
       if (cached) {
+        pushUndoSnapshot();
         setLastTasks([...cached.tasks]);
+        setLastCustomActionName(useCustom?.name ?? null);
         setOut(cached.text);
+        setFieldsUsed(cached.fieldsUsed ?? []);
+        setDraftRecordUpdatedAt(cached.recordUpdatedAt ?? "");
+        setCurrentDraftId(cached.draftId ?? null);
+        setIsManuallyEdited(false);
         setResultView(/^##\s+/m.test(cached.text) ? "preview" : "edit");
         setFromCache(true);
         setGenError(null);
@@ -502,12 +811,10 @@ export function AiPanel({
 
     const reqId = ++reqIdRef.current;
     setBusy(true);
-    setLastTasks([...tasksToRun]);
-    setFromCache(false);
     setGenError(null);
-    const primaryTask = tasksToRun[0]!;
+    const primaryTask = tasksToRun[0] ?? ("whatsapp_intro" as CrmTask);
     const recordList =
-      scope === "record"
+      scope === "record" && !useCustom
         ? (tasksToRun.filter((t): t is RecordTask => t !== "pipeline") as RecordTask[])
         : undefined;
     try {
@@ -516,7 +823,17 @@ export function AiPanel({
           businessId,
           task: primaryTask,
           ...(recordList && recordList.length > 0 ? { selectedTasks: recordList } : {}),
+          ...(useCustom ? { customActionId: useCustom.id } : {}),
           language,
+          strategyLanguage,
+          leadTypeOverride: leadTypeChoice,
+          ...(selectedPhone ? { selectedPhone } : {}),
+          ...(excludedCustomKeys.length ? { excludedCustomKeys } : {}),
+          ...(isConsumerResolvedType(resolvedLeadType) ? { b2cExtras: b2cInputs } : {}),
+          ...(isOrgResolvedType(resolvedLeadType) ? { b2bExtras: b2bInputs } : {}),
+          ...(customRequestOnce.trim() ? { customRequestOnce: customRequestOnce.trim() } : {}),
+          ...(gentleCheckIn ? { gentleCheckIn: true } : {}),
+          ...(shortSummary ? { shortSummary: true } : {}),
           style,
           decorative: effectiveDecorative,
           length,
@@ -531,16 +848,33 @@ export function AiPanel({
         },
       });
       if (reqId !== reqIdRef.current) return;
+      pushUndoSnapshot();
+      setLastTasks(useCustom ? [primaryTask] : [...tasksToRun]);
+      setLastCustomActionName(useCustom?.name ?? null);
       setOut(r.text);
+      setFieldsUsed(r.fieldsUsed ?? []);
+      setDraftRecordUpdatedAt(r.recordUpdatedAt ?? effectiveUpdatedAt);
+      setCurrentDraftId(r.draftId ?? null);
+      setCurrentThumb(null);
+      setIsManuallyEdited(false);
+      setFromCache(false);
+      if (typeof r.remainingQuota === "number") setRemainingQuota(r.remainingQuota);
       setResultView(/^##\s+/m.test(r.text) ? "preview" : "edit");
       if (r.analysis) setAnalysisOverride(r.analysis);
       if (r.intelligence) setIntelOverride(r.intelligence);
       cacheRef.current.set(cacheKey, {
         text: r.text,
-        tasks: [...tasksToRun],
+        tasks: useCustom ? [primaryTask] : [...tasksToRun],
         ...(r.analysis ? { analysis: r.analysis } : {}),
         ...(r.intelligence ? { intelligence: r.intelligence } : {}),
+        ...(r.fieldsUsed ? { fieldsUsed: r.fieldsUsed } : {}),
+        ...(r.recordUpdatedAt ? { recordUpdatedAt: r.recordUpdatedAt } : {}),
+        ...(r.draftId ? { draftId: r.draftId } : {}),
+        ...(r.isDnc !== undefined ? { isDnc: r.isDnc } : {}),
       });
+      if (recordTarget) {
+        void qc.invalidateQueries({ queryKey: recordDraftKey });
+      }
       requestAnimationFrame(() =>
         resultRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
       );
@@ -571,7 +905,6 @@ export function AiPanel({
     if (inFlightKeyRef.current === dedupeKey) return;
     inFlightKeyRef.current = dedupeKey;
 
-    const targetCacheKey = buildCacheKey(lastTasks);
     const recordList =
       scope === "record"
         ? (lastTasks.filter((t): t is RecordTask => t !== "pipeline") as RecordTask[])
@@ -588,6 +921,8 @@ export function AiPanel({
           task: lastTasks[0]!,
           ...(recordList && recordList.length > 0 ? { selectedTasks: recordList } : {}),
           language,
+          strategyLanguage,
+          ...(customRequestOnce.trim() ? { customRequestOnce: customRequestOnce.trim() } : {}),
           style,
           decorative: effectiveDecorative,
           length,
@@ -604,16 +939,20 @@ export function AiPanel({
         },
       });
       if (reqId !== reqIdRef.current) return;
+      pushUndoSnapshot();
       setOut(r.text);
+      setFieldsUsed(r.fieldsUsed ?? fieldsUsed);
+      setDraftRecordUpdatedAt(r.recordUpdatedAt ?? effectiveUpdatedAt);
+      setCurrentDraftId(r.draftId ?? null);
+      setCurrentThumb(null);
+      setIsManuallyEdited(false);
+      if (typeof r.remainingQuota === "number") setRemainingQuota(r.remainingQuota);
       setResultView(/^##\s+/m.test(r.text) ? "preview" : "edit");
       if (r.analysis) setAnalysisOverride(r.analysis);
       if (r.intelligence) setIntelOverride(r.intelligence);
-      cacheRef.current.set(targetCacheKey, {
-        text: r.text,
-        tasks: [...lastTasks],
-        ...(r.analysis ? { analysis: r.analysis } : {}),
-        ...(r.intelligence ? { intelligence: r.intelligence } : {}),
-      });
+      if (recordTarget) {
+        void qc.invalidateQueries({ queryKey: recordDraftKey });
+      }
     } catch (e) {
       if (reqId !== reqIdRef.current) return;
       const msg = errorText(e);
@@ -628,35 +967,43 @@ export function AiPanel({
     }
   }
 
-  async function sendAndLogWhatsApp(waBody: string, waUrl: string) {
-    if (!waDigits || loggingWa) return;
+  function handleOpenWhatsApp(waBody: string, waUrl: string) {
+    if (!waDigits) return;
     window.open(waUrl, "_blank", "noopener,noreferrer");
-    if (!leadId && !customerId) return;
+    // B.1: Never log WhatsApp as sent on click — ask "Did you send it?" first!
+    if (leadId || customerId) {
+      setPendingWaConfirm({ body: waBody });
+    }
+  }
+
+  async function confirmWhatsAppSent() {
+    if (!pendingWaConfirm || loggingWa) return;
     setLoggingWa(true);
     try {
-      const codePoints = Array.from(waBody.trim());
+      const codePoints = Array.from(pendingWaConfirm.body.trim());
       const summary =
         codePoints.length > 1960
           ? `${codePoints.slice(0, 1960).join("")}\n… [trimmed]`
-          : waBody.trim();
+          : pendingWaConfirm.body.trim();
       const { error } = await supabase.from("crm_activities").insert({
         business_id: businessId,
         lead_id: leadId ?? null,
         customer_id: customerId ?? null,
         kind: "whatsapp",
         summary,
-        outcome: "Opened in WhatsApp from AI Assistant",
+        outcome: "Sent via WhatsApp (confirmed by user)",
         done_at: new Date().toISOString(),
       });
       if (error) {
-        toast.error(`Opened WhatsApp, but couldn't log activity: ${error.message}`);
+        toast.error(`Couldn't log WhatsApp activity: ${error.message}`);
         return;
       }
+      setPendingWaConfirm(null);
       void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
       void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
       void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
       void qc.invalidateQueries({ queryKey: ["crm-ai-diag", businessId] });
-      toast.success("Opened WhatsApp & logged activity");
+      toast.success("Logged WhatsApp message.");
     } finally {
       setLoggingWa(false);
     }
@@ -668,19 +1015,15 @@ export function AiPanel({
     setSavingNote(true);
     try {
       const title =
-        lastTasks.length > 1
+        lastCustomActionName ??
+        (lastTasks.length > 1
           ? `Custom Playbook (${lastTasks.length}): ${lastTasks.map((t) => taskLabel(t)).join(", ")}`
-          : taskLabel(lastTasks[0] ?? "whatsapp_intro");
-      const rawNote = `[AI Draft · ${title} · ${language}]\n${out.trim()}`;
+          : taskLabel(lastTasks[0] ?? "whatsapp_intro"));
+      const rawNote = `[AI Draft · ${title} · ${activeLanguage}]\n${out.trim()}`;
       const codePoints = Array.from(rawNote);
       const truncated = codePoints.length > 2000;
       const summary = truncated
-        ? (() => {
-            const head = codePoints.slice(0, 1960).join("");
-            const lastNl = head.lastIndexOf("\n");
-            const trimmed = lastNl > 1200 ? head.slice(0, lastNl).trim() : head.trim();
-            return `${trimmed}\n… [trimmed to 2,000 chars]`;
-          })()
+        ? `${codePoints.slice(0, 1960).join("").trim()}\n… [trimmed to 2,000 chars]`
         : rawNote;
       const { error } = await supabase.from("crm_activities").insert({
         business_id: businessId,
@@ -700,11 +1043,11 @@ export function AiPanel({
       void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
       void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
       void qc.invalidateQueries({ queryKey: ["crm-ai-diag", businessId] });
-      if (truncated) {
-        toast.info("Saved trimmed note (2,000 char CRM limit) — use Copy for the full text.");
-      } else {
-        toast.success("Saved draft to CRM history");
-      }
+      toast.success(
+        truncated
+          ? "Saved trimmed note (2,000 char CRM limit) — use Copy for the full text."
+          : "Saved draft to CRM history",
+      );
     } catch (e) {
       toast.error(errorText(e));
     } finally {
@@ -712,11 +1055,43 @@ export function AiPanel({
     }
   }
 
-  const scopedTasks = useMemo(() => CRM_TASKS.filter((t) => t.scope === scope), [scope]);
-  const insightTasks = useMemo(() => scopedTasks.filter((t) => t.group === "insights"), [scopedTasks]);
-  const draftTasks = useMemo(() => scopedTasks.filter((t) => t.group === "drafts"), [scopedTasks]);
+  async function handleSaveEntityToCrm() {
+    if (!recordTarget || !canEdit || savingConfirm) return;
+    setSavingConfirm(true);
+    try {
+      await saveEntityConfirmFn({
+        data: {
+          businessId,
+          ...recordTarget,
+          entityType: leadTypeChoice === "auto" ? "" : leadTypeChoice,
+          ...(b2bInputs.businessName !== undefined ? { businessName: b2bInputs.businessName } : {}),
+          ...(b2bInputs.category !== undefined ? { businessCategory: b2bInputs.category } : {}),
+          ...(b2bInputs.contactPerson !== undefined ? { contactPerson: b2bInputs.contactPerson } : {}),
+          ...(b2cInputs.need !== undefined ? { interest: b2cInputs.need } : {}),
+          ...(b2cInputs.preferredTime !== undefined ? { preferredTime: b2cInputs.preferredTime } : {}),
+        },
+      });
+      void qc.invalidateQueries({ queryKey: leadId ? ["leads", businessId] : ["customers", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-ai-diag", businessId, leadId ?? null, customerId ?? null] });
+      toast.success("Saved confirmed fields to CRM.");
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setSavingConfirm(false);
+    }
+  }
 
-  const waDigits = phone ? formatPhoneForWhatsApp(phone, refs.data?.country) : "";
+  async function handleRateDraft(draftId: string, thumb: "up" | "down" | null) {
+    if (!recordTarget) return;
+    try {
+      await rateDraftFn({ data: { businessId, ...recordTarget, draftId, thumb } });
+      if (currentDraftId === draftId) setCurrentThumb(thumb);
+      void qc.invalidateQueries({ queryKey: recordDraftKey });
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  }
+
   const playbookSections = useMemo(() => parsePlaybookSections(out), [out]);
   const isStructuredPlaybook = playbookSections.length > 0;
   const waSection = playbookSections.find((s) => s.kind === "whatsapp");
@@ -724,68 +1099,146 @@ export function AiPanel({
   const singleEmailMode = !isStructuredPlaybook && lastTasks.length === 1 && lastTasks[0] === "email";
   const allLastWhatsapp =
     lastTasks.length > 0 && lastTasks.every((t) => t !== "sequence" && isRecordWhatsappTask(t));
-  const selectedUsesOutreach = selectedTasks.some((t) => isRecordOutreachTask(t));
-  const isNonEnglish = language !== "English" && language !== "Indian English";
+  const selectedUsesOutreach =
+    activeCustomAction
+      ? activeCustomAction.kind === "message" || activeCustomAction.kind === "call"
+      : selectedTasks.some((t) => isRecordOutreachTask(t));
+  const placeholders = useMemo(() => (out ? extractDraftPlaceholders(out) : []), [out]);
+  const hasPlaceholders = placeholders.length > 0;
+  const outboundBlocked = isDoNotContact || dncCheckPending || hasPlaceholders;
+  const draftOutOfDate = isDraftOutOfDate(draftRecordUpdatedAt, effectiveUpdatedAt);
 
   const selectedKeySorted = [...selectedTasks].sort().join(",");
-  const selectedCacheKey = selectedTasks.length ? buildCacheKey(selectedTasks) : "";
+  const selectedCacheKey = activeCustomAction
+    ? buildCacheKey([], activeCustomAction)
+    : selectedTasks.length
+      ? buildCacheKey(selectedTasks)
+      : "";
   const selectedHasCached = Boolean(selectedCacheKey && cacheRef.current.has(selectedCacheKey));
   const selectedAlreadyShowing = Boolean(
     out &&
-      selectedTasks.length > 0 &&
-      lastTasks.length > 0 &&
-      selectedKeySorted === sortedLastKey,
+      ((activeCustomAction && lastCustomActionName === activeCustomAction.name) ||
+        (!activeCustomAction &&
+          !lastCustomActionName &&
+          selectedTasks.length > 0 &&
+          lastTasks.length > 0 &&
+          selectedKeySorted === sortedLastKey)),
   );
-  const canRestoreCached = selectedHasCached && !selectedAlreadyShowing;
+  const canRestoreCached = selectedHasCached && !selectedAlreadyShowing && !isManuallyEdited;
   const viewingDifferentTask = Boolean(
-    out && lastTasks.length > 0 && selectedTasks.length > 0 && selectedKeySorted !== sortedLastKey,
+    out &&
+      !activeCustomAction &&
+      lastTasks.length > 0 &&
+      selectedTasks.length > 0 &&
+      selectedKeySorted !== sortedLastKey,
   );
   const retryTasks = lastTasks.length > 0 ? lastTasks : selectedTasks;
-  const activeTitle =
-    selectedTasks.length > 1
-      ? `Custom playbook (${selectedTasks.length})`
+  const activeTitle = activeCustomAction
+    ? activeCustomAction.name
+    : selectedTasks.length > 1
+      ? `Custom mix (${selectedTasks.length})`
       : selectedTasks.length === 1
         ? taskLabel(selectedTasks[0]!)
         : "AI Assistant";
   const resultTitle =
-    lastTasks.length > 1
+    lastCustomActionName ??
+    (lastTasks.length > 1
       ? `Custom playbook (${lastTasks.length})`
       : lastTasks.length === 1
         ? taskLabel(lastTasks[0]!)
-        : activeTitle;
+        : activeTitle);
 
-  const sanityAdvisory = useMemo(() => {
-    if (scope !== "record") return null;
-    if (isDoNotContact && selectedUsesOutreach) {
-      return {
-        tone: "destructive" as const,
-        text: "Do Not Contact is active — outreach drafts are replaced with a compliance hold note.",
-      };
-    }
-    if (selectedTasks.includes("whatsapp_consent") && hasConsent === true) {
-      return {
-        tone: "info" as const,
-        text: "Consent is already recorded — opt-in wording will stay minimal.",
-      };
-    }
-    if (selectedTasks.includes("closing_nudge") && intel?.outreachPhase === "initial") {
-      return {
-        tone: "info" as const,
-        text: "Initial contact with no active quote yet — closing nudge will stay gentle and intro-first.",
-      };
-    }
-    if (selectedTasks.includes("retention_growth") && intel?.outreachPhase === "recovery") {
-      return {
-        tone: "warning" as const,
-        text: "Low feedback detected — draft will lead with calm service recovery first.",
-      };
-    }
-    return null;
-  }, [scope, isDoNotContact, selectedUsesOutreach, selectedTasks, hasConsent, intel]);
-
-  const placeholders = useMemo(() => (out ? extractDraftPlaceholders(out) : []), [out]);
+  const customActions = customActionsQ.data ?? [];
+  const savedMixes = savedMixesQ.data ?? [];
+  const draftHistory = draftsQ.data?.drafts ?? [];
+  const missingCount = intel?.missingFields.length ?? 0;
   const lengthLabel = useMemo(() => formatDraftLength(out), [out]);
   const lineCount = out.split("\n").length;
+
+  // Keep Pipeline AI Insights (scope === "business") clean & unchanged.
+  if (scope === "business") {
+    return (
+      <div className="grid min-w-0 gap-3.5 rounded-xl border border-dashed border-border bg-card/50 p-3.5 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <Sparkles className="size-4 shrink-0 text-primary" aria-hidden />
+            <span className="text-sm font-semibold text-foreground">Pipeline AI Insights</span>
+            <span className="text-xs text-muted-foreground">— drafts only, check before using</span>
+            {isNonEnglish && (
+              <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal text-primary">
+                Check spelling before sending
+              </Badge>
+            )}
+          </div>
+          {remainingQuota !== null && (
+            <Badge variant="outline" className="px-1.5 py-0 text-[10px] tabular-nums text-muted-foreground">
+              {remainingQuota}/{CRM_AI_HOURLY_LIMIT} left
+            </Badge>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2.5">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-foreground sm:text-[13px]">Pipeline insights</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Runs only when you click Generate.</p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="hero"
+            disabled={busy}
+            onClick={() => void go(["pipeline"], true)}
+            className="h-9 shrink-0 gap-1.5 px-4 text-xs font-semibold"
+          >
+            {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+            {busy ? "Generating…" : "Generate"}
+          </Button>
+        </div>
+        <details className="group overflow-hidden rounded-xl border border-border bg-background/80">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
+            <span className="flex items-center gap-1.5">
+              <SlidersHorizontal className="size-3.5 text-primary" aria-hidden />
+              Language ({language})
+            </span>
+            <ChevronDown className="size-3.5 -rotate-90 text-muted-foreground transition-transform group-open:rotate-0" />
+          </summary>
+          <div className="border-t border-border/70 p-3 sm:max-w-xs">
+            <SimpleSelect
+              id={`${uid}-biz-lang`}
+              label="Language"
+              value={language}
+              onChange={(v) => updatePrefs({ language: v as LangId })}
+              options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))}
+            />
+          </div>
+        </details>
+        <CrmCustomPromptInline state={sharedPrompt} />
+        {genError && !busy && (
+          <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 px-3.5 py-2.5 text-xs text-destructive">
+            {genError}
+          </div>
+        )}
+        {out && (
+          <div ref={resultRef} className="grid gap-2 rounded-2xl border-2 border-border bg-background p-4">
+            <Textarea
+              aria-label="Pipeline AI insights output"
+              rows={Math.min(24, Math.max(8, lineCount + 2))}
+              value={out}
+              onChange={(e) => setOut(e.target.value)}
+              className="min-h-[200px] w-full resize-y text-sm leading-6"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant="secondary" onClick={() => copyTextSafely(out, "Copied", "Could not copy")}>
+                <Copy className="size-3.5" /> Copy
+              </Button>
+              <Button type="button" size="sm" variant="ghost" className="ml-auto text-muted-foreground" onClick={() => setOut("")}>
+                <X className="size-3.5" /> Clear
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="grid min-w-0 gap-3.5 rounded-xl border border-dashed border-border bg-card/50 p-3.5 sm:p-4">
@@ -793,13 +1246,9 @@ export function AiPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Sparkles className="size-4 shrink-0 text-primary" aria-hidden />
-          <span className="text-sm font-semibold text-foreground">
-            {scope === "business" ? "Pipeline AI Insights" : "AI assistant"}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            — drafts only, check before using
-          </span>
-          {intel?.outreachPhaseLabel && scope === "record" && (
+          <span className="text-sm font-semibold text-foreground">AI assistant</span>
+          <span className="text-xs text-muted-foreground">— drafts only, check before using</span>
+          {intel?.outreachPhaseLabel && (
             <Badge
               variant="outline"
               className={cn(
@@ -812,13 +1261,27 @@ export function AiPanel({
               {intel.outreachPhaseLabel}
             </Badge>
           )}
+          {resolvedLeadType === "unclear" && hasRecord && (
+            <Badge variant="outline" className="border-warning/50 bg-warning-container/60 px-1.5 py-0 text-[10px] text-foreground">
+              Lead type not confirmed
+            </Badge>
+          )}
           {isNonEnglish && (
             <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal text-primary">
-              {language} spelling guard
+              Check spelling before sending
             </Badge>
           )}
         </div>
-        {scope === "record" && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {remainingQuota !== null && (
+            <Badge
+              variant="outline"
+              className="px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground"
+              title="Hourly CRM AI requests remaining for your user account"
+            >
+              {remainingQuota}/{CRM_AI_HOURLY_LIMIT} left
+            </Badge>
+          )}
           <Button
             type="button"
             size="sm"
@@ -826,6 +1289,7 @@ export function AiPanel({
             aria-pressed={customMode}
             disabled={busy}
             onClick={() => {
+              setActiveCustomAction(null);
               setCustomMode((prev) => {
                 const next = !prev;
                 if (!next && selectedTasks.length > 1) {
@@ -844,90 +1308,35 @@ export function AiPanel({
               </span>
             )}
           </Button>
-        )}
+        </div>
       </div>
 
-      {/* Group 1: Strategy & Analysis */}
-      {insightTasks.length > 0 && (
-        <div className="grid gap-1.5">
-          {scope === "record" && (
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Deep analysis, battlecard &amp; strategy
-            </p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {insightTasks.map((t) => {
-              const Icon = TASK_ICONS[t.id];
-              const isSelected = selectedTasks.includes(t.id);
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  role={customMode ? "checkbox" : undefined}
-                  aria-checked={customMode ? isSelected : undefined}
-                  aria-pressed={!customMode ? isSelected : undefined}
-                  disabled={busy}
-                  title={t.hint}
-                  onClick={() => handlePillClick(t.id)}
-                  className={cn(
-                    "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors disabled:opacity-50 sm:text-[13px]",
-                    isSelected
-                      ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                      : "border-border bg-background text-foreground hover:border-primary/45 hover:bg-primary/5",
-                  )}
-                >
-                  {customMode && isSelected ? (
-                    <Check className="size-3.5 shrink-0" aria-hidden />
-                  ) : (
-                    <Icon
-                      className={cn("size-3.5 shrink-0", !isSelected && "text-muted-foreground")}
-                      aria-hidden
-                    />
-                  )}
-                  <span>{t.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Group 2: WhatsApp, Introduction & Outreach Drafts */}
-      {draftTasks.length > 0 && (
+      {/* E.1: Top row — 3 recommended actions (none for Do Not Contact) */}
+      {recommendations.length > 0 && (
         <div className="grid gap-1.5">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            WhatsApp, introduction &amp; outreach drafts
+            Recommended next
           </p>
           <div className="flex flex-wrap gap-2">
-            {draftTasks.map((t) => {
-              const Icon = TASK_ICONS[t.id];
-              const isSelected = selectedTasks.includes(t.id);
+            {recommendations.map((recId) => {
+              const id = recId as CrmTask;
+              const Icon = TASK_ICONS[id] ?? Sparkles;
+              const isSelected = !activeCustomAction && selectedTasks.includes(id);
               return (
                 <button
-                  key={t.id}
+                  key={id}
                   type="button"
-                  role={customMode ? "checkbox" : undefined}
-                  aria-checked={customMode ? isSelected : undefined}
-                  aria-pressed={!customMode ? isSelected : undefined}
                   disabled={busy}
-                  title={t.hint}
-                  onClick={() => handlePillClick(t.id)}
+                  onClick={() => handlePillClick(id)}
                   className={cn(
-                    "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors disabled:opacity-50 sm:text-[13px]",
+                    "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors disabled:opacity-50",
                     isSelected
                       ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                      : "border-border bg-background text-foreground hover:border-primary/45 hover:bg-primary/5",
+                      : "border-primary/35 bg-primary/5 text-foreground hover:bg-primary/10",
                   )}
                 >
-                  {customMode && isSelected ? (
-                    <Check className="size-3.5 shrink-0" aria-hidden />
-                  ) : (
-                    <Icon
-                      className={cn("size-3.5 shrink-0", !isSelected && "text-primary")}
-                      aria-hidden
-                    />
-                  )}
-                  <span>{t.label}</span>
+                  <Icon className="size-3.5 shrink-0" aria-hidden />
+                  <span>{taskLabel(id)}</span>
                 </button>
               );
             })}
@@ -935,11 +1344,117 @@ export function AiPanel({
         </div>
       )}
 
-      {/* Inline Custom selection strip (visible only when Custom mix is ON and multiple selected) */}
+      {/* E.2: Four clean tabs with cross-tab Custom mix */}
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as AiTabId)} className="min-w-0">
+        <TabsList className="grid w-full grid-cols-4 sm:w-auto sm:inline-flex">
+          {AI_TABS.map((tab) => {
+            const countInTab = tab.tasks.filter((t) => selectedTasks.includes(t.id as CrmTask)).length;
+            return (
+              <TabsTrigger key={tab.id} value={tab.id} className="gap-1 text-xs">
+                <span>{tab.label}</span>
+                {customMode && countInTab > 0 && (
+                  <span className="rounded bg-primary/15 px-1 text-[10px] font-semibold tabular-nums text-primary">
+                    {countInTab}
+                  </span>
+                )}
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
+
+        {AI_TABS.map((tab) => {
+          const tabCustomActions = customActions.filter((a) => a.kind === tab.id);
+          return (
+            <TabsContent key={tab.id} value={tab.id} className="mt-2.5">
+              <div className="flex flex-wrap gap-2">
+                {tab.tasks.map((t) => {
+                  const taskId = t.id as CrmTask;
+                  const Icon = TASK_ICONS[taskId] ?? Sparkles;
+                  const isSelected = !activeCustomAction && selectedTasks.includes(taskId);
+                  return (
+                    <button
+                      key={taskId}
+                      type="button"
+                      role={customMode ? "checkbox" : undefined}
+                      aria-checked={customMode ? isSelected : undefined}
+                      aria-pressed={!customMode ? isSelected : undefined}
+                      disabled={busy}
+                      title={t.hint}
+                      onClick={() => handlePillClick(taskId)}
+                      className={cn(
+                        "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors disabled:opacity-50",
+                        isSelected
+                          ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                          : "border-border bg-background text-foreground hover:border-primary/45 hover:bg-primary/5",
+                      )}
+                    >
+                      {customMode && isSelected ? (
+                        <Check className="size-3.5 shrink-0" aria-hidden />
+                      ) : (
+                        <Icon
+                          className={cn("size-3.5 shrink-0", !isSelected && "text-primary/80")}
+                          aria-hidden
+                        />
+                      )}
+                      <span>{t.label}</span>
+                    </button>
+                  );
+                })}
+                {tabCustomActions.map((act) => {
+                  const isSelected = activeCustomAction?.id === act.id;
+                  return (
+                    <button
+                      key={act.id}
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={isSelected}
+                      title={act.instruction}
+                      onClick={() => {
+                        setCustomMode(false);
+                        setActiveCustomAction(act);
+                      }}
+                      className={cn(
+                        "inline-flex h-9 items-center gap-1.5 rounded-xl border border-dashed px-3 text-xs font-medium transition-colors disabled:opacity-50",
+                        isSelected
+                          ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                          : "border-primary/45 bg-background text-foreground hover:bg-primary/5",
+                      )}
+                    >
+                      <Sparkles className="size-3.5 shrink-0" aria-hidden />
+                      <span>{act.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {/* E.3: Contextual sub-options inside tab */}
+              {tab.id === "message" && selectedTasks.includes("whatsapp") && (
+                <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                  <Checkbox
+                    checked={gentleCheckIn}
+                    onCheckedChange={(c) => setGentleCheckIn(!!c)}
+                  />
+                  <span>Gentle check-in mode (zero-pressure reconnect)</span>
+                </label>
+              )}
+              {tab.id === "analyse" && selectedTasks.includes("full_analysis") && (
+                <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                  <Checkbox
+                    checked={shortSummary}
+                    onCheckedChange={(c) => setShortSummary(!!c)}
+                  />
+                  <span>Summarise (short 6-bullet view)</span>
+                </label>
+              )}
+            </TabsContent>
+          );
+        })}
+      </Tabs>
+
+      {/* Inline Custom Mix strip */}
       {customMode && selectedTasks.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="font-medium text-muted-foreground tabular-nums">
-            Selected ({selectedTasks.length}/{MAX_COMBINED_TASKS}):
+            Mix ({selectedTasks.length}/{MAX_COMBINED_TASKS}):
           </span>
           {selectedTasks.map((id) => (
             <button
@@ -965,37 +1480,54 @@ export function AiPanel({
         </div>
       )}
 
-      {/* Clean Single Generate Bar (strict on-demand) */}
+      {/* F.4: One-shot custom request for this draft (never saved) */}
+      <div className="grid gap-1">
+        <Label htmlFor={`${uid}-once`} className="text-[11px] font-medium text-muted-foreground">
+          Custom request for this draft (one-time, not saved)
+        </Label>
+        <Input
+          id={`${uid}-once`}
+          maxLength={2000}
+          value={customRequestOnce}
+          onChange={(e) => setCustomRequestOnce(e.target.value)}
+          placeholder="e.g. Mention weekend availability only, keep under 60 words…"
+          className="h-8 bg-background text-xs"
+        />
+      </div>
+
+      {/* Single Generate Bar + Non-blocking missing info hint (E.5) */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2.5">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-foreground sm:text-[13px]">
             <span>{activeTitle}</span>
+            <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
+              {activeLanguage}
+            </Badge>
             {selectedHasCached && (
               <Badge variant="outline" className="border-success/40 bg-success/10 px-1.5 py-0 text-[10px] font-normal text-success">
                 Cached · 0 credits
               </Badge>
             )}
           </div>
-          {sanityAdvisory ? (
-            <p
-              role="status"
-              className={cn(
-                "mt-0.5 flex items-center gap-1 text-[11px]",
-                sanityAdvisory.tone === "destructive" ? "text-destructive" : "text-muted-foreground",
-              )}
-            >
-              {sanityAdvisory.tone === "destructive" ? (
-                <ShieldAlert className="size-3 shrink-0" aria-hidden />
-              ) : (
-                <Info className="size-3 shrink-0 text-primary" aria-hidden />
-              )}
-              <span>{sanityAdvisory.text}</span>
+          {isDoNotContact && selectedUsesOutreach ? (
+            <p role="status" className="mt-0.5 flex items-center gap-1 text-[11px] text-destructive">
+              <ShieldAlert className="size-3 shrink-0" aria-hidden />
+              <span>Do Not Contact is active — outreach drafts are replaced with a compliance hold note.</span>
             </p>
           ) : (
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              {selectedTasks.length > 1
-                ? "Combines all selected items into one cohesive playbook (1 AI call)."
-                : "Runs only when you click Generate."}
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+              <span>
+                {selectedTasks.length > 1 && !activeCustomAction
+                  ? "Combines all selected items into one playbook (1 AI call)."
+                  : "Runs only when you click Generate."}
+              </span>
+              {missingCount > 0 && (
+                <span className="inline-flex items-center gap-1 text-foreground/80">
+                  <Info className="size-3 shrink-0 text-primary" aria-hidden />
+                  Missing {missingCount}: {intel!.missingFields.slice(0, 3).join(", ")}
+                  {missingCount > 3 ? "…" : ""} (non-blocking)
+                </span>
+              )}
             </p>
           )}
           {promptTextChanged && (
@@ -1003,10 +1535,10 @@ export function AiPanel({
               <AlertTriangle className="size-3 shrink-0 text-warning" aria-hidden />
               <span>
                 {!rawUnsavedNote
-                  ? "Unsaved shared prompt cleared — your previously saved prompt still applies until you click Save."
+                  ? "Unsaved shared prompt cleared — saved prompt still applies until saved."
                   : unsavedNoteTruncated
-                    ? "Unsaved shared prompt edits exceed 8,000 chars — only the first 8,000 chars are sent until saved."
-                    : "Unsaved shared prompt edits will be sent with this run alongside saved settings."}
+                    ? "Unsaved shared prompt exceeds 8,000 chars — first 8,000 chars are sent."
+                    : "Unsaved shared prompt edits will be included in this run."}
               </span>
             </p>
           )}
@@ -1016,8 +1548,10 @@ export function AiPanel({
             type="button"
             size="sm"
             variant="hero"
-            disabled={busy || selectedTasks.length === 0}
-            onClick={() => void go(selectedTasks, selectedHasCached && selectedAlreadyShowing)}
+            disabled={busy || (!activeCustomAction && selectedTasks.length === 0)}
+            onClick={() =>
+              requestGenerate(selectedTasks, selectedHasCached && selectedAlreadyShowing)
+            }
             className="h-9 shrink-0 gap-1.5 px-4 text-xs font-semibold sm:text-[13px]"
           >
             {busy && !busyRefine ? (
@@ -1033,8 +1567,8 @@ export function AiPanel({
                 ? "Load cached"
                 : selectedHasCached
                   ? "Regenerate"
-                  : selectedTasks.length > 1
-                    ? `Generate playbook (${selectedTasks.length})`
+                  : selectedTasks.length > 1 && !activeCustomAction
+                    ? `Generate mix (${selectedTasks.length})`
                     : "Generate"}
           </Button>
           {canRestoreCached && !busy && (
@@ -1042,8 +1576,7 @@ export function AiPanel({
               type="button"
               size="sm"
               variant="ghost"
-              disabled={selectedTasks.length === 0}
-              onClick={() => void go(selectedTasks, true)}
+              onClick={() => requestGenerate(selectedTasks, true)}
               className="h-8 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
             >
               <RefreshCw className="size-3" />
@@ -1053,52 +1586,42 @@ export function AiPanel({
         </div>
       </div>
 
-      {/* Collapsible Row 1: Language, Style & Formatting Options */}
+      {/* Collapsible Row 1: Language (Customer + Strategy), Style & Formatting Checklist */}
       <details className="group overflow-hidden rounded-xl border border-border bg-background/80">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             <SlidersHorizontal className="size-3.5 shrink-0 text-primary" aria-hidden />
             <span>Language &amp; style options</span>
             <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
-              {language}
-              {scope === "record" && selectedUsesOutreach
-                ? ` · ${(CRM_DRAFT_STYLES.find((s) => s.id === style)?.label ?? style).split(" ")[0]}`
-                : ""}
+              Customer: {language} · Strategy: {strategyLanguage}
             </Badge>
           </span>
-          <ChevronDown
-            className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0"
-            aria-hidden
-          />
+          <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0" />
         </summary>
         <div className="grid gap-3 border-t border-border/70 p-3">
-          <div
-            className={cn(
-              "grid gap-2.5",
-              scope === "business"
-                ? "grid-cols-1 sm:max-w-xs"
-                : selectedUsesOutreach
-                  ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-5"
-                  : "grid-cols-1 sm:grid-cols-2",
-            )}
-          >
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             <SimpleSelect
               id={`${uid}-lang`}
-              label="Language"
+              label="Customer language (Messages & calls)"
               value={language}
-              onChange={(v) => updatePrefs({ language: v as SavedAiPrefs["language"] })}
+              onChange={(v) => updatePrefs({ language: v as LangId }, true)}
               options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))}
             />
-            {scope === "record" && (
-              <SimpleSelect
-                id={`${uid}-framework`}
-                label="Sales lens"
-                value={framework}
-                onChange={(v) => updatePrefs({ framework: v as CrmSalesFramework })}
-                options={CRM_SALES_FRAMEWORKS.map((f) => ({ value: f.id, label: f.label }))}
-              />
-            )}
-            {scope === "record" && selectedUsesOutreach && (
+            <SimpleSelect
+              id={`${uid}-strat-lang`}
+              label="Strategy language (Plan & analyse)"
+              value={strategyLanguage}
+              onChange={(v) => updatePrefs({ strategyLanguage: v as LangId }, true)}
+              options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))}
+            />
+            <SimpleSelect
+              id={`${uid}-framework`}
+              label="Sales lens"
+              value={framework}
+              onChange={(v) => updatePrefs({ framework: v as CrmSalesFramework })}
+              options={CRM_SALES_FRAMEWORKS.map((f) => ({ value: f.id, label: f.label }))}
+            />
+            {selectedUsesOutreach && (
               <>
                 <SimpleSelect
                   id={`${uid}-style`}
@@ -1124,7 +1647,7 @@ export function AiPanel({
               </>
             )}
           </div>
-          {scope === "record" && selectedUsesOutreach && (
+          {selectedUsesOutreach && (
             <div className="grid gap-2 border-t border-border/60 pt-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-foreground">
@@ -1145,7 +1668,7 @@ export function AiPanel({
                     size="sm"
                     variant="ghost"
                     className="h-6 px-2 text-[11px]"
-                    onClick={() => updateDecorative(hasConsent === false ? ["opt_out_line"] : [])}
+                    onClick={() => updateDecorative([])}
                   >
                     Plain text
                   </Button>
@@ -1153,7 +1676,6 @@ export function AiPanel({
               </div>
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
                 {CRM_DECORATIVE_ITEMS.map((item) => {
-                  const locked = item.id === "opt_out_line" && hasConsent === false;
                   const checked = effectiveDecorative.includes(item.id);
                   const cid = `${uid}-dec-${item.id}`;
                   return (
@@ -1162,20 +1684,17 @@ export function AiPanel({
                       htmlFor={cid}
                       className={cn(
                         "flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs",
-                        checked ? "border-primary/40 bg-primary/5 text-foreground" : "border-border bg-background text-muted-foreground",
-                        locked && "cursor-not-allowed opacity-90",
+                        checked
+                          ? "border-primary/40 bg-primary/5 text-foreground"
+                          : "border-border bg-background text-muted-foreground",
                       )}
                     >
                       <Checkbox
                         id={cid}
                         checked={checked}
-                        disabled={locked}
                         onCheckedChange={() => toggleDecorative(item.id)}
                       />
-                      <span className="truncate font-medium">
-                        {item.label}
-                        {locked ? " (required)" : ""}
-                      </span>
+                      <span className="truncate font-medium">{item.label}</span>
                     </label>
                   );
                 })}
@@ -1185,10 +1704,90 @@ export function AiPanel({
         </div>
       </details>
 
-      {/* Collapsible Row 2: Shared prompt & call questions */}
+      {/* Collapsible Row 2: Shared prompt & call questions (strictly collapsed by default!) */}
       <CrmCustomPromptInline state={sharedPrompt} />
 
-      {/* Collapsible Row 3: Attributes analysed (matches screenshot) */}
+      {/* Collapsible Row 3: Relationship Inputs (B2C / B2B / B2B2C / D2C / B2G / B2E / B2B2B), Multi-Phone & Custom Fields */}
+      {hasRecord && (
+        <details className="group overflow-hidden rounded-xl border border-border bg-background/80">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
+            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <UserCog className="size-3.5 shrink-0 text-primary" aria-hidden />
+              <span>Relationship inputs (B2C, B2B, B2B2C, D2C, B2G, B2E, B2B2B), phones &amp; custom fields</span>
+              {ambiguousFlags.length > 0 && (
+                <Badge variant="outline" className="border-warning/50 bg-warning-container/60 px-1.5 py-0 text-[10px] text-foreground">
+                  {ambiguousFlags.length} ambiguous
+                </Badge>
+              )}
+              {selectablePhones.length > 1 && (
+                <Badge variant="outline" className="px-1.5 py-0 text-[10px] text-muted-foreground">
+                  {selectablePhones.length} phones
+                </Badge>
+              )}
+            </span>
+            <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0" />
+          </summary>
+          <div className="border-t border-border/70 p-3">
+            <LeadTypeInputsSection
+              leadTypeChoice={leadTypeChoice}
+              resolvedType={resolvedLeadType}
+              leadTypeConfirmed={leadTypeConfirmed}
+              b2c={b2cInputs}
+              b2b={b2bInputs}
+              phones={selectablePhones}
+              selectedPhone={selectedPhone}
+              ambiguousFlags={ambiguousFlags}
+              customFieldKeys={removableCustomKeys}
+              excludedCustomKeys={excludedCustomKeys}
+              canEdit={canEdit}
+              savingConfirm={savingConfirm}
+              onChangeType={(next) => {
+                setLeadTypeChoice(next);
+                if (recordTarget && canEdit) {
+                  void savePrefsFn({
+                    data: { businessId, ...recordTarget, leadTypeOverride: next },
+                  }).catch(() => {});
+                }
+              }}
+              onChangeB2c={(patch) => setB2cInputs((prev) => ({ ...prev, ...patch }))}
+              onChangeB2b={(patch) => setB2bInputs((prev) => ({ ...prev, ...patch }))}
+              onSelectPhone={(num) => {
+                setSelectedPhone(num);
+                if (recordTarget && canEdit) {
+                  void savePrefsFn({
+                    data: { businessId, ...recordTarget, selectedPhone: num },
+                  }).catch(() => {});
+                }
+              }}
+              onResolveAmbiguous={(field) => {
+                const next = [...new Set([...resolvedAmbiguous, field.toLowerCase()])];
+                setResolvedAmbiguous(next);
+                if (recordTarget && canEdit) {
+                  void savePrefsFn({
+                    data: { businessId, ...recordTarget, resolvedAmbiguousFields: next },
+                  }).then(() => {
+                    void qc.invalidateQueries({ queryKey: ["crm-ai-diag", businessId, leadId ?? null, customerId ?? null] });
+                  }).catch(() => {});
+                }
+              }}
+              onToggleCustomKey={(key) => {
+                const next = excludedCustomKeys.includes(key)
+                  ? excludedCustomKeys.filter((x) => x !== key)
+                  : [...excludedCustomKeys, key];
+                setExcludedCustomKeys(next);
+                if (recordTarget && canEdit) {
+                  void savePrefsFn({
+                    data: { businessId, ...recordTarget, excludedCustomKeys: next },
+                  }).catch(() => {});
+                }
+              }}
+              onSaveToCrm={() => void handleSaveEntityToCrm()}
+            />
+          </div>
+        </details>
+      )}
+
+      {/* Collapsible Row 4: Attributes analysed */}
       {hasRecord && (diagQ.isLoading || analysis?.items.length || intel || diagQ.error) ? (
         <details className="group overflow-hidden rounded-xl border border-border bg-background/80">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
@@ -1206,15 +1805,9 @@ export function AiPanel({
                     : `Attributes analysed (${analysis?.items.length ?? 0})${analysis?.recipient.label ? ` · ${analysis.recipient.label}` : ""}`}
               </span>
             </span>
-            <ChevronDown
-              className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0"
-              aria-hidden
-            />
+            <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0" />
           </summary>
           <div className="grid gap-3 border-t border-border/70 p-3 text-xs">
-            {diagQ.isLoading && !analysis && !intel ? (
-              <p className="text-muted-foreground">Analysing record attributes…</p>
-            ) : null}
             {diagQ.error && !intel ? (
               <div className="flex flex-wrap items-center justify-between gap-2 text-destructive">
                 <span>{errorText(diagQ.error)}</span>
@@ -1255,18 +1848,98 @@ export function AiPanel({
         </details>
       ) : null}
 
-      {/* Generating indicator */}
+      {/* Collapsible Row 5: Saved mixes & custom actions */}
+      <details className="group overflow-hidden rounded-xl border border-border bg-background/80">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
+          <span className="flex items-center gap-1.5">
+            <Layers className="size-3.5 shrink-0 text-primary" aria-hidden />
+            <span>Saved mixes &amp; custom actions</span>
+            {(savedMixes.length > 0 || customActions.length > 0) && (
+              <Badge variant="outline" className="px-1.5 py-0 text-[10px] tabular-nums text-muted-foreground">
+                {savedMixes.length + customActions.length}
+              </Badge>
+            )}
+          </span>
+          <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0" />
+        </summary>
+        <div className="border-t border-border/70 p-3">
+          <SavedMixesAndCustomActions
+            savedMixes={savedMixes}
+            customActions={customActions}
+            selectedTasks={selectedTasks}
+            canManage={canManage}
+            onApplyMix={(mix) => {
+              setActiveCustomAction(null);
+              setCustomMode(mix.tasks.length > 1);
+              setSelectedTasks(mix.tasks as CrmTask[]);
+              toast.success(`Loaded mix "${mix.name}"`);
+            }}
+            onSaveMix={async (name) => {
+              await saveMixFn({ data: { businessId, name, tasks: selectedTasks } });
+              void qc.invalidateQueries({ queryKey: ["crm-saved-mixes", businessId] });
+              toast.success(`Saved mix "${name}"`);
+            }}
+            onRenameMix={async (mix, name) => {
+              await saveMixFn({ data: { businessId, id: mix.id, name, tasks: mix.tasks } });
+              void qc.invalidateQueries({ queryKey: ["crm-saved-mixes", businessId] });
+              toast.success(`Renamed mix to "${name}"`);
+            }}
+            onDeleteMix={async (id) => {
+              await deleteMixFn({ data: { businessId, id } });
+              void qc.invalidateQueries({ queryKey: ["crm-saved-mixes", businessId] });
+              toast.success("Mix deleted");
+            }}
+            onSaveCustomAction={async (input) => {
+              await saveCustomActionFn({ data: { businessId, ...input } });
+              void qc.invalidateQueries({ queryKey: ["crm-custom-actions", businessId] });
+              toast.success(`Saved custom action "${input.name}"`);
+            }}
+            onDeleteCustomAction={async (id) => {
+              await deleteCustomActionFn({ data: { businessId, id } });
+              if (activeCustomAction?.id === id) setActiveCustomAction(null);
+              void qc.invalidateQueries({ queryKey: ["crm-custom-actions", businessId] });
+              toast.success("Custom action deleted");
+            }}
+          />
+        </div>
+      </details>
+
+      {/* Collapsible Row 6: Full draft history per lead or customer */}
+      {hasRecord && (
+        <details className="group overflow-hidden rounded-xl border border-border bg-background/80">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary/40 [&::-webkit-details-marker]:hidden">
+            <span className="flex items-center gap-1.5">
+              <History className="size-3.5 shrink-0 text-primary" aria-hidden />
+              <span>Draft history</span>
+              <Badge variant="outline" className="px-1.5 py-0 text-[10px] tabular-nums text-muted-foreground">
+                {draftHistory.length}
+              </Badge>
+            </span>
+            <ChevronDown className="size-3.5 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0" />
+          </summary>
+          <div className="border-t border-border/70 p-3">
+            <DraftHistorySection
+              drafts={draftHistory}
+              currentRecordUpdatedAt={effectiveUpdatedAt}
+              isDnc={isDoNotContact}
+              onLoadDraft={requestLoadDraft}
+              onRateDraft={(id, thumb) => void handleRateDraft(id, thumb)}
+            />
+          </div>
+        </details>
+      )}
+
+      {/* Progress indicator (F.7: honest safety/script post-check before displaying text) */}
       {busy && !out && (
         <div
           role="status"
           className="flex items-center gap-2.5 rounded-xl border border-primary/25 bg-primary/5 px-4 py-5 text-sm text-foreground"
         >
           <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-          <span>Writing {resultTitle.toLowerCase()}…</span>
+          <span>Writing &amp; checking {resultTitle.toLowerCase()} (safety &amp; script checks run before display)…</span>
         </div>
       )}
 
-      {/* Inline error */}
       {genError && !busy && (
         <div
           role="alert"
@@ -1278,15 +1951,15 @@ export function AiPanel({
             size="sm"
             variant="outline"
             className="h-7 shrink-0 text-xs"
-            disabled={retryTasks.length === 0}
-            onClick={() => void go(retryTasks, true)}
+            disabled={!activeCustomAction && retryTasks.length === 0}
+            onClick={() => requestGenerate(retryTasks, true)}
           >
             Try again
           </Button>
         </div>
       )}
 
-      {/* Generated Text Box — large, high-contrast, clearly readable on every device */}
+      {/* Generated Draft Card */}
       {out && (
         <div
           ref={resultRef}
@@ -1303,9 +1976,35 @@ export function AiPanel({
                   Cached
                 </Badge>
               )}
+              {draftOutOfDate && (
+                <Badge variant="outline" className="border-warning/50 bg-warning-container/60 px-1.5 py-0 text-[10px] text-foreground">
+                  Out of date
+                </Badge>
+              )}
+              {isManuallyEdited && (
+                <Badge variant="outline" className="px-1.5 py-0 text-[10px] text-primary">
+                  Edited
+                </Badge>
+              )}
+              {isDoNotContact && (
+                <Badge variant="destructive" className="px-1.5 py-0 text-[10px]">
+                  Sending disabled (DNC)
+                </Badge>
+              )}
               {busy && <Loader2 className="size-3.5 animate-spin text-primary" />}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {undoStack.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 px-2 text-xs"
+                  onClick={handleUndo}
+                >
+                  <Undo2 className="size-3" /> Undo
+                </Button>
+              )}
               {isStructuredPlaybook && (
                 <div className="inline-flex rounded-lg border border-border bg-secondary/40 p-0.5 text-xs">
                   <button
@@ -1336,9 +2035,7 @@ export function AiPanel({
                   </button>
                 </div>
               )}
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {lengthLabel}
-              </span>
+              <span className="text-xs tabular-nums text-muted-foreground">{lengthLabel}</span>
             </div>
           </div>
 
@@ -1349,8 +2046,8 @@ export function AiPanel({
             >
               <Info className="size-3.5 shrink-0 text-warning" aria-hidden />
               <span>
-                Showing draft for <strong>{resultTitle}</strong> — click{" "}
-                <strong>{canRestoreCached ? "Load cached" : "Generate"}</strong> above to switch to{" "}
+                Showing draft for <strong>{resultTitle}</strong>
+                {isManuallyEdited ? " (your edits are kept)" : ""} — click <strong>Generate</strong> to switch to{" "}
                 <strong>{activeTitle}</strong>.
               </span>
             </div>
@@ -1359,13 +2056,21 @@ export function AiPanel({
           {placeholders.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-warning/45 bg-warning-container/70 px-3 py-2 text-xs text-foreground">
               <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden />
-              <span className="font-medium">Fill before sending:</span>
+              <span className="font-medium">Fill before sending (sending blocked):</span>
               {placeholders.map((p) => (
                 <Badge key={p} variant="outline" className="bg-background font-mono text-[11px]">
                   {p}
                 </Badge>
               ))}
             </div>
+          )}
+
+          {pendingWaConfirm && (
+            <DidYouSendItBanner
+              busy={loggingWa}
+              onYes={() => void confirmWhatsAppSent()}
+              onNo={() => setPendingWaConfirm(null)}
+            />
           )}
 
           {isStructuredPlaybook && resultView === "preview" ? (
@@ -1383,13 +2088,26 @@ export function AiPanel({
               value={out}
               onChange={(e) => {
                 setOut(e.target.value);
+                setIsManuallyEdited(true);
                 setFromCache(false);
               }}
               className="min-h-[220px] w-full resize-y rounded-xl border border-border bg-card p-3.5 text-[15px] leading-7 tracking-[0.005em] text-foreground break-words focus-visible:ring-2 focus-visible:ring-primary sm:min-h-[260px] sm:p-4 sm:text-[15.5px]"
             />
           )}
 
-          {scope === "record" && !isDoNotContact && (
+          {/* D.15: Fields used (returned directly by the server) */}
+          {fieldsUsed.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="font-medium text-muted-foreground">Fields used:</span>
+              {fieldsUsed.map((field) => (
+                <Badge key={field} variant="outline" className="px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
+                  {field}
+                </Badge>
+              ))}
+            </div>
+          )}
+
+          {!isDoNotContact && (
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               <span className="mr-0.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 <Wand2 className="size-3 shrink-0" aria-hidden /> Refine:
@@ -1402,7 +2120,7 @@ export function AiPanel({
                   variant="outline"
                   disabled={busy}
                   className="h-7 rounded-full px-2.5 text-xs"
-                  onClick={() => void refine(m.id)}
+                  onClick={() => requestRefine(m.id)}
                 >
                   {busyRefine === m.id && <Loader2 className="mr-1 size-3 animate-spin" />}
                   {m.label}
@@ -1411,7 +2129,7 @@ export function AiPanel({
             </div>
           )}
 
-          {/* Clean minimal action bar */}
+          {/* Clean action bar */}
           <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
             <Button
               type="button"
@@ -1422,7 +2140,7 @@ export function AiPanel({
             >
               <Copy className="size-3.5" /> Copy
             </Button>
-            {scope === "record" && canEdit && (
+            {canEdit && (
               <Button
                 type="button"
                 size="sm"
@@ -1431,11 +2149,7 @@ export function AiPanel({
                 className="h-9 text-xs font-medium"
                 onClick={() => void saveDraftAsNote()}
               >
-                {savingNote ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <BookmarkPlus className="size-3.5" />
-                )}
+                {savingNote ? <Loader2 className="size-3.5 animate-spin" /> : <BookmarkPlus className="size-3.5" />}
                 Save note
               </Button>
             )}
@@ -1450,48 +2164,26 @@ export function AiPanel({
                     <Button
                       type="button"
                       size="sm"
-                      variant={allLastWhatsapp || waSection ? "hero" : "outline"}
+                      variant="hero"
                       className="h-9 text-xs font-medium"
                       onClick={() =>
-                        toast.warning(
-                          "This message is too long for a direct WhatsApp link (over 2,000 characters encoded). Click Copy and paste it into WhatsApp.",
-                        )
+                        toast.warning("This message is too long for a direct WhatsApp link. Click Copy and paste it into WhatsApp.")
                       }
                     >
-                      <MessageCircle className="size-3.5" /> WhatsApp
+                      <MessageCircle className="size-3.5" /> Open WhatsApp
                     </Button>
                   );
                 }
                 return (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      asChild
-                      size="sm"
-                      variant={allLastWhatsapp || waSection ? "hero" : "outline"}
-                      className="h-9 text-xs font-medium"
-                    >
-                      <a href={waUrl} target="_blank" rel="noopener noreferrer">
-                        <MessageCircle className="size-3.5" /> WhatsApp
-                      </a>
-                    </Button>
-                    {scope === "record" && canEdit && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={loggingWa}
-                        className="h-9 text-xs font-medium"
-                        onClick={() => void sendAndLogWhatsApp(waBody, waUrl)}
-                      >
-                        {loggingWa ? (
-                          <Loader2 className="size-3.5 animate-spin" />
-                        ) : (
-                          <Check className="size-3.5" />
-                        )}
-                        Send &amp; log
-                      </Button>
-                    )}
-                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="hero"
+                    className="h-9 text-xs font-medium"
+                    onClick={() => handleOpenWhatsApp(waBody, waUrl)}
+                  >
+                    <MessageCircle className="size-3.5" /> Open WhatsApp
+                  </Button>
                 );
               })()}
             {!outboundBlocked &&
@@ -1508,9 +2200,7 @@ export function AiPanel({
                       variant="outline"
                       className="h-9 text-xs font-medium"
                       onClick={() =>
-                        toast.warning(
-                          "This email is too long for a direct email link (over 2,000 characters encoded). Click Copy and paste it into your email app.",
-                        )
+                        toast.warning("This email is too long for a direct email link. Click Copy and paste it into your email app.")
                       }
                     >
                       <Mail className="size-3.5" /> Email
@@ -1525,10 +2215,35 @@ export function AiPanel({
                   </Button>
                 );
               })()}
-            {!isDoNotContact && dncCheckPending && (waSection || (!isStructuredPlaybook && allLastWhatsapp) || emailSection || singleEmailMode) && (
-              <span className="text-[11px] text-muted-foreground">
-                {diagQ.error ? "Contact status check failed — retry above before sending" : "Checking contact status…"}
-              </span>
+            {recordTarget && currentDraftId && (
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={currentThumb === "up" ? "secondary" : "ghost"}
+                  aria-label="Rate draft helpful"
+                  aria-pressed={currentThumb === "up"}
+                  className="h-8 w-8 p-0"
+                  onClick={() =>
+                    void handleRateDraft(currentDraftId, currentThumb === "up" ? null : "up")
+                  }
+                >
+                  <ThumbsUp className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={currentThumb === "down" ? "secondary" : "ghost"}
+                  aria-label="Rate draft needs work"
+                  aria-pressed={currentThumb === "down"}
+                  className="h-8 w-8 p-0"
+                  onClick={() =>
+                    void handleRateDraft(currentDraftId, currentThumb === "down" ? null : "down")
+                  }
+                >
+                  <ThumbsDown className="size-3.5" />
+                </Button>
+              </div>
             )}
             <Button
               type="button"
@@ -1538,9 +2253,13 @@ export function AiPanel({
               className="ml-auto h-9 text-xs text-muted-foreground hover:text-destructive"
               onClick={() => {
                 setOut("");
+                setIsManuallyEdited(false);
+                setPendingWaConfirm(null);
                 setGenError(null);
                 setLastTasks([]);
+                setLastCustomActionName(null);
                 setFromCache(false);
+                setFieldsUsed([]);
               }}
             >
               <X className="size-3.5" /> Clear
@@ -1548,6 +2267,24 @@ export function AiPanel({
           </div>
         </div>
       )}
+
+      {/* B.2: Confirm before replacing manually edited text */}
+      <ConfirmActionDialog
+        open={!!pendingReplace}
+        onOpenChange={(o) => !o && setPendingReplace(null)}
+        title="Replace your edited draft?"
+        description="You edited the current draft manually. Replacing it will overwrite your text (you can still click Undo afterward)."
+        confirmLabel="Replace draft"
+        destructive={false}
+        onConfirm={() => {
+          const act = pendingReplace;
+          setPendingReplace(null);
+          if (!act) return;
+          if (act.kind === "generate") void go(act.tasks, act.force, act.customAction);
+          else if (act.kind === "refine") void refine(act.mode);
+          else if (act.kind === "loadDraft") applyLoadedDraft(act.draft);
+        }}
+      />
     </div>
   );
 }

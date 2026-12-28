@@ -19,6 +19,8 @@ import {
   type FollowUpContactChannel,
   type FollowUpSourceTag,
 } from "@/lib/followups-rules";
+import { readLeadDncFlag } from "@/lib/crm-lead-assistant";
+import { readLeadEntityInfo, type LeadEntityType } from "@/lib/crm-rules";
 import { asUntypedDb } from "@/lib/untyped-db";
 import { countryLocale, localeForCurrency } from "@/lib/world-locale";
 
@@ -33,6 +35,8 @@ export type FollowUpSegmentItem = {
   id: string;
   name: string;
   company?: string;
+  entityType?: LeadEntityType;
+  contactPerson?: string;
   phone: string;
   detail: string;
   daysValue: number;
@@ -90,6 +94,7 @@ type CustomerRow = {
   consent_whatsapp: boolean | null;
   consent_sms: boolean | null;
   created_at: string;
+  custom?: unknown;
 };
 
 type VisitRow = {
@@ -302,7 +307,7 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       readAllPages<CustomerRow>((from, to) =>
         db
           .from<CustomerRow>("customers")
-          .select("id, name, company, phone, phone_key, email, status, consent_whatsapp, consent_sms, created_at")
+          .select("id, name, company, phone, phone_key, email, status, consent_whatsapp, consent_sms, created_at, custom")
           .eq("business_id", data.businessId)
           .order("id")
           .range(from, to),
@@ -315,15 +320,18 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
           .order("id")
           .range(from, to),
       ),
-      readAllPages<LeadRow>((from, to) =>
+      readAllPages<LeadRow & { custom?: unknown }>((from, to) =>
         db
-          .from<LeadRow>("leads")
-          .select("id, name, phone, phone_key, email, interest, status, consent, preferred_contact, customer_id, stage_changed_at, created_at")
+          .from<LeadRow & { custom?: unknown }>("leads")
+          .select("id, name, phone, phone_key, email, interest, status, consent, preferred_contact, customer_id, stage_changed_at, created_at, custom")
           .eq("business_id", data.businessId)
           .in("status", ["new", "contacted"])
           .order("id")
           .range(from, to),
-      ),
+      ).then(async (rows) => {
+        const { isDeletedLead } = await import("./crm-lead-assistant");
+        return rows.filter((r) => !isDeletedLead(r));
+      }),
       readAllPages<ConsentRow>((from, to) =>
         db
           .from<ConsentRow>("customer_consents")
@@ -493,6 +501,7 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
 
       const cMarkers = customerMarkers.get(c.id) ?? [];
       const company = c.company?.trim() || undefined;
+      const cEntity = readLeadEntityInfo(c.custom);
 
       if (isLapsed) {
         const daysAgo = Math.max(30, Math.floor((nowMs - referenceMs) / 86_400_000));
@@ -501,6 +510,8 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
           id: c.id,
           name: c.name || "Customer",
           ...(company ? { company } : {}),
+          ...(cEntity.entityType ? { entityType: cEntity.entityType } : {}),
+          ...(cEntity.contactPerson ? { contactPerson: cEntity.contactPerson } : {}),
           phone,
           detail: lastVisitMs
             ? `Last visit ${daysAgo}d ago`
@@ -521,6 +532,8 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
           id: c.id,
           name: c.name || "Customer",
           ...(company ? { company } : {}),
+          ...(cEntity.entityType ? { entityType: cEntity.entityType } : {}),
+          ...(cEntity.contactPerson ? { contactPerson: cEntity.contactPerson } : {}),
           phone,
           detail: daysLeft === 0 ? `Today (${formattedDay})` : `In ${daysLeft}d (${formattedDay})`,
           daysValue: daysLeft,
@@ -536,6 +549,7 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
     const leadsAll: FollowUpSegmentItem[] = [];
     for (const l of leads) {
       const phone = (l.phone ?? "").trim();
+      if (readLeadDncFlag((l as { custom?: unknown }).custom).active) continue;
       if (!l.consent || !digitsOnly(phone)) continue;
       const createdMs = Date.parse(l.created_at);
       if (!Number.isFinite(createdMs) || createdMs > leadCutoffMs) continue;
@@ -570,9 +584,13 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       const daysAgo = Math.floor(hoursAgo / 24);
       const prefLabel = (l.preferred_contact ?? "").trim();
       const prefNote = !channels.whatsapp && !channels.sms && prefLabel ? ` · Prefers ${prefLabel}` : "";
+      const lEntity = readLeadEntityInfo((l as { custom?: unknown }).custom);
       leadsAll.push({
         id: l.id,
         name: l.name || "Lead",
+        ...(lEntity.businessName ? { company: lEntity.businessName } : {}),
+        ...(lEntity.entityType ? { entityType: lEntity.entityType } : {}),
+        ...(lEntity.contactPerson ? { contactPerson: lEntity.contactPerson } : {}),
         phone,
         detail: `${daysAgo >= 2 ? `${daysAgo}d` : `${hoursAgo}h`} ago${l.interest ? ` · ${l.interest}` : ""}${prefNote}`,
         daysValue: hoursAgo,
@@ -651,13 +669,23 @@ export const markFollowUpContacted = createServerFn({ method: "POST" })
     // Verify target belongs to this exact business before changing anything.
     const targetTable = isLead ? "leads" : "customers";
     const { data: targetRow, error: targetErr } = await db
-      .from<{ id: string; status?: string }>(targetTable)
-      .select(isLead ? "id, status" : "id")
+      .from<{ id: string; status?: string; custom?: unknown }>(targetTable)
+      .select("id, status, custom")
       .eq("id", data.targetId)
       .eq("business_id", data.businessId)
       .maybeSingle();
     if (targetErr) throw new Error(targetErr.message);
     if (!targetRow) throw new Error(isLead ? "Lead not found." : "Customer not found.");
+    if (isLead) {
+      const { isDeletedLead } = await import("./crm-lead-assistant");
+      if (isDeletedLead(targetRow)) throw new Error("Lead is in Deleted leads.");
+    }
+    if (
+      data.contacted &&
+      (targetRow.status === "do_not_contact" || readLeadDncFlag(targetRow.custom).active)
+    ) {
+      throw new Error("Do Not Contact hold is active for this record.");
+    }
 
     if (data.contacted) {
       const targetCol = isLead ? "lead_id" : "customer_id";

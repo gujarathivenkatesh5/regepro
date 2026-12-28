@@ -109,8 +109,9 @@ async function facts(sb: Sb, id: string, a: StudioAssistant, currency = ""): Pro
 
   if (["business", "sales", "bi", "marketing"].includes(a)) {
     await tryq(async () => {
-      const { data: leads } = await sb.from("leads").select("status, source, value").eq("business_id", id).gte("created_at", d30);
-      const rows = (leads ?? []) as Record<string, unknown>[];
+      const { data: leads } = await sb.from("leads").select("status, source, value, custom").eq("business_id", id).gte("created_at", d30);
+      const { isDeletedLead } = await import("./crm-lead-assistant");
+      const rows = ((leads ?? []) as Record<string, unknown>[]).filter((r) => !isDeletedLead(r as { custom?: unknown }));
       if (rows.length) {
         const by = (k: string) => {
           const m = new Map<string, number>();

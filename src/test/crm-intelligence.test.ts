@@ -41,17 +41,19 @@ const LEAD_BASE: RecordFacts = {
 };
 
 describe("crm-intelligence", () => {
-  it("diagnoses vertical, SLA breach, overdue follow-up, consent risk, and matched services", () => {
+  it("diagnoses vertical, SLA breach, overdue follow-up, and matched services without missing-consent warnings", () => {
     const brief = computeIntelligenceBrief(LEAD_BASE, NOW);
     expect(brief.recipientKind).toBe("business");
     expect(brief.detectedVertical).toBe("Salon, Spa & Beauty");
     expect(brief.slaStatus).toBe("critical"); // 4d vs 1d SLA for New
     expect(brief.priority).toBe("urgent");
     expect(brief.momentum).toBe("silent");
-    expect(brief.risks.some((r) => r.includes("No contact consent"))).toBe(true);
+    expect(brief.risks.some((r) => /consent/i.test(r))).toBe(false);
+    expect(brief.missingFields.some((m) => /consent/i.test(m))).toBe(false);
     expect(brief.risks.some((r) => r.includes("overdue follow-up"))).toBe(true);
     expect(brief.matchedServices.map((s) => s.service)).toContain("Digital Loyalty Stamp Cards");
-    expect(brief.nextBestAction.action.toLowerCase()).toContain("permission");
+    expect(brief.nextBestAction.action.toLowerCase()).not.toContain("permission");
+    expect(brief.nextBestAction.action.toLowerCase()).toContain("overdue follow-up");
   });
 
   it("flags service recovery ahead of pitching when customer feedback rating is low", () => {
@@ -302,7 +304,7 @@ describe("crm-intelligence", () => {
     expect(drWedding.detectedVertical).toBe("Photography, Events & Weddings");
   });
 
-  it("respects contactChannels, already-converted won leads, and recovery consent reminders in nextBestAction", () => {
+  it("respects contactChannels, already-converted won leads, and recovery without consent gates in nextBestAction", () => {
     const emailOnly = computeIntelligenceBrief(
       { ...LEAD_BASE, stage: "New", hasConsent: true, consent: "email", contactChannels: ["Email"], overdueFollowUps: 0 },
       NOW,
@@ -341,8 +343,10 @@ describe("crm-intelligence", () => {
       },
       NOW,
     );
-    expect(unconsentedRecovery.nextBestAction.action.toLowerCase()).toContain("permission");
-    expect(unconsentedRecovery.nextBestAction.reasoning.toLowerCase()).toContain("no contact consent");
+    expect(unconsentedRecovery.nextBestAction.action.toLowerCase()).toContain("service recovery");
+    expect(unconsentedRecovery.nextBestAction.action.toLowerCase()).not.toContain("permission");
+    expect(unconsentedRecovery.nextBestAction.reasoning.toLowerCase()).not.toContain("consent");
+    expect(unconsentedRecovery.nextBestAction.timing.toLowerCase()).not.toContain("permission");
   });
 
   it("applies realistic currency tiers for high-value deal risk warnings", () => {

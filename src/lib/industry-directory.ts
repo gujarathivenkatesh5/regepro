@@ -8,7 +8,8 @@ export type { IndustryCategory, IndustrySubcategory };
 
 export const BUSINESS_MODELS = [
   "B2C – Business to Consumer", "B2B – Business to Business", "B2B2C – Business to Business to Consumer", "D2C – Direct to Consumer",
-  "C2C – Consumer to Consumer", "C2B – Consumer to Business", "B2G – Business to Government", "D2G – Direct to Government",
+  "B2G – Business to Government", "B2E – Business to Employee", "B2B2B – Business to Business to Business",
+  "C2C – Consumer to Consumer", "C2B – Consumer to Business", "D2G – Direct to Government",
   "Retail", "Wholesale", "Manufacturing", "Distribution", "Dealership", "Franchise", "Marketplace", "E-commerce", "Subscription",
   "Membership", "Rental", "Leasing", "On-demand Services", "Appointment-based Services", "Project-based Services", "Professional Services",
   "Agency", "Consulting", "Brokerage", "Aggregator", "Reseller", "Dropshipping", "Affiliate", "Licensing", "SaaS", "Platform Business",

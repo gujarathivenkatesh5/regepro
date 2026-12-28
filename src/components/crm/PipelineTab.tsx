@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
   Check,
@@ -16,6 +17,7 @@ import {
   Minimize2,
   Phone,
   Plus,
+  RotateCcw,
   Search,
   Star,
   Trash2,
@@ -38,9 +40,10 @@ import { readAllPages } from "@/lib/complete-read";
 import { formatPhoneForWhatsApp } from "@/lib/world-locale";
 import type { PermissionSet } from "@/lib/people-rules";
 import {
-  conversionRate, findDuplicates, formatMoney, LEAD_BUSINESS_CATEGORY_MAX_LEN,
-  LEAD_BUSINESS_NAME_MAX_LEN, LEAD_CONTACT_PERSON_MAX_LEN, LEAD_SOURCES, LEAD_STAGES,
-  leadScore, LOST_REASONS, mergeLeadEntityCustom,
+  conversionRate, CRM_ENTITY_MODELS, ENTITY_TYPE_SELECT_OPTIONS, entityTypeShortLabel,
+  findDuplicates, formatMoney, isConsumerEntityType, isOrgEntityType,
+  LEAD_BUSINESS_CATEGORY_MAX_LEN, LEAD_BUSINESS_NAME_MAX_LEN, LEAD_CONTACT_PERSON_MAX_LEN,
+  LEAD_SOURCES, LEAD_STAGES, leadScore, LOST_REASONS, mergeLeadEntityCustom,
   pipelineValue, readLeadEntityInfo, scoreBand, sourceLabel, stageLabel,
   type LeadEntityType,
 } from "@/lib/crm-rules";
@@ -52,6 +55,20 @@ import {
   readLeadIntel,
   triggerBlobDownload,
 } from "@/lib/crm-lead-import";
+import {
+  computeLeadContentRevision,
+  isDeletedLead,
+  markLeadDncCustom,
+  readLeadDeletedMeta,
+  readLeadDncFlag,
+  stripLeadInternalKeysForCustomer,
+} from "@/lib/crm-lead-assistant";
+import {
+  checkDncMatches,
+  permanentDeleteLeads,
+  restoreLeads,
+  softDeleteLeads,
+} from "@/lib/crm-leads.functions";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/components/people/usePeopleRefs";
 import { ActivityPanel } from "./ActivityPanel";
@@ -64,13 +81,7 @@ import { downloadSampleCsv } from "@/lib/csv-tools";
 type Lead = Tables<"leads">;
 const NONE = "__none__";
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
-const ENTITY_TYPE_OPTIONS: { value: string; label: string }[] = [
-  { value: NONE, label: "Auto-detect" },
-  { value: "individual", label: "End customer (Individual / B2C)" },
-  { value: "business", label: "Business / Organization (B2B)" },
-];
-const entityBadgeLabel = (t: LeadEntityType) =>
-  t === "business" ? "B2B" : t === "individual" ? "B2C" : "";
+const entityBadgeLabel = (t: LeadEntityType) => entityTypeShortLabel(t);
 
 function dialDigits(phone: string | null | undefined, country?: string | null): string {
   const raw = (phone ?? "").trim();
@@ -136,11 +147,20 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
       };
     },
   });
-  const [view, setView] = useState<"board" | "list">("board");
+  const softDeleteFn = useServerFn(softDeleteLeads);
+  const restoreFn = useServerFn(restoreLeads);
+  const permanentDeleteFn = useServerFn(permanentDeleteLeads);
+  const [view, setView] = useState<"board" | "list" | "deleted">("board");
+  const [confirmDeleteLead, setConfirmDeleteLead] = useState<Lead | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [permDeleteIds, setPermDeleteIds] = useState<string[] | null>(null);
+  const [permConfirmText, setPermConfirmText] = useState("");
+  const [permBusy, setPermBusy] = useState(false);
   const [q, setQ] = useState("");
   const [source, setSource] = useState("all");
   const [stageFilter, setStageFilter] = useState("all");
   const [who, setWho] = useState("all");
+  const [entityFilter, setEntityFilter] = useState("all");
   const [intelFilter, setIntelFilter] = useState("all");
   const [colLimits, setColLimits] = useState<Record<string, number>>({});
   const [expandAllCols, setExpandAllCols] = useState(false);
@@ -163,6 +183,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     setSource("all");
     setStageFilter("all");
     setWho("all");
+    setEntityFilter("all");
     setIntelFilter("all");
     setColLimits({});
     setExpandAllCols(false);
@@ -179,9 +200,11 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
 
   useEffect(() => {
     setPicked(new Set());
-  }, [businessId, q, source, stageFilter, who, intelFilter]);
+  }, [businessId, q, source, stageFilter, who, entityFilter, intelFilter]);
 
-  const leads = data?.leads ?? [];
+  const allLoadedLeads = data?.leads ?? [];
+  const leads = useMemo(() => allLoadedLeads.filter((l) => !isDeletedLead(l)), [allLoadedLeads]);
+  const deletedLeads = useMemo(() => allLoadedLeads.filter((l) => isDeletedLead(l)), [allLoadedLeads]);
   const team = refs.data?.team ?? [];
   const currency = refs.data?.currency ?? "";
   const formatAmount = (n: number) => (currency ? formatMoney(n, currency) : n.toFixed(2));
@@ -217,6 +240,8 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     void qc.invalidateQueries({ queryKey: ["crm-dup-customers", businessId] });
     void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
     void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-ai-diag", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-lead-drafts", businessId] });
   };
 
   const baseRows = useMemo(() => {
@@ -232,18 +257,22 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
         (intelFilter === "no_website" && !intel.website) ||
         (intelFilter === "has_rating" && intel.bestRating !== null) ||
         (intelFilter === "low_rating" && intel.bestRating !== null && intel.bestRating < 4);
+      const matchesEntity =
+        entityFilter === "all" ||
+        (entityFilter === NONE ? !ent.entityType : ent.entityType === entityFilter);
       return (
         matchesIntel &&
+        matchesEntity &&
         (source === "all" || l.source === source) &&
         (who === "all" || (who === NONE ? !l.assigned_staff_id : l.assigned_staff_id === who)) &&
         (!s ||
-          [l.name, ent.businessName, ent.businessCategory, ent.contactPerson, ent.entityType, l.phone, l.email, l.interest, l.message, l.notes].some((x) =>
+          [l.name, ent.businessName, ent.businessCategory, ent.contactPerson, ent.entityType, entityTypeShortLabel(ent.entityType), l.phone, l.email, l.interest, l.message, l.notes].some((x) =>
             x.toLowerCase().includes(s),
           ) ||
           leadIntelSearchText(l.custom).includes(s))
       );
     });
-  }, [leads, q, source, who, intelFilter]);
+  }, [leads, q, source, who, entityFilter, intelFilter]);
 
   const rows = useMemo(
     () => (stageFilter === "all" ? baseRows : baseRows.filter((l) => l.status === stageFilter)),
@@ -330,6 +359,8 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   }
 
   const allVisiblePicked = rows.length > 0 && rows.every((l) => picked.has(l.id));
+  const pageSlice = rows.slice(0, listLimit);
+  const allPagePicked = pageSlice.length > 0 && pageSlice.every((l) => picked.has(l.id));
   function togglePickAllVisible(checked: boolean) {
     setPicked((prev) => {
       const next = new Set(prev);
@@ -339,6 +370,87 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
       }
       return next;
     });
+  }
+  function togglePickPage(checked: boolean) {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      for (const l of pageSlice) {
+        if (checked) next.add(l.id);
+        else next.delete(l.id);
+      }
+      return next;
+    });
+  }
+
+  async function handleSoftDeleteIds(ids: string[]) {
+    if (!ids.length || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const res = await softDeleteFn({ data: { businessId, leadIds: ids } });
+      if (res.failed === 0) {
+        toast.success(`Moved ${res.succeeded} lead(s) to Deleted leads.`);
+      } else {
+        toast.warning(
+          `Moved ${res.succeeded} lead(s); ${res.failed} failed${res.errors[0]?.reason ? ` (${res.errors[0].reason})` : ""}.`,
+        );
+      }
+      setPicked(new Set());
+      setConfirmDeleteLead(null);
+      setConfirmBulkDelete(false);
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleRestoreIds(ids: string[]) {
+    if (!ids.length || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const res = await restoreFn({ data: { businessId, leadIds: ids } });
+      if (res.failed === 0) {
+        toast.success(`Restored ${res.succeeded} lead(s).`);
+      } else {
+        toast.warning(
+          `Restored ${res.succeeded}; ${res.failed} failed${res.errors[0]?.reason ? ` (${res.errors[0].reason})` : ""}.`,
+        );
+      }
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handlePermanentDelete() {
+    if (!permDeleteIds?.length || permBusy) return;
+    if (permConfirmText.trim() !== "DELETE") {
+      toast.error('Type "DELETE" to confirm permanent deletion.');
+      return;
+    }
+    setPermBusy(true);
+    try {
+      const res = await permanentDeleteFn({
+        data: { businessId, leadIds: permDeleteIds, confirmText: "DELETE" },
+      });
+      if (res.failed === 0) {
+        toast.success(`Permanently deleted ${res.succeeded} lead(s). Linked customer history and quotations were kept.`);
+      } else {
+        toast.warning(
+          `Deleted ${res.succeeded}; ${res.failed} failed${res.errors[0]?.reason ? ` (${res.errors[0].reason})` : ""}.`,
+        );
+      }
+      setPermDeleteIds(null);
+      setPermConfirmText("");
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setPermBusy(false);
+    }
   }
 
   if (error || refs.error) return (
@@ -370,6 +482,11 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
         actions={<>
           <Button size="sm" variant={view === "board" ? "secondary" : "ghost"} onClick={() => setView("board")}><KanbanSquare className="size-4" /> Board</Button>
           <Button size="sm" variant={view === "list" ? "secondary" : "ghost"} onClick={() => setView("list")}><List className="size-4" /> List</Button>
+          {acc.manage && (
+            <Button size="sm" variant={view === "deleted" ? "secondary" : "ghost"} onClick={() => setView("deleted")}>
+              <Trash2 className="size-4" /> Deleted leads{deletedLeads.length > 0 ? ` (${deletedLeads.length})` : ""}
+            </Button>
+          )}
           {view === "board" && (hasHiddenInBoard || expandAllCols) && (
             <Button
               size="sm"
@@ -444,11 +561,21 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
           {(acc.manage || acc.own) && <Button size="sm" variant="hero" onClick={() => setOpenId("new")}><Plus className="size-4" /> New lead</Button>}
         </>}
       >
-        <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_170px_170px_180px]">
+        <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_150px_150px_160px_160px]">
           <div className="relative min-w-0 sm:col-span-2 lg:col-span-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input className="h-9 pl-9" placeholder="Search name, phone, city, pincode, category, custom fields" value={q} onChange={(e) => { setQ(e.target.value); setListLimit(100); }} aria-label="Search leads" />
           </div>
+          <SimpleSelect
+            id="ld-entity-filter"
+            value={entityFilter}
+            onChange={(v) => { setEntityFilter(v); setListLimit(100); }}
+            options={[
+              { value: "all", label: "All types" },
+              { value: NONE, label: "Auto / unconfirmed" },
+              ...CRM_ENTITY_MODELS.map((m) => ({ value: m.id, label: m.shortLabel })),
+            ]}
+          />
           <SimpleSelect id="ld-src" value={source} onChange={(v) => { setSource(v); setListLimit(100); }} options={[{ value: "all", label: "Any source" }, ...[...new Set(leads.map((l) => l.source))].map((s) => ({ value: s, label: sourceLabel(s) }))]} />
           <SimpleSelect
             id="ld-intel"
@@ -495,7 +622,88 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
             })}
           </div>
         )}
-        {leads.length === 0 ? (
+        {view === "deleted" && acc.manage ? (
+          deletedLeads.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              Deleted leads is empty. Moving a lead here keeps its stage and history until you restore it or permanently delete it.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/25 px-3 py-2 text-xs text-muted-foreground">
+                <span>
+                  {deletedLeads.length} deleted lead(s). No automatic purge. Linked customer history &amp; quotations are preserved on permanent delete.
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={bulkBusy}
+                  className="h-7 text-xs"
+                  onClick={() => void handleRestoreIds(deletedLeads.map((l) => l.id))}
+                >
+                  <RotateCcw className="size-3" /> Restore all
+                </Button>
+              </div>
+              <ul className="space-y-2">
+                {deletedLeads.map((l) => {
+                  const meta = readLeadDeletedMeta(l.custom);
+                  const isDnc = readLeadDncFlag(l.custom).active;
+                  return (
+                    <li
+                      key={l.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3 text-xs"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-foreground">{l.name}</span>
+                          <Badge variant="outline" className="text-[10px]">
+                            Stage: {stageLabel(l.status)}
+                          </Badge>
+                          {isDnc && <Badge variant="destructive" className="text-[10px]">Do Not Contact</Badge>}
+                        </div>
+                        <p className="text-muted-foreground">
+                          {[
+                            l.phone || l.email || "No contact",
+                            meta?.at ? `Deleted ${new Date(meta.at).toLocaleString()}` : "",
+                            meta?.byEmail ? `by ${meta.byEmail}` : "",
+                            meta?.reason ? `Reason: ${meta.reason}` : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={bulkBusy}
+                          className="h-7 text-xs"
+                          onClick={() => void handleRestoreIds([l.id])}
+                        >
+                          <RotateCcw className="size-3" /> Restore
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          disabled={bulkBusy}
+                          className="h-7 text-xs"
+                          onClick={() => {
+                            setPermDeleteIds([l.id]);
+                            setPermConfirmText("");
+                          }}
+                        >
+                          <Trash2 className="size-3" /> Permanent delete
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )
+        ) : leads.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">No leads yet. Add one, import a CSV, or publish a landing page with an enquiry form.</p>
         ) : rows.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">No leads match the current filters.</p>
@@ -538,9 +746,11 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                         team={team}
                         currency={currency}
                         canDrag={canDrag}
+                        canDelete={acc.manage}
                         canMarkContacted={canDrag && l.status === "new"}
                         busy={busyLeadIds.has(l.id)}
                         onMarkContacted={() => void setStage(l, "contacted")}
+                        onDelete={() => setConfirmDeleteLead(l)}
                         onOpen={() => setOpenId(l.id)}
                         onDrag={() => setDragId(l.id)}
                         onDragEnd={() => setDragId(null)}
@@ -592,18 +802,30 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
           <div className="space-y-3">
             {acc.manage && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/30 px-3 py-2 text-xs">
-                <label className="flex cursor-pointer items-center gap-2 font-medium text-foreground">
-                  <Checkbox
-                    aria-label="Select all filtered leads"
-                    checked={allVisiblePicked}
-                    onCheckedChange={(c) => togglePickAllVisible(!!c)}
-                  />
-                  <span>Select all filtered ({rows.length})</span>
-                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex cursor-pointer items-center gap-2 font-medium text-foreground">
+                    <Checkbox
+                      aria-label="Select all on this page"
+                      checked={allPagePicked}
+                      onCheckedChange={(c) => togglePickPage(!!c)}
+                    />
+                    <span>Select this page ({pageSlice.length})</span>
+                  </label>
+                  {rows.length > pageSlice.length && (
+                    <label className="flex cursor-pointer items-center gap-2 font-medium text-foreground">
+                      <Checkbox
+                        aria-label="Select all filtered leads"
+                        checked={allVisiblePicked}
+                        onCheckedChange={(c) => togglePickAllVisible(!!c)}
+                      />
+                      <span>Select all {rows.length} filtered leads</span>
+                    </label>
+                  )}
+                </div>
                 {picked.size > 0 && (
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="flex items-center gap-1 font-medium text-foreground">
-                      <UserCheck className="size-3.5" /> {picked.size} selected — assign to
+                      <UserCheck className="size-3.5" /> {picked.size} selected
                     </span>
                     <SimpleSelect
                       id="bulk-assign"
@@ -611,12 +833,22 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                       placeholder="Assign to…"
                       disabled={bulkBusy}
                       onChange={bulkAssign}
-                      className="w-44"
+                      className="w-40"
                       options={[
                         { value: NONE, label: "Nobody" },
                         ...team.map((t) => ({ value: t.id, label: t.full_name })),
                       ]}
                     />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      disabled={bulkBusy}
+                      className="h-8 text-xs"
+                      onClick={() => setConfirmBulkDelete(true)}
+                    >
+                      <Trash2 className="size-3.5" /> Delete ({picked.size})
+                    </Button>
                     <Button
                       type="button"
                       size="sm"
@@ -699,6 +931,19 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                           >
                             {isBusy ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
                             Mark contacted
+                          </Button>
+                        )}
+                        {acc.manage && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={bulkBusy}
+                            aria-label={`Delete ${l.name}`}
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                            onClick={() => setConfirmDeleteLead(l)}
+                          >
+                            <Trash2 className="size-3.5" />
                           </Button>
                         )}
                       </div>
@@ -819,9 +1064,82 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
         onOpenChange={setImportOpen}
         businessId={businessId}
         existingLeads={leads}
+        deletedLeads={deletedLeads}
         onImported={refresh}
         onDownloadSample={() => downloadSampleCsv("crmLeads")}
       />
+
+      <ConfirmActionDialog
+        open={!!confirmDeleteLead}
+        onOpenChange={(o) => !o && !bulkBusy && setConfirmDeleteLead(null)}
+        title={confirmDeleteLead ? `Move "${confirmDeleteLead.name}" to Deleted leads?` : "Delete lead?"}
+        description="Its stage and history are kept. You can restore it later from Deleted leads."
+        confirmLabel="Move to Deleted leads"
+        destructive
+        busy={bulkBusy}
+        onConfirm={() => {
+          if (confirmDeleteLead) void handleSoftDeleteIds([confirmDeleteLead.id]);
+        }}
+      />
+
+      <ConfirmActionDialog
+        open={confirmBulkDelete}
+        onOpenChange={(o) => !o && !bulkBusy && setConfirmBulkDelete(false)}
+        title={`Move ${picked.size} selected lead(s) to Deleted leads?`}
+        description="Their stages and history are kept. You can restore them later from Deleted leads."
+        confirmLabel={`Delete ${picked.size}`}
+        destructive
+        busy={bulkBusy}
+        onConfirm={() => void handleSoftDeleteIds([...picked])}
+      />
+
+      <Dialog
+        open={!!permDeleteIds}
+        onOpenChange={(o) => {
+          if (!o && !permBusy) {
+            setPermDeleteIds(null);
+            setPermConfirmText("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Permanently delete {permDeleteIds?.length ?? 0} lead(s)?</DialogTitle>
+            <DialogDescription>
+              This cannot be undone. Linked customer history and quotations are preserved automatically, and Do Not Contact holds stay enforced. Type <strong>DELETE</strong> below to confirm.
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            aria-label="Type DELETE to confirm"
+            placeholder="DELETE"
+            value={permConfirmText}
+            onChange={(e) => setPermConfirmText(e.target.value)}
+            autoFocus
+          />
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={permBusy}
+              onClick={() => {
+                setPermDeleteIds(null);
+                setPermConfirmText("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={permBusy || permConfirmText.trim() !== "DELETE"}
+              onClick={() => void handlePermanentDelete()}
+            >
+              {permBusy && <Loader2 className="animate-spin" />}
+              Delete permanently
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -838,9 +1156,11 @@ function LeadCard({
   team,
   currency,
   canDrag,
+  canDelete,
   canMarkContacted,
   busy,
   onMarkContacted,
+  onDelete,
   onOpen,
   onDrag,
   onDragEnd,
@@ -849,9 +1169,11 @@ function LeadCard({
   team: { id: string; full_name: string }[];
   currency: string;
   canDrag: boolean;
+  canDelete: boolean;
   canMarkContacted: boolean;
   busy: boolean;
   onMarkContacted: () => void;
+  onDelete: () => void;
   onOpen: () => void;
   onDrag: () => void;
   onDragEnd: () => void;
@@ -901,18 +1223,35 @@ function LeadCard({
             <span className="max-w-[110px] truncate text-muted-foreground">{teamName(team, l.assigned_staff_id)}</span>
           </div>
         </button>
-        {canMarkContacted && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={onMarkContacted}
-            className="mt-2 h-7 w-full text-xs"
-          >
-            {busy ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
-            Mark contacted
-          </Button>
+        {(canMarkContacted || canDelete) && (
+          <div className="mt-2 flex items-center gap-1.5">
+            {canMarkContacted && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={onMarkContacted}
+                className="h-7 flex-1 text-xs"
+              >
+                {busy ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
+                Mark contacted
+              </Button>
+            )}
+            {canDelete && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                aria-label={`Delete ${l.name}`}
+                onClick={onDelete}
+                className="ml-auto h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </li>
@@ -963,6 +1302,8 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
   onClose: () => void; onSaved: () => void; onStage: (l: Lead, s: string) => Promise<boolean>;
 }) {
   const refs = useCrmRefs(businessId);
+  const softDeleteFn = useServerFn(softDeleteLeads);
+  const checkDncFn = useServerFn(checkDncMatches);
   const team = refs.data?.team ?? [];
   const branches = refs.data?.branches ?? [];
   const [f, setF] = useState<LeadFormState>(() => initialLeadForm(lead));
@@ -1022,7 +1363,7 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
       name: f.name.trim(), phone: f.phone.trim(), email: trimmedEmail.toLowerCase(), interest: f.interest.trim(), notes: f.notes.trim(),
       value, expected_close: f.expected_close || null, source: f.source, consent: f.consent,
       custom: mergeLeadEntityCustom(lead?.custom, {
-        entityType: f.entity_type === "individual" || f.entity_type === "business" ? f.entity_type : "",
+        entityType: f.entity_type === NONE ? "" : (f.entity_type as LeadEntityType),
         businessName: f.business_name,
         businessCategory: f.business_category,
         contactPerson: f.contact_person,
@@ -1031,9 +1372,27 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
     };
     setBusy(true);
     try {
+      let nextCustom = values.custom;
+      let nextConsent = values.consent;
+      if (!lead) {
+        // C.8: Preserve historical Do Not Contact holds even after deleting and re-adding a lead.
+        try {
+          const dncRes = await checkDncFn({
+            data: { businessId, contacts: [{ phone: values.phone, email: values.email }] },
+          });
+          if (dncRes.blockedIndices.length > 0) {
+            nextCustom = markLeadDncCustom(nextCustom, "Do Not Contact preserved from previous record") as NonNullable<Json>;
+            nextConsent = false;
+            toast.warning("This contact was previously marked Do Not Contact — the hold has been kept active.");
+          }
+        } catch (e) {
+          toast.error(`Couldn't check Do Not Contact history: ${errorText(e)}`);
+          return;
+        }
+      }
       const res = lead
         ? await supabase.from("leads").update(values).eq("id", lead.id).eq("business_id", businessId)
-        : await supabase.from("leads").insert({ ...values, business_id: businessId });
+        : await supabase.from("leads").insert({ ...values, consent: nextConsent, custom: nextCustom, business_id: businessId });
       if (res.error) { toast.error(res.error.message); return; }
       toast.success(lead ? "Saved" : "Lead added");
       setSavedSnapshot(JSON.stringify(f));
@@ -1054,27 +1413,46 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
       if (customerId) {
         const custRes = await supabase
           .from("customers")
-          .select("name, company, category, address, custom")
+          .select("name, company, category, address, status, custom")
           .eq("id", customerId)
           .eq("business_id", businessId)
           .maybeSingle();
-        if (!custRes.error && custRes.data) {
-          const patch: { company?: string; category?: string; address?: string; custom?: NonNullable<Json> } = {};
+        if (custRes.error) {
+          toast.warning(`Converted to customer, but couldn't sync lead details: ${custRes.error.message}`);
+        } else if (custRes.data) {
+          const patch: {
+            company?: string;
+            category?: string;
+            address?: string;
+            status?: string;
+            custom?: NonNullable<Json>;
+          } = {};
           const intel = readLeadIntel(lead.custom);
-          const nextCompany = ent.businessName || (ent.entityType === "business" ? lead.name : "");
+          const nextCompany = ent.businessName || (isOrgEntityType(ent.entityType) ? lead.name : "");
           if (nextCompany && !custRes.data.company?.trim()) patch.company = nextCompany.slice(0, 120);
           if (ent.businessCategory && !custRes.data.category?.trim()) patch.category = ent.businessCategory.slice(0, 60);
           if (intel.address && !custRes.data.address?.trim()) patch.address = intel.address.slice(0, 300);
-          const mergedCustom = mergeLeadCustomNonDestructive(custRes.data.custom, lead.custom);
+          // Preserve DNC flag, contacts, ratings & entity info, but strip lead-only _deleted/_draft_history/_ai_prefs!
+          const cleanedLeadCustom = stripLeadInternalKeysForCustomer(lead.custom);
+          if (readLeadDncFlag(lead.custom).active && custRes.data.status !== "do_not_contact") {
+            patch.status = "do_not_contact";
+          }
+          const mergedCustom = mergeLeadCustomNonDestructive(custRes.data.custom, cleanedLeadCustom);
           if (Object.keys(mergedCustom).length > 0) {
             patch.custom = mergedCustom as NonNullable<Json>;
           }
-          if (patch.company || patch.category || patch.address || patch.custom) {
-            await supabase
+          if (patch.company || patch.category || patch.address || patch.status || patch.custom) {
+            const { error: syncErr } = await supabase
               .from("customers")
               .update(patch)
               .eq("id", customerId)
               .eq("business_id", businessId);
+            if (syncErr) {
+              toast.warning(`Converted to customer, but couldn't copy extra lead details: ${syncErr.message}`);
+              onSaved();
+              onClose();
+              return;
+            }
           }
         }
       }
@@ -1090,13 +1468,17 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
     if (!lead || deleting || busy || converting) return;
     setDeleting(true);
     try {
-      const { error } = await supabase.from("leads").delete().eq("id", lead.id).eq("business_id", businessId);
-      if (error) toast.error(error.message);
-      else {
+      const res = await softDeleteFn({ data: { businessId, leadIds: [lead.id] } });
+      if (res.failed > 0) {
+        toast.error(res.errors[0]?.reason ?? "Couldn't move lead to Deleted leads.");
+      } else {
+        toast.success("Moved lead to Deleted leads. You can restore it anytime.");
         setConfirmDelete(false);
         onSaved();
         onClose();
       }
+    } catch (e) {
+      toast.error(errorText(e));
     } finally {
       setDeleting(false);
     }
@@ -1148,8 +1530,8 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
 
   const hasDistinctLegacyBizName =
     Boolean(f.business_name.trim()) && f.business_name.trim().toLowerCase() !== f.name.trim().toLowerCase();
-  const isBusinessType = f.entity_type === "business";
-  const isIndividualType = f.entity_type === "individual";
+  const isBusinessType = isOrgEntityType(f.entity_type === NONE ? "" : f.entity_type);
+  const isIndividualType = isConsumerEntityType(f.entity_type === NONE ? "" : f.entity_type);
 
   const details = (
     <form id="lead-form" onSubmit={save} className="grid gap-3 sm:grid-cols-2">
@@ -1165,7 +1547,7 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
         disabled={!canEdit}
         value={f.entity_type}
         onChange={(v) => setF({ ...f, entity_type: v })}
-        options={ENTITY_TYPE_OPTIONS}
+        options={[...ENTITY_TYPE_SELECT_OPTIONS]}
       />
       <div className="grid gap-1.5">
         <Label htmlFor="ld-biz-cat">
@@ -1218,10 +1600,10 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
       )}
       <p className="-mt-1 text-[11px] text-muted-foreground sm:col-span-2">
         {isIndividualType
-          ? "AI assistant will treat this lead as an end customer (B2C) with warm personal messaging."
+          ? `AI assistant will tailor drafts for ${entityTypeShortLabel(f.entity_type)} (consumer / direct / employee tone).`
           : isBusinessType
-            ? "AI assistant will treat this lead as a business (B2B) tailored to their category and contact person."
-            : "One unified Name field (no duplicate box). Switch Lead type to End customer (B2C) or Business (B2B) for sharper AI drafts."}
+            ? `AI assistant will tailor drafts for ${entityTypeShortLabel(f.entity_type)} (organization / partner / government tone).`
+            : "One unified Name field (no duplicate box). Pick B2C, B2B, B2B2C, D2C, B2G, B2E, or B2B2B for sharper AI drafts."}
       </p>
       {([["email", "Email", 255], ["interest", "Interested in", 200]] as const).map(([k, label, max]) => (
         <div key={k} className="grid gap-1.5"><Label htmlFor={`ld-${k}`}>{label}</Label><Input id={`ld-${k}`} maxLength={max} disabled={!canEdit} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></div>
@@ -1317,8 +1699,9 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
                 recipientName={lead.name}
                 hasConsent={linkedCustomerDnc ? false : lead.consent}
                 canEdit={canEdit}
+                canManage={acc.manage}
                 linkedCustomerDnc={linkedCustomerDnc}
-                recordUpdatedAt={lead.updated_at}
+                recordUpdatedAt={computeLeadContentRevision(lead)}
               />
             </TabsContent>
           </Tabs>
@@ -1332,9 +1715,9 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
         <ConfirmActionDialog
           open={confirmDelete}
           onOpenChange={(o) => !o && !deleting && setConfirmDelete(false)}
-          title={lead ? `Delete the lead ${lead.name}?` : "Delete lead?"}
-          description="Its history is deleted too. This cannot be undone."
-          confirmLabel="Delete"
+          title={lead ? `Move "${lead.name}" to Deleted leads?` : "Delete lead?"}
+          description="Its stage and history are kept. You can restore it later or permanently delete it from Deleted leads."
+          confirmLabel="Move to Deleted leads"
           destructive
           busy={deleting}
           onConfirm={confirmRemove}

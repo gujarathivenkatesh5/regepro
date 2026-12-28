@@ -12,8 +12,8 @@ describe("business directory", () => {
     const ids = new Set<string>(BUSINESS_TYPES.map((t) => t.id));
     for (const c of INDUSTRY_CATEGORIES) expect(ids.has(c.baseType)).toBe(true);
   });
-  it("lists 40 business models and 24 operating structures", () => {
-    expect(BUSINESS_MODELS).toHaveLength(40);
+  it("lists 42 business models and 24 operating structures", () => {
+    expect(BUSINESS_MODELS).toHaveLength(42);
     expect(OPERATING_STRUCTURES).toHaveLength(24);
   });
   it("keeps the current type when no category is picked", () => {

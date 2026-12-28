@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { downloadCsv, SectionCard, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
+import { isDeletedLead } from "@/lib/crm-lead-assistant";
 import { readAllPages } from "@/lib/complete-read";
 import type { Tables } from "@/integrations/supabase/types";
 import type { PermissionSet } from "@/lib/people-rules";
@@ -53,7 +54,7 @@ export function SalesReportsTab({
         readAllPages((from, to) =>
           supabase
             .from("leads")
-            .select("id, status, value, source, created_at, won_at, expected_close, assigned_staff_id, branch_id, lost_reason")
+            .select("id, status, value, source, created_at, won_at, expected_close, assigned_staff_id, branch_id, lost_reason, custom")
             .eq("business_id", businessId)
             .order("id")
             .range(from, to),
@@ -68,7 +69,10 @@ export function SalesReportsTab({
             .range(from, to),
         ),
       ]);
-      return { leads: leads.map((l) => ({ ...l, value: Number(l.value) })), targets };
+      return {
+        leads: leads.filter((l) => !isDeletedLead(l)).map((l) => ({ ...l, value: Number(l.value) })),
+        targets,
+      };
     },
   });
   const [edit, setEdit] = useState<Record<string, string>>({});

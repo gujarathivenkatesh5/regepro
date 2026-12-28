@@ -5,6 +5,7 @@ import {
   detectRecipientKind,
   type RecordFacts,
 } from "./crm-prompts";
+import { isConsumerEntityType } from "./crm-rules";
 import { quoteData } from "./review-safety";
 
 const sanitizeInline = (s: string, max = 200) => quoteData(s, max).replace(/[\r\n]+/g, " ");
@@ -508,28 +509,26 @@ export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): In
       ? [
           { label: "Contact name", ok: Boolean(f.name.trim()) },
           { label: "Phone or email", ok: Boolean(f.contactChannels?.length) },
-          ...(f.entityType === "individual"
+          ...(isConsumerEntityType(f.entityType)
             ? []
             : [{ label: "Company / business name", ok: Boolean(f.company?.trim() || recipient.kind === "business" || recipient.kind === "person_at_business") }]),
           { label: "Interest / need", ok: Boolean(f.interest?.trim() || f.message?.trim()) },
           { label: "Deal value", ok: Boolean(f.value && f.value > 0) },
           { label: "Expected close date", ok: Boolean(f.expectedClose) },
           { label: "Assigned owner", ok: Boolean(f.assignedStaff?.name) },
-          { label: "Contact consent", ok: f.hasConsent === true },
           { label: "Preferred contact / time", ok: Boolean(f.preferredContact || f.preferredTime) },
           { label: "Scheduled follow-up / history", ok: f.activities.length > 0 || (f.openFollowUps ?? 0) > 0 },
         ]
       : [
           { label: "Customer name", ok: Boolean(f.name.trim()) },
           { label: "Phone or email", ok: Boolean(f.contactChannels?.length) },
-          ...(f.entityType === "individual"
+          ...(isConsumerEntityType(f.entityType)
             ? []
             : [{ label: "Company / business name", ok: Boolean(f.company?.trim() || recipient.kind === "business" || recipient.kind === "person_at_business") }]),
           { label: "Category / industry", ok: Boolean(f.category?.trim()) },
           { label: "Address / location", ok: Boolean(f.address?.trim()) },
           { label: "Tags / segmentation", ok: Boolean(f.tags?.length) },
           { label: "Assigned owner", ok: Boolean(f.assignedStaff?.name) },
-          { label: "Marketing consent", ok: f.hasConsent === true },
           { label: "Activity history", ok: f.activities.length > 0 },
         ];
   const completeCount = checks.filter((c) => c.ok).length;
@@ -540,8 +539,6 @@ export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): In
   const risks: string[] = [];
   if (isDoNotContact) {
     risks.push("Marked Do Not Contact — do NOT send promotional outreach.");
-  } else if (f.hasConsent === false) {
-    risks.push("No contact consent recorded yet — use a polite permission-seeking intro draft and verify manually.");
   }
   if ((f.overdueFollowUps ?? 0) > 0) {
     risks.push(`${f.overdueFollowUps} overdue follow-up(s) need attention before adding new sequences.`);
@@ -636,7 +633,7 @@ export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): In
   let channel = defaultChannel;
   let timing = safePreferredTime ? `Next ${safePreferredTime}` : "Today";
   let recommendedStage: string | null = null;
-  let reasoning = "Based on current CRM stage, consent, activity history, and SLA targets.";
+  let reasoning = "Based on current CRM stage, activity history, and SLA targets.";
 
   if (isDoNotContact) {
     action = "Pause all outreach and honor Do Not Contact status.";
@@ -644,15 +641,10 @@ export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): In
     timing = "Hold";
     reasoning = "Customer opted out / is flagged Do Not Contact.";
   } else if (avgRating !== null && avgRating < 3.5) {
-    action =
-      f.hasConsent === false
-        ? "Verify contact permission first, then reach out calmly for service recovery and resolve their concern."
-        : "Reach out calmly for service recovery and resolve their concern first.";
+    action = "Reach out calmly for service recovery and resolve their concern first.";
     channel = safePreferredContact || fallbackChannel("Phone call");
-    timing = f.hasConsent === false ? "Today (after verifying permission)" : "Today (priority)";
-    reasoning = `Average feedback is ${avgRating.toFixed(1)}/5 — fix experience before any pitch.${
-      f.hasConsent === false ? " No contact consent recorded yet — confirm permission manually before outreach." : ""
-    }`;
+    timing = "Today (priority)";
+    reasoning = `Average feedback is ${avgRating.toFixed(1)}/5 — fix experience before any pitch.`;
   } else if (f.kind === "lead" && stageKey === "won" && !f.linkedCustomerSummary) {
     action = "Convert / link this won lead to a customer record and schedule onboarding.";
     channel = "Internal CRM action";
@@ -660,19 +652,14 @@ export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): In
     reasoning = "Closing the loop prevents missed follow-ups and broken lifetime tracking.";
   } else if (f.kind === "lead" && stageKey === "won" && f.linkedCustomerSummary) {
     action = "Review the linked customer record and confirm onboarding or follow-up care is complete.";
-    channel = f.hasConsent ? defaultChannel : "Internal CRM action";
+    channel = defaultChannel;
     timing = "As scheduled";
     reasoning = "Lead is already won and linked to a customer record — manage ongoing care from the customer profile.";
   } else if (stageKey === "lost") {
     action = `Leave as closed or schedule a gentle future check-in${safeLostReason ? ` addressing "${safeLostReason}"` : ""}.`;
-    channel = f.hasConsent ? defaultChannel : "None (respect consent)";
+    channel = defaultChannel;
     timing = "30–60 days later (if appropriate)";
     reasoning = "Lost leads should never receive hard-sell follow-ups.";
-  } else if (f.hasConsent === false) {
-    action = "Review and send a polite permission-seeking introduction asking if they'd like details.";
-    channel = safePreferredContact || fallbackChannel("WhatsApp (manual review)");
-    timing = safePreferredTime ? `Next ${safePreferredTime} (after verifying permission)` : "After verifying permission";
-    reasoning = "No consent is recorded yet — start with transparency and an easy opt-out line.";
   } else if ((f.overdueFollowUps ?? 0) > 0) {
     action = "Complete the overdue follow-up first, log the outcome, and set the next date.";
     channel = safePreferredContact || fallbackChannel("WhatsApp / Call");
@@ -701,7 +688,7 @@ export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): In
     reasoning = `Record has been in "${safeStage}" for ${f.daysInStage} days (past ${slaLimitDays}d SLA).`;
   } else if (f.kind === "customer" && momentum === "silent") {
     action = "Send a warm, zero-pressure check-in referencing their past history or service.";
-    channel = f.hasConsent ? defaultChannel : "Manual review";
+    channel = defaultChannel;
     timing = "This week";
     reasoning = "Customer has gone quiet — a helpful check-in reopens the relationship.";
   }

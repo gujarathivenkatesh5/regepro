@@ -1,10 +1,19 @@
 import JSZip from "jszip";
 import Papa from "papaparse";
 import {
+  buildAmbiguousFlagsFromWarnings,
+  CRM_LEAD_ASSISTANT_INTERNAL_KEYS,
+  readLeadAiPrefs,
+  readLeadAmbiguousFlags,
+} from "./crm-lead-assistant";
+import {
+  entityTypeShortLabel,
+  isOrgEntityType,
   LEAD_BUSINESS_CATEGORY_MAX_LEN,
   LEAD_BUSINESS_NAME_MAX_LEN,
   LEAD_CONTACT_PERSON_MAX_LEN,
   mergeLeadEntityCustom,
+  parseEntityType,
   phoneKey,
   readLeadEntityInfo,
   type LeadEntityType,
@@ -17,6 +26,7 @@ export const IMPORT_INTERNAL_CUSTOM_KEYS = new Set([
   "source_records",
   "import_meta",
   "import_raw",
+  ...CRM_LEAD_ASSISTANT_INTERNAL_KEYS,
 ]);
 
 export type LeadImportSourceKey =
@@ -111,7 +121,7 @@ export const IMPORT_FIELD_OPTIONS: ImportFieldOption[] = [
   { value: "subcategory", label: "Subcategory", group: "Business" },
   { value: "products", label: "Products", group: "Business" },
   { value: "services", label: "Services", group: "Business" },
-  { value: "entity_type", label: "Lead Type (B2B / B2C)", group: "Business" },
+  { value: "entity_type", label: "Relationship Type (B2C / B2B / B2B2C / D2C / B2G / B2E / B2B2B)", group: "Business" },
   { value: "contact_person", label: "Contact Person", group: "Business" },
   { value: "year_established", label: "Year Established", group: "Business" },
   { value: "address", label: "Full Address", group: "Business" },
@@ -424,18 +434,6 @@ function parseLeadDate(raw: string): string | null {
       : null;
   }
   return null;
-}
-
-function parseEntityType(raw: string): LeadEntityType {
-  const s = raw.trim().toLowerCase().replace(/[\s_-]+/g, " ");
-  if (!s) return "";
-  if (/\b(individual|end customer|consumer|personal|person|b2c|retail customer|patient|student)\b/.test(s)) {
-    return "individual";
-  }
-  if (/\b(business|company|org|organisation|organization|b2b|corporate|enterprise|vendor|agency|clinic|shop|store|studio|firm|salon|restaurant|hotel)\b/.test(s)) {
-    return "business";
-  }
-  return "";
 }
 
 function parseBoolYes(raw: string): boolean | undefined {
@@ -857,7 +855,7 @@ const HEADER_RULES: { field: ImportTargetField; exact: string[]; partial?: strin
   { field: "category", exact: ["category", "business category", "business type", "industry", "vertical", "sector", "segment", "niche", "main category"], partial: ["category", "industry", "vertical", "sector", "niche"], exclude: ["sub", "lead type", "entity type", "contact type", "customer type"] },
   { field: "products", exact: ["product", "products", "product list", "items", "specialities", "specialties", "keywords"], partial: ["product", "specialit"] },
   { field: "services", exact: ["service", "services", "offerings", "service list"], partial: ["service"] },
-  { field: "entity_type", exact: ["type", "lead type", "entity type", "contact type", "customer type", "b2b b2c"], partial: ["lead type", "entity type", "customer type", "b2b"] },
+  { field: "entity_type", exact: ["type", "lead type", "entity type", "contact type", "customer type", "relationship type", "business model", "b2b b2c"], partial: ["lead type", "entity type", "customer type", "relationship type", "business model", "b2b2c", "b2b2b", "b2b", "b2g", "b2e", "d2c"] },
   { field: "year_established", exact: ["year established", "established", "established year", "founded", "founded year", "since", "est year", "year"], partial: ["established", "founded year", "est year"] },
   { field: "open_hours_monday", exact: ["open hours monday", "hours monday", "monday hours", "monday", "mon hours"] },
   { field: "open_hours_tuesday", exact: ["open hours tuesday", "hours tuesday", "tuesday hours", "tuesday", "tue hours"] },
@@ -1499,7 +1497,7 @@ export function buildMappedRecords(opts: {
 
     const hasWhatsapp = contacts.some((c) => c.channel === "whatsapp" && c.whatsapp_verified === true);
     const intel: LeadIntel = {
-      businessName: businessName || (entityType === "business" ? name : ""),
+      businessName: businessName || (isOrgEntityType(entityType) ? name : ""),
       category,
       subcategory,
       products,
@@ -1536,6 +1534,7 @@ export function buildMappedRecords(opts: {
       },
     };
 
+    const ambiguousFlags = buildAmbiguousFlagsFromWarnings(warnings);
     const custom = mergeLeadEntityCustom(
       {
         ...(subcategory ? { subcategory } : {}),
@@ -1559,6 +1558,7 @@ export function buildMappedRecords(opts: {
         ...(photoUrls.length ? { photo_urls: photoUrls } : {}),
         ...(individualReviews.length ? { individual_reviews: individualReviews } : {}),
         ...(Object.keys(extraFields).length ? { extra_fields: extraFields } : {}),
+        ...(ambiguousFlags.length ? { _ambiguous: ambiguousFlags } : {}),
         source_records: [sourceRecord],
         raw_payload: rawPayload,
         import_meta: intel.importMeta,
@@ -1859,26 +1859,37 @@ export function leadIntelSearchText(custom: unknown): string {
     .toLowerCase();
 }
 
-/** Compact, AI-safe key/value summary (excludes raw JSON payloads to preserve prompt token budget). */
+/** Compact, AI-safe key/value summary (excludes raw JSON payloads and unresolved ambiguous fields). */
 export function summarizeLeadIntelForAi(custom: unknown): Record<string, string> {
   const intel = readLeadIntel(custom);
+  const aiPrefs = readLeadAiPrefs(custom);
+  const ambiguousFields = new Set(
+    readLeadAmbiguousFlags(custom, aiPrefs.resolvedAmbiguousFields ?? []).map((a) =>
+      a.field.toLowerCase(),
+    ),
+  );
   const out: Record<string, string> = {};
   if (intel.subcategory) out["Subcategory"] = intel.subcategory;
   if (intel.products.length) out["Products"] = intel.products.slice(0, 8).join(", ");
   if (intel.services.length) out["Services"] = intel.services.slice(0, 8).join(", ");
-  if (intel.yearEstablished) out["Year Established"] = intel.yearEstablished;
-  if (intel.area || intel.city || intel.state || intel.pincode) {
-    out["Location"] = [intel.area, intel.city, intel.state, intel.pincode].filter(Boolean).join(", ");
+  if (intel.yearEstablished && !ambiguousFields.has("year_established")) {
+    out["Year Established"] = intel.yearEstablished;
   }
-  if (intel.address) out["Address"] = intel.address.slice(0, 200);
+  const safeCity = ambiguousFields.has("city") ? "" : intel.city;
+  if (intel.area || safeCity || intel.state || intel.pincode) {
+    out["Location"] = [intel.area, safeCity, intel.state, intel.pincode].filter(Boolean).join(", ");
+  }
+  if (intel.address && !ambiguousFields.has("address")) out["Address"] = intel.address.slice(0, 200);
   if (intel.website) out["Website"] = intel.website;
   else out["Website"] = "missing";
-  if (intel.bestRating !== null) out["Directory Rating"] = String(intel.bestRating);
-  if (intel.totalReviews !== null) out["Directory Reviews"] = String(intel.totalReviews);
-  const platformSummary = Object.entries(intel.ratingsByPlatform)
-    .map(([p, r]) => `${p}: ${r.rating ?? "—"}★ (${r.review_count ?? r.rating_count ?? "—"})`)
-    .join("; ");
-  if (platformSummary) out["Ratings by Platform"] = platformSummary.slice(0, 200);
+  if (!ambiguousFields.has("ratings")) {
+    if (intel.bestRating !== null) out["Directory Rating"] = String(intel.bestRating);
+    if (intel.totalReviews !== null) out["Directory Reviews"] = String(intel.totalReviews);
+    const platformSummary = Object.entries(intel.ratingsByPlatform)
+      .map(([p, r]) => `${p}: ${r.rating ?? "—"}★ (${r.review_count ?? r.rating_count ?? "—"})`)
+      .join("; ");
+    if (platformSummary) out["Ratings by Platform"] = platformSummary.slice(0, 200);
+  }
   if (intel.hasWhatsapp) out["WhatsApp Listed"] = "yes";
   if (intel.contacts.length > 1) {
     out["Additional Contacts"] = intel.contacts
@@ -2089,7 +2100,7 @@ export function buildLosslessLeadExport(
     return [
       l.created_at,
       l.name,
-      ent.entityType || "auto",
+      entityTypeShortLabel(ent.entityType) || ent.entityType || "auto",
       intel.businessName,
       ent.businessCategory || intel.category,
       intel.subcategory,

@@ -1,5 +1,6 @@
 import { ReviewTrackingPanel } from "./ReviewTrackingPanel";
 import { ReadyFollowUpsPanel } from "@/components/crm/ReadyFollowUpsPanel";
+import { isDeletedLead } from "@/lib/crm-lead-assistant";
 import { readAllPages } from "@/lib/complete-read";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -137,13 +138,13 @@ export function GrowthTab({ businessId }: { businessId: string }) {
         readAllPages((from, to) =>
           supabase
             .from("leads")
-            .select("status, source, landing_page_id, campaign, created_at")
+            .select("status, source, landing_page_id, campaign, created_at, custom")
             .eq("business_id", businessId)
             .gte("created_at", startIso)
             .lte("created_at", endIso)
             .order("id")
             .range(from, to),
-        ),
+        ).then((rows) => rows.filter((l) => !isDeletedLead(l))),
         readAllPages((from, to) =>
           supabase
             .from("review_inbox")

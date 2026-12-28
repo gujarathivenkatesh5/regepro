@@ -334,11 +334,140 @@ function parseLeadDate(raw: string): string | null {
   return null;
 }
 
-export type LeadEntityType = "" | "individual" | "business";
+export type LeadEntityType =
+  | ""
+  | "individual"
+  | "business"
+  | "b2b2c"
+  | "d2c"
+  | "b2g"
+  | "b2e"
+  | "b2b2b";
 
-function parseEntityType(raw: string): LeadEntityType {
+export type CrmEntityModelMeta = {
+  id: Exclude<LeadEntityType, "">;
+  code: string;
+  label: string;
+  shortLabel: string;
+  group: "consumer" | "org";
+  description: string;
+};
+
+/**
+ * Single source of truth for CRM relationship models suitable for ReviewGeniePro.
+ * Keeps stored "individual" (B2C) and "business" (B2B) IDs backwards-compatible.
+ * C2C is intentionally excluded as unsuitable for this business Growth OS platform.
+ */
+export const CRM_ENTITY_MODELS: readonly CrmEntityModelMeta[] = [
+  {
+    id: "individual",
+    code: "B2C",
+    label: "B2C – End customer (Consumer)",
+    shortLabel: "B2C",
+    group: "consumer",
+    description: "Selling directly to individual consumers (walk-in, online, appointment, repeat).",
+  },
+  {
+    id: "business",
+    code: "B2B",
+    label: "B2B – Business / Organization",
+    shortLabel: "B2B",
+    group: "org",
+    description: "Selling products or services to other businesses, clinics, stores, or agencies.",
+  },
+  {
+    id: "b2b2c",
+    code: "B2B2C",
+    label: "B2B2C – Partner serving consumers",
+    shortLabel: "B2B2C",
+    group: "org",
+    description: "Serving end customers through another business, franchise, agency, or intermediary.",
+  },
+  {
+    id: "d2c",
+    code: "D2C",
+    label: "D2C – Direct-to-Consumer brand",
+    shortLabel: "D2C",
+    group: "consumer",
+    description: "Brand or manufacturer selling straight to end buyers online, WhatsApp, or store.",
+  },
+  {
+    id: "b2g",
+    code: "B2G",
+    label: "B2G – Government / Public sector",
+    shortLabel: "B2G",
+    group: "org",
+    description: "Government departments, municipalities, public agencies, tenders, and compliance.",
+  },
+  {
+    id: "b2e",
+    code: "B2E",
+    label: "B2E – Employee / Internal program",
+    shortLabel: "B2E",
+    group: "consumer",
+    description: "Products, services, HR benefits, or wellness provided to employees/staff.",
+  },
+  {
+    id: "b2b2b",
+    code: "B2B2B",
+    label: "B2B2B – Distributor / Reseller network",
+    shortLabel: "B2B2B",
+    group: "org",
+    description: "Distributors, wholesalers, resellers, stockists, and multi-tier channel partners.",
+  },
+] as const;
+
+export const ENTITY_TYPE_SELECT_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: "__none__", label: "Auto-detect" },
+  ...CRM_ENTITY_MODELS.map((m) => ({ value: m.id, label: m.label })),
+];
+
+export const VALID_ENTITY_TYPE_IDS = new Set<string>(CRM_ENTITY_MODELS.map((m) => m.id));
+
+export function getEntityModelMeta(t: LeadEntityType | string | null | undefined): CrmEntityModelMeta | null {
+  if (!t) return null;
+  return CRM_ENTITY_MODELS.find((m) => m.id === t) ?? null;
+}
+
+export function entityTypeShortLabel(t: LeadEntityType | string | null | undefined): string {
+  return getEntityModelMeta(t)?.shortLabel ?? "";
+}
+
+export function entityTypeLabel(t: LeadEntityType | string | null | undefined): string {
+  return getEntityModelMeta(t)?.label ?? "Auto-detect";
+}
+
+export function isOrgEntityType(t: LeadEntityType | string | null | undefined): boolean {
+  return getEntityModelMeta(t)?.group === "org";
+}
+
+export function isConsumerEntityType(t: LeadEntityType | string | null | undefined): boolean {
+  return getEntityModelMeta(t)?.group === "consumer";
+}
+
+export function parseEntityType(raw: string): LeadEntityType {
   const s = raw.trim().toLowerCase().replace(/[\s_-]+/g, " ");
   if (!s) return "";
+  // Check specific multi-letter models BEFORE broad B2B/B2C tokens!
+  if (/\bb2b2c\b|business to business to consumer|intermediary|marketplace partner|agency client/.test(s)) {
+    return "b2b2c";
+  }
+  if (/\bb2b2b\b|business to business to business|distributor|wholesaler|wholesale|reseller|channel partner|stockist|super stockist/.test(s)) {
+    return "b2b2b";
+  }
+  if (/\bb2g\b|business to government|government|public sector|ministry|municipality|panchayat|collectorate|tender|\bpsu\b/.test(s)) {
+    return "b2g";
+  }
+  if (/\bb2e\b|business to employee|employee benefit|employee program|internal staff|\bhr\b program|corporate wellness/.test(s)) {
+    return "b2e";
+  }
+  if (/\bd2c\b|direct to consumer|direct brand|brand direct|ecommerce buyer/.test(s)) {
+    return "d2c";
+  }
+  // C2C is intentionally unsupported for this business Growth OS CRM.
+  if (/\bc2c\b|consumer to consumer|peer to peer|\bp2p\b/.test(s)) {
+    return "";
+  }
   if (/\b(individual|end customer|consumer|personal|person|b2c|retail customer|patient|student|walk in customer)\b/.test(s)) {
     return "individual";
   }
@@ -557,7 +686,7 @@ export function mergeLeadEntityCustom(
   for (const k of Object.keys(base)) {
     if (LEAD_ENTITY_CUSTOM_KEYS.has(k.toLowerCase())) delete base[k];
   }
-  const et = info.entityType === "individual" || info.entityType === "business" ? info.entityType : "";
+  const et = info.entityType && VALID_ENTITY_TYPE_IDS.has(info.entityType) ? info.entityType : "";
   const bn = (info.businessName ?? "").trim().slice(0, LEAD_BUSINESS_NAME_MAX_LEN);
   const bc = (info.businessCategory ?? "").trim().slice(0, LEAD_BUSINESS_CATEGORY_MAX_LEN);
   const cp = (info.contactPerson ?? "").trim().slice(0, LEAD_CONTACT_PERSON_MAX_LEN);

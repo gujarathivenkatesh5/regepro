@@ -535,12 +535,17 @@ export function languageInstruction(id: string): string {
     return `Write the whole text in ${base} using ${script} script only. Do not write ${base} words in English letters, do not add words in any other script, and never switch scripts partway through. Use simple, everyday spoken ${base} with exact native spellings, vowel marks/matras, respectful pronoun agreement, and double consonants so every word reads and sounds right aloud — NOT stiff textbook, overly formal, or word-for-word machine-translated phrasing. Every single word must be a real, correct, commonly understood ${base} word; never invent words, garble suffixes, drop vowel marks, or add random unrelated filler. Only official business, brand, or product names may stay as written. ${spec.grammarTip}`;
   }
   const native = spec ? SCRIPT_NAME[spec.script] : "native";
-  const tip = spec?.grammarTip;
+  // B.5: Keep Roman/mixed prompts free of native-script vowel-mark / matra instructions.
+  const rawTip = spec?.grammarTip ?? "";
+  const romanTip = rawTip
+    .replace(/[^.]*\b(?:matras?|vowel marks?|vowel signs?|nukta|bindi|tippi|adhak|conjuncts?)\b[^.]*\.\s*/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
   const core =
     mode === "roman"
       ? `Write ${base} phonetically in English (Latin) letters — this is transliteration, not translation: EVERY sentence must be written in ${base} grammar, spelled with a–z. Common single English nouns/adjectives (service, staff, quality, friendly, experience, helpful, recommend) may appear naturally inside ${base} sentences, but NEVER write a whole sentence in English (especially never an English closing sentence).`
       : `Mix ${base} and English naturally, the way people actually type on their phones, written entirely in English (Latin) letters. Keep the main sentence flow natural in ${base} + English, without pasting a stiff textbook English closing line.`;
-  return `${core} Every word must use only the letters a–z/A–Z, digits and punctuation — never a single ${native} script character. Every ${base} word MUST be a real, correctly spelled everyday spoken word whose meaning actually fits the sentence — NEVER invent syllables, garble grammar, paste buzzword stacks with suffixes, use awkward literal translations, or write nonsense filler phrases. When unsure of a ${base} word or phrasing, use a simpler everyday ${base} word or a plain English word instead of guessing. Keep spelling consistent, natural, and properly capitalized for names. Do NOT reuse any canned opening sentence — compose sentence 1 freshly using the randomized Writing Plan (Opening style & Sentence-1 shape) exactly as you would in English.${tip ? ` ${tip}` : ""}`;
+  return `${core} Use plain English letters (a–z/A–Z), digits, and standard punctuation only — never any ${native} script characters, accents, or combining marks. Keep phonetic spellings consistent, natural, and widely understood (avoid clipped SMS shorthand like 'crt', 'plz', 'thx'), and spell any English words and proper names accurately with standard capitalization. Every ${base} word MUST be a real, everyday spoken word whose meaning fits the sentence — NEVER invent syllables, garble grammar, or paste awkward literal translations. When unsure of a ${base} word or phrasing, use a simpler everyday ${base} word or a plain English word instead of guessing. Do NOT reuse any canned opening sentence — compose sentence 1 freshly using the randomized Writing Plan (Opening style & Sentence-1 shape) exactly as you would in English.${romanTip ? ` ${romanTip}` : ""}`;
 }
 
 // ---------- Script repair (deterministic, no extra AI call) ----------

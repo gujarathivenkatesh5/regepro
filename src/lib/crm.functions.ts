@@ -1569,7 +1569,7 @@ const ALLOWED_IMPORT_TARGET_FIELDS = new Set<string>([
   "consent", "custom", "ignore",
 ]);
 
-/** On-demand AI helper that aligns unfamiliar or headerless lead-import columns from sample row values. */
+/** Single on-demand AI call using up to 2 sample values per column; caller applies the returned map to all rows locally. */
 export const aiAlignImportColumns = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -1583,7 +1583,7 @@ export const aiAlignImportColumns = createServerFn({ method: "POST" })
               index: z.number().int().min(0).max(200),
               header: z.string().max(120),
               detectedType: z.string().max(40),
-              samples: z.array(z.string().max(180)).max(5),
+              samples: z.array(z.string().max(180)).max(2),
             }),
           )
           .min(1)
@@ -1629,6 +1629,7 @@ export const aiAlignImportColumns = createServerFn({ method: "POST" })
       `Input mode: ${data.hasHeaderRow ? "Row 1 is a header row" : "No header row (Row 1 is data — ignore header text and rely ONLY on sample values)"}.`,
       `Allowed target fields: ${allowedList}`,
       "Rules:",
+      "- You are given at most 2 sample values per column for the whole file; return one column map to apply to every row.",
       "- Return ONLY a valid JSON object mapping column index strings to one exact allowed target field, e.g. {\"0\":\"name\",\"1\":\"phone\",\"2\":\"category\"}.",
       "- Do NOT invent fields outside the allowed list. Use \"custom\" when unsure.",
       "- Never map a business/person name column to phone or state. Never map a full street address to state.",

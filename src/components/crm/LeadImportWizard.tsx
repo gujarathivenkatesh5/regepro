@@ -62,6 +62,7 @@ type ImportResult = {
   skippedDuplicates: number;
   skippedDeleted: number;
   skippedInvalid: number;
+  incompleteImported: number;
   failed: number;
   truncated: number;
   dncPreserved: number;
@@ -225,16 +226,18 @@ export function LeadImportWizard({
     if (!table || aiAligning) return;
     setAiAligning(true);
     try {
+      const payloadColumns = columns.map((c) => ({
+        index: c.index,
+        header: c.header.slice(0, 120),
+        detectedType: c.detectedType,
+        samples: c.samples.slice(0, 2).map((s) => s.slice(0, 180)),
+      }));
+      const maxSamplesSent = Math.max(0, ...payloadColumns.map((c) => c.samples.length));
       const res = await aiAlignFn({
         data: {
           businessId,
           hasHeaderRow: table.hasHeaderRow !== false,
-          columns: columns.map((c) => ({
-            index: c.index,
-            header: c.header.slice(0, 120),
-            detectedType: c.detectedType,
-            samples: c.samples.slice(0, 5).map((s) => s.slice(0, 180)),
-          })),
+          columns: payloadColumns,
         },
       });
       const updates = res.mappings ?? {};
@@ -252,12 +255,23 @@ export function LeadImportWizard({
       setColumns((prev) =>
         prev.map((c) => {
           const proposed = updates[c.index] as ImportTargetField | undefined;
-          return proposed && proposed !== "custom"
-            ? { ...c, target: proposed, confidence: "medium", warnings: [] }
-            : c;
+          if (!proposed) return c;
+          if (proposed === "custom") {
+            return c.target === "custom"
+              ? c
+              : { ...c, target: "custom", confidence: "custom", warnings: [] };
+          }
+          return { ...c, target: proposed, confidence: "medium", warnings: [] };
         }),
       );
-      toast.success(`AI aligned ${count} column${count === 1 ? "" : "s"} — review before importing.`);
+      const rowCount = table.rows.length;
+      const sampleText =
+        maxSamplesSent > 0
+          ? `from ${maxSamplesSent} sample${maxSamplesSent === 1 ? "" : "s"}/column`
+          : "from column headers";
+      toast.success(
+        `AI aligned ${count} column${count === 1 ? "" : "s"} ${sampleText} (1 AI call) — applied to all ${rowCount.toLocaleString()} row${rowCount === 1 ? "" : "s"} locally.`,
+      );
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't run AI auto-align.");
     } finally {
@@ -289,11 +303,12 @@ export function LeadImportWizard({
 
   const previewStats = useMemo(() => {
     if (!mappedRecords.length) {
-      return { valid: 0, invalid: 0, existingDup: 0, deletedDup: 0, inFileDup: 0, withWarnings: 0 };
+      return { valid: 0, invalid: 0, incomplete: 0, existingDup: 0, deletedDup: 0, inFileDup: 0, withWarnings: 0 };
     }
     const seen: { id: string; name: string; phone: string; email: string; custom?: unknown }[] = [];
     let valid = 0;
     let invalid = 0;
+    let incomplete = 0;
     let existingDup = 0;
     let deletedDup = 0;
     let inFileDup = 0;
@@ -304,6 +319,7 @@ export function LeadImportWizard({
         invalid++;
         continue;
       }
+      if (r.warnings.some((w) => /^incomplete\b/i.test(w))) incomplete++;
       if (matchesDuplicateLead(r, existingLeads)) {
         existingDup++;
       } else if (deletedLeads.length > 0 && matchesDuplicateLead(r, deletedLeads)) {
@@ -315,7 +331,7 @@ export function LeadImportWizard({
       }
       valid++;
     }
-    return { valid, invalid, existingDup, deletedDup, inFileDup, withWarnings };
+    return { valid, invalid, incomplete, existingDup, deletedDup, inFileDup, withWarnings };
   }, [mappedRecords, existingLeads, deletedLeads]);
 
   const ambiguousCount = useMemo(
@@ -354,6 +370,7 @@ export function LeadImportWizard({
     let skippedDuplicates = 0;
     let skippedDeleted = 0;
     let skippedInvalid = 0;
+    let incompleteImported = 0;
     let failed = 0;
     let dncPreserved = 0;
     const issues: ImportResult["issues"] = [];
@@ -371,8 +388,11 @@ export function LeadImportWizard({
     for (const r of allRows) {
       if (!r.valid) {
         skippedInvalid++;
-        issues.push({ rowNumber: r.rowNumber, name: r.name || "(blank)", status: "skipped_invalid", reason: r.invalidReason });
+        issues.push({ rowNumber: r.rowNumber, name: r.name || "(empty)", status: "skipped_empty", reason: r.invalidReason });
         continue;
+      }
+      if (r.warnings.some((w) => /^incomplete\b/i.test(w))) {
+        incompleteImported++;
       }
       if (r.warnings.length) {
         issues.push({ rowNumber: r.rowNumber, name: r.name, status: "warning", reason: r.warnings.join(" | ") });
@@ -461,6 +481,28 @@ export function LeadImportWizard({
         setProgress(Math.round((doneOps / totalOps) * 100));
       }
 
+      // Apply in-file duplicate merges to pending rows BEFORE batch insert so extra/incomplete contacts aren't lost.
+      const existingMerges: typeof toMerge = [];
+      for (const item of toMerge) {
+        if (item.existing.id.startsWith("pending-")) {
+          const pendingRow = toInsert.find((p) => `pending-${p.rowNumber}` === item.existing.id);
+          if (pendingRow) {
+            pendingRow.custom = mergeLeadCustomNonDestructive(pendingRow.custom, item.row.custom);
+            if (!pendingRow.phone && item.row.phone) pendingRow.phone = item.row.phone;
+            if (!pendingRow.email && item.row.email) pendingRow.email = item.row.email;
+            if (!pendingRow.interest && item.row.interest) pendingRow.interest = item.row.interest;
+            if (!pendingRow.notes && item.row.notes) pendingRow.notes = item.row.notes;
+            merged++;
+          } else {
+            skippedDuplicates++;
+          }
+          doneOps += 1;
+          setProgress(Math.round((doneOps / totalOps) * 100));
+        } else {
+          existingMerges.push(item);
+        }
+      }
+
       // C.8: Preserve historical Do Not Contact holds when re-adding deleted/DNC contacts via import.
       for (let i = 0; i < toInsert.length; i += 200) {
         const slice = toInsert.slice(i, i + 200);
@@ -521,24 +563,7 @@ export function LeadImportWizard({
         setProgress(Math.round((doneOps / totalOps) * 100));
       }
 
-      for (const { existing, row, origPhone, origEmail, origInterest, origNotes } of toMerge) {
-        if (existing.id.startsWith("pending-")) {
-          // Merge into the pending in-file insert payload before the batch insert runs.
-          const pendingRow = toInsert.find((p) => `pending-${p.rowNumber}` === existing.id);
-          if (pendingRow) {
-            pendingRow.custom = mergeLeadCustomNonDestructive(pendingRow.custom, row.custom);
-            if (!pendingRow.phone && row.phone) pendingRow.phone = row.phone;
-            if (!pendingRow.email && row.email) pendingRow.email = row.email;
-            if (!pendingRow.interest && row.interest) pendingRow.interest = row.interest;
-            if (!pendingRow.notes && row.notes) pendingRow.notes = row.notes;
-            merged++;
-          } else {
-            skippedDuplicates++;
-          }
-          doneOps += 1;
-          setProgress(Math.round((doneOps / totalOps) * 100));
-          continue;
-        }
+      for (const { existing, row, origPhone, origEmail, origInterest, origNotes } of existingMerges) {
         const patch: {
           phone?: string;
           email?: string;
@@ -574,6 +599,7 @@ export function LeadImportWizard({
         skippedDuplicates,
         skippedDeleted,
         skippedInvalid,
+        incompleteImported,
         failed,
         truncated: Math.max(0, table.rows.length - MAX_UNIVERSAL_IMPORT_ROWS),
         dncPreserved,
@@ -766,6 +792,7 @@ export function LeadImportWizard({
                 size="sm"
                 variant="outline"
                 className="h-7 gap-1 px-2.5 text-xs"
+                title="Uses 1 AI call with up to 2 sample values per column, then applies the mapping to all rows locally."
                 disabled={aiAligning}
                 onClick={() => void handleAiAlign()}
               >
@@ -901,7 +928,7 @@ export function LeadImportWizard({
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               <div className="rounded-lg border border-border bg-card p-2.5 text-center">
                 <p className="text-lg font-bold tabular-nums text-foreground">{previewStats.valid}</p>
-                <p className="text-[11px] text-muted-foreground">Valid leads</p>
+                <p className="text-[11px] text-muted-foreground">Leads to import</p>
               </div>
               <div className="rounded-lg border border-border bg-card p-2.5 text-center">
                 <p className="text-lg font-bold tabular-nums text-foreground">{previewStats.existingDup}</p>
@@ -917,9 +944,15 @@ export function LeadImportWizard({
               </div>
               <div className="rounded-lg border border-border bg-card p-2.5 text-center">
                 <p className="text-lg font-bold tabular-nums text-foreground">{previewStats.invalid}</p>
-                <p className="text-[11px] text-muted-foreground">Skipped (no contact/name)</p>
+                <p className="text-[11px] text-muted-foreground">Empty rows skipped</p>
               </div>
             </div>
+
+            {previewStats.incomplete > 0 && (
+              <div className="rounded-xl border border-border bg-secondary/20 px-3 py-2 text-xs text-foreground">
+                <b>{previewStats.incomplete}</b> row(s) have incomplete data (missing name, phone, email, or partial value) and will still be imported and flagged for review.
+              </div>
+            )}
 
             {previewStats.deletedDup > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/45 bg-warning-container/40 p-3">
@@ -990,8 +1023,9 @@ export function LeadImportWizard({
                           </p>
                         </td>
                         <td className="p-2.5">
-                          <p className="text-foreground">{r.phone || "—"}</p>
+                          <p className="text-foreground">{r.phone || r.email || "—"}</p>
                           <p className="text-[10px] text-muted-foreground">
+                            {r.phone && r.email ? `${r.email} · ` : ""}
                             {r.intel.contacts.length} contact(s){r.intel.hasWhatsapp ? " · WA listed" : ""}
                           </p>
                         </td>
@@ -1071,7 +1105,8 @@ export function LeadImportWizard({
               <div className="space-y-1 text-sm">
                 <p className="font-semibold text-foreground">Import complete</p>
                 <p className="text-xs text-muted-foreground">
-                  Created <b>{result.created}</b> · Merged <b>{result.merged}</b> · Restored <b>{result.restored}</b> · Skipped duplicates <b>{result.skippedDuplicates}</b> · Skipped deleted <b>{result.skippedDeleted}</b> · Skipped invalid <b>{result.skippedInvalid}</b> · Failed <b>{result.failed}</b>
+                  Created <b>{result.created}</b> · Merged <b>{result.merged}</b> · Restored <b>{result.restored}</b> · Skipped duplicates <b>{result.skippedDuplicates}</b> · Skipped deleted <b>{result.skippedDeleted}</b> · Skipped empty <b>{result.skippedInvalid}</b> · Failed <b>{result.failed}</b>
+                  {result.incompleteImported > 0 ? ` · Incomplete (imported for review): ${result.incompleteImported}` : ""}
                   {result.dncPreserved > 0 ? ` · Do Not Contact holds preserved: ${result.dncPreserved}` : ""}
                   {result.truncated > 0 ? ` · Over limit (not imported): ${result.truncated}` : ""}
                 </p>

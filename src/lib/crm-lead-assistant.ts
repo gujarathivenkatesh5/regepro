@@ -168,7 +168,7 @@ export type AmbiguousFieldFlag = {
 };
 
 const AMBIGUOUS_WARNING_RE =
-  /likely swapped|looked like a review count|looked like a star rating|could not parse star rating|look like counts|phone-like value|pin\/zip code.*city|email.*found inside|url.*found inside|invalid email|invalid deal value|invalid date|unusual year|look like email|look like urls|look like phone|ambiguous/i;
+  /likely swapped|looked like a review count|looked like a star rating|could not parse star rating|look like counts|phone-like value|pin\/zip code.*city|email.*found inside|url.*found inside|invalid email|incomplete email|incomplete phone|invalid deal value|invalid date|unusual year|look like email|look like urls|look like phone|ambiguous/i;
 
 function classifyWarningField(msg: string): string {
   const m = msg.toLowerCase();

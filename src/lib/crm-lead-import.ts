@@ -1557,10 +1557,18 @@ export function buildMappedRecords(opts: {
         case "owner_phone":
         case "direct_phone":
         case "landline_phone": {
+          const meta = PHONE_ROLE_LABELS[target]!;
+          const parts = cleaned
+            .split(/[,;/|]+/)
+            .map((p) => p.trim())
+            .filter((p) => p && !isPlaceholderCell(p));
           const emailsInPhone = extractEmails(cleaned);
           if (emailsInPhone.length && !isPhoneLike(cleaned)) {
             warnings.push(`Email "${emailsInPhone[0]}" found inside "${header}" column.`);
-            for (const em of emailsInPhone) {
+          }
+          for (const part of parts) {
+            if (EMAIL_RE.test(part.toLowerCase())) {
+              const em = part.toLowerCase();
               addContact(contacts, {
                 channel: "email",
                 value: em,
@@ -1570,25 +1578,24 @@ export function buildMappedRecords(opts: {
                 source: sourceKey,
                 whatsapp_verified: null,
               });
+              continue;
             }
-            break;
-          }
-          const meta = PHONE_ROLE_LABELS[target]!;
-          const splitPhones = cleaned
-            .split(/[,;/|]+/)
-            .map((p) => p.trim())
-            .filter(Boolean);
-          for (const ph of splitPhones) {
-            const norm = normalizePhoneDigits(ph);
+            const norm = normalizePhoneDigits(part);
             addContact(contacts, {
               channel: meta.isWhatsapp ? "whatsapp" : "phone",
-              value: ph,
-              normalized: norm || ph,
+              value: part,
+              normalized: norm || part,
               role: meta.role,
               label: meta.label,
               source: sourceKey,
               whatsapp_verified: meta.isWhatsapp ? true : null,
             });
+            if (norm.length > 0 && norm.length < 7) {
+              warnings.push(`Incomplete phone "${part.slice(0, 30)}" imported for review.`);
+            } else if (!norm) {
+              warnings.push(`Incomplete phone "${part.slice(0, 30)}" imported for review.`);
+              extraFields[header] = extraFields[header] ? `${extraFields[header]}, ${part}` : part;
+            }
           }
           break;
         }
@@ -1600,13 +1607,14 @@ export function buildMappedRecords(opts: {
             else extraFields[header] = cleaned;
             break;
           }
-          const emails = extractEmails(cleaned);
-          if (!emails.length) {
-            warnings.push(`Invalid email "${cleaned.slice(0, 60)}" kept in custom field.`);
-            extraFields[header] = cleaned;
-            break;
-          }
-          emails.forEach((em, ei) => {
+          const parts = cleaned
+            .split(/[,;\s|]+/)
+            .map((x) => x.trim())
+            .filter((x) => x && !isPlaceholderCell(x));
+          const validEmails = extractEmails(cleaned);
+          const validSet = new Set(validEmails);
+          const invalidParts = parts.filter((p) => !validSet.has(p.toLowerCase()));
+          validEmails.forEach((em, ei) => {
             addContact(contacts, {
               channel: "email",
               value: em,
@@ -1617,6 +1625,25 @@ export function buildMappedRecords(opts: {
               whatsapp_verified: null,
             });
           });
+          if (invalidParts.length) {
+            const rawIncomplete = invalidParts.join(", ");
+            warnings.push(`Incomplete email "${rawIncomplete.slice(0, 60)}" imported for review.`);
+            extraFields[header] = extraFields[header] ? `${extraFields[header]}, ${rawIncomplete}` : rawIncomplete;
+            invalidParts.forEach((bad, bi) => {
+              addContact(contacts, {
+                channel: "email",
+                value: bad,
+                normalized: bad.toLowerCase(),
+                role: target === "email" && validEmails.length === 0 && bi === 0 ? "primary" : "alternate",
+                label:
+                  target === "email" && validEmails.length === 0 && bi === 0
+                    ? "Primary email (incomplete)"
+                    : "Alternate email (incomplete)",
+                source: sourceKey,
+                whatsapp_verified: null,
+              });
+            });
+          }
           break;
         }
         case "rating": {
@@ -1737,6 +1764,7 @@ export function buildMappedRecords(opts: {
     }
 
     // Fallback name -> business_name if Name column was blank
+    const hasRealName = Boolean(name.trim() || businessName.trim());
     if (!name && businessName) {
       name = businessName;
       businessName = "";
@@ -1758,14 +1786,62 @@ export function buildMappedRecords(opts: {
       phoneOrder
         .map((role) => contacts.find((c) => (c.channel === "phone" || c.channel === "whatsapp") && c.role === role))
         .find(Boolean) ?? null;
+    // Prefer a complete email for primaryEmail; fall back to an incomplete email so nothing is hidden.
+    const emailContacts = contacts.filter((c) => c.channel === "email");
     const primaryEmailContact =
-      contacts.find((c) => c.channel === "email" && c.role === "primary") ??
-      contacts.find((c) => c.channel === "email") ??
+      emailContacts.find((c) => c.role === "primary" && EMAIL_RE.test(c.value.toLowerCase())) ??
+      emailContacts.find((c) => EMAIL_RE.test(c.value.toLowerCase())) ??
+      emailContacts.find((c) => c.role === "primary") ??
+      emailContacts[0] ??
       null;
 
     const primaryPhone = primaryPhoneContact?.value ?? "";
     const primaryEmail = primaryEmailContact?.value ?? "";
     const listingId = extractListingId(listingUrl);
+
+    const hasAnyData =
+      hasRealName ||
+      Boolean(
+        contactPerson ||
+          primaryPhone ||
+          primaryEmail ||
+          address ||
+          website ||
+          listingUrl ||
+          category ||
+          subcategory ||
+          products.length ||
+          services.length ||
+          notesParts.length ||
+          interest ||
+          value > 0 ||
+          expectedClose ||
+          rating !== null ||
+          reviewCount !== null ||
+          ratingCount !== null ||
+          photoCount !== null ||
+          photoUrls.length ||
+          individualReviews.length ||
+          Object.keys(openHours).length ||
+          Object.keys(extraFields).length ||
+          Object.values(rawPayload).some((v) => !isPlaceholderCell(v)),
+      );
+
+    // Keep every non-empty row — Postgres `leads.name` requires 1–120 chars, so label nameless rows honestly.
+    if (!name.trim() && hasAnyData) {
+      name =
+        contactPerson.trim() ||
+        primaryPhone.trim() ||
+        primaryEmail.trim() ||
+        category.trim() ||
+        city.trim() ||
+        website.trim() ||
+        "Unnamed lead";
+      warnings.push(`Incomplete — missing name (labelled "${name.slice(0, 40)}" for review).`);
+    }
+    if (hasAnyData && !primaryPhone.trim() && !primaryEmail.trim()) {
+      warnings.push("Incomplete — missing phone and email (imported for review).");
+    }
 
     if (!entityType && (businessName || category || subcategory || products.length || listingUrl || yearEstablished)) {
       entityType = "business";
@@ -1797,7 +1873,7 @@ export function buildMappedRecords(opts: {
 
     const hasWhatsapp = contacts.some((c) => c.channel === "whatsapp" && c.whatsapp_verified === true);
     const intel: LeadIntel = {
-      businessName: businessName || (isOrgEntityType(entityType) ? name : ""),
+      businessName: businessName || (hasRealName && isOrgEntityType(entityType) ? name : ""),
       category,
       subcategory,
       products,
@@ -1871,12 +1947,9 @@ export function buildMappedRecords(opts: {
       },
     ) as Record<string, unknown>;
 
-    const valid = Boolean(name.trim() && (primaryPhone.trim() || primaryEmail.trim()));
-    const invalidReason = !name.trim()
-      ? "Missing name / business name"
-      : !primaryPhone.trim() && !primaryEmail.trim()
-        ? "Missing phone number and email"
-        : "";
+    // Never skip rows with incomplete data (missing/partial phone, email, or name) — only truly empty rows.
+    const valid = hasAnyData;
+    const invalidReason = hasAnyData ? "" : "Empty row (no data)";
 
     return {
       rowNumber: rowIdx + 2,
@@ -2226,9 +2299,11 @@ export function matchesDuplicateLead(
     }
   }
   const rowEmails = new Set<string>();
-  if (row.email.trim()) rowEmails.add(row.email.trim().toLowerCase());
+  const primaryEm = row.email.trim().toLowerCase();
+  if (primaryEm && EMAIL_RE.test(primaryEm)) rowEmails.add(primaryEm);
   for (const c of row.intel.contacts) {
-    if (c.channel === "email") rowEmails.add(c.value.trim().toLowerCase());
+    const em = c.value.trim().toLowerCase();
+    if (c.channel === "email" && EMAIL_RE.test(em)) rowEmails.add(em);
   }
   const rowListingId = row.intel.listingId.trim();
 
@@ -2237,10 +2312,12 @@ export function matchesDuplicateLead(
     if (rowListingId && exIntel.listingId && rowListingId === exIntel.listingId) return ex;
     const exPk = phoneKey(ex.phone);
     if (exPk.length >= 7 && rowPhones.has(exPk)) return ex;
-    if (ex.email.trim() && rowEmails.has(ex.email.trim().toLowerCase())) return ex;
+    const exEm = ex.email.trim().toLowerCase();
+    if (exEm && EMAIL_RE.test(exEm) && rowEmails.has(exEm)) return ex;
     for (const c of exIntel.contacts) {
       if ((c.channel === "phone" || c.channel === "whatsapp") && phoneKey(c.value).length >= 7 && rowPhones.has(phoneKey(c.value))) return ex;
-      if (c.channel === "email" && c.value.trim() && rowEmails.has(c.value.trim().toLowerCase())) return ex;
+      const cEm = c.value.trim().toLowerCase();
+      if (c.channel === "email" && EMAIL_RE.test(cEm) && rowEmails.has(cEm)) return ex;
     }
   }
   return null;

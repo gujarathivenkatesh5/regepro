@@ -65,9 +65,10 @@ describe("crm-lead-import universal engine", () => {
     expect(mapped[1]?.intel.city).toBe("TestCity");
     expect(mapped[1]?.intel.pincode).toBe("500002");
     expect(mapped[1]?.intel.openHours["monday"]).toBe("9:00 AM - 6:00 PM");
-    // Missing phone and email row stays flagged invalid (never dropped silently)
-    expect(mapped[2]?.valid).toBe(false);
-    expect(mapped[2]?.invalidReason).toMatch(/Missing phone/i);
+    // Missing phone and email row is still imported (never skipped) and flagged for review
+    expect(mapped[2]?.valid).toBe(true);
+    expect(mapped[2]?.invalidReason).toBe("");
+    expect(mapped[2]?.warnings.some((w) => /missing phone and email/i.test(w))).toBe(true);
     // Duplicate detection matches shared phone between row 0 and row 3
     expect(
       matchesDuplicateLead(mapped[3]!, [
@@ -278,5 +279,80 @@ describe("crm-lead-import universal engine", () => {
     const asHeader = rebuildImportTableWithHeaderMode(table, true);
     expect(asHeader.hasHeaderRow).toBe(true);
     expect(asHeader.rows).toHaveLength(3);
+  });
+
+  it("imports incomplete phones, incomplete emails, nameless rows, and mixed cells without skipping (only truly blank rows skip)", () => {
+    const csv = [
+      "Name,Phone,Email,Notes",
+      '"Short Phone Biz","98765","","Partial cell"',
+      '"Bad Email Biz","","info@gmail","Partial email"',
+      '"Mixed Contact Biz","sales@shop.example.com, 9876","","Mixed"',
+      '"","9000000077","","No name row"',
+      '"","","only@example.com","Email only no name"',
+      '"","","","Only a note present"',
+      '"","","",""',
+      '"Other Short Biz","987","info@","Should not dedupe on incomplete values"',
+    ].join("\n");
+
+    const table = parseImportTableFromText(csv, "csv");
+    const cols = analyzeImportColumns(table.headers, table.rows);
+    const mapped = buildMappedRecords({
+      headers: table.headers,
+      rows: table.rows,
+      mappings: cols.map((c) => c.target),
+      sourceKey: "generic",
+      fileName: "incomplete.csv",
+    });
+
+    // Rows 0..5 and 7 import; only row 6 (all blank) is skipped.
+    expect(mapped[0]?.valid).toBe(true);
+    expect(mapped[0]?.phone).toBe("98765");
+    expect(mapped[0]?.warnings.some((w) => /incomplete phone/i.test(w))).toBe(true);
+
+    expect(mapped[1]?.valid).toBe(true);
+    expect(mapped[1]?.email).toBe("info@gmail");
+    expect(mapped[1]?.intel.extraFields["Email"]).toBe("info@gmail");
+    expect(mapped[1]?.warnings.some((w) => /incomplete email/i.test(w))).toBe(true);
+
+    expect(mapped[2]?.valid).toBe(true);
+    expect(mapped[2]?.intel.contacts.some((c) => c.channel === "email" && c.value === "sales@shop.example.com")).toBe(true);
+    expect(mapped[2]?.intel.contacts.some((c) => c.channel === "phone" && c.value === "9876")).toBe(true);
+
+    expect(mapped[3]?.valid).toBe(true);
+    expect(mapped[3]?.name).toBe("9000000077");
+    expect(mapped[3]?.intel.businessName).toBe("");
+    expect(mapped[3]?.warnings.some((w) => /missing name/i.test(w))).toBe(true);
+
+    expect(mapped[4]?.valid).toBe(true);
+    expect(mapped[4]?.name).toBe("only@example.com");
+
+    expect(mapped[5]?.valid).toBe(true);
+    expect(mapped[5]?.name).toBe("Unnamed lead");
+    expect(mapped[5]?.notes).toBe("Only a note present");
+
+    // Truly blank CSV row is stripped during CSV parsing, so 7 rows remain.
+    expect(mapped).toHaveLength(7);
+    expect(mapped[6]?.valid).toBe(true);
+    expect(mapped[6]?.name).toBe("Other Short Biz");
+
+    // Incomplete phone/email values must not trigger false duplicate collisions.
+    expect(
+      matchesDuplicateLead(mapped[6]!, [
+        { id: "lead-1", name: mapped[0]!.name, phone: "987", email: "info@", custom: mapped[0]!.custom },
+      ]),
+    ).toBeNull();
+
+    // Direct buildMappedRecords call marks truly empty / placeholder-only rows invalid.
+    const emptyOnly = buildMappedRecords({
+      headers: ["Name", "Phone", "Email"],
+      rows: [["", "", ""], ["-", "N/A", ""]],
+      mappings: ["name", "phone", "email"],
+      sourceKey: "generic",
+      fileName: "empty.csv",
+    });
+    expect(emptyOnly[0]?.valid).toBe(false);
+    expect(emptyOnly[0]?.invalidReason).toMatch(/empty row/i);
+    expect(emptyOnly[1]?.valid).toBe(false);
+    expect(emptyOnly[1]?.invalidReason).toMatch(/empty row/i);
   });
 });

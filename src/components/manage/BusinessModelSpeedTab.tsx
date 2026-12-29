@@ -1,0 +1,211 @@
+// Business-scoped fastest model status, latency leaderboard, benchmark button, and plain-language routing rules.
+// Strictly isolated to one business — never exposes another tenant's keys, routes, or metrics.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { Loader2, Lock, RefreshCw, Workflow, Zap } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { SectionCard } from "@/components/manage/shared";
+import { getBusinessModelSpeed, runBusinessSpeedCheckNow } from "@/lib/ai-speed.functions";
+import { HEALTH_LABEL, speedCheckIntervalLabel, type HealthStatus } from "@/lib/ai-health";
+import { errorMessage } from "@/lib/db";
+
+const secs = (ms: number | null) => (ms != null ? `${(ms / 1000).toFixed(2)} s` : "Not measured");
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "Never");
+const HEALTH_VARIANT: Record<HealthStatus, "success" | "info" | "warning" | "destructive" | "outline"> = {
+  fast: "success",
+  healthy: "info",
+  slow: "warning",
+  not_tested: "outline",
+  degraded: "destructive",
+  rate_limited: "destructive",
+  paused: "destructive",
+  auth_failed: "destructive",
+  invalid_model: "destructive",
+  unavailable: "destructive",
+};
+
+export function BusinessModelSpeedTab({
+  businessId,
+  view = "speed",
+}: {
+  businessId: string;
+  view?: "speed" | "routing_rules";
+}) {
+  const qc = useQueryClient();
+  const load = useServerFn(getBusinessModelSpeed);
+  const check = useServerFn(runBusinessSpeedCheckNow);
+  const q = useQuery({
+    queryKey: ["my-ai-speed", businessId],
+    queryFn: () => load({ data: { businessId } }),
+  });
+
+  const checkM = useMutation({
+    mutationFn: () => check({ data: { businessId } }),
+    onSuccess: (r) => {
+      const top = r.fastestModel ? ` · Fastest: ${r.fastestModel} (${secs(r.fastestMs)})` : "";
+      toast.success(`Checked ${r.checked} models: ${r.ok} answered, ${r.failed} failed${top}`);
+      void qc.invalidateQueries({ queryKey: ["my-ai-speed", businessId] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-models", businessId] });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  if (q.isLoading) return <Loader2 className="animate-spin text-muted-foreground" />;
+  if (q.error || !q.data) {
+    return (
+      <div role="alert" className="space-y-2 rounded-xl border border-destructive/40 p-4 text-sm">
+        <p className="text-destructive">{errorMessage(q.error)}</p>
+        <Button size="sm" variant="outline" onClick={() => void q.refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
+  const d = q.data;
+  const winner = d.activeWinner;
+
+  if (view === "routing_rules") {
+    return (
+      <SectionCard
+        title="How this business chooses its AI model"
+        description="Every AI task (customer review writer, review replies, CRM assistant, AI Studio, and automations) follows these rules."
+      >
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-border bg-muted/30 p-3">
+            <p className="text-xs text-muted-foreground">Selection policy</p>
+            <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold">
+              <Workflow className="size-4 text-primary" aria-hidden />
+              {d.strictFastestOnly ? "Fastest single model only" : d.selection === "balanced" ? "Balanced speed/cost" : "Manual preferred models"}
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-muted/30 p-3">
+            <p className="text-xs text-muted-foreground">Account mode</p>
+            <p className="mt-1 text-sm font-semibold capitalize">
+              {d.mode === "byok" ? "Own keys only (BYOK)" : d.mode === "platform" ? "Platform managed" : d.mode === "hybrid" ? `Hybrid (${d.hybridOrder === "managed_first" ? "platform first" : "own key first"})` : "AI disabled"}
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-muted/30 p-3">
+            <p className="text-xs text-muted-foreground">Automatic speed check</p>
+            <p className="mt-1 text-sm font-semibold">{speedCheckIntervalLabel(d.intervalMinutes)}</p>
+          </div>
+        </div>
+        <ol className="mt-4 grid gap-2 text-sm text-muted-foreground">
+          <li className="rounded-xl border border-border p-3">
+            <strong className="text-foreground">1. Active winner first:</strong>{" "}
+            {d.strictFastestOnly
+              ? "When a healthy measured winner exists in your allowed scope, all requests route ONLY to that single fastest model — slower backups are skipped."
+              : "Requests follow the active selection order configured by Master Admin."}
+          </li>
+          <li className="rounded-xl border border-border p-3">
+            <strong className="text-foreground">2. Tenant isolation:</strong> Your own tested API keys are benchmarked and used strictly for your business. No other business can read or use your keys.
+          </li>
+          <li className="rounded-xl border border-border p-3">
+            <strong className="text-foreground">3. Safe failure handling:</strong> If a provider times out or drops mid-stream, the request stops immediately without retrying so you are never double-billed.
+          </li>
+        </ol>
+      </SectionCard>
+    );
+  }
+
+  return (
+    <SectionCard
+      title="Fastest AI model for this business"
+      description={`Measured from real response times. Automatic checks run ${speedCheckIntervalLabel(d.intervalMinutes).toLowerCase()}.`}
+      actions={
+        d.canTestOwnModels ? (
+          <Button size="sm" variant="hero" disabled={checkM.isPending} onClick={() => checkM.mutate()}>
+            <RefreshCw className={`size-3.5 ${checkM.isPending ? "animate-spin" : ""}`} aria-hidden />
+            {checkM.isPending ? "Checking…" : "Check my models now"}
+          </Button>
+        ) : undefined
+      }
+    >
+      <div className="grid gap-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
+            <Zap className="size-4 text-primary" aria-hidden />
+            Active model in use
+          </span>
+          {d.strictFastestOnly && winner && (
+            <Badge variant="success" className="gap-1">
+              <Lock className="size-3" aria-hidden /> Fastest model only
+            </Badge>
+          )}
+          <Badge variant="outline">
+            {winner ? (winner.scope === "business" ? "Your own key" : "Platform key") : d.mode}
+          </Badge>
+        </div>
+        {winner ? (
+          <p className="break-words text-sm">
+            <span className="font-mono font-semibold">{winner.model}</span>{" "}
+            <span className="text-muted-foreground">· {winner.provider}</span>{" "}
+            <span className="font-medium tabular-nums text-primary">
+              ({secs(winner.medianTtftMs ?? winner.medianMs ?? winner.avgMs)})
+            </span>
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No measured healthy model is active yet. Add and test a key under Keys &amp; routing or ask the administrator to run a speed check.
+          </p>
+        )}
+        <p className="text-xs text-muted-foreground">
+          Last platform check: {when(d.lastCheck)} · Min success rate: {d.minSuccessRate}%
+        </p>
+      </div>
+
+      <div className="mt-4 min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
+        <p className="mb-2 text-sm font-medium">Your tested models (ranked fastest first)</p>
+        <table className="w-full min-w-[700px] text-sm">
+          <thead>
+            <tr className="text-left text-muted-foreground">
+              <th className="p-2">#</th>
+              <th className="p-2">Model</th>
+              <th className="p-2">Health</th>
+              <th className="p-2">First words</th>
+              <th className="p-2">Full reply</th>
+              <th className="p-2">Success</th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.rows.length ? (
+              d.rows.map((r, i) => (
+                <tr key={`${r.provider}-${r.model}-${i}`} className="border-t align-top">
+                  <td className="p-2 tabular-nums">
+                    {i + 1}
+                    {d.ownWinner && r.model === d.ownWinner.model && r.provider === d.ownWinner.provider && (
+                      <Badge variant="success" className="ml-2">Fastest own</Badge>
+                    )}
+                  </td>
+                  <td className="p-2">
+                    <span className="font-mono font-medium">{r.model}</span>
+                    <span className="block text-xs text-muted-foreground">{r.provider}</span>
+                  </td>
+                  <td className="p-2">
+                    <Badge variant={HEALTH_VARIANT[r.health]}>{HEALTH_LABEL[r.health]}</Badge>
+                  </td>
+                  <td className="p-2 tabular-nums">{secs(r.medianTtftMs)}</td>
+                  <td className="p-2 tabular-nums">{secs(r.medianMs ?? r.avgMs)}</td>
+                  <td className="p-2 tabular-nums">
+                    {r.successRate != null ? `${r.successRate}%` : "—"}
+                    <span className="block text-xs text-muted-foreground">{r.samples} tries</span>
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={6} className="p-3 text-muted-foreground">
+                  {d.allowByok
+                    ? "No own models benchmarked yet. Test a model in Model library or click Check my models now."
+                    : "This business uses Platform-Managed AI; your administrator monitors model speeds automatically."}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </SectionCard>
+  );
+}

@@ -16,6 +16,7 @@ import { ModelSpeedSelection } from "@/components/admin/ai/ModelSpeedSelection";
 export const ADMIN_AI_AREAS = [
   { id: "hub", label: "AI Provider Hub", sections: [
     { id: "overview", label: "Overview", hint: "Health, spend and requests across the platform." },
+    { id: "speed", label: "Fastest model", hint: "Live latency ranking, strict single-model lock, and one-click speed checks." },
     { id: "directory", label: "Provider directory", hint: "Every known provider with its connection type. Search, filter and open its docs." },
     { id: "connected", label: "Connected providers & keys", hint: "Saved providers, encrypted API keys, model discovery and model tests." },
     { id: "saved", label: "Saved provider records", hint: "Provider records in the database, including custom providers." },
@@ -25,6 +26,8 @@ export const ADMIN_AI_AREAS = [
   ] },
   { id: "setup", label: "AI Setup & Configuration", sections: [
     { id: "access", label: "AI Access Management", hint: "Turn Hybrid, BYOK and Admin-Managed AI on or off per account type, and assign each business its mode." },
+    { id: "winners", label: "Active winners", hint: "See which single fastest model Master Admin, public visitors, and every business are currently using." },
+    { id: "schedule", label: "Auto-check schedule", hint: "Configure frequent speed-check intervals (10 min to 24 hr), success-rate thresholds, and run checks by scope." },
     { id: "routing", label: "Models, routing & fallback", hint: "Default models per task, backup model and key strategy are set on each provider under Connected providers." },
     { id: "permissions", label: "Business AI settings & permissions", hint: "Per-business AI mode, limits and hub permissions." },
     { id: "general", label: "General configuration", hint: "AI setup policy for new businesses." },
@@ -81,8 +84,11 @@ export function AdminAiHub({ canManage, onOpenAccess, selectedSection, onSection
       </Button>
     </div>
     {section === "overview" && <div className="grid min-w-0 grid-cols-1 gap-4"><AiDiagnostics /><AiPlatformOverviewPanel /></div>}
+    {section === "speed" && <ModelSpeedSelection view="all" />}
+    {section === "winners" && <ModelSpeedSelection view="winners" />}
+    {section === "schedule" && <ModelSpeedSelection view="schedule" />}
     {section === "directory" && <ProviderDirectory onConnect={() => setSection("connected")} />}
-    {section === "routing" && <ModelSpeedSelection />}
+    {section === "routing" && <ModelSpeedSelection view="all" />}
     {(section === "connected" || section === "routing") && <AiProvidersPanel />}
     {section === "saved" && <AiCataloguePanel />}
     {section === "diagnostics" && <AiDiagnostics />}

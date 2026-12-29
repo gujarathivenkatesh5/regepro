@@ -43,6 +43,12 @@ async function registerSchedules() {
       { name: "db-job", data: { name: job.name, sql: job.sql }, opts: { attempts: 2, backoff: { type: "exponential", delay: 60_000 } } },
     );
   }
+  // Every 10 minutes: evaluate AI model speeds for fastest/balanced routing (honors configured check cadence).
+  await q.upsertJobScheduler(
+    "app:ai-speed-check",
+    { pattern: "*/10 * * * *", tz: "UTC" },
+    { name: "ai-speed-check", data: {}, opts: { attempts: 1 } },
+  );
   // Every 30 minutes: evaluate loyalty automation rules, occasion calendar, StampPass reminders & recurring billing drafts
   await q.upsertJobScheduler(
     "app:loyalty-automations",
@@ -59,6 +65,13 @@ async function registerSchedules() {
 }
 
 async function handleSchedulerJob(job: Job) {
+  if (job.name === "ai-speed-check") {
+    console.log("[worker] Running ai-speed-check tick");
+    const { runAiSpeedCheckTick } = await import("../lib/background-job-runner.server");
+    const outcome = await runAiSpeedCheckTick();
+    console.log("[worker] Finished ai-speed-check tick:", JSON.stringify(outcome));
+    return outcome;
+  }
   if (job.name === "loyalty-automations") {
     console.log("[worker] Running loyalty-automations tick");
     const { runLoyaltyAutomationsTick } = await import("../lib/loyalty-scheduler.server");

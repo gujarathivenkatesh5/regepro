@@ -1226,7 +1226,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                   </span>
                 ))}
               </div>
-              <div className="scale-90 origin-left">
+              <div className="w-full max-w-sm">
                 <StarPicker value={inlineDemoRating} onChange={setInlineDemoRating} />
               </div>
             </div>

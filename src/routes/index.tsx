@@ -79,9 +79,9 @@ function Landing() {
 
           <div className="animate-rise rounded-2xl border border-border bg-card p-6 [animation-delay:120ms]">
             <p className="text-sm text-muted-foreground">Example review draft · illustrative only</p>
-            <div className="my-4 flex gap-1">
+            <div className="my-4 flex max-w-full flex-wrap items-center gap-1">
               {[1, 2, 3, 4, 5].map((i) => (
-                <Star key={i} className="size-7 fill-star text-star" />
+                <Star key={i} className="size-6 shrink-0 fill-star text-star sm:size-7" />
               ))}
             </div>
             <p className="leading-relaxed">

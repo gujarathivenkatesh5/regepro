@@ -361,6 +361,9 @@ export function growthSectionIcon(id: string): NavIconComponent {
 
 const AI_SECTION_ICONS: Record<string, NavIconComponent> = {
   overview: Gauge,
+  speed: Zap,
+  winners: Target,
+  schedule: Clock,
   directory: Compass,
   connected: KeyRound,
   saved: Database,

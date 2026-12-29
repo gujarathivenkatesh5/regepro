@@ -64,6 +64,8 @@ export function planTargets(input: {
   requestId?: string;
   /** Hybrid only: try admin-managed models before the business's own keys. */
   hybridOrder?: "own_first" | "managed_first";
+  /** Strict fastest mode: once a measured fastest winner exists, route ONLY to that single model with no slower backups or built-in fallback. */
+  fastestOnly?: boolean;
 }): Plan & { fallbackReason?: FallbackReason } {
   const { businessRoute: br, platformRoute: pr, isBusiness, hasBusinessKeys } = input;
   // "Platform AI" mode skips own keys only while platform AI is actually approved; otherwise the own key still runs.
@@ -105,6 +107,22 @@ export function planTargets(input: {
   }
   const plat: Target[] = platformAllowed && policy !== "required" ? dedupePairs(platPairs).map(([providerId, model]) => ({ providerId, model, scope: "platform" as const })) : [];
   const managedFirst = input.hybridOrder === "managed_first" && input.preferredMode !== "byok" && input.preferredMode !== "platform";
+  if (input.fastestOnly) {
+    const ownTop = byok && hasBusinessKeys && br?.model_pool?.[0]
+      ? { providerId: br.model_pool[0].provider_id, model: br.model_pool[0].model_id, scope: "business" as const }
+      : null;
+    const platTop = platformAllowed && policy !== "required" && pr?.model_pool?.[0]
+      ? { providerId: pr.model_pool[0].provider_id, model: pr.model_pool[0].model_id, scope: "platform" as const }
+      : null;
+    const winner = managedFirst ? (platTop ?? ownTop) : (ownTop ?? platTop);
+    if (winner) {
+      return {
+        targets: [winner],
+        builtin: false,
+        ...(winner.scope === "platform" && fallbackReason ? { fallbackReason } : {}),
+      };
+    }
+  }
   const targets = managedFirst ? [...plat, ...own] : [...own, ...plat];
   const builtin = platformAllowed && policy !== "required" && (pr ? pr.fallback_to_builtin : true);
   if (!targets.length && !builtin) {

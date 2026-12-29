@@ -117,6 +117,7 @@ import { Route as AuthenticatedAdminBusinessBusinessIdRouteImport } from './rout
 import { Route as AuthenticatedDashboardCollectionRecordIdRouteImport } from './routes/_authenticated/dashboard_.$collection.$recordId'
 import { Route as ApiPublicEmailTemplatesTypeRouteImport } from './routes/api/public/email-templates/$type'
 import { Route as ApiPublicJobsAiModelSyncRouteImport } from './routes/api/public/jobs/ai-model-sync'
+import { Route as ApiPublicJobsAiSpeedCheckRouteImport } from './routes/api/public/jobs/ai-speed-check'
 import { Route as ApiPublicJobsAutomationsRouteImport } from './routes/api/public/jobs/automations'
 import { Route as ApiPublicJobsGoogleReviewSyncRouteImport } from './routes/api/public/jobs/google-review-sync'
 import { Route as ApiPublicJobsWalletSyncRouteImport } from './routes/api/public/jobs/wallet-sync'
@@ -690,6 +691,12 @@ const ApiPublicJobsAiModelSyncRoute =
     path: '/api/public/jobs/ai-model-sync',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicJobsAiSpeedCheckRoute =
+  ApiPublicJobsAiSpeedCheckRouteImport.update({
+    id: '/api/public/jobs/ai-speed-check',
+    path: '/api/public/jobs/ai-speed-check',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicJobsAutomationsRoute =
   ApiPublicJobsAutomationsRouteImport.update({
     id: '/api/public/jobs/automations',
@@ -906,6 +913,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/$collection/$recordId': typeof AuthenticatedDashboardCollectionRecordIdRoute
   '/api/public/email-templates/$type': typeof ApiPublicEmailTemplatesTypeRoute
   '/api/public/jobs/ai-model-sync': typeof ApiPublicJobsAiModelSyncRoute
+  '/api/public/jobs/ai-speed-check': typeof ApiPublicJobsAiSpeedCheckRoute
   '/api/public/jobs/automations': typeof ApiPublicJobsAutomationsRoute
   '/api/public/jobs/google-review-sync': typeof ApiPublicJobsGoogleReviewSyncRoute
   '/api/public/jobs/wallet-sync': typeof ApiPublicJobsWalletSyncRoute
@@ -1034,6 +1042,7 @@ export interface FileRoutesByTo {
   '/dashboard/$collection/$recordId': typeof AuthenticatedDashboardCollectionRecordIdRoute
   '/api/public/email-templates/$type': typeof ApiPublicEmailTemplatesTypeRoute
   '/api/public/jobs/ai-model-sync': typeof ApiPublicJobsAiModelSyncRoute
+  '/api/public/jobs/ai-speed-check': typeof ApiPublicJobsAiSpeedCheckRoute
   '/api/public/jobs/automations': typeof ApiPublicJobsAutomationsRoute
   '/api/public/jobs/google-review-sync': typeof ApiPublicJobsGoogleReviewSyncRoute
   '/api/public/jobs/wallet-sync': typeof ApiPublicJobsWalletSyncRoute
@@ -1164,6 +1173,7 @@ export interface FileRoutesById {
   '/_authenticated/dashboard_/$collection/$recordId': typeof AuthenticatedDashboardCollectionRecordIdRoute
   '/api/public/email-templates/$type': typeof ApiPublicEmailTemplatesTypeRoute
   '/api/public/jobs/ai-model-sync': typeof ApiPublicJobsAiModelSyncRoute
+  '/api/public/jobs/ai-speed-check': typeof ApiPublicJobsAiSpeedCheckRoute
   '/api/public/jobs/automations': typeof ApiPublicJobsAutomationsRoute
   '/api/public/jobs/google-review-sync': typeof ApiPublicJobsGoogleReviewSyncRoute
   '/api/public/jobs/wallet-sync': typeof ApiPublicJobsWalletSyncRoute
@@ -1294,6 +1304,7 @@ export interface FileRouteTypes {
     | '/dashboard/$collection/$recordId'
     | '/api/public/email-templates/$type'
     | '/api/public/jobs/ai-model-sync'
+    | '/api/public/jobs/ai-speed-check'
     | '/api/public/jobs/automations'
     | '/api/public/jobs/google-review-sync'
     | '/api/public/jobs/wallet-sync'
@@ -1422,6 +1433,7 @@ export interface FileRouteTypes {
     | '/dashboard/$collection/$recordId'
     | '/api/public/email-templates/$type'
     | '/api/public/jobs/ai-model-sync'
+    | '/api/public/jobs/ai-speed-check'
     | '/api/public/jobs/automations'
     | '/api/public/jobs/google-review-sync'
     | '/api/public/jobs/wallet-sync'
@@ -1551,6 +1563,7 @@ export interface FileRouteTypes {
     | '/_authenticated/dashboard_/$collection/$recordId'
     | '/api/public/email-templates/$type'
     | '/api/public/jobs/ai-model-sync'
+    | '/api/public/jobs/ai-speed-check'
     | '/api/public/jobs/automations'
     | '/api/public/jobs/google-review-sync'
     | '/api/public/jobs/wallet-sync'
@@ -1663,6 +1676,7 @@ export interface RootRouteChildren {
   LangIndiaStateSecondRoute: typeof LangIndiaStateSecondRoute
   ApiPublicEmailTemplatesTypeRoute: typeof ApiPublicEmailTemplatesTypeRoute
   ApiPublicJobsAiModelSyncRoute: typeof ApiPublicJobsAiModelSyncRoute
+  ApiPublicJobsAiSpeedCheckRoute: typeof ApiPublicJobsAiSpeedCheckRoute
   ApiPublicJobsAutomationsRoute: typeof ApiPublicJobsAutomationsRoute
   ApiPublicJobsGoogleReviewSyncRoute: typeof ApiPublicJobsGoogleReviewSyncRoute
   ApiPublicJobsWalletSyncRoute: typeof ApiPublicJobsWalletSyncRoute
@@ -2441,6 +2455,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicJobsAiModelSyncRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/jobs/ai-speed-check': {
+      id: '/api/public/jobs/ai-speed-check'
+      path: '/api/public/jobs/ai-speed-check'
+      fullPath: '/api/public/jobs/ai-speed-check'
+      preLoaderRoute: typeof ApiPublicJobsAiSpeedCheckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/jobs/automations': {
       id: '/api/public/jobs/automations'
       path: '/api/public/jobs/automations'
@@ -2718,6 +2739,7 @@ const rootRouteChildren: RootRouteChildren = {
   LangIndiaStateSecondRoute: LangIndiaStateSecondRoute,
   ApiPublicEmailTemplatesTypeRoute: ApiPublicEmailTemplatesTypeRoute,
   ApiPublicJobsAiModelSyncRoute: ApiPublicJobsAiModelSyncRoute,
+  ApiPublicJobsAiSpeedCheckRoute: ApiPublicJobsAiSpeedCheckRoute,
   ApiPublicJobsAutomationsRoute: ApiPublicJobsAutomationsRoute,
   ApiPublicJobsGoogleReviewSyncRoute: ApiPublicJobsGoogleReviewSyncRoute,
   ApiPublicJobsWalletSyncRoute: ApiPublicJobsWalletSyncRoute,

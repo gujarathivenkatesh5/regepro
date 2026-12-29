@@ -290,6 +290,93 @@ describe("fastest model selection", () => {
     expect(speedCheckDue(new Date(Date.now() - 30 * 60_000).toISOString(), 1)).toBe(false);
     expect(speedCheckDue(new Date(Date.now() - 61 * 60_000).toISOString(), 1)).toBe(true);
   });
+  it("strictly locks to the single fastest winner when fastestOnly is true", () => {
+    const plat = planTargetsSpeed({
+      businessRoute: null,
+      platformRoute: {
+        provider_id: "p-slow",
+        model: "m-slow",
+        backup_provider_id: "p-backup",
+        backup_model: "m-backup",
+        byok_policy: "optional",
+        fallback_to_builtin: true,
+        ordered: true,
+        model_pool: [{ provider_id: "p-fast", model_id: "m-fastest" }, { provider_id: "p-2", model_id: "m-second" }],
+      },
+      platformFallback: { providerId: "pf", model: "m-global-backup" },
+      allowByok: false,
+      allowPlatform: true,
+      isBusiness: false,
+      hasBusinessKeys: false,
+      fastestOnly: true,
+    });
+    expect(plat.targets).toEqual([{ providerId: "p-fast", model: "m-fastest", scope: "platform" }]);
+    expect(plat.builtin).toBe(false);
+
+    const bizOwn = planTargetsSpeed({
+      businessRoute: {
+        provider_id: "b-slow",
+        model: "b-manual",
+        backup_provider_id: null,
+        backup_model: "",
+        byok_policy: "optional",
+        fallback_to_builtin: true,
+        ordered: true,
+        model_pool: [{ provider_id: "b-fast", model_id: "b-fastest" }],
+      },
+      platformRoute: {
+        provider_id: "p-slow",
+        model: "m-slow",
+        backup_provider_id: null,
+        backup_model: "",
+        byok_policy: "optional",
+        fallback_to_builtin: true,
+        ordered: true,
+        model_pool: [{ provider_id: "p-fast", model_id: "m-fastest" }],
+      },
+      allowByok: true,
+      allowPlatform: true,
+      isBusiness: true,
+      hasBusinessKeys: true,
+      preferredMode: "hybrid",
+      hybridOrder: "own_first",
+      fastestOnly: true,
+    });
+    expect(bizOwn.targets).toEqual([{ providerId: "b-fast", model: "b-fastest", scope: "business" }]);
+    expect(bizOwn.builtin).toBe(false);
+
+    const bizManaged = planTargetsSpeed({
+      businessRoute: {
+        provider_id: "b-fast",
+        model: "b-fastest",
+        backup_provider_id: null,
+        backup_model: "",
+        byok_policy: "optional",
+        fallback_to_builtin: true,
+        ordered: true,
+        model_pool: [{ provider_id: "b-fast", model_id: "b-fastest" }],
+      },
+      platformRoute: {
+        provider_id: "p-slow",
+        model: "m-slow",
+        backup_provider_id: null,
+        backup_model: "",
+        byok_policy: "optional",
+        fallback_to_builtin: true,
+        ordered: true,
+        model_pool: [{ provider_id: "p-fast", model_id: "m-fastest" }],
+      },
+      allowByok: true,
+      allowPlatform: true,
+      isBusiness: true,
+      hasBusinessKeys: true,
+      preferredMode: "hybrid",
+      hybridOrder: "managed_first",
+      fastestOnly: true,
+    });
+    expect(bizManaged.targets).toEqual([{ providerId: "p-fast", model: "m-fastest", scope: "platform" }]);
+    expect(bizManaged.builtin).toBe(false);
+  });
   it("appends Master Admin global fallback even when a feature route or model pool exists, deduplicated", () => {
     const r = planTargetsSpeed({
       businessRoute: null,

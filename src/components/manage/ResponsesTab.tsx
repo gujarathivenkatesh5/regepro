@@ -322,10 +322,10 @@ function AddReviewDialog({ open, onOpenChange, businessId, team, services, onSav
           </div>
           <div className="grid gap-1.5">
             <span className="text-sm font-medium">Rating</span>
-            <div className="flex gap-1">
+            <div className="flex max-w-full flex-wrap items-center gap-1">
               {[1, 2, 3, 4, 5].map((n) => (
                 <button key={n} type="button" className="rounded-md p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${n} stars`} aria-pressed={f.rating === n} onClick={() => setF({ ...f, rating: n })}>
-                  <Star className={n <= f.rating ? "size-7 fill-star text-star" : "size-7 text-muted-foreground/40"} />
+                  <Star className={n <= f.rating ? "size-6 shrink-0 fill-star text-star sm:size-7" : "size-6 shrink-0 text-muted-foreground/40 sm:size-7"} />
                 </button>
               ))}
             </div>

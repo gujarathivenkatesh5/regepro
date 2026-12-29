@@ -19,7 +19,9 @@ import {
   ShieldCheck,
   Sparkles,
   Terminal,
+  Workflow,
   XCircle,
+  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -31,6 +33,7 @@ import { AiOverviewView, ModelTestTable } from "@/components/ai/AiOverview";
 import { ModelRunControl } from "@/components/ai/ModelRunControl";
 import { AiPlayground } from "@/components/ai/AiPlayground";
 import { BusinessAiKeysCard } from "@/components/manage/BusinessAiKeysCard";
+import { BusinessModelSpeedTab } from "@/components/manage/BusinessModelSpeedTab";
 import { BlockedNotice } from "@/components/access/RequestAccessDialog";
 import { AI_FEATURES, FALLBACK_REASON_LABELS, type FallbackReason } from "@/lib/ai-features";
 import { addMyAiModel, discoverMyModels, myAiLogs, myAiModels, myAiOverview, myBusinessAi, testMyAiKey, testMyModel } from "@/lib/ai-owner.functions";
@@ -97,6 +100,8 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
   const firstKey = (pid: string) => keys.find((k) => k.provider_id === pid && k.active) ?? keys.find((k) => k.provider_id === pid);
   const tabs = [
     ...(can("usage") ? ["overview"] : []),
+    "speed",
+    "routing_rules",
     ...(can("providers") ? ["providers"] : []),
     ...(can("models") && can("keys") ? ["models", "playground"] : []),
     ...(can("keys") || can("tasks") || can("routes") || can("limits") ? ["keys"] : []),
@@ -115,6 +120,12 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
               <LayoutDashboard className="size-3.5" /> Overview
             </TabsTrigger>
           )}
+          <TabsTrigger value="speed">
+            <Zap className="size-3.5" /> Fastest model
+          </TabsTrigger>
+          <TabsTrigger value="routing_rules">
+            <Workflow className="size-3.5" /> Routing rules
+          </TabsTrigger>
           <TabsTrigger value="workspace">
             <Sparkles className="size-3.5" /> Workspace &amp; tools
           </TabsTrigger>
@@ -148,6 +159,14 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
           </TabsTrigger>
         </TabsList>
       </div>
+
+      <TabsContent value="speed">
+        <BusinessModelSpeedTab businessId={businessId} view="speed" />
+      </TabsContent>
+
+      <TabsContent value="routing_rules">
+        <BusinessModelSpeedTab businessId={businessId} view="routing_rules" />
+      </TabsContent>
 
       <TabsContent value="workspace">
         <SectionCard title="AI workspace & business tools" description="Every AI tool uses this business's AI settings above. Pick where to go.">

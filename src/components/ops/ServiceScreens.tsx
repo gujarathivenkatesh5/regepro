@@ -96,7 +96,7 @@ export function OrderDetail({ order, side, onClose, onChange }: { order: Row; si
         {(order["milestones"] as { at: string; revision?: string }[]).filter((m) => m.revision).map((m, i) => <p key={i} className="text-muted-foreground">Revision asked {new Date(m.at).toLocaleDateString()}: {m.revision}</p>)}
         {side === "business" && actions.length > 0 && (
           <div className="grid gap-2 rounded-xl border border-border p-3">
-            {actions.includes("approve") && <div className="flex items-center gap-1">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" aria-label={`${n} stars`} onClick={() => setRating(n)}><Star className={n <= rating ? "fill-current text-primary" : "text-muted-foreground"} /></button>)}</div>}
+            {actions.includes("approve") && <div className="flex max-w-full flex-wrap items-center gap-1">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" aria-label={`${n} stars`} className="rounded-md p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setRating(n)}><Star className={`size-6 shrink-0 ${n <= rating ? "fill-current text-primary" : "text-muted-foreground"}`} /></button>)}</div>}
             {(actions.includes("approve") || actions.includes("revision")) && <Textarea aria-label="Comment" rows={2} placeholder="Comment (needed when asking for changes)" value={note} onChange={(e) => setNote(e.target.value)} />}
             <div className="flex flex-wrap gap-2">
               {actions.includes("accept_quote") && <Button size="sm" variant="hero" onClick={() => act("accept_quote")}>Accept quote</Button>}

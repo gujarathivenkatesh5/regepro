@@ -46,7 +46,7 @@ function TicketPage() {
         )}
         {["resolved", "closed"].includes(t.status) && !t.csat && (
           <div className="grid gap-2 rounded-xl border border-border p-3"><p id="ticket-rate-label" className="text-sm font-medium">How did we do?</p>
-            <div role="radiogroup" aria-labelledby="ticket-rate-label" className="flex gap-1">{[1, 2, 3, 4, 5].map((n) => <button type="button" role="radio" aria-checked={n === stars} key={n} aria-label={`${n} star${n > 1 ? "s" : ""}`} onClick={() => setStars(n)}><Star className={`h-7 w-7 ${n <= stars ? "fill-star text-star" : "text-muted-foreground"}`} /></button>)}</div>
+            <div role="radiogroup" aria-labelledby="ticket-rate-label" className="flex max-w-full flex-wrap items-center gap-1">{[1, 2, 3, 4, 5].map((n) => <button type="button" role="radio" aria-checked={n === stars} key={n} aria-label={`${n} star${n > 1 ? "s" : ""}`} className="rounded-md p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setStars(n)}><Star className={`size-6 shrink-0 sm:size-7 ${n <= stars ? "fill-star text-star" : "text-muted-foreground"}`} /></button>)}</div>
             <Textarea aria-label="Comment" rows={2} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} />
             <Button variant="glass" className="justify-self-start" disabled={busy || !stars} onClick={() => run(() => rate({ data: { token, csat: stars, comment } }))}>Send rating</Button></div>
         )}

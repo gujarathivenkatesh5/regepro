@@ -6,11 +6,45 @@ import type { ModelPoolEntry } from "./ai-features";
 export type ModelSelection = "manual" | "fastest" | "balanced";
 export const MODEL_SELECTIONS: readonly { id: ModelSelection; label: string; hint: string }[] = [
   { id: "manual", label: "Preferred models (I pick)", hint: "Requests use the models chosen per task, then their backups." },
-  { id: "fastest", label: "Fastest tested model", hint: "The healthy model with the lowest measured time to first words goes first." },
+  { id: "fastest", label: "Fastest tested model (strict single model)", hint: "Automatically picks the single fastest healthy model and routes all requests to that model only — no slower backups." },
   { id: "balanced", label: "Balanced", hint: "Weighs measured speed, success rate and price together." },
 ];
 export function parseModelSelection(v: unknown): ModelSelection {
   return v === "fastest" || v === "balanced" ? v : "manual";
+}
+
+export const SPEED_CHECK_INTERVAL_MINUTES = [10, 15, 30, 60, 180, 360, 720, 1440] as const;
+export type SpeedCheckIntervalMinutes = (typeof SPEED_CHECK_INTERVAL_MINUTES)[number];
+export const DEFAULT_FASTEST_CHECK_MINUTES: SpeedCheckIntervalMinutes = 15;
+export const SPEED_CHECK_REDIS_KEY = "rgp:ai:speed_check_minutes";
+
+export function isFastestOnlyMode(selection: string | null | undefined): boolean {
+  return selection === "fastest";
+}
+
+export function normalizeSpeedCheckMinutes(value: unknown, fallbackHours = 1): SpeedCheckIntervalMinutes {
+  const num = Number(value);
+  if ((SPEED_CHECK_INTERVAL_MINUTES as readonly number[]).includes(num)) {
+    return num as SpeedCheckIntervalMinutes;
+  }
+  const fromHours = Math.max(1, Number(fallbackHours) || 1) * 60;
+  if ((SPEED_CHECK_INTERVAL_MINUTES as readonly number[]).includes(fromHours)) {
+    return fromHours as SpeedCheckIntervalMinutes;
+  }
+  return DEFAULT_FASTEST_CHECK_MINUTES;
+}
+
+export function speedCheckIntervalLabel(minutes: number): string {
+  if (minutes < 60) return `Every ${minutes} min`;
+  const hrs = minutes / 60;
+  return hrs === 1 ? "Every 1 hour" : `Every ${hrs} hours`;
+}
+
+export function speedCheckDueMinutes(last: string | null | undefined, minutes: number, now = Date.now()): boolean {
+  if (!last) return true;
+  const ts = new Date(last).getTime();
+  if (!Number.isFinite(ts)) return true;
+  return now - ts >= Math.max(1, minutes) * 60_000 - 30_000;
 }
 
 export const FAST_MS = 2500;

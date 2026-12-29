@@ -42,25 +42,54 @@ async function googleReviewSync(): Promise<Work> {
 }
 
 async function aiModelSync(): Promise<Work> {
-  const { data: s, error } = await supabaseAdmin.from("ai_platform_settings").select("sync_enabled").eq("id", 1).maybeSingle();
+  const { data: s, error } = await supabaseAdmin.from("ai_platform_settings").select("sync_enabled, model_selection, speed_check_hours, last_speed_check_at").eq("id", 1).maybeSingle();
   if (error) throw new Error("AI discovery settings unavailable");
-  if (s && !s.sync_enabled) return { summary: "Skipped: automatic model refresh is switched off", detail: { skipped: true } };
-  const { syncAllProviderModels } = await import("@/lib/ai-admin.functions");
-  const r = await syncAllProviderModels(supabaseAdmin as unknown as UntypedDbClient, "schedule");
-  // Speed checks for "fastest model" selection, at the admin-chosen frequency.
-  let speed: unknown = null;
-  const { data: sp } = await supabaseAdmin.from("ai_platform_settings").select("model_selection, speed_check_hours, last_speed_check_at").eq("id", 1).maybeSingle();
-  const { speedCheckDue } = await import("@/lib/ai-features");
-  if (sp?.model_selection === "fastest" && speedCheckDue(sp.last_speed_check_at, sp.speed_check_hours)) {
-    const { runSpeedChecks } = await import("@/lib/ai-speed.server");
-    try {
-      speed = await runSpeedChecks(supabaseAdmin as unknown as UntypedDbClient);
-      await supabaseAdmin.from("ai_platform_settings").update({ last_speed_check_at: new Date().toISOString() }).eq("id", 1);
-    } catch (e) {
-      console.error("AI speed checks failed; keeping previous last_speed_check_at", e instanceof Error ? e.message : e);
-    }
+  let r = { providers: 0, added: 0, errors: [] as unknown[] };
+  if (!s || s.sync_enabled) {
+    const { syncAllProviderModels } = await import("@/lib/ai-admin.functions");
+    r = await syncAllProviderModels(supabaseAdmin as unknown as UntypedDbClient, "schedule");
+  }
+  const speed = await runAiSpeedCheckTick();
+  if (s && !s.sync_enabled) {
+    return { summary: "Model list refresh off; speed check evaluated", detail: { skipped: true, speed } };
   }
   return { summary: `${r.providers} providers checked, ${r.added} models added, ${r.errors.length} errors`, detail: { providers: r.providers, added: r.added, errors: r.errors.length, speed } };
+}
+
+/** Frequent speed-check tick called by the worker every 15 minutes and /api/public/jobs/ai-speed-check. */
+export async function runAiSpeedCheckTick(force = false): Promise<{ skipped?: boolean; checked: number; ok: number; failed: number; fastestModel: string | null; fastestMs: number | null; intervalMinutes: number }> {
+  const { data: sp, error } = await supabaseAdmin
+    .from("ai_platform_settings")
+    .select("model_selection, speed_check_hours, last_speed_check_at")
+    .eq("id", 1)
+    .maybeSingle();
+  if (error) throw new Error("AI speed settings unavailable");
+  const selection = sp?.model_selection ?? "manual";
+  if (!force && selection !== "fastest" && selection !== "balanced") {
+    return { skipped: true, checked: 0, ok: 0, failed: 0, fastestModel: null, fastestMs: null, intervalMinutes: (sp?.speed_check_hours ?? 1) * 60 };
+  }
+  const { DEFAULT_FASTEST_CHECK_MINUTES, normalizeSpeedCheckMinutes, SPEED_CHECK_REDIS_KEY, speedCheckDueMinutes } = await import("@/lib/ai-health");
+  let intervalMinutes = selection === "fastest" && (sp?.speed_check_hours ?? 1) <= 1
+    ? DEFAULT_FASTEST_CHECK_MINUTES
+    : normalizeSpeedCheckMinutes((sp?.speed_check_hours ?? 1) * 60, sp?.speed_check_hours ?? 1);
+  try {
+    const { getRedis } = await import("@/lib/redis.server");
+    const redis = getRedis();
+    if (redis) {
+      if (redis.status === "wait") await redis.connect();
+      const raw = await redis.get(SPEED_CHECK_REDIS_KEY);
+      if (raw) intervalMinutes = normalizeSpeedCheckMinutes(Number(raw), sp?.speed_check_hours ?? 1);
+    }
+  } catch {
+    // Redis optional.
+  }
+  if (!force && !speedCheckDueMinutes(sp?.last_speed_check_at ?? null, intervalMinutes)) {
+    return { skipped: true, checked: 0, ok: 0, failed: 0, fastestModel: null, fastestMs: null, intervalMinutes };
+  }
+  const { runSpeedChecks } = await import("@/lib/ai-speed.server");
+  const res = await runSpeedChecks(supabaseAdmin as unknown as UntypedDbClient, { limit: 24, concurrency: 3 });
+  await supabaseAdmin.from("ai_platform_settings").update({ last_speed_check_at: res.checkedAt }).eq("id", 1);
+  return { checked: res.checked, ok: res.ok, failed: res.failed, fastestModel: res.fastestModel, fastestMs: res.fastestMs, intervalMinutes };
 }
 
 async function automations(): Promise<Work> {

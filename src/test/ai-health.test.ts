@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { classifyHealth, eligibleForAuto, median, rankModels, successRate, type RankRow } from "@/lib/ai-health";
+import {
+  classifyHealth,
+  eligibleForAuto,
+  isFastestOnlyMode,
+  median,
+  normalizeSpeedCheckMinutes,
+  rankModels,
+  speedCheckDueMinutes,
+  speedCheckIntervalLabel,
+  successRate,
+  type RankRow,
+} from "@/lib/ai-health";
 
 const ok = (over: Partial<RankRow> = {}): RankRow => ({ provider_id: "p", model_id: "m", test_status: "ok", recent_latencies: [3000], recent_ttfts: [], recent_outcomes: [true], ...over });
 const NOW = Date.parse("2026-11-29T06:00:00Z");
@@ -58,5 +69,19 @@ describe("automatic ranking", () => {
     ];
     expect(rankModels(rows, "fastest", 80, 5, NOW)[0]?.model_id).toBe("fast-pricey-shaky");
     expect(rankModels(rows, "balanced", 80, 5, NOW)[0]?.model_id).toBe("steady-cheap");
+  });
+
+  it("supports strict fastest-only mode and sub-hour speed check intervals", () => {
+    expect(isFastestOnlyMode("fastest")).toBe(true);
+    expect(isFastestOnlyMode("balanced")).toBe(false);
+    expect(isFastestOnlyMode("manual")).toBe(false);
+    expect(normalizeSpeedCheckMinutes(15, 1)).toBe(15);
+    expect(normalizeSpeedCheckMinutes(999, 3)).toBe(180);
+    expect(speedCheckIntervalLabel(10)).toBe("Every 10 min");
+    expect(speedCheckIntervalLabel(60)).toBe("Every 1 hour");
+    expect(speedCheckIntervalLabel(180)).toBe("Every 3 hours");
+    expect(speedCheckDueMinutes(null, 15, NOW)).toBe(true);
+    expect(speedCheckDueMinutes(new Date(NOW - 5 * 60_000).toISOString(), 15, NOW)).toBe(false);
+    expect(speedCheckDueMinutes(new Date(NOW - 16 * 60_000).toISOString(), 15, NOW)).toBe(true);
   });
 });

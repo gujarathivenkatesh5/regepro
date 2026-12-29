@@ -318,10 +318,12 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
     const auto = await resolveOwnKeyRoute(db, businessId, access, ownKeys).catch(() => null);
     if (auto) businessRoute = { provider_id: auto.providerId, model: auto.model, backup_provider_id: auto.backupProviderId, backup_model: auto.backupModel, byok_policy: "optional", fallback_to_builtin: true };
   }
-  // "Fastest" selection: replace the hand-picked models with the working models ranked by measured speed.
+  // "Fastest" mode strictly picks the single #1 fastest healthy model (limit=1) with no slower backups.
+  // "Balanced" mode ranks the top 5 healthy models balancing speed, success rate, and cost.
+  const fastestOnly = settings.model_selection === "fastest";
   if (settings.model_selection === "fastest" || settings.model_selection === "balanced") {
     const { fastestModelPool } = await import("./ai-speed.server");
-    const rank = { selection: settings.model_selection, minSuccessRate: settings.min_success_rate ?? 80 } as const;
+    const rank = { selection: settings.model_selection, minSuccessRate: settings.min_success_rate ?? 80, ...(fastestOnly ? { limit: 1 } : {}) } as const;
     const [platPool, ownPool] = await Promise.all([
       fastestModelPool(db, "platform", null, null, rank),
       businessId && access?.allow_byok ? fastestModelPool(db, "business", businessId, access, rank) : Promise.resolve([]),
@@ -335,7 +337,7 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
     settings.fallback_provider_id && settings.fallback_model
       ? { providerId: settings.fallback_provider_id, model: settings.fallback_model }
       : null;
-  const plan = planTargets({ businessRoute, platformRoute, platformFallback, allowByok: !!access?.allow_byok, allowPlatform: access ? access.allow_platform : true, isBusiness: !!access, hasBusinessKeys: ownKeys.some((k) => k.active), hasSavedKeys: ownKeys.length > 0, preferredMode: access?.preferred_mode ?? null, platformFallbackEnabled: settings.platform_fallback_enabled ?? true, requestId, hybridOrder });
+  const plan = planTargets({ businessRoute, platformRoute, platformFallback, allowByok: !!access?.allow_byok, allowPlatform: access ? access.allow_platform : true, isBusiness: !!access, hasBusinessKeys: ownKeys.some((k) => k.active), hasSavedKeys: ownKeys.length > 0, preferredMode: access?.preferred_mode ?? null, platformFallbackEnabled: settings.platform_fallback_enabled ?? true, requestId, hybridOrder, fastestOnly });
   if (plan.reason && !plan.targets.length) throw new AiStop(plan.reason);
   const rawGeneration = aiGenerationOverrides(access?.taskRuntime);
   // Apply natural creative sampling for customer-facing reviews and replies when the owner

@@ -68,11 +68,11 @@ function MiniStars({ label, value, onChange }: { label: string; value: number | 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="text-sm">{label}</span>
-      <div role="radiogroup" aria-label={label} className="flex gap-0.5">
+      <div role="radiogroup" aria-label={label} className="flex max-w-full flex-wrap items-center gap-0.5">
         {[1, 2, 3, 4, 5].map((n) => (
           <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${n} star${n > 1 ? "s" : ""}`}
             onClick={() => onChange(n)} className="rounded p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <Star className={cn("size-6", value && n <= value ? "fill-star text-star" : "text-muted-foreground/40")} />
+            <Star className={cn("size-5 shrink-0 sm:size-6", value && n <= value ? "fill-star text-star" : "text-muted-foreground/40")} />
           </button>
         ))}
       </div>

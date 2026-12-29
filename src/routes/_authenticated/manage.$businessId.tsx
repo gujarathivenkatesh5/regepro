@@ -88,6 +88,13 @@ import {
 import { cn } from "@/lib/utils";
 import { buildManageNav, splitNavId } from "@/lib/manage-nav";
 import { manageGroupIcon, manageItemIcon } from "@/lib/nav-icons";
+import { WorkspaceHubBar } from "@/components/manage/WorkspaceHubBar";
+import {
+  firstAllowedTabInHub,
+  MANAGE_HUB_GROUPS,
+  resolveManageHubForTab,
+  searchManageHubSubTabs,
+} from "@/lib/workspace-hubs";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsAdmin, useSession, useViewAs } from "@/hooks/use-auth";
 import { hiddenInViewAs } from "@/lib/platform-admin";
@@ -501,23 +508,30 @@ function ManagePage() {
     moduleAccess,
     accountStatus: biz?.account_status,
   };
-  const nav = buildManageNav(NAV, {
-    current,
-    allowed: (id) =>
-      !(viewing && hiddenInViewAs(id as Tab)) && !sectionHidden(id, moduleAccess) && capAllowed(id),
-    inMenu: (id) => isToolVisibleForContext(featureCtx, id),
-    // Completely hide tools the owner explicitly switched OFF and incompatible industry modules
-    // (menu / orders / rooms / shoots) instead of dumping them into "More tools (not in your menu)".
-    keepHidden: (id) => {
-      const ov = ownerOverrides[id as keyof typeof ownerOverrides];
-      if (ov === false) return true;
-      if (categoryModuleIds.has(id) && ov !== true) return true;
-      return false;
-    },
-  }).map((g) => ({
-    group: g.group,
-    items: g.items.map((i) => (i.id === "customers" ? { ...i, label: word.many } : i)),
-  }));
+  const canAccessTab = (id: string) =>
+    !(viewing && hiddenInViewAs(id as Tab)) && !sectionHidden(id, moduleAccess) && capAllowed(id);
+  const activeHub = resolveManageHubForTab(current);
+  const nav = buildManageNav(MANAGE_HUB_GROUPS, {
+    current: activeHub.id,
+    allowed: (hubId) =>
+      resolveManageHubForTab(hubId).subTabs.some((s) => canAccessTab(s.id)),
+    inMenu: (hubId) =>
+      resolveManageHubForTab(hubId).subTabs.some((s) => isToolVisibleForContext(featureCtx, s.id)),
+    // Completely hide hubs where every sub-tool was explicitly switched off or incompatible
+    // instead of dumping them into "More tools (not in your menu)".
+    keepHidden: (hubId) =>
+      resolveManageHubForTab(hubId).subTabs.every((s) => {
+        const ov = ownerOverrides[s.id as keyof typeof ownerOverrides];
+        if (ov === false) return true;
+        if (categoryModuleIds.has(s.id) && ov !== true) return true;
+        return false;
+      }),
+    skipLoyaltyShortcuts: true,
+  });
+  const goToHub = (hubId: string) => {
+    const hub = resolveManageHubForTab(hubId);
+    go(firstAllowedTabInHub(hub, canAccessTab) as Tab);
+  };
   const paused =
     data?.business &&
     !data.allowed &&
@@ -545,7 +559,7 @@ function ManagePage() {
               accountStatus={data.business.account_status}
             />
             <div className="lg:hidden">
-              <Select value={current} onValueChange={(v) => go(v as Tab)}>
+              <Select value={activeHub.id} onValueChange={(v) => goToHub(v)}>
                 <SelectTrigger aria-label="Section" className="bg-card text-card-foreground">
                   <SelectValue />
                 </SelectTrigger>
@@ -560,12 +574,11 @@ function ManagePage() {
                         </SelectLabel>
                         {g.items.map((i) => {
                           const ItemIcon = manageItemIcon(i.id);
-                          const isShortcut = i.id.includes("#");
                           return (
-                            <SelectItem key={i.id} value={i.id} className={isShortcut ? "pl-7" : undefined}>
+                            <SelectItem key={i.id} value={i.id}>
                               <span className="flex min-w-0 items-center gap-2">
                                 <ItemIcon className="size-3.5 shrink-0 opacity-75" aria-hidden />
-                                <span className="truncate">{i.label.replace(/^↳\s*/, "")}</span>
+                                <span className="truncate">{i.label}</span>
                               </span>
                             </SelectItem>
                           );
@@ -584,7 +597,7 @@ function ManagePage() {
                 />
                 <Input
                   aria-label="Find a section"
-                  placeholder="Find a section..."
+                  placeholder="Find any tool or section..."
                   value={menuQuery}
                   onChange={(e) => setMenuQuery(e.target.value)}
                   className="h-9 rounded-lg border-border bg-card pl-9 text-xs text-card-foreground"
@@ -592,27 +605,62 @@ function ManagePage() {
               </div>
               {(() => {
                 const q = menuQuery.trim().toLowerCase();
-                const groups = nav
-                  .map((g) => ({
-                    g,
-                    items: q
-                      ? g.items.filter(
-                          (i) =>
-                            i.label.toLowerCase().includes(q) || g.group.toLowerCase().includes(q),
-                        )
-                      : g.items,
-                  }))
-                  .filter((x) => x.items.length > 0);
-                if (groups.length === 0) {
+                if (q) {
+                  const hits = searchManageHubSubTabs(
+                    q,
+                    (id) =>
+                      canAccessTab(id) &&
+                      (id !== "google_profile" || Boolean(googleQ.data?.configured)),
+                  ).map((h) => (h.id === "customers" ? { ...h, label: word.many } : h));
+                  if (hits.length === 0) {
+                    return (
+                      <p className="px-2 py-4 text-center text-xs text-sidebar-foreground/70">
+                        No sections match &ldquo;{menuQuery.trim()}&rdquo;.
+                      </p>
+                    );
+                  }
                   return (
-                    <p className="px-2 py-4 text-center text-xs text-sidebar-foreground/70">
-                      No sections match &ldquo;{menuQuery.trim()}&rdquo;.
-                    </p>
+                    <ul className="grid gap-1">
+                      {hits.map((hit) => {
+                        const ItemIcon = manageItemIcon(hit.id);
+                        const active = current === hit.id;
+                        return (
+                          <li key={hit.id}>
+                            <button
+                              type="button"
+                              onClick={() => go(hit.id as Tab)}
+                              aria-current={active ? "page" : undefined}
+                              className={cn(
+                                "group/nav flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm leading-snug transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                                active
+                                  ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                                  : "text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground",
+                              )}
+                            >
+                              <ItemIcon
+                                aria-hidden
+                                className={cn(
+                                  "size-4 shrink-0 transition-colors",
+                                  active
+                                    ? "text-sidebar-accent-foreground"
+                                    : "text-sidebar-foreground/55 group-hover/nav:text-sidebar-foreground/90",
+                                )}
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate">{hit.label}</span>
+                                <span className="block truncate text-[10px] opacity-65">
+                                  {hit.hubLabel}
+                                </span>
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   );
                 }
-                return groups.map(({ g, items }, idx) => {
-                  const openGroup =
-                    !!q || g.items.some((i) => i.id === current) || !!openGroups[g.group];
+                return nav.map((g, idx) => {
+                  const openGroup = g.items.some((i) => i.id === activeHub.id) || !!openGroups[g.group];
                   const GroupIcon = manageGroupIcon(g.group);
                   return (
                     <div key={g.group} className={idx > 0 ? "border-t border-sidebar-border pt-3" : ""}>
@@ -636,19 +684,17 @@ function ManagePage() {
                       </button>
                       {openGroup && (
                         <ul className="mt-1 grid gap-0.5">
-                          {items.map((i) => {
+                          {g.items.map((i) => {
                             const ItemIcon = manageItemIcon(i.id);
-                            const isShortcut = i.id.includes("#");
-                            const active = current === i.id;
+                            const active = activeHub.id === i.id;
                             return (
                               <li key={i.id}>
                                 <button
                                   type="button"
-                                  onClick={() => go(i.id as Tab)}
+                                  onClick={() => goToHub(i.id)}
                                   aria-current={active ? "page" : undefined}
                                   className={cn(
-                                    "group/nav flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-lg py-1.5 pr-3 text-left text-sm leading-snug transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-                                    isShortcut ? "pl-7 text-[13px]" : "pl-2.5",
+                                    "group/nav flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-lg py-1.5 pl-2.5 pr-3 text-left text-sm leading-snug transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
                                     active
                                       ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                                       : "text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground",
@@ -657,16 +703,13 @@ function ManagePage() {
                                   <ItemIcon
                                     aria-hidden
                                     className={cn(
-                                      "shrink-0 transition-colors",
-                                      isShortcut ? "size-3.5" : "size-4",
+                                      "size-4 shrink-0 transition-colors",
                                       active
                                         ? "text-sidebar-accent-foreground"
                                         : "text-sidebar-foreground/55 group-hover/nav:text-sidebar-foreground/90",
                                     )}
                                   />
-                                  <span className="min-w-0 break-words">
-                                    {i.label.replace(/^↳\s*/, "")}
-                                  </span>
+                                  <span className="min-w-0 break-words">{i.label}</span>
                                 </button>
                               </li>
                             );
@@ -916,48 +959,69 @@ function ManagePage() {
                   <AssistPanel session={viewAs} business={data.business} />
                 )}
                 {(() => {
-                  const navId = current === "print_cards" ? "qr" : current === "billing" ? "plan" : current;
-                  const g = nav.find((x) => x.items.some((i) => i.id === navId));
-                  const it = g?.items.find((i) => i.id === navId);
+                  const g = nav.find((x) => x.items.some((i) => i.id === activeHub.id));
+                  const it = g?.items.find((i) => i.id === activeHub.id);
                   const customHeaderTabs = new Set(["overview", "insights", "qr", "print_cards", "invite"]);
+                  const hubSubTabs = activeHub.subTabs
+                    .filter((s) => canAccessTab(s.id) && (s.id !== "google_profile" || Boolean(googleQ.data?.configured)))
+                    .map((s) => ({
+                      id: s.id,
+                      label: s.id === "customers" ? word.many : s.label,
+                    }));
+                  const activeSub = hubSubTabs.find((s) => s.id === current);
                   return (
-                    <div className="mb-5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <nav aria-label="Breadcrumb" className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                          <span className="font-medium text-foreground">{data.business.name || "Business"}</span>
-                          {g && (
-                            <>
-                              <span>/</span>
-                              <span>{g.group}</span>
-                            </>
-                          )}
-                          {it && (
-                            <>
-                              <span>/</span>
-                              <span className="font-medium text-foreground">{it.label}</span>
-                            </>
-                          )}
-                        </nav>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <BusinessIdentifiers id={data.business.id} bid={data.business.bid} compact />
-                          {!customHeaderTabs.has(current) && (
-                            <Button asChild variant="outline" size="sm" className="h-8 text-xs">
-                              <a href={`/review/${data.business.bid}`} target="_blank" rel="noreferrer">
-                                <ExternalLink className="size-3.5" /> Open review page
-                              </a>
-                            </Button>
-                          )}
+                    <div className="mb-5 space-y-3">
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <nav aria-label="Breadcrumb" className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                            <span className="font-medium text-foreground">{data.business.name || "Business"}</span>
+                            {g && (
+                              <>
+                                <span>/</span>
+                                <span>{g.group}</span>
+                              </>
+                            )}
+                            {it && (
+                              <>
+                                <span>/</span>
+                                <span className="font-medium text-foreground">{it.label}</span>
+                              </>
+                            )}
+                            {hubSubTabs.length > 1 && activeSub && activeSub.label !== it?.label && (
+                              <>
+                                <span>/</span>
+                                <span>{activeSub.label}</span>
+                              </>
+                            )}
+                          </nav>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <BusinessIdentifiers id={data.business.id} bid={data.business.bid} compact />
+                            {!customHeaderTabs.has(current) && (
+                              <Button asChild variant="outline" size="sm" className="h-8 text-xs">
+                                <a href={`/review/${data.business.bid}`} target="_blank" rel="noreferrer">
+                                  <ExternalLink className="size-3.5" /> Open review page
+                                </a>
+                              </Button>
+                            )}
+                          </div>
                         </div>
+                        {!customHeaderTabs.has(current) && (
+                          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                            <h1 className="font-display text-[28px] font-normal leading-9 tracking-tight text-foreground">
+                              {activeSub?.label ?? it?.label ?? data.business.name ?? "Manage business"}
+                            </h1>
+                            {data.business.location && (
+                              <span className="text-xs text-muted-foreground">{data.business.location}</span>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      {!customHeaderTabs.has(current) && (
-                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-                          <h1 className="font-display text-[28px] font-normal leading-9 tracking-tight text-foreground">
-                            {it?.label ?? data.business.name ?? "Manage business"}
-                          </h1>
-                          {data.business.location && (
-                            <span className="text-xs text-muted-foreground">{data.business.location}</span>
-                          )}
-                        </div>
+                      {hubSubTabs.length > 1 && (
+                        <WorkspaceHubBar
+                          items={hubSubTabs}
+                          activeId={current}
+                          onSelect={(id) => go(id as Tab)}
+                        />
                       )}
                     </div>
                   );

@@ -24,6 +24,7 @@ export function buildManageNav(
     allowed: (id: string) => boolean;
     inMenu: (id: string) => boolean;
     keepHidden?: (id: string) => boolean;
+    skipLoyaltyShortcuts?: boolean;
     current: string;
   },
 ): NavGroup[] {
@@ -38,7 +39,9 @@ export function buildManageNav(
           continue;
         }
         items.push(i);
-        if (i.id === "loyalty") items.push(...LOYALTY_SHORTCUTS);
+        if (i.id === "loyalty" && !opts.skipLoyaltyShortcuts) {
+          items.push(...LOYALTY_SHORTCUTS);
+        }
       }
       return { group: g.group, items };
     })

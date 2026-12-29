@@ -66,6 +66,8 @@ import {
 import { publicOrigin } from "@/lib/public-origin";
 import { useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
+import { ThermalPrinterSettingsDialog } from "./ThermalPrinterSettingsDialog";
+import { printThermalOrder } from "@/lib/thermal-printer-client";
 
 type SubTab = "floor" | "pos" | "menu_stations" | "reservations";
 
@@ -81,6 +83,7 @@ export function RestaurantFloorPosPanel({
   const fmt = bizLocale.format;
   const [tab, setTab] = useState<SubTab>(initialTab);
   const [busy, setBusy] = useState(false);
+  const [printerOpen, setPrinterOpen] = useState(false);
 
   const loadFn = useServerFn(getOpsWorkspace);
   const floorFn = useServerFn(saveFloor);
@@ -726,6 +729,16 @@ export function RestaurantFloorPosPanel({
             <SectionCard
               title="POS Terminal"
               description="Fast billing with server-side GST math, automatic KOT/BOT routing, split payments & cash drawer shift tracking."
+              actions={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setPrinterOpen(true)}
+                >
+                  <Printer className="size-3.5" /> 58mm / Setup
+                </Button>
+              }
             >
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
                 <Input
@@ -916,7 +929,37 @@ export function RestaurantFloorPosPanel({
                         variant="outline"
                         className="h-9 min-w-9 text-xs"
                         aria-label={`Print order #${o.order_no}`}
-                        onClick={() => window.print()}
+                        onClick={() =>
+                          void printThermalOrder(businessId, {
+                            orderNo: o.order_no,
+                            businessName: d?.taxConfig?.legal_name || bizLocale.businessName,
+                            tableLabel: o.table_label,
+                            orderType: o.order_type || o.mode,
+                            customerName: o.customer_name,
+                            customerPhone: o.customer_phone,
+                            createdAt: o.created_at,
+                            status: o.status,
+                            paymentStatus: o.payment_status,
+                            paidAmount: rec.paidTotal,
+                            items: (o.items ?? []).map((it) => ({
+                              name: it.name,
+                              qty: it.qty,
+                              price: it.price,
+                              customizations: it.customizations,
+                              specialNote: it.specialNote,
+                            })),
+                            subtotal: o.subtotal,
+                            discount: o.discount,
+                            serviceCharge: o.service_charge,
+                            taxTotal: o.tax_total,
+                            grandTotal: orderTotal,
+                            taxLabel: bizLocale.taxLabel,
+                            taxId: d?.taxConfig?.gstin,
+                            note: o.note,
+                            currency: bizLocale.currency,
+                            locale: bizLocale.locale,
+                          })
+                        }
                       >
                         <Printer className="size-3.5" />
                       </Button>
@@ -1081,36 +1124,68 @@ export function RestaurantFloorPosPanel({
                   <span>{fmt(billPreview.grandTotal)}</span>
                 </div>
               </div>
-              <Button
-                variant="hero"
-                className="w-full"
-                disabled={busy || cart.length === 0}
-                onClick={() =>
-                  void run(
-                    () =>
-                      createOrderFn({
-                        data: {
-                          businessId,
-                          tableId: posTableId || null,
-                          customerName: posCustomerName || "Walk-in",
-                          orderType,
-                          items: cart.map((c) => ({ id: c.id, qty: c.qty })),
-                          discount: Number(posDiscount) || 0,
-                          note: posNote,
-                          idempotencyKey: draftOrderKey,
-                        },
-                      }).then(() => {
-                        setCart([]);
-                        setPosNote("");
-                        setPosDiscount("0");
-                        setDraftOrderKey(makeOpsKey("ord"));
-                      }),
-                    "Order sent & KOT/BOT tickets generated!",
-                  )
-                }
-              >
-                <CheckCircle2 className="size-4" /> Send Order &amp; Generate KOT
-              </Button>
+              <div className="space-y-2">
+                <Button
+                  type="button"
+                  variant="hero"
+                  className="w-full"
+                  disabled={busy || cart.length === 0}
+                  onClick={() =>
+                    void run(
+                      () =>
+                        createOrderFn({
+                          data: {
+                            businessId,
+                            tableId: posTableId || null,
+                            customerName: posCustomerName || "Walk-in",
+                            orderType,
+                            items: cart.map((c) => ({ id: c.id, qty: c.qty })),
+                            discount: Number(posDiscount) || 0,
+                            note: posNote,
+                            idempotencyKey: draftOrderKey,
+                          },
+                        }).then(() => {
+                          setCart([]);
+                          setPosNote("");
+                          setPosDiscount("0");
+                          setDraftOrderKey(makeOpsKey("ord"));
+                        }),
+                      "Order sent & KOT/BOT tickets generated!",
+                    )
+                  }
+                >
+                  <CheckCircle2 className="size-4" /> Send Order &amp; Generate KOT
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={cart.length === 0}
+                  onClick={() =>
+                    void printThermalOrder(businessId, {
+                      orderNo: "DRAFT",
+                      businessName: d?.taxConfig?.legal_name || bizLocale.businessName,
+                      tableLabel: tables.find((t) => t.id === posTableId)?.label || "",
+                      orderType,
+                      customerName: posCustomerName || "Walk-in",
+                      paymentStatus: "unpaid",
+                      items: cart.map((c) => ({ name: c.name, qty: c.qty, price: c.price })),
+                      subtotal: billPreview.subtotal,
+                      discount: Number(posDiscount) || 0,
+                      serviceCharge: billPreview.serviceCharge,
+                      taxTotal: billPreview.taxTotal,
+                      grandTotal: billPreview.grandTotal,
+                      taxLabel: bizLocale.taxLabel,
+                      taxId: d?.taxConfig?.gstin,
+                      note: posNote,
+                      currency: bizLocale.currency,
+                      locale: bizLocale.locale,
+                    })
+                  }
+                >
+                  <Printer className="size-4" /> Print Draft Bill (Thermal)
+                </Button>
+              </div>
             </div>
           </SectionCard>
         </div>
@@ -1975,6 +2050,15 @@ export function RestaurantFloorPosPanel({
             `${target.label} cancelled`,
           );
         }}
+      />
+      <ThermalPrinterSettingsDialog
+        businessId={businessId}
+        open={printerOpen}
+        onOpenChange={setPrinterOpen}
+        defaultBusinessName={d?.taxConfig?.legal_name || bizLocale.businessName}
+        defaultTaxId={d?.taxConfig?.gstin}
+        currency={bizLocale.currency}
+        locale={bizLocale.locale}
       />
     </div>
   );

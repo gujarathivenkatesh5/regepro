@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Loader2, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -15,6 +15,8 @@ import {
 import { TICKET_STATUS_META } from "@/lib/ops-suite-rules";
 import { errMsg } from "./ShareLink";
 import { useBusinessLocale } from "@/components/ops/common";
+import { ThermalPrinterSettingsDialog } from "@/components/ops/ThermalPrinterSettingsDialog";
+import { printThermalOrder } from "@/lib/thermal-printer-client";
 
 function orderTypeLabel(orderType: string | null | undefined, mode: string | null | undefined): string {
   const key = (orderType || mode || "dine_in").trim();
@@ -45,6 +47,7 @@ export function OrdersTab({ businessId }: { businessId: string }) {
   const bizLocale = useBusinessLocale(businessId);
   const fmt = bizLocale.format;
   const [view, setView] = useState<"live" | "today" | "all">("live");
+  const [printerOpen, setPrinterOpen] = useState(false);
   const listOrdersFn = useServerFn(listOrdersForBoard);
   const updateStatusFn = useServerFn(updateOrderDispatchStatus);
   const { data: orders = [], error, isLoading, refetch, dataUpdatedAt } = useQuery({
@@ -85,16 +88,21 @@ export function OrdersTab({ businessId }: { businessId: string }) {
             Move each order along as it's prepared. Customers see the status on their phone.
           </p>
         </div>
-        <Select value={view} onValueChange={(v) => setView(v as typeof view)}>
-          <SelectTrigger className="w-44">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="live">Open orders (live)</SelectItem>
-            <SelectItem value="today">Today</SelectItem>
-            <SelectItem value="all">Recent (all)</SelectItem>
-          </SelectContent>
-        </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={() => setPrinterOpen(true)}>
+            <Printer className="size-3.5" /> 58mm / Setup
+          </Button>
+          <Select value={view} onValueChange={(v) => setView(v as typeof view)}>
+            <SelectTrigger className="w-44">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="live">Open orders (live)</SelectItem>
+              <SelectItem value="today">Today</SelectItem>
+              <SelectItem value="all">Recent (all)</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
       {view !== "live" && (
         <p className="text-sm text-muted-foreground">
@@ -207,6 +215,43 @@ export function OrdersTab({ businessId }: { businessId: string }) {
                       {isUpdating && <Loader2 className="animate-spin" />} Mark {ORDER_LABELS[next].toLowerCase()}
                     </Button>
                   )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-label={`Print order #${o.order_no}`}
+                    onClick={() =>
+                      void printThermalOrder(businessId, {
+                        orderNo: o.order_no,
+                        businessName: bizLocale.businessName,
+                        tableLabel: o.table_label,
+                        orderType: o.order_type || o.mode,
+                        customerName: o.customer_name,
+                        customerPhone: o.customer_phone,
+                        createdAt: o.created_at,
+                        status: o.status,
+                        paymentStatus: o.payment_status,
+                        items: (o.items ?? []).map((it) => ({
+                          name: it.name,
+                          qty: it.qty,
+                          price: it.price,
+                          customizations: it.customizations,
+                          specialNote: it.specialNote,
+                        })),
+                        subtotal: o.subtotal,
+                        discount: o.discount,
+                        serviceCharge: o.service_charge,
+                        taxTotal: o.tax_total,
+                        grandTotal: orderTotal(o),
+                        taxLabel: bizLocale.taxLabel,
+                        note: o.note,
+                        currency: bizLocale.currency,
+                        locale: bizLocale.locale,
+                      })
+                    }
+                  >
+                    <Printer className="size-3.5" /> Print
+                  </Button>
                   {o.status !== "cancelled" && o.status !== "completed" && (
                     <Button
                       type="button"
@@ -227,6 +272,14 @@ export function OrdersTab({ businessId }: { businessId: string }) {
           })}
         </div>
       )}
+      <ThermalPrinterSettingsDialog
+        businessId={businessId}
+        open={printerOpen}
+        onOpenChange={setPrinterOpen}
+        defaultBusinessName={bizLocale.businessName}
+        currency={bizLocale.currency}
+        locale={bizLocale.locale}
+      />
     </div>
   );
 }

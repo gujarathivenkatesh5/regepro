@@ -115,11 +115,17 @@ import {
 export type NavIconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
 
 const MANAGE_GROUP_ICONS: Record<string, NavIconComponent> = {
+  "Overview & Reputation": LayoutDashboard,
+  "Sales, CRM & Loyalty": Handshake,
+  "Growth & SEO": Rocket,
+  Operations: Layers,
+  "Inventory & Finance": Boxes,
+  "Team & Organisation": Users,
+  "AI & Settings": BrainCircuit,
   Reputation: Star,
   "Growth & online presence": Rocket,
   "Sales & CRM": Handshake,
   Customers: Users,
-  Operations: Layers,
   "Industry tools": Store,
   "Inventory & purchasing": Boxes,
   Finance: Wallet,

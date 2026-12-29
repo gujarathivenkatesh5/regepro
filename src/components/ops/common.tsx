@@ -13,6 +13,7 @@ export type ModuleProps = { businessId: string; perms: PermissionSet; timezone?:
 export const has = (perms: PermissionSet, ...ps: string[]) => perms.all || ps.some((p) => can(perms, p as Permission));
 
 export type BusinessLocaleInfo = {
+  businessName?: string;
   currency: string;
   symbol: string;
   locale: string;
@@ -35,18 +36,21 @@ export function useBusinessLocale(businessId: string): BusinessLocaleInfo {
     queryFn: async () => {
       const [crm, biz] = await Promise.all([
         db.from("crm_settings").select("currency").eq("business_id", businessId).maybeSingle(),
-        db.from("businesses").select("country, timezone").eq("id", businessId).maybeSingle(),
+        db.from("businesses").select("name, country, timezone").eq("id", businessId).maybeSingle(),
       ]);
       if (crm.error) console.error("[useBusinessLocale] crm_settings read failed", crm.error.message);
       if (biz.error) console.error("[useBusinessLocale] businesses read failed", biz.error.message);
       if (crm.error && biz.error) throw new Error("Couldn't load business currency & locale.");
-      const country = String((biz.data as { country?: string } | null)?.country ?? "");
-      const timezone = String((biz.data as { timezone?: string } | null)?.timezone ?? "");
+      const row = biz.data as { name?: string; country?: string; timezone?: string } | null;
+      const businessName = String(row?.name ?? "");
+      const country = String(row?.country ?? "");
+      const timezone = String(row?.timezone ?? "");
       const savedCurrency = (crm.data as { currency?: string } | null)?.currency;
       const cl = countryLocale(country);
       const currency = (savedCurrency || cl.currency || "USD").toUpperCase();
       const locale = savedCurrency ? localeForCurrency(currency) : cl.locale;
       return {
+        businessName,
         currency,
         locale,
         country,
@@ -61,6 +65,7 @@ export function useBusinessLocale(businessId: string): BusinessLocaleInfo {
   const locale = data?.locale ?? "en-US";
   const preset = getTaxPreset(data?.countryIso ?? "IN");
   return {
+    businessName: data?.businessName ?? "",
     currency,
     symbol: currencySymbol(currency, locale),
     locale,

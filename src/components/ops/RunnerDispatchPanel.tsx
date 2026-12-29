@@ -9,6 +9,7 @@ import {
   Clock,
   MessageCircle,
   Phone,
+  Printer,
   RefreshCw,
   Truck,
   UtensilsCrossed,
@@ -17,6 +18,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/manage/shared";
+import { ThermalPrinterSettingsDialog } from "./ThermalPrinterSettingsDialog";
+import { printThermalKot, printThermalOrder } from "@/lib/thermal-printer-client";
 import {
   acknowledgeTableCall,
   advanceKotTicketStatus,
@@ -39,7 +42,9 @@ const DISPATCH_MODES = new Set(["takeaway", "pickup", "delivery", "online"]);
  */
 export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
   const qc = useQueryClient();
+  const bizLocale = useBusinessLocale(businessId);
   const [busy, setBusy] = useState<string | null>(null);
+  const [printerOpen, setPrinterOpen] = useState(false);
 
   const loadFn = useServerFn(getOpsWorkspace);
   const advanceFn = useServerFn(advanceKotTicketStatus);
@@ -157,9 +162,14 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
         title="Ready to serve (Pass)"
         description="Tickets marked Ready by Kitchen (KOT) or Bar (BOT). Tap Served after delivering to the table."
         actions={
-          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>
-            <RefreshCw className="size-3.5" /> Refresh
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setPrinterOpen(true)}>
+              <Printer className="size-3.5" /> 58mm / Setup
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+              <RefreshCw className="size-3.5" /> Refresh
+            </Button>
+          </div>
         }
       >
         {readyTickets.length === 0 ? (
@@ -199,20 +209,55 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
                       </li>
                     ))}
                 </ul>
-                <Button
-                  size="sm"
-                  variant="hero"
-                  disabled={busy === t.id}
-                  onClick={() =>
-                    void act(
-                      t.id,
-                      () => advanceFn({ data: { businessId, ticketId: t.id, status: "served" } }),
-                      `${t.ticket_no} marked served`,
-                    )
-                  }
-                >
-                  <UtensilsCrossed className="size-3.5" /> Mark served
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="hero"
+                    className="flex-1"
+                    disabled={busy === t.id}
+                    onClick={() =>
+                      void act(
+                        t.id,
+                        () => advanceFn({ data: { businessId, ticketId: t.id, status: "served" } }),
+                        `${t.ticket_no} marked served`,
+                      )
+                    }
+                  >
+                    <UtensilsCrossed className="size-3.5" /> Mark served
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-label={`Print ${t.ticket_no}`}
+                    onClick={() =>
+                      void printThermalKot(businessId, {
+                        ticketNo: t.ticket_no,
+                        ticketKind: t.ticket_kind,
+                        stationName: t.station_name,
+                        businessName: bizLocale.businessName,
+                        tableLabel: t.table_label,
+                        orderType: t.order_type,
+                        waiterName: t.waiter_name,
+                        priority: t.priority,
+                        createdAt: t.created_at,
+                        note: t.note,
+                        items: t.items.map((i) => ({
+                          name: i.item_name,
+                          qty: i.qty,
+                          customizations: i.customizations,
+                          specialNote: i.special_note,
+                          status: i.status,
+                        })),
+                        currency: bizLocale.currency,
+                        locale: bizLocale.locale,
+                      })
+                    }
+                  >
+                    <Printer className="size-3.5" />
+                  </Button>
+                </div>
               </article>
             ))}
           </div>
@@ -285,6 +330,14 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
           </div>
         )}
       </SectionCard>
+      <ThermalPrinterSettingsDialog
+        businessId={businessId}
+        open={printerOpen}
+        onOpenChange={setPrinterOpen}
+        defaultBusinessName={bizLocale.businessName}
+        currency={bizLocale.currency}
+        locale={bizLocale.locale}
+      />
     </div>
   );
 }
@@ -298,6 +351,7 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
   const bizLocale = useBusinessLocale(businessId);
   const [busy, setBusy] = useState<string | null>(null);
   const [filter, setFilter] = useState<"active" | "ready" | "completed">("active");
+  const [printerOpen, setPrinterOpen] = useState(false);
 
   const loadFn = useServerFn(getOpsWorkspace);
   const statusFn = useServerFn(updateOrderDispatchStatus);
@@ -372,9 +426,14 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
             </Button>
           ))}
         </div>
-        <Button size="sm" variant="outline" onClick={() => void q.refetch()}>
-          <RefreshCw className="size-3.5" /> Refresh
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={() => setPrinterOpen(true)}>
+            <Printer className="size-3.5" /> 58mm / Setup
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+            <RefreshCw className="size-3.5" /> Refresh
+          </Button>
+        </div>
       </div>
 
       <SectionCard
@@ -484,22 +543,71 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
                     )}
                   </div>
 
-                  {next && (
+                  <div className="mt-auto flex flex-wrap gap-2">
+                    {next && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="hero"
+                        className="flex-1"
+                        disabled={busy === o.id}
+                        onClick={() => void setStatus(o.id, next)}
+                      >
+                        Mark {next === "completed" ? "handed over / delivered" : next}
+                      </Button>
+                    )}
                     <Button
+                      type="button"
                       size="sm"
-                      variant="hero"
-                      disabled={busy === o.id}
-                      onClick={() => void setStatus(o.id, next)}
+                      variant="outline"
+                      aria-label={`Print slip #${o.order_no}`}
+                      onClick={() =>
+                        void printThermalOrder(businessId, {
+                          orderNo: o.order_no,
+                          businessName: bizLocale.businessName,
+                          tableLabel: o.table_label,
+                          orderType: o.order_type || o.mode,
+                          customerName: o.customer_name,
+                          customerPhone: o.customer_phone,
+                          createdAt: o.created_at,
+                          status: o.status,
+                          paymentStatus: o.payment_status,
+                          items: (o.items ?? []).map((it) => ({
+                            name: it.name,
+                            qty: it.qty,
+                            price: it.price,
+                            customizations: it.customizations,
+                            specialNote: it.specialNote,
+                          })),
+                          subtotal: o.subtotal,
+                          discount: o.discount,
+                          serviceCharge: o.service_charge,
+                          taxTotal: o.tax_total,
+                          grandTotal: Number(o.grand_total || o.subtotal || 0),
+                          taxLabel: bizLocale.taxLabel,
+                          note: o.note,
+                          currency: bizLocale.currency,
+                          locale: bizLocale.locale,
+                        })
+                      }
                     >
-                      Mark {next === "completed" ? "handed over / delivered" : next}
+                      <Printer className="size-3.5" /> Print Slip
                     </Button>
-                  )}
+                  </div>
                 </article>
               );
             })}
           </div>
         )}
       </SectionCard>
+      <ThermalPrinterSettingsDialog
+        businessId={businessId}
+        open={printerOpen}
+        onOpenChange={setPrinterOpen}
+        defaultBusinessName={bizLocale.businessName}
+        currency={bizLocale.currency}
+        locale={bizLocale.locale}
+      />
     </div>
   );
 }

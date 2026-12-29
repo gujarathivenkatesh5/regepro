@@ -32,12 +32,15 @@ import {
 } from "@/lib/ops-suite.functions";
 import { useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
+import { ThermalPrinterSettingsDialog } from "./ThermalPrinterSettingsDialog";
+import { printTestThermalTicket } from "@/lib/thermal-printer-client";
 
 export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
   const fmt = bizLocale.format;
   const [busy, setBusy] = useState(false);
+  const [printerSetupOpen, setPrinterSetupOpen] = useState(false);
 
   const loadFn = useServerFn(getOpsWorkspace);
   const saveRecipeFn = useServerFn(saveRecipe);
@@ -464,7 +467,17 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
 
         <SectionCard
           title="Hardware Printers & Test Print"
-          description="Browser printing works immediately on all devices. Direct USB/Bluetooth ESC/POS requires a local print bridge."
+          description="Pocket 58mm, Counter 80mm, A4/A5, custom width, custom receipt lines, Bluetooth BLE & USB/Serial ESC/POS printing work across all devices."
+          actions={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setPrinterSetupOpen(true)}
+            >
+              <Printer className="size-3.5" /> 58mm Pocket &amp; Custom Additional
+            </Button>
+          }
         >
           <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
             <Input
@@ -496,8 +509,8 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
                 })
               }
             >
-              <option value="58mm">58mm thermal</option>
-              <option value="80mm">80mm thermal</option>
+              <option value="58mm">58mm pocket thermal</option>
+              <option value="80mm">80mm counter thermal</option>
               <option value="A4">A4 sheet</option>
             </select>
             <select
@@ -573,9 +586,25 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
                       void run(
                         () =>
                           testPrintFn({ data: { businessId, printerId: p.id } }).then(() =>
-                            window.print(),
+                            printTestThermalTicket(
+                              businessId,
+                              {
+                                businessName: taxForm.legalName || bizLocale.businessName,
+                                taxId: taxForm.gstin,
+                                currency: bizLocale.currency,
+                                locale: bizLocale.locale,
+                              },
+                              {
+                                preset:
+                                  p.paper_width === "58mm"
+                                    ? "pocket_58"
+                                    : p.paper_width === "A4"
+                                      ? "a4"
+                                      : "counter_80",
+                              },
+                            ),
                           ),
-                        "Test print triggered",
+                        `Test slip sent (${p.paper_width})`,
                       )
                     }
                   >
@@ -1047,6 +1076,15 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
             `Printer "${target.label}" deleted`,
           );
         }}
+      />
+      <ThermalPrinterSettingsDialog
+        businessId={businessId}
+        open={printerSetupOpen}
+        onOpenChange={setPrinterSetupOpen}
+        defaultBusinessName={taxForm.legalName || bizLocale.businessName}
+        defaultTaxId={taxForm.gstin}
+        currency={bizLocale.currency}
+        locale={bizLocale.locale}
       />
     </div>
   );

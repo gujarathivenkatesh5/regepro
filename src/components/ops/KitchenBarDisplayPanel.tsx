@@ -20,6 +20,9 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/manage/shared";
+import { useBusinessLocale } from "./common";
+import { ThermalPrinterSettingsDialog } from "./ThermalPrinterSettingsDialog";
+import { printThermalKot } from "@/lib/thermal-printer-client";
 import {
   acknowledgeTableCall,
   advanceKotTicketStatus,
@@ -73,6 +76,8 @@ export function KitchenBarDisplayPanel({
   defaultKind?: "kot" | "bot";
 }) {
   const qc = useQueryClient();
+  const bizLocale = useBusinessLocale(businessId);
+  const [printerOpen, setPrinterOpen] = useState(false);
   const [kind, setKind] = useState<"kot" | "bot" | "all">(defaultKind);
   const [stationFilter, setStationFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<TicketStatus | "active">("active");
@@ -337,6 +342,7 @@ export function KitchenBarDisplayPanel({
             </Button>
           )}
           <Button
+            type="button"
             size="sm"
             variant="outline"
             disabled={busy === t.id}
@@ -344,10 +350,33 @@ export function KitchenBarDisplayPanel({
               void act(
                 t.id,
                 () =>
-                  reprintFn({ data: { businessId, ticketId: t.id } }).then(() => {
-                    window.print();
-                  }),
-                `Reprint logged (${t.reprint_count + 1})`,
+                  reprintFn({ data: { businessId, ticketId: t.id } }).then(() =>
+                    printThermalKot(businessId, {
+                      ticketNo: t.ticket_no,
+                      ticketKind: t.ticket_kind,
+                      stationName: t.station_name,
+                      businessName: bizLocale.businessName,
+                      tableLabel: t.table_label,
+                      orderType: t.order_type,
+                      waiterName: t.waiter_name,
+                      priority: t.priority,
+                      isModification: t.is_modification,
+                      isCancellation: t.is_cancellation,
+                      reprintCount: t.reprint_count + 1,
+                      createdAt: t.created_at,
+                      note: t.note,
+                      items: t.items.map((i) => ({
+                        name: i.item_name,
+                        qty: i.qty,
+                        customizations: i.customizations,
+                        specialNote: i.special_note,
+                        status: i.status,
+                      })),
+                      currency: bizLocale.currency,
+                      locale: bizLocale.locale,
+                    }),
+                  ),
+                `Printed (${t.reprint_count + 1})`,
               )
             }
           >
@@ -439,6 +468,7 @@ export function KitchenBarDisplayPanel({
             <LayoutGrid className="size-3.5" /> Grid
           </Button>
           <Button
+            type="button"
             size="sm"
             variant={soundOn ? "secondary" : "outline"}
             onClick={() => setSoundOn((v) => !v)}
@@ -446,7 +476,16 @@ export function KitchenBarDisplayPanel({
           >
             {soundOn ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
           </Button>
-          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setPrinterOpen(true)}
+            title="Configure 58mm pocket thermal, custom width, Bluetooth/USB or custom extra text"
+          >
+            <Printer className="size-3.5" /> 58mm / Setup
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
             <RefreshCw className="size-3.5" /> Refresh
           </Button>
         </div>
@@ -611,6 +650,14 @@ export function KitchenBarDisplayPanel({
           </div>
         )}
       </SectionCard>
+      <ThermalPrinterSettingsDialog
+        businessId={businessId}
+        open={printerOpen}
+        onOpenChange={setPrinterOpen}
+        defaultBusinessName={bizLocale.businessName}
+        currency={bizLocale.currency}
+        locale={bizLocale.locale}
+      />
     </div>
   );
 }

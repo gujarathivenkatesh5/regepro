@@ -67,7 +67,9 @@ import {
   type PermissionSet,
 } from "@/lib/people-rules";
 import { cn } from "@/lib/utils";
-import { workTabIcon } from "@/lib/nav-icons";
+import { manageGroupIcon, workTabIcon } from "@/lib/nav-icons";
+import { WorkspaceHubBar } from "@/components/manage/WorkspaceHubBar";
+import { groupWorkTabs, resolveWorkHubForView } from "@/lib/workspace-hubs";
 import { useModuleAccess } from "@/hooks/use-module-access";
 import { sectionHidden } from "@/lib/module-catalog";
 import { getBusinessCapabilities } from "@/lib/industry-capabilities.functions";
@@ -315,6 +317,9 @@ function WorkPage() {
     );
   });
   const current = visible.some((t) => t.id === view) ? view : "me";
+  const groupedHubs = groupWorkTabs(visible);
+  const activeWorkHubId = resolveWorkHubForView(current).id;
+  const activeWorkHub = groupedHubs.find((h) => h.id === activeWorkHubId) ?? groupedHubs[0];
 
   return (
     <Shell>
@@ -328,27 +333,54 @@ function WorkPage() {
           {[w.job_title, w.role_name].filter(Boolean).join(" · ") || "Team member"}
         </p>
       </div>
-      {visible.length > 1 && (
-        <div className="mb-6 flex flex-wrap gap-1.5" role="tablist">
-          {visible.map((t) => {
-            const Icon = workTabIcon(t.id);
+      {groupedHubs.length > 1 && (
+        <div
+          className="mb-3 flex flex-wrap gap-1.5"
+          role="tablist"
+          aria-label="Workspace categories"
+        >
+          {groupedHubs.map((hub) => {
+            const selected = hub.id === activeWorkHub?.id;
+            const repIcon = workTabIcon(hub.items[0]?.id ?? "me");
+            const RepIcon = repIcon ?? manageGroupIcon(hub.label);
             return (
               <Button
-                key={t.id}
+                key={hub.id}
                 type="button"
                 role="tab"
-                aria-selected={current === t.id}
+                aria-selected={selected}
                 size="sm"
-                variant={current === t.id ? "secondary" : "ghost"}
-                onClick={() => navigate({ search: { view: t.id }, replace: true, resetScroll: false })}
+                variant={selected ? "hero" : "outline"}
+                onClick={() => {
+                  const target = hub.items.some((i) => i.id === current)
+                    ? current
+                    : (hub.items[0]?.id ?? "me");
+                  void navigate({ search: { view: target }, replace: true, resetScroll: false });
+                }}
                 className="gap-1.5"
               >
-                <Icon className="size-3.5 shrink-0 opacity-80" aria-hidden />
-                <span>{t.label}</span>
+                <RepIcon className="size-3.5 shrink-0 opacity-85" aria-hidden />
+                <span>{hub.label}</span>
+                <Badge
+                  variant="secondary"
+                  className="ml-0.5 h-4 px-1.5 text-[10px] tabular-nums"
+                >
+                  {hub.items.length}
+                </Badge>
               </Button>
             );
           })}
         </div>
+      )}
+      {activeWorkHub && activeWorkHub.items.length > 1 && (
+        <WorkspaceHubBar
+          items={activeWorkHub.items.map((t) => ({ id: t.id, label: t.label }))}
+          activeId={current}
+          iconMode="work"
+          onSelect={(id) => {
+            void navigate({ search: { view: id }, replace: true, resetScroll: false });
+          }}
+        />
       )}
       {current === "me" && (
         <div className="space-y-6">

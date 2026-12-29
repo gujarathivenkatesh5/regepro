@@ -150,7 +150,7 @@ export const MODULE_CATALOG: CatalogModule[] = [
   m("universal_workspace", "Assets, kits & blueprints", "Operations", null),
   m("industry_setup", "Industry & module setup", "Business Management", null),
   m("growth_brand_hub", "Growth & Brand Studio", "Website & Marketing", null),
-  m("calendars", "Staff & room calendars", "Operations", "bookings"),
+  m("calendars", "Calendars & upcoming tasks", "Operations", null, { core: true }),
   m("booking_page", "Online booking page", "Operations", "bookings"),
   m("booking_rules", "Blocked times & special days", "Operations", "bookings"),
   m("queue", "Queue tokens", "Operations", "bookings"),

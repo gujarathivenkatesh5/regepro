@@ -1,8 +1,15 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Loader2, Plus, Trash2 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import {
+  deleteRoomTypeForStaff,
+  listRoomWorkspaceForStaff,
+  saveRoomReservationForStaff,
+  saveRoomTypeForStaff,
+  updateRoomReservationStatusForStaff,
+} from "@/lib/ops-suite.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,38 +44,21 @@ export function RoomsTab({ businessId }: { businessId: string }) {
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState<"open" | "all">("open");
   const from = today();
+  const listRoomsFn = useServerFn(listRoomWorkspaceForStaff);
+  const updateStayStatusFn = useServerFn(updateRoomReservationStatusForStaff);
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["ops", "rooms", businessId],
-    queryFn: async () => {
-      const [t, r] = await Promise.all([
-        supabase
-          .from("room_types")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("position")
-          .order("name"),
-        supabase
-          .from("room_reservations")
-          .select("*")
-          .eq("business_id", businessId)
-          .gte("check_out", new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10))
-          .order("check_in")
-          .limit(500),
-      ]);
-      if (t.error) throw t.error;
-      if (r.error) throw r.error;
-      return { types: t.data, res: r.data };
-    },
+    queryFn: () => listRoomsFn({ data: { businessId, sinceDays: 60 } }),
   });
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["ops", "rooms", businessId] });
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: ["ops", "rooms", businessId] });
+    void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+  };
   const setStatus = useMutation({
-    mutationFn: async (p: { id: string; status: StayStatus }) => {
-      const { error } = await supabase
-        .from("room_reservations")
-        .update({ status: p.status })
-        .eq("id", p.id);
-      if (error) throw error;
-    },
+    mutationFn: (p: { id: string; status: StayStatus }) =>
+      updateStayStatusFn({ data: { businessId, id: p.id, status: p.status } }),
     onSuccess: invalidate,
     onError: (e) => toast.error(errMsg(e)),
   });
@@ -254,20 +244,22 @@ function RoomTypes({
   onChange: () => void;
 }) {
   const bizLocale = useBusinessLocale(businessId);
+  const saveRoomTypeFn = useServerFn(saveRoomTypeForStaff);
+  const deleteRoomTypeFn = useServerFn(deleteRoomTypeForStaff);
   const [f, setF] = useState({ name: "", capacity: "2", rooms: "1", rate: "", image_url: "" });
   const add = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.from("room_types").insert({
-        business_id: businessId,
-        name: f.name.trim(),
-        capacity: Math.max(1, Math.min(20, Number(f.capacity) || 2)),
-        rooms_count: Math.max(0, Math.min(1000, Number(f.rooms) || 1)),
-        base_rate: Math.max(0, Number(f.rate) || 0),
-        image_url: f.image_url.trim().slice(0, 1000),
-        position: types.length,
-      } as never);
-      if (error) throw error;
-    },
+    mutationFn: () =>
+      saveRoomTypeFn({
+        data: {
+          businessId,
+          name: f.name.trim(),
+          capacity: Math.max(1, Math.min(20, Number(f.capacity) || 2)),
+          rooms_count: Math.max(0, Math.min(1000, Number(f.rooms) || 1)),
+          base_rate: Math.max(0, Number(f.rate) || 0),
+          ...(f.image_url.trim() ? { image_url: f.image_url.trim().slice(0, 1000) } : {}),
+          position: types.length,
+        },
+      }),
     onSuccess: () => {
       setF({ name: "", capacity: "2", rooms: "1", rate: "", image_url: "" });
       onChange();
@@ -280,19 +272,20 @@ function RoomTypes({
       patch?: Partial<Pick<RoomType, "is_active" | "rooms_count" | "base_rate" | "image_url">>;
       remove?: boolean;
     }) => {
-      const { error } = p.remove
-        ? await supabase.from("room_types").delete().eq("id", p.id).eq("business_id", businessId)
-        : await supabase
-            .from("room_types")
-            .update((p.patch ?? {}) as never)
-            .eq("id", p.id)
-            .eq("business_id", businessId);
-      if (error)
-        throw new Error(
-          error.code === "23503"
-            ? "This room type has reservations — switch it off instead"
-            : error.message,
-        );
+      if (p.remove) {
+        await deleteRoomTypeFn({ data: { businessId, id: p.id } });
+        return;
+      }
+      await saveRoomTypeFn({
+        data: {
+          businessId,
+          id: p.id,
+          ...(p.patch?.is_active !== undefined ? { is_active: p.patch.is_active } : {}),
+          ...(p.patch?.rooms_count !== undefined ? { rooms_count: p.patch.rooms_count } : {}),
+          ...(p.patch?.base_rate !== undefined ? { base_rate: p.patch.base_rate } : {}),
+          ...(p.patch?.image_url !== undefined ? { image_url: p.patch.image_url } : {}),
+        },
+      });
     },
     onSuccess: onChange,
     onError: (e) => toast.error(errMsg(e)),
@@ -463,24 +456,25 @@ function AddReservation({
     phone: "",
     status: "confirmed" as StayStatus,
   });
+  const saveReservationFn = useServerFn(saveRoomReservationForStaff);
   const t = types.find((x) => x.id === f.type);
   const save = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.from("room_reservations").insert({
-        business_id: businessId,
-        room_type_id: f.type,
-        check_in: f.checkIn,
-        check_out: f.checkOut,
-        rooms: f.rooms,
-        guests: f.guests,
-        guest_name: f.name.trim(),
-        guest_phone: f.phone.trim(),
-        rate: Number(t?.base_rate ?? 0),
-        status: f.status,
-        source: "manual",
-      });
-      if (error) throw error;
-    },
+    mutationFn: () =>
+      saveReservationFn({
+        data: {
+          businessId,
+          room_type_id: f.type,
+          check_in: f.checkIn,
+          check_out: f.checkOut,
+          rooms: f.rooms,
+          guests: f.guests,
+          guest_name: f.name.trim(),
+          guest_phone: f.phone.trim(),
+          rate: Number(t?.base_rate ?? 0),
+          status: f.status,
+          source: "manual",
+        },
+      }),
     onSuccess: () => {
       toast.success("Reservation added");
       onClose();

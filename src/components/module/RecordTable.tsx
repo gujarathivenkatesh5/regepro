@@ -546,6 +546,7 @@ export function RecordTable(p: RecordTableProps) {
   const listFields = p.fields.filter((f) => f.list);
   const reload = () => {
     void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", p.businessId] });
     p.onChanged?.();
   };
 

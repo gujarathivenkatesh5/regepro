@@ -66,6 +66,8 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
       toast.success(okMsg);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] }),
+        qc.invalidateQueries({ queryKey: ["order-kot-badges", businessId] }),
         qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
       ]);
     } catch (e) {
@@ -330,6 +332,8 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
       toast.success(`Order marked ${status}`);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] }),
+        qc.invalidateQueries({ queryKey: ["order-kot-badges", businessId] }),
         qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
       ]);
     } catch (e) {
@@ -455,7 +459,7 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
 
                   <div className="space-y-1 rounded-lg bg-muted/40 p-2 text-xs">
                     <p className="font-medium text-foreground">
-                      {o.customer_name || "Walk-in guest"} · {bizLocale.format(o.grand_total)}{" "}
+                      {o.customer_name || "Walk-in guest"} · {bizLocale.format(Number(o.grand_total || o.subtotal || 0))}{" "}
                       <Badge variant="outline" className="ml-1 text-[10px] capitalize">
                         {o.payment_status}
                       </Badge>

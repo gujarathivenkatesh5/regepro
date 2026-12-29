@@ -58,7 +58,11 @@ export function IndustryToolsHub({
     try {
       await fn();
       toast.success(msg);
-      await qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
+        qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
+      ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Action failed");
     } finally {
@@ -131,7 +135,7 @@ export function IndustryToolsHub({
           ))}
         </div>
 
-        <div className="grid gap-2 rounded-xl border border-border bg-muted/20 p-3 md:grid-cols-6">
+        <div className="grid gap-2 rounded-xl border border-border bg-muted/20 p-3 md:grid-cols-7">
           <select
             className="h-9 rounded-md border border-border bg-background px-2 text-xs md:col-span-2"
             value={form.recordType}
@@ -155,7 +159,14 @@ export function IndustryToolsHub({
             value={form.amount}
             onChange={(e) => setForm({ ...form, amount: e.target.value })}
           />
+          <Input
+            type="date"
+            aria-label="Due date"
+            value={form.dueDate}
+            onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+          />
           <Button
+            type="button"
             variant="hero"
             disabled={busy || !form.title.trim()}
             onClick={() =>
@@ -173,7 +184,7 @@ export function IndustryToolsHub({
                       notes: form.notes,
                     },
                   }).then(() =>
-                    setForm({ ...form, title: "", amount: "", extraTag: "", notes: "" }),
+                    setForm({ ...form, title: "", amount: "", dueDate: "", extraTag: "", notes: "" }),
                   ),
                 `${def.title} record added`,
               )

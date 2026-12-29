@@ -53,6 +53,7 @@ export function queryKeysForScope(
     ["ops-suite", businessId],
     ["customisation-state", businessId],
     ["google-status", businessId],
+    ["role-calendar", businessId],
   ] as const;
   const reviewConfig = [
     ["public-review-config", businessId],
@@ -85,7 +86,14 @@ export function queryKeysForScope(
         ...reviewConfig,
       ];
     case "team":
-      return [manage, ["organisation", businessId], ["ops-suite", businessId], ...reviewConfig];
+      return [
+        manage,
+        ["organisation", businessId],
+        ["ops-suite", businessId],
+        ["role-calendar", businessId],
+        ["work-assigned-leads-count", businessId],
+        ...reviewConfig,
+      ];
     case "locations":
       return [manage, ...locations, ["review-platforms", businessId], ...reviewConfig];
     case "tools":
@@ -127,6 +135,7 @@ export function queryKeysForScope(
         ["reply-settings", businessId],
         ["review-destination-business", businessId],
         ["mod-cats", businessId],
+        ["work-assigned-leads-count", businessId],
       ];
   }
 }

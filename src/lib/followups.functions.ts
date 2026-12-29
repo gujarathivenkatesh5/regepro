@@ -92,6 +92,8 @@ type CustomerRow = {
   phone_key: string | null;
   email: string | null;
   status: string | null;
+  assigned_staff_id: string | null;
+  branch_id: string | null;
   consent_whatsapp: boolean | null;
   consent_sms: boolean | null;
   created_at: string;
@@ -123,6 +125,8 @@ type LeadRow = {
   consent: boolean;
   preferred_contact: string | null;
   customer_id: string | null;
+  assigned_staff_id: string | null;
+  branch_id: string | null;
   stage_changed_at: string | null;
   created_at: string;
 };
@@ -255,33 +259,94 @@ function leadChannelsFor(preferredContact: string | null | undefined): FollowUpC
 }
 
 async function resolveBusinessClient(
-  context: Parameters<typeof isMasterAdmin>[0] & { supabase: unknown },
+  context: Parameters<typeof isMasterAdmin>[0] & { supabase: unknown; userId?: string },
   businessId: string,
 ) {
   const rpc = context.supabase as RpcCaller;
-  const { data: viewAsActive, error: viewAsErr } = await rpc.rpc("view_as_active_for", {
-    _business_id: businessId,
-  });
-  if (viewAsErr) throw new Error(`Couldn't verify View-As status: ${viewAsErr.message}`);
-  const master = await isMasterAdmin(context);
-  if (master) {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    return {
-      db: asUntypedDb(supabaseAdmin),
-      bookingRpc: supabaseAdmin as unknown as RpcCaller,
-      isViewAs: viewAsActive === true,
-    };
+  const userId = context.userId ?? "";
+  if (!userId) throw new Error("Please sign in again.");
+
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const adminDb = asUntypedDb(supabaseAdmin);
+
+  const [
+    viewAsRes,
+    master,
+    allowedRes,
+    crmManageRes,
+    crmViewRes,
+    bizRes,
+    staffRes,
+  ] = await Promise.all([
+    rpc.rpc("view_as_active_for", { _business_id: businessId }),
+    isMasterAdmin(context),
+    rpc.rpc("can_manage_business", { _business_id: businessId }),
+    rpc.rpc("has_business_permission", { _business_id: businessId, _permission: "crm.manage" }),
+    rpc.rpc("has_business_permission", { _business_id: businessId, _permission: "crm.view" }),
+    adminDb
+      .from<{
+        id: string;
+        account_status: string | null;
+        deleted_at: string | null;
+        archived_at: string | null;
+      }>("businesses")
+      .select("id, account_status, deleted_at, archived_at")
+      .eq("id", businessId)
+      .maybeSingle(),
+    adminDb
+      .from<{
+        id: string;
+        branch_id: string | null;
+        business_roles?: { scope?: string | null } | null;
+      }>("staff_members")
+      .select("id, branch_id, business_roles(scope)")
+      .eq("business_id", businessId)
+      .eq("user_id", userId)
+      .eq("status", "active")
+      .is("deleted_at", null)
+      .is("archived_at", null)
+      .maybeSingle(),
+  ]);
+
+  if (viewAsRes.error) throw new Error(`Couldn't verify View-As status: ${viewAsRes.error.message}`);
+  if (allowedRes.error) throw new Error(`Couldn't verify business access: ${allowedRes.error.message}`);
+  if (crmManageRes.error) throw new Error(`Couldn't verify CRM manage permission: ${crmManageRes.error.message}`);
+  if (crmViewRes.error) throw new Error(`Couldn't verify CRM view permission: ${crmViewRes.error.message}`);
+  if (bizRes.error) throw new Error(`Couldn't verify business status: ${bizRes.error.message}`);
+  if (staffRes.error) throw new Error(`Couldn't verify staff profile: ${staffRes.error.message}`);
+
+  const biz = bizRes.data;
+  if (!master) {
+    if (!biz || biz.deleted_at) throw new Error("Business not found.");
+    if (biz.archived_at || biz.account_status === "suspended" || biz.account_status === "archived") {
+      throw new Error("This business is currently suspended or archived.");
+    }
   }
-  const { data: allowed } = await rpc.rpc("can_manage_business", {
-    _business_id: businessId,
-  });
-  if (allowed !== true) {
-    throw new Error("You don't have permission to manage this business.");
+
+  const canManageBiz = allowedRes.data === true;
+  const canManageAll = master || canManageBiz || crmManageRes.data === true;
+  const canSeeAll = canManageAll || crmViewRes.data === true;
+  const staffRow = staffRes.data ?? null;
+  const myStaffId = staffRow?.id ?? null;
+  const myBranchId =
+    !master && !canManageBiz && staffRow?.business_roles?.scope === "branch"
+      ? (staffRow.branch_id ?? null)
+      : null;
+
+  if (!canSeeAll && !myStaffId) {
+    throw new Error("You don't have permission to access follow-ups in this business.");
   }
+
   return {
-    db: asUntypedDb(context.supabase),
-    bookingRpc: rpc,
-    isViewAs: viewAsActive === true,
+    db: adminDb,
+    bookingRpc: supabaseAdmin as unknown as RpcCaller,
+    isViewAs: viewAsRes.data === true,
+    master,
+    canManageBiz,
+    canManageAll,
+    canSeeAll,
+    myStaffId,
+    myBranchId,
   };
 }
 
@@ -289,7 +354,8 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<FollowUpsPayload> => {
-    const { db, bookingRpc } = await resolveBusinessClient(context, data.businessId);
+    const { db, bookingRpc, master, canManageBiz, canSeeAll, myStaffId, myBranchId } =
+      await resolveBusinessClient(context, data.businessId);
     const now = new Date();
     const nowMs = now.getTime();
     const lapsedCutoffMs = nowMs - 30 * 86_400_000;
@@ -314,7 +380,7 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       readAllPages<CustomerRow>((from, to) =>
         db
           .from<CustomerRow>("customers")
-          .select("id, name, company, phone, phone_key, email, status, consent_whatsapp, consent_sms, created_at, custom")
+          .select("id, name, company, phone, phone_key, email, status, assigned_staff_id, branch_id, consent_whatsapp, consent_sms, created_at, custom")
           .eq("business_id", data.businessId)
           .order("id")
           .range(from, to),
@@ -330,7 +396,7 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       readAllPages<LeadRow & { custom?: unknown }>((from, to) =>
         db
           .from<LeadRow & { custom?: unknown }>("leads")
-          .select("id, name, phone, phone_key, email, interest, status, consent, preferred_contact, customer_id, stage_changed_at, created_at, custom")
+          .select("id, name, phone, phone_key, email, interest, status, consent, preferred_contact, customer_id, assigned_staff_id, branch_id, stage_changed_at, created_at, custom")
           .eq("business_id", data.businessId)
           .in("status", ["new", "contacted"])
           .order("id")
@@ -443,6 +509,14 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       }
     }
 
+    const canSeeRecord = (rec: { assigned_staff_id?: string | null; branch_id?: string | null }) => {
+      if (master || canManageBiz) return true;
+      if (myStaffId && rec.assigned_staff_id === myStaffId) return true;
+      if (!canSeeAll) return false;
+      if (myBranchId && rec.branch_id && rec.branch_id !== myBranchId) return false;
+      return true;
+    };
+
     const suppressedCustomerIds = new Set<string>();
     const countedSuppressedCustomerIds = new Set<string>();
     const countedSuppressedContacts = new Set<string>();
@@ -484,6 +558,7 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       if (contactOptedOut) {
         suppressedCustomerIds.add(c.id);
       }
+      if (!canSeeRecord(c)) continue;
       if (status === "inactive") continue;
       if (!digitsOnly(phone)) continue;
 
@@ -556,6 +631,7 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
 
     const leadsAll: FollowUpSegmentItem[] = [];
     for (const l of leads) {
+      if (!canSeeRecord(l)) continue;
       const phone = (l.phone ?? "").trim();
       if (readLeadDncFlag((l as { custom?: unknown }).custom).active) continue;
       if (!l.consent || !digitsOnly(phone)) continue;
@@ -669,7 +745,8 @@ export const markFollowUpContacted = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => markFollowUpInput.parse(d))
   .handler(async ({ data, context }) => {
-    const { db, isViewAs } = await resolveBusinessClient(context, data.businessId);
+    const { db, isViewAs, master, canManageBiz, canManageAll, myStaffId, myBranchId } =
+      await resolveBusinessClient(context, data.businessId);
     if (isViewAs) throw new Error("Exit View-As before updating follow-up status.");
     const isLead = data.sourceTag === "lead_followup";
     const prefix = followUpActivityPrefix(data.sourceTag);
@@ -678,13 +755,27 @@ export const markFollowUpContacted = createServerFn({ method: "POST" })
     // Verify target belongs to this exact business before changing anything.
     const targetTable = isLead ? "leads" : "customers";
     const { data: targetRow, error: targetErr } = await db
-      .from<{ id: string; status?: string; custom?: unknown }>(targetTable)
-      .select("id, status, custom")
+      .from<{
+        id: string;
+        status?: string;
+        custom?: unknown;
+        assigned_staff_id?: string | null;
+        branch_id?: string | null;
+      }>(targetTable)
+      .select("id, status, custom, assigned_staff_id, branch_id")
       .eq("id", data.targetId)
       .eq("business_id", data.businessId)
       .maybeSingle();
     if (targetErr) throw new Error(targetErr.message);
     if (!targetRow) throw new Error(isLead ? "Lead not found." : "Customer not found.");
+    const canEditTarget =
+      master ||
+      canManageBiz ||
+      (myStaffId !== null && targetRow.assigned_staff_id === myStaffId) ||
+      (canManageAll && (!myBranchId || !targetRow.branch_id || targetRow.branch_id === myBranchId));
+    if (!canEditTarget) {
+      throw new Error("You can only update follow-ups for records assigned to you.");
+    }
     if (isLead) {
       const { isDeletedLead } = await import("./crm-lead-assistant");
       if (isDeletedLead(targetRow)) throw new Error("Lead is in Deleted leads.");

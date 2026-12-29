@@ -76,6 +76,7 @@ import {
 } from "./crm-lead-assistant";
 import {
   appendDraftToRecordServer,
+  isActiveStaffAssignedToLead,
   isContactBlockedByDncHistory,
   readCrmAiQuotaCount,
   readFeatureJsonRow,
@@ -934,6 +935,43 @@ async function loadRecordFacts(opts: {
     } as RecordFacts & { __meta: RecordDiagMeta };
 }
 
+async function loadRecordFactsWithAssignedStaffFallback(opts: {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  context: { supabase: any; userId?: string | undefined; claims?: Record<string, unknown> | undefined };
+  businessId: string;
+  leadId?: string | undefined;
+  customerId?: string | undefined;
+  nowMs: number;
+}): Promise<RecordFacts> {
+  try {
+    return await loadRecordFacts({
+      client: opts.context.supabase,
+      currentUserId: opts.context.userId ?? null,
+      businessId: opts.businessId,
+      leadId: opts.leadId,
+      customerId: opts.customerId,
+      nowMs: opts.nowMs,
+    });
+  } catch (err) {
+    if (!opts.leadId) throw err;
+    const isAssigned = await isActiveStaffAssignedToLead(
+      opts.context,
+      opts.businessId,
+      opts.leadId,
+    );
+    if (!isAssigned) throw err;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    return loadRecordFacts({
+      client: supabaseAdmin,
+      currentUserId: opts.context.userId ?? null,
+      businessId: opts.businessId,
+      leadId: opts.leadId,
+      customerId: opts.customerId,
+      nowMs: opts.nowMs,
+    });
+  }
+}
+
 /** Returns the shared CRM Custom Prompt & merged Call Script Questions stored in business_ai_task_settings (feature = "crm"). */
 export const getCrmCustomPrompt = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1144,13 +1182,11 @@ export const analyzeCrmRecord = createServerFn({ method: "POST" })
       quota: { limit: number; used: number; remaining: number; windowMinutes: number } | null;
       quotaError?: string;
     }> => {
-      const sb = context.supabase;
       const userId = context.userId ?? "";
       const nowMs = Date.now();
       const [rawFacts, quotaRes] = await Promise.all([
-        loadRecordFacts({
-          client: sb,
-          currentUserId: userId || null,
+        loadRecordFactsWithAssignedStaffFallback({
+          context,
           businessId: data.businessId,
           leadId: data.leadId,
           customerId: data.customerId,
@@ -1478,9 +1514,8 @@ export const crmAssist = createServerFn({ method: "POST" })
 
       // Validate record read access and DNC hold before burning hourly AI quota.
       const nowMs = Date.now();
-      const rawFacts = await loadRecordFacts({
-        client: sb,
-        currentUserId: context.userId ?? null,
+      const rawFacts = await loadRecordFactsWithAssignedStaffFallback({
+        context,
         businessId: data.businessId,
         leadId: data.leadId,
         customerId: data.customerId,

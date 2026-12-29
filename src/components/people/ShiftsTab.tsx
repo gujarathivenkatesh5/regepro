@@ -25,7 +25,10 @@ export function ShiftsTab({ businessId, perms, timezone, myBranchId = null }: { 
   const [form, setForm] = useState<typeof blank | null>(null);
   const [editing, setEditing] = useState<Shift | null>(null);
   const [busy, setBusy] = useState(false);
-  const refresh = () => qc.invalidateQueries({ queryKey: ["people-refs", businessId] });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["people-refs", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+  };
   const manage = can(perms, "shifts.manage");
 
   async function save(e: FormEvent) {

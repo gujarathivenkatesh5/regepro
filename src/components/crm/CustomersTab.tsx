@@ -129,6 +129,10 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
     void qc.invalidateQueries({ queryKey: ["customer-360", businessId] });
     void qc.invalidateQueries({ queryKey: ["crm-ai-diag", businessId] });
     void qc.invalidateQueries({ queryKey: ["crm-lead-drafts", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    void qc.invalidateQueries({ queryKey: ["quotations", businessId] });
+    void qc.invalidateQueries({ queryKey: ["invoices", businessId] });
+    void qc.invalidateQueries({ queryKey: ["work-assigned-leads-count", businessId] });
   };
 
   const tags = useMemo(() => [...new Set(customers.flatMap((c) => c.tags))].sort(), [customers]);
@@ -152,7 +156,7 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
   if (error || refs.error) return (
     <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
       <span>{(error ?? refs.error) instanceof Error ? (error ?? refs.error)!.message : "Couldn't load customers."}</span>
-      <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
+      <Button type="button" size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
     </div>
   );
   if (isLoading || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
@@ -168,13 +172,13 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
         title="Customers"
         description={acc.seeAll ? "Your customer database with full history." : "Customers assigned to you."}
         actions={<>
-          <Button size="sm" variant="glass" disabled={!rows.length} onClick={() => downloadCsv(`customers_${businessId}.csv`,
+          <Button type="button" size="sm" variant="glass" disabled={!rows.length} onClick={() => downloadCsv(`customers_${businessId}.csv`,
             ["Code", "Name", "Type", "Business / Entity", "Contact Person", "Phone", "Email", "Address", "Category", "Source", "Status", "Tags", "Assigned to", "Branch", "WhatsApp consent", "Email consent", "SMS consent", "Notes", "Added"],
             rows.map((c) => {
               const ent = readLeadEntityInfo(c.custom);
               return [c.code, c.name, entityTypeShortLabel(ent.entityType) || ent.entityType || "auto", c.company, ent.contactPerson, c.phone, c.email, c.address, c.category, sourceLabel(c.source), STATUS[c.status] ?? c.status, c.tags.join("; "), teamName(team, c.assigned_staff_id), branchName(c.branch_id), c.consent_whatsapp ? "yes" : "no", c.consent_email ? "yes" : "no", c.consent_sms ? "yes" : "no", c.notes, c.created_at.slice(0, 10)];
             }))}><Download /> CSV</Button>
-          {(acc.manage || acc.own) && <Button size="sm" variant="hero" onClick={() => setOpenId("new")}><Plus /> Add customer</Button>}
+          {(acc.manage || acc.own) && <Button type="button" size="sm" variant="hero" onClick={() => setOpenId("new")}><Plus /> Add customer</Button>}
         </>}
       >
         <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_160px_160px_160px]">
@@ -606,8 +610,8 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
           </Tabs>
         ) : details}
         <DialogFooter className="gap-2">
-          {customer && acc.manage && <Button variant="ghost" className="text-destructive sm:mr-auto" disabled={busy || deleting} onClick={() => setDeleting(true)}><Trash2 /> Delete</Button>}
-          <Button variant="ghost" disabled={busy || deleting} onClick={onClose}>Close</Button>
+          {customer && acc.manage && <Button type="button" variant="ghost" className="text-destructive sm:mr-auto" disabled={busy || deleting} onClick={() => setDeleting(true)}><Trash2 /> Delete</Button>}
+          <Button type="button" variant="ghost" disabled={busy || deleting} onClick={onClose}>Close</Button>
           {canEdit && <Button type="submit" form="cust-form" variant="hero" disabled={busy || deleting}>{busy && <Loader2 className="animate-spin" />} {customer ? "Save details" : "Add customer"}</Button>}
         </DialogFooter>
         {deleting && customer && <CustomerDeleteDialog businessId={businessId} customer={customer} onClose={() => setDeleting(false)} onDeleted={() => { toast.success("Customer deleted"); setDeleting(false); onSaved(); onClose(); }} />}

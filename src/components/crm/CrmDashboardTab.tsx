@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { AlertTriangle, CalendarClock, Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,9 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
+import type { Tables } from "@/integrations/supabase/types";
 import { isDeletedLead } from "@/lib/crm-lead-assistant";
+import { listCrmLeadsBoard } from "@/lib/crm-leads.functions";
 import { readAllPages } from "@/lib/complete-read";
 import { ALL_COUNTRY_OPTIONS } from "@/lib/world-locale";
 import type { PermissionSet } from "@/lib/people-rules";
@@ -20,6 +23,12 @@ import { CrmCustomPromptCard } from "./CrmCustomPromptCard";
 import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
 
 const CURRENCIES = [...new Set(["INR", "USD", "AED", "EUR", "GBP", "SGD", "AUD", ...ALL_COUNTRY_OPTIONS.map((c) => c.currency)])].sort();
+
+function isPermissionDeniedError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : typeof err === "object" && err && "message" in err ? String((err as { message: unknown }).message) : String(err ?? "");
+  const code = typeof err === "object" && err && "code" in err ? String((err as { code: unknown }).code) : "";
+  return code === "42501" || /permission|policy|not allowed|forbidden|row-level security/i.test(msg);
+}
 
 function formatQuoteTotals(quotes: { total: number | string; currency: string | null }[], fallbackCurrency: string): string {
   const byCur = new Map<string, number>();
@@ -38,13 +47,14 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
   const qc = useQueryClient();
   const acc = crmAccess(perms);
   const refs = useCrmRefs(businessId);
+  const boardFn = useServerFn(listCrmLeadsBoard);
   const timezone = refs.data?.timezone;
   const month = localDateYmd(new Date(), timezone).slice(0, 7);
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["crm-followups", businessId, month],
     queryFn: async () => {
-      const [acts, leads, customers, quotes, targets] = await Promise.all([
-        readAllPages((from, to) =>
+      const [acts, boardRes, customers, quotes, targets] = await Promise.all([
+        readAllPages<Tables<"crm_activities">>((from, to) =>
           supabase
             .from("crm_activities")
             .select("*")
@@ -54,23 +64,22 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
             .order("due_at")
             .order("id")
             .range(from, to),
-        ),
-        readAllPages((from, to) =>
-          supabase
-            .from("leads")
-            .select("id, name, status, value, created_at, won_at, stage_changed_at, assigned_staff_id, custom")
-            .eq("business_id", businessId)
-            .order("id")
-            .range(from, to),
-        ),
-        readAllPages((from, to) =>
+        ).catch((err) => {
+          if (!acc.seeAll || isPermissionDeniedError(err)) return [] as Tables<"crm_activities">[];
+          throw err;
+        }),
+        boardFn({ data: { businessId } }),
+        readAllPages<{ id: string; name: string }>((from, to) =>
           supabase
             .from("customers")
             .select("id, name")
             .eq("business_id", businessId)
             .order("id")
             .range(from, to),
-        ),
+        ).catch((err) => {
+          if (!acc.seeAll || isPermissionDeniedError(err)) return [] as { id: string; name: string }[];
+          throw err;
+        }),
         readAllPages<{ id: string; status: string; total: number; currency: string }>((from, to) =>
           supabase
             .from("quotations")
@@ -79,23 +88,41 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
             .eq("status", "sent")
             .order("id")
             .range(from, to),
-        ),
-        supabase.from("sales_targets").select("staff_id, amount").eq("business_id", businessId).eq("month", month),
+        ).catch((err) => {
+          if (!acc.seeAll || !acc.reports || isPermissionDeniedError(err)) {
+            return [] as { id: string; status: string; total: number; currency: string }[];
+          }
+          throw err;
+        }),
+        (async () => {
+          const res = await supabase
+            .from("sales_targets")
+            .select("staff_id, amount")
+            .eq("business_id", businessId)
+            .eq("month", month);
+          if (res.error) {
+            if (!acc.reports || isPermissionDeniedError(res.error)) return [] as { staff_id: string | null; amount: number }[];
+            throw res.error;
+          }
+          return res.data ?? [];
+        })(),
       ]);
-      if (targets.error) throw targets.error;
-      const activeLeads = leads.filter((l) => !isDeletedLead(l));
+      const allLeads = boardRes.leads;
+      const activeLeads = allLeads.filter((l) => !isDeletedLead(l));
       const activeLeadIds = new Set(activeLeads.map((l) => l.id));
-      const deletedLeadIdSet = new Set(leads.filter((l) => isDeletedLead(l)).map((l) => l.id));
+      const deletedLeadIdSet = new Set(allLeads.filter((l) => isDeletedLead(l)).map((l) => l.id));
       return {
         acts: acts.filter((a) => !a.lead_id || activeLeadIds.has(a.lead_id) || !deletedLeadIdSet.has(a.lead_id)),
         leads: activeLeads.map((l) => ({ ...l, value: Number(l.value) })),
         customers,
         quotes,
-        targets: targets.data ?? [],
+        targets,
+        myStaffId: boardRes.myStaffId,
       };
     },
   });
-  const [mine, setMine] = useState(!!myStaffId && !acc.seeAll);
+  const resolvedStaffId = myStaffId ?? data?.myStaffId ?? null;
+  const [mine, setMine] = useState(!!resolvedStaffId && !acc.seeAll);
   const [bucketLimits, setBucketLimits] = useState<Record<string, number>>({});
   const [showAllStale, setShowAllStale] = useState(false);
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
@@ -106,12 +133,12 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
   useEffect(() => {
     setCompleting(null);
     setOutcomeText("");
-    setMine(!!myStaffId && !acc.seeAll);
+    setMine(!!resolvedStaffId && !acc.seeAll);
     setBucketLimits({});
     setShowAllStale(false);
     setBusyIds(new Set());
     setSettingsBusy(false);
-  }, [businessId, myStaffId, acc.seeAll]);
+  }, [businessId, resolvedStaffId, acc.seeAll]);
 
   const customerMap = useMemo(() => new Map((data?.customers ?? []).map((c) => [c.id, c.name])), [data?.customers]);
   const leadMap = useMemo(() => new Map((data?.leads ?? []).map((l) => [l.id, l.name])), [data?.leads]);
@@ -120,6 +147,12 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
     void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
     void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
     void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    void qc.invalidateQueries({ queryKey: ["leads", businessId] });
+    void qc.invalidateQueries({ queryKey: ["customers", businessId] });
+    void qc.invalidateQueries({ queryKey: ["quotations", businessId] });
+    void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
+    void qc.invalidateQueries({ queryKey: ["work-assigned-leads-count", businessId] });
   };
 
   async function confirmDone() {
@@ -192,9 +225,13 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
       }
       toast.success("Saved");
       void qc.invalidateQueries({ queryKey: ["crm-refs", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+      void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
+      void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
       if (patch.currency !== undefined) {
         void qc.invalidateQueries({ queryKey: ["business-locale", businessId] });
         void qc.invalidateQueries({ queryKey: ["quotations", businessId] });
+        void qc.invalidateQueries({ queryKey: ["leads", businessId] });
       }
     } finally {
       setSettingsBusy(false);
@@ -204,14 +241,14 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
   if (error || refs.error) return (
     <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
       <span>{(error ?? refs.error) instanceof Error ? (error ?? refs.error)!.message : "Couldn't load CRM overview."}</span>
-      <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
+      <Button type="button" size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
     </div>
   );
   if (isLoading || !data || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const { team, currency } = refs.data;
   const now = new Date();
   const today = localDateYmd(now, refs.data.timezone);
-  const acts = data.acts.filter((a) => !mine || a.assigned_staff_id === myStaffId);
+  const acts = data.acts.filter((a) => !mine || a.assigned_staff_id === resolvedStaffId);
   const bucket = (b: string) => acts.filter((a) => followUpBucket(a, now, today) === b);
   const whom = (a: { lead_id: string | null; customer_id: string | null }) =>
     (a.customer_id ? customerMap.get(a.customer_id) : undefined) ??
@@ -220,9 +257,9 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
   const pv = pipelineValue(data.leads);
   const wonMonth = data.leads.filter((l) => l.status === "won" && l.won_at?.slice(0, 7) === month);
   const wonValue = wonMonth.reduce((a, l) => a + l.value, 0);
-  const myWon = myStaffId ? wonMonth.filter((l) => l.assigned_staff_id === myStaffId).reduce((a, l) => a + l.value, 0) : 0;
+  const myWon = resolvedStaffId ? wonMonth.filter((l) => l.assigned_staff_id === resolvedStaffId).reduce((a, l) => a + l.value, 0) : 0;
   const bizTarget = Number(data.targets.find((t) => !t.staff_id)?.amount ?? 0);
-  const myTarget = Number(data.targets.find((t) => t.staff_id === myStaffId)?.amount ?? 0);
+  const myTarget = Number(data.targets.find((t) => t.staff_id === resolvedStaffId)?.amount ?? 0);
   const stale = data.leads.filter((l) => isOpen(l.status) && now.getTime() - Date.parse(l.stage_changed_at) > 14 * 86_400_000);
 
   return (
@@ -240,7 +277,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
           <Stat label="Quotes waiting" value={data.quotes.length} hint={formatQuoteTotals(data.quotes, currency)} />
         </button>
       </div>
-      {myStaffId && myTarget > 0 && (
+      {resolvedStaffId && myTarget > 0 && (
         <SectionCard title="My target this month">
           <div className="h-3 overflow-hidden rounded-full bg-secondary"><div className="h-full bg-primary" style={{ width: `${Math.min(100, targetProgress(myWon, myTarget))}%` }} /></div>
           <p className="mt-2 text-sm text-muted-foreground">{formatMoney(myWon, currency)} of {formatMoney(myTarget, currency)} ({targetProgress(myWon, myTarget)}%)</p>
@@ -249,7 +286,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
       <SectionCard
         title="Follow-ups"
         description="Calls, messages and meetings you planned. Overdue ones are shown first."
-        actions={myStaffId && acc.seeAll ? <Button size="sm" variant={mine ? "secondary" : "ghost"} onClick={() => setMine(!mine)}>{mine ? "Showing mine" : "Show only mine"}</Button> : undefined}
+        actions={resolvedStaffId && acc.seeAll ? <Button type="button" size="sm" variant={mine ? "secondary" : "ghost"} onClick={() => setMine(!mine)}>{mine ? "Showing mine" : "Show only mine"}</Button> : undefined}
       >
         {acts.length === 0 ? <p className="text-sm text-muted-foreground">Nothing planned. Schedule follow-ups from a lead or customer.</p> : (
           <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3">
@@ -271,6 +308,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
                             {a.summary && <p className="line-clamp-2 break-words text-xs">{a.summary}</p>}
                           </button>
                           <Button
+                            type="button"
                             size="icon"
                             variant="ghost"
                             disabled={isBusy}

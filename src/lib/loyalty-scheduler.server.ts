@@ -894,14 +894,17 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
             }
 
             if (rule.action_type === "issue_points" || rule.action_type === "issue_stamps") {
-              await db.from("loyalty_automation_executions").insert({
+              const ins = await db.from("loyalty_automation_executions").insert({
                 business_id: rule.business_id,
                 rule_id: rule.id,
                 customer_id: cust.id,
-                status: "skipped",
+                status: "failed",
                 detail: `${rule.action_type} requires explicit reward-rule configuration`,
                 idempotency_key: dedupeKey,
               });
+              if (ins.error?.code === "23505") summary.rules.skipped_duplicate++;
+              else if (ins.error) summary.rules.errors++;
+              else summary.rules.skipped_not_configured++;
               continue;
             }
 

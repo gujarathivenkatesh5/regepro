@@ -34,7 +34,14 @@ export function ApprovalsScreen({ businessId, perms }: ModuleProps) {
   });
   const [note, setNote] = useState<Record<string, string>>({});
   const [form, setForm] = useState({ kind: "purchase", title: "", amount: "", details: "" }); const [adding, setAdding] = useState(false);
-  const reload = () => qc.invalidateQueries({ queryKey: ["approvals", businessId] });
+  const reload = () => {
+    void qc.invalidateQueries({ queryKey: ["approvals", businessId] });
+    void qc.invalidateQueries({ queryKey: ["purchase_orders", businessId] });
+    void qc.invalidateQueries({ queryKey: ["records", "expenses", businessId] });
+    void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+  };
   async function decide(id: string, approve: boolean) { const { error } = await db.rpc("decide_approval", { _id: id, _approve: approve, _note: note[id] ?? "" }); if (error) toast.error(errorMessage(error)); else { toast.success(approve ? "Approved" : "Rejected"); reload(); } }
   async function cancel(id: string) { const { error } = await db.from("approval_requests").update({ status: "cancelled" }).eq("id", id).eq("business_id", businessId); if (error) toast.error(errorMessage(error)); else reload(); }
   async function add() {
@@ -93,9 +100,18 @@ export function OrgUnitsScreen({ businessId, perms }: ModuleProps) {
 }
 
 export function InvitationsScreen({ businessId, perms }: ModuleProps) {
+  const qc = useQueryClient();
   const origin = invitationOrigin();
   const sendInviteFn = useServerFn(sendStaffInvitationEmail);
   const [sendingId, setSendingId] = useState<string | null>(null);
+  const onChanged = () => {
+    void qc.invalidateQueries({ queryKey: ["staff", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-options", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-tasks", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-refs", businessId] });
+    void qc.invalidateQueries({ queryKey: ["people-refs", businessId] });
+  };
 
   async function emailInvite(id: string, email: string, token?: string) {
     setSendingId(id);
@@ -140,6 +156,7 @@ export function InvitationsScreen({ businessId, perms }: ModuleProps) {
     ]}
     transform={(v) => ({ ...v, email: String(v["email"] ?? "").trim().toLowerCase() })}
     onCreated={(r) => emailInvite(r.id, String(r["email"] ?? ""), String(r["token"] ?? ""))}
+    onChanged={onChanged}
     rowActions={(r, reload) => r["status"] !== "pending" ? null : <>
       <Button size="sm" variant="ghost" disabled={sendingId === r.id} onClick={() => void emailInvite(r.id, String(r["email"] ?? ""), String(r["token"] ?? ""))}>
         {sendingId === r.id ? <Loader2 className="animate-spin" /> : <Mail />} Send email
@@ -161,8 +178,17 @@ export function InvitationsScreen({ businessId, perms }: ModuleProps) {
 }
 
 export function ExitsScreen({ businessId, perms }: ModuleProps) {
+  const qc = useQueryClient();
   const write = has(perms, "org.manage");
-  return <RecordTable businessId={businessId} table="exit_requests" title="Exits & handover" canWrite={write} order={{ column: "last_day" }}
+  const onChanged = () => {
+    void qc.invalidateQueries({ queryKey: ["staff", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-options", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-tasks", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-refs", businessId] });
+    void qc.invalidateQueries({ queryKey: ["people-refs", businessId] });
+  };
+  return <RecordTable businessId={businessId} table="exit_requests" title="Exits & handover" canWrite={write} order={{ column: "last_day" }} onChanged={onChanged}
     description="Record a resignation or exit, agree the last day, then complete it: their login is switched off and their open tasks become unassigned so someone else can pick them up. Settle final pay in Payroll."
     filters={[{ key: "status", label: "Status", options: opts([["requested", "Requested"], ["approved", "Approved"], ["rejected", "Rejected"], ["completed", "Completed"]]) }]}
     fields={[
@@ -198,9 +224,12 @@ export function WorkflowsScreen({ businessId, perms, myStaffId }: ModuleScreenPr
   const flow = (data?.flows ?? []).find((f) => f.id === sel) ?? data?.flows[0];
   const stages = ((flow?.["stages"] as Stage[]) ?? []);
   const items = (data?.items ?? []).filter((i) => i["workflow_id"] === flow?.id);
-  const reload = () => qc.invalidateQueries({ queryKey: ["workflows", businessId] });
-  async function move(it: Row, to: number) { const { error } = await db.rpc("advance_workflow_item", { _id: it.id, _to: to, _note: "" }); if (error) toast.error(errorMessage(error)); else reload(); }
-  async function addItem() { if (!flow || !title.trim()) return; const { error } = await db.from("workflow_items").insert({ business_id: businessId, workflow_id: flow.id, title: title.trim(), assignee_staff_id: who || myStaffId || null }); if (error) toast.error(errorMessage(error)); else { setTitle(""); reload(); } }
+  const reload = () => {
+    void qc.invalidateQueries({ queryKey: ["workflows", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+  };
+  async function move(it: Row, to: number) { if (!mgr) return; const { error } = await db.rpc("advance_workflow_item", { _id: it.id, _to: to, _note: "" }); if (error) toast.error(errorMessage(error)); else reload(); }
+  async function addItem() { if (!mgr || !flow || !title.trim()) return; const { error } = await db.from("workflow_items").insert({ business_id: businessId, workflow_id: flow.id, title: title.trim(), assignee_staff_id: who || myStaffId || null }); if (error) toast.error(errorMessage(error)); else { setTitle(""); reload(); } }
   const sname = (id: unknown) => staffName(id) ?? "Unassigned";
   return (
     <div className="grid gap-4">
@@ -209,15 +238,17 @@ export function WorkflowsScreen({ businessId, perms, myStaffId }: ModuleScreenPr
           {mgr && <Button size="sm" variant="glass" onClick={() => setEditing(flow ?? "new")} disabled={!flow}>Edit</Button>}{mgr && <Button size="sm" variant="hero" onClick={() => setEditing("new")}><Plus /> New workflow</Button>}</>}>
         {error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : isLoading ? <Loader2 className="animate-spin" /> : !flow ? <p className="py-6 text-center text-sm text-muted-foreground">No workflows yet.</p> : (
           <>
-            <div className="mb-3 flex flex-wrap gap-2"><Input aria-label="New item" className="max-w-sm" placeholder={`Add to “${String(flow["name"])}”`} maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
-              {mgr && <select aria-label="Assign to" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={who} onChange={(e) => setWho(e.target.value)}><option value="">{myStaffId ? "Me" : "Unassigned"}</option>{(staff.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select>}
-              <Button variant="hero" disabled={!title.trim()} onClick={addItem}><Plus /> Add</Button></div>
+            {mgr && (
+              <div className="mb-3 flex flex-wrap gap-2"><Input aria-label="New item" className="max-w-sm" placeholder={`Add to “${String(flow["name"])}”`} maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
+                <select aria-label="Assign to" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={who} onChange={(e) => setWho(e.target.value)}><option value="">{myStaffId ? "Me" : "Unassigned"}</option>{(staff.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select>
+                <Button variant="hero" disabled={!title.trim()} onClick={addItem}><Plus /> Add</Button></div>
+            )}
             <div className="flex gap-3 overflow-x-auto pb-2">{stages.map((s, si) => (
               <div key={si} className="w-64 shrink-0 rounded-xl bg-secondary/40 p-2">
                 <p className="mb-2 px-1 text-sm font-medium">{s.name}{s.approval ? " · needs approval" : ""} <span className="text-muted-foreground">({items.filter((i) => i["stage_index"] === si).length})</span></p>
                 <ul className="grid gap-2">{items.filter((i) => i["stage_index"] === si).map((i) => (
                   <li key={i.id} className="rounded-lg border border-border bg-background p-2 text-sm"><p className="font-medium">{String(i["title"])}</p><p className="text-xs text-muted-foreground">{sname(i["assignee_staff_id"])}{i["due_at"] ? ` · due ${new Date(String(i["due_at"])).toLocaleDateString()}` : ""}</p>
-                    <div className="mt-1 flex justify-between">{si > 0 && mgr ? <Button size="icon" variant="ghost" aria-label="Move back" onClick={() => move(i, si - 1)}><ArrowLeft /></Button> : <span />}{si < stages.length - 1 && <Button size="icon" variant="ghost" aria-label="Move forward" onClick={() => move(i, si + 1)}><ArrowRight /></Button>}</div></li>))}</ul>
+                    {mgr && <div className="mt-1 flex justify-between">{si > 0 ? <Button size="icon" variant="ghost" aria-label="Move back" onClick={() => move(i, si - 1)}><ArrowLeft /></Button> : <span />}{si < stages.length - 1 && <Button size="icon" variant="ghost" aria-label="Move forward" onClick={() => move(i, si + 1)}><ArrowRight /></Button>}</div>}</li>))}</ul>
               </div>))}</div>
           </>
         )}

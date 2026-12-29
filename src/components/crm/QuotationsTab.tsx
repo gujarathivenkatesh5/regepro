@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Copy, Download, FileText, Link2, Loader2, Lock, Plus, Printer, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manag
 import { chunkIds } from "@/lib/chunk";
 import { supabase } from "@/integrations/supabase/client";
 import { isDeletedLead } from "@/lib/crm-lead-assistant";
+import { listCrmLeadsBoard } from "@/lib/crm-leads.functions";
 import { readAllPages } from "@/lib/complete-read";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { can, type PermissionSet } from "@/lib/people-rules";
@@ -79,16 +81,18 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
   const acc = crmAccess(perms);
   const canEdit = acc.manage || acc.own;
   const canConvert = can(perms, "finance.manage");
+  const canViewInvoices = can(perms, "finance.view") || canConvert;
   const refs = useCrmRefs(businessId);
+  const boardFn = useServerFn(listCrmLeadsBoard);
   const key = ["quotations", businessId];
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: [...key, canEdit],
     queryFn: async () => {
       if (canEdit) {
         const { error: expErr } = await supabase.rpc("expire_quotations", { _business_id: businessId });
-        if (expErr) throw expErr;
+        if (expErr && acc.manage) throw expErr;
       }
-      const [quotes, customers, openLeads] = await Promise.all([
+      const [quotes, customers, boardRes] = await Promise.all([
         readAllPages<Quote>((from, to) =>
           supabase
             .from("quotations")
@@ -106,8 +110,27 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
             .order("name")
             .order("id")
             .range(from, to),
-        ),
-        readAllPages<LinkedLead & { custom?: Json }>((from, to) =>
+        ).catch((err) => {
+          if (!acc.seeAll && !acc.own) return [] as { id: string; name: string; code: string }[];
+          throw err;
+        }),
+        boardFn({ data: { businessId } }).catch(() => null),
+      ]);
+
+      let leads: LinkedLead[] = [];
+      if (boardRes) {
+        const activeRows = boardRes.leads.filter((l) => !isDeletedLead(l));
+        const openLeads = activeRows
+          .filter((l) => !["won", "lost"].includes(l.status))
+          .map(({ id, name, status }) => ({ id, name, status }));
+        const openLeadIds = new Set(openLeads.map((l) => l.id));
+        const quoteLeadIds = new Set(quotes.map((x) => x.lead_id).filter((id): id is string => !!id));
+        const closedFromBoard = boardRes.leads
+          .filter((l) => !openLeadIds.has(l.id) && quoteLeadIds.has(l.id))
+          .map(({ id, name, status }) => ({ id, name, status }));
+        leads = [...openLeads, ...closedFromBoard];
+      } else {
+        const openLeads = await readAllPages<LinkedLead & { custom?: Json }>((from, to) =>
           supabase
             .from("leads")
             .select("id, name, status, custom")
@@ -116,26 +139,24 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
             .order("created_at", { ascending: false })
             .order("id", { ascending: false })
             .range(from, to),
-        ).then((rows) => rows.filter((l) => !isDeletedLead(l)).map(({ id, name, status }) => ({ id, name, status }))),
-      ]);
-      const openLeadIds = new Set(openLeads.map((l) => l.id));
-      const missingLeadIds = [...new Set(quotes.map((x) => x.lead_id).filter((id): id is string => !!id && !openLeadIds.has(id)))];
-      const leadChunks = chunkIds(missingLeadIds, 40);
-      const closedLeadResults = await Promise.all(
-        leadChunks.map((ids) =>
-          supabase
-            .from("leads")
-            .select("id, name, status")
-            .eq("business_id", businessId)
-            .in("id", ids),
-        ),
-      );
-      const closedLeadErr = closedLeadResults.find((r) => r.error)?.error;
-      if (closedLeadErr) throw closedLeadErr;
-      const leads: LinkedLead[] = [
-        ...openLeads,
-        ...closedLeadResults.flatMap((r) => (r.data ?? []) as LinkedLead[]),
-      ];
+        )
+          .then((rows) => rows.filter((l) => !isDeletedLead(l)).map(({ id, name, status }) => ({ id, name, status })))
+          .catch(() => [] as LinkedLead[]);
+        const openLeadIds = new Set(openLeads.map((l) => l.id));
+        const missingLeadIds = [...new Set(quotes.map((x) => x.lead_id).filter((id): id is string => !!id && !openLeadIds.has(id)))];
+        const leadChunks = chunkIds(missingLeadIds, 40);
+        const closedLeadResults = await Promise.all(
+          leadChunks.map((ids) =>
+            supabase
+              .from("leads")
+              .select("id, name, status")
+              .eq("business_id", businessId)
+              .in("id", ids),
+          ),
+        );
+        const closedLeads = closedLeadResults.flatMap((r) => (r.error ? [] : ((r.data ?? []) as LinkedLead[])));
+        leads = [...openLeads, ...closedLeads];
+      }
 
       const invIds = [...new Set(quotes.map((x) => x.invoice_id).filter((x): x is string => !!x))];
       const invChunks = chunkIds(invIds, 40);
@@ -149,8 +170,8 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
         ),
       );
       const invErr = invResults.find((r) => r.error)?.error;
-      if (invErr) throw invErr;
-      const invoices = invResults.flatMap((r) => (r.data ?? []) as LinkedInvoice[]);
+      if (invErr && canViewInvoices) throw invErr;
+      const invoices = invErr ? [] : invResults.flatMap((r) => (r.data ?? []) as LinkedInvoice[]);
       return { quotes, customers, leads, invoices };
     },
   });
@@ -188,7 +209,7 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
   if (error || refs.error) return (
     <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
       <span>{(error ?? refs.error) instanceof Error ? (error ?? refs.error)!.message : "Couldn't load quotations."}</span>
-      <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
+      <Button type="button" size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
     </div>
   );
   if (isLoading || !data || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
@@ -215,6 +236,7 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
         description="Numbered automatically. Totals are always calculated by the server; tax is charged after any discount."
         actions={<>
           <Button
+            type="button"
             size="sm"
             variant="glass"
             disabled={!rows.length}
@@ -241,7 +263,7 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
           >
             <Download className="size-4" /> CSV
           </Button>
-          {canEdit && <Button size="sm" variant="hero" onClick={() => setOpenId("new")}><Plus /> New quotation</Button>}
+          {canEdit && <Button type="button" size="sm" variant="hero" onClick={() => setOpenId("new")}><Plus /> New quotation</Button>}
         </>}
       >
         <div className="mb-4 grid gap-2 md:grid-cols-[1fr_180px]">
@@ -302,6 +324,12 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
             void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
             void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
             void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+            void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+            void qc.invalidateQueries({ queryKey: ["leads", businessId] });
+            void qc.invalidateQueries({ queryKey: ["customers", businessId] });
+            void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
+            void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
+            void qc.invalidateQueries({ queryKey: ["work-assigned-leads-count", businessId] });
           }}
         />
       )}

@@ -263,6 +263,7 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
       void qc.invalidateQueries({ queryKey: ["leads", targetBusinessId] });
       void qc.invalidateQueries({ queryKey: ["crm-followups", targetBusinessId] });
       void qc.invalidateQueries({ queryKey: ["crm-activities", targetBusinessId] });
+      void qc.invalidateQueries({ queryKey: ["role-calendar", targetBusinessId] });
       toast.success(
         contacted
           ? `${item.name} marked contacted (${followUpChannelLabel(channel)})`

@@ -35,7 +35,7 @@ export function LeaveTab({ businessId, perms }: { businessId: string; perms: Per
     setBusy(true);
     const { error } = await supabase.rpc("decide_leave", { _id: id, _approve: ok, _note: note });
     setBusy(false);
-    if (error) toast.error(errorText(error)); else { setRejectId(null); toast.success(ok ? "Leave approved" : "Leave rejected"); qc.invalidateQueries({ queryKey: ["leave", businessId] }); qc.invalidateQueries({ queryKey: ["attendance", businessId] }); }
+    if (error) toast.error(errorText(error)); else { setRejectId(null); toast.success(ok ? "Leave approved" : "Leave rejected"); qc.invalidateQueries({ queryKey: ["leave", businessId] }); qc.invalidateQueries({ queryKey: ["attendance", businessId] }); void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }); }
   }
 
   if (error) return (

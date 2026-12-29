@@ -487,7 +487,12 @@ function PortalPanel({ businessId }: { businessId: string }) {
         body: "",
         expires_at: "",
       });
-      await qc.invalidateQueries({ queryKey: ["portal-docs", businessId] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["portal-docs", businessId] }),
+        qc.invalidateQueries({ queryKey: ["invoices", businessId] }),
+        qc.invalidateQueries({ queryKey: ["finance-dash", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
+      ]);
     } catch (err) {
       toast.error(errorMessage(err));
     }
@@ -625,9 +630,12 @@ function PortalPanel({ businessId }: { businessId: string }) {
                           void paidFn({ data: { businessId, id: d.id } })
                             .then(() => {
                               toast.success("Marked paid");
-                              return qc.invalidateQueries({
-                                queryKey: ["portal-docs", businessId],
-                              });
+                              return Promise.all([
+                                qc.invalidateQueries({ queryKey: ["portal-docs", businessId] }),
+                                qc.invalidateQueries({ queryKey: ["invoices", businessId] }),
+                                qc.invalidateQueries({ queryKey: ["finance-dash", businessId] }),
+                                qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
+                              ]);
                             })
                             .catch((e) => toast.error(errorMessage(e)))
                         }
@@ -684,7 +692,12 @@ function RecurringPanel({ businessId }: { businessId: string }) {
         },
       });
       setF({ ...f, customer_name: "", customer_email: "", title: "", amount: "" });
-      await qc.invalidateQueries({ queryKey: ["recurring-plans", businessId] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["recurring-plans", businessId] }),
+        qc.invalidateQueries({ queryKey: ["invoices", businessId] }),
+        qc.invalidateQueries({ queryKey: ["finance-dash", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
+      ]);
       toast.success("Recurring billing plan created");
     } catch (err) {
       toast.error(errorMessage(err));
@@ -793,9 +806,12 @@ function RecurringPanel({ businessId }: { businessId: string }) {
                             toast.success(
                               `Cycle #${res.cycles} recorded · Next bill ${res.nextDate}`,
                             );
-                            return qc.invalidateQueries({
-                              queryKey: ["recurring-plans", businessId],
-                            });
+                            return Promise.all([
+                              qc.invalidateQueries({ queryKey: ["recurring-plans", businessId] }),
+                              qc.invalidateQueries({ queryKey: ["invoices", businessId] }),
+                              qc.invalidateQueries({ queryKey: ["finance-dash", businessId] }),
+                              qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
+                            ]);
                           })
                           .catch((e) => toast.error(errorMessage(e)))
                       }
@@ -815,7 +831,12 @@ function RecurringPanel({ businessId }: { businessId: string }) {
                         },
                       })
                         .then(() =>
-                          qc.invalidateQueries({ queryKey: ["recurring-plans", businessId] }),
+                          Promise.all([
+                            qc.invalidateQueries({ queryKey: ["recurring-plans", businessId] }),
+                            qc.invalidateQueries({ queryKey: ["invoices", businessId] }),
+                            qc.invalidateQueries({ queryKey: ["finance-dash", businessId] }),
+                            qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
+                          ]),
                         )
                         .catch((e) => toast.error(errorMessage(e)))
                     }

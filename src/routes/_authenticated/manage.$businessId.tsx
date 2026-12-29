@@ -62,6 +62,7 @@ import { AnnouncementsTab } from "@/components/people/AnnouncementsTab";
 import { MenuToolsDialog } from "@/components/manage/MenuToolsDialog";
 import { MODULES, MODULE_IDS, ModuleView } from "@/components/ops/registry";
 import { LiveOpsDeskBanner } from "@/components/ops/LiveOpsDeskBanner";
+import { RoleCalendarPanel } from "@/components/ops/RoleCalendarPanel";
 import {
   CATEGORY_MODULE_TOOLS,
   cleanOverrides,
@@ -989,13 +990,22 @@ function ManagePage() {
                           business={data.business}
                           onGo={(t, tpl) => go(t as Tab, tpl)}
                           opsDesk={
-                            <LiveOpsDeskBanner
-                              businessId={businessId}
-                              allowed={(target) => capAllowed(target) && !sectionHidden(target, moduleAccess)}
-                              onJump={(t) => go(t as Tab)}
-                              title="Active queues & tools"
-                              description="Updates every 30 seconds while visible."
-                            />
+                            <div className="space-y-6">
+                              <LiveOpsDeskBanner
+                                businessId={businessId}
+                                allowed={(target) => capAllowed(target) && !sectionHidden(target, moduleAccess)}
+                                onJump={(t) => go(t as Tab)}
+                                title="Active queues & tools"
+                                description="Updates every 30 seconds while visible."
+                              />
+                              <RoleCalendarPanel
+                                businessId={businessId}
+                                perms={OWNER}
+                                timezone={data.business.timezone}
+                                compact
+                                onNavigate={(t) => go(t as Tab)}
+                              />
+                            </div>
                           }
                         />
                       </div>
@@ -1120,6 +1130,7 @@ function ManagePage() {
                         perms={OWNER}
                         timezone={data.business.timezone}
                         myName={data.business.owner_name || "Owner"}
+                        onOpenCalendar={() => go("calendars")}
                       />
                     )}
                     {current === "announcements" && (

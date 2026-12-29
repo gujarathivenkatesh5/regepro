@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
@@ -101,6 +102,7 @@ export function LeadImportWizard({
   onImported: () => void;
   onDownloadSample: () => void;
 }) {
+  const qc = useQueryClient();
   const restoreLeadsFn = useServerFn(restoreLeads);
   const checkDncFn = useServerFn(checkDncMatches);
   const aiAlignFn = useServerFn(aiAlignImportColumns);
@@ -828,6 +830,16 @@ export function LeadImportWizard({
         toast.error(`Finished with ${failed} error(s). Created ${created}, merged ${merged}, restored ${restored}.`);
       }
       onImported();
+      void qc.invalidateQueries({ queryKey: ["leads", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
+      void qc.invalidateQueries({ queryKey: ["customers", businessId] });
+      void qc.invalidateQueries({ queryKey: ["quotations", businessId] });
+      void qc.invalidateQueries({ queryKey: ["invoices", businessId] });
+      void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+      void qc.invalidateQueries({ queryKey: ["work-assigned-leads-count", businessId] });
+      void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
     } finally {
       setImporting(false);
     }
@@ -909,10 +921,10 @@ export function LeadImportWizard({
                 }}
               />
               <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <Button variant="hero" disabled={reading} onClick={() => fileRef.current?.click()}>
+                <Button type="button" variant="hero" disabled={reading} onClick={() => fileRef.current?.click()}>
                   {reading ? <Loader2 className="animate-spin" /> : <Upload />} Choose file
                 </Button>
-                <Button variant="outline" onClick={onDownloadSample}>
+                <Button type="button" variant="outline" onClick={onDownloadSample}>
                   <Download /> Sample CSV
                 </Button>
               </div>

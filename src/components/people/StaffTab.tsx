@@ -111,6 +111,7 @@ export function StaffTab({
     void qc.invalidateQueries({ queryKey: ["crm-refs", businessId] });
     void qc.invalidateQueries({ queryKey: ["attendance", businessId] });
     void qc.invalidateQueries({ queryKey: ["pay-profiles", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
   };
   const r = refs.data;
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { ArrowLeft, Diamond, FileText, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,15 +11,54 @@ import { has, StatusBadge, useCurrency, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
 import { formatMoney } from "@/lib/crm-rules";
 import { canStartItem, projectProgress } from "@/lib/ops-rules";
+import { listProjectDetailForStaff, listProjectsForStaff } from "@/lib/ops-suite.functions";
 
 const PROJECT_STATUS = opts([["planning", "Planning"], ["active", "Active"], ["on_hold", "On hold"], ["completed", "Completed"], ["cancelled", "Cancelled"]]);
 const ITEM_STATUS = opts([["todo", "To do"], ["in_progress", "In progress"], ["blocked", "Blocked"], ["done", "Done"]]);
 
-export function ProjectsScreen({ businessId, perms }: ModuleProps) {
+export function ProjectsScreen({ businessId, perms, myStaffId }: ModuleProps & { myStaffId?: string | undefined }) {
   const [open, setOpen] = useState<Row | null>(null);
   const currency = useCurrency(businessId);
   const write = has(perms, "projects.manage");
-  if (open) return <ProjectDetail businessId={businessId} perms={perms} project={open} currency={currency} onBack={() => setOpen(null)} />;
+  const listFn = useServerFn(listProjectsForStaff);
+  const staffProjectsQ = useQuery({
+    queryKey: ["staff-projects", businessId],
+    queryFn: () => listFn({ data: { businessId } }),
+    enabled: !write && !has(perms, "projects.view"),
+  });
+  if (open) return <ProjectDetail businessId={businessId} perms={perms} myStaffId={myStaffId} project={open} currency={currency} onBack={() => setOpen(null)} />;
+  if (!write && !has(perms, "projects.view")) {
+    const rows = (staffProjectsQ.data?.projects ?? []) as Row[];
+    return (
+      <SectionCard title="My assigned projects" description="Projects where you are assigned a task or managing delivery.">
+        {staffProjectsQ.error ? (
+          <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+            <span>{errorMessage(staffProjectsQ.error)}</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => void staffProjectsQ.refetch()}>Retry</Button>
+          </div>
+        ) : staffProjectsQ.isLoading ? (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No projects assigned yet.</p>
+        ) : (
+          <ul className="space-y-2">
+            {rows.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
+                <div>
+                  <p className="font-medium">{String(p["name"])}</p>
+                  <p className="text-xs text-muted-foreground">{[p["number"], p["due_date"] ? `Due ${String(p["due_date"])}` : ""].filter(Boolean).join(" · ")}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <StatusBadge value={String(p["status"] ?? "active")} />
+                  <Button type="button" size="sm" variant="outline" onClick={() => setOpen(p)}>Open</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
+    );
+  }
   return (
     <RecordTable businessId={businessId} table="projects" title="Projects" currency={currency} customEntity="projects"
       description="Milestones, tasks with dependencies, timesheets and billing. Open a project to manage its work." canWrite={write}
@@ -44,30 +84,35 @@ export function ProjectsScreen({ businessId, perms }: ModuleProps) {
   );
 }
 
-function ProjectDetail({ businessId, perms, project, currency, onBack }: ModuleProps & { project: Row; currency: string; onBack: () => void }) {
+function ProjectDetail({ businessId, perms, myStaffId, project, currency, onBack }: ModuleProps & { myStaffId?: string | undefined; project: Row; currency: string; onBack: () => void }) {
   const qc = useQueryClient();
   const write = has(perms, "projects.manage");
+  const detailFn = useServerFn(listProjectDetailForStaff);
   const { data, error, refetch } = useQuery({
     queryKey: ["project-detail", project.id],
-    queryFn: async () => {
-      const [i, t] = await Promise.all([
-        db.from("project_items").select("*").eq("project_id", project.id).order("position"),
-        db.from("time_entries").select("*").eq("project_id", project.id),
-      ]);
-      if (i.error) throw i.error;
-      if (t.error) throw t.error;
-      return { items: (i.data ?? []) as Row[], time: (t.data ?? []) as Row[] };
-    },
+    queryFn: () => detailFn({ data: { businessId, projectId: project.id } }),
   });
-  const items = data?.items ?? [];
-  const time = data?.time ?? [];
+  const items = (data?.items ?? []) as Row[];
+  const time = (data?.time ?? []) as Row[];
+  const effectiveStaffId = myStaffId ?? data?.myStaffId ?? null;
+  const canWorkItems = write || Boolean(data?.isAssigned);
   const progress = projectProgress(items as never);
   const hours = time.reduce((a, t) => a + Number(t["hours"]), 0);
   const unbilled = time.filter((t) => t["billable"] && !t["invoice_id"]).reduce((a, t) => a + Number(t["hours"]), 0);
-  const reload = () => qc.invalidateQueries({ queryKey: ["project-detail", project.id] });
+  const reload = () => {
+    void qc.invalidateQueries({ queryKey: ["project-detail", project.id] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+  };
   async function bill() {
     const { data: inv, error } = await db.rpc("invoice_project_time", { _project: project.id });
-    if (error) toast.error(errorMessage(error)); else { toast.success("Draft invoice created — open Invoices to issue it"); reload(); void inv; }
+    if (error) toast.error(errorMessage(error));
+    else {
+      toast.success("Draft invoice created — open Invoices to issue it");
+      reload();
+      void qc.invalidateQueries({ queryKey: ["invoices", businessId] });
+      void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
+      void inv;
+    }
   }
   return (
     <div className="grid gap-4">
@@ -86,8 +131,9 @@ function ProjectDetail({ businessId, perms, project, currency, onBack }: ModuleP
       </div>
       <Progress value={progress} />
       {write && unbilled > 0 && <Button variant="hero" className="justify-self-start" onClick={bill}><FileText /> Bill {unbilled.toFixed(1)} hours as a draft invoice</Button>}
-      <RecordTable businessId={businessId} table="project_items" title="Milestones & tasks" canWrite={write} match={{ project_id: project.id }} defaults={{ project_id: project.id }}
+      <RecordTable businessId={businessId} table="project_items" title="Milestones & tasks" canWrite={canWorkItems} onChanged={reload} match={{ project_id: project.id }} defaults={{ project_id: project.id }}
         queryKey={["project-items", project.id]} order={{ column: "position", ascending: true }}
+        allowEdit={(r) => write || Boolean(effectiveStaffId && r["assignee_staff_id"] === effectiveStaffId)}
         filters={[{ key: "status", label: "Status", options: ITEM_STATUS }]}
         fields={[
           { key: "title", label: "Title", required: true, list: true, render: (r) => <span className="flex items-center gap-1.5">{r["kind"] === "milestone" && <Diamond className="size-3 shrink-0 fill-primary text-primary" aria-label="Milestone" />}{String(r["title"])}{!canStartItem(r as never, items as never) && r["status"] !== "done" && <Lock className="h-3 w-3 text-muted-foreground" aria-label="Waiting on another task" />}</span> },
@@ -105,9 +151,9 @@ function ProjectDetail({ businessId, perms, project, currency, onBack }: ModuleP
           const pr = Number(v["progress"]); if (pr < 0 || pr > 100) return "Progress must be 0–100";
           return v;
         }} />
-      <RecordTable businessId={businessId} table="time_entries" title="Timesheet" canWrite={has(perms, "projects.manage")} match={{ project_id: project.id }} defaults={{ project_id: project.id }}
+      <RecordTable businessId={businessId} table="time_entries" title="Timesheet" canWrite={canWorkItems} onChanged={reload} match={{ project_id: project.id }} defaults={{ project_id: project.id, ...(effectiveStaffId ? { staff_id: effectiveStaffId } : {}) }}
         queryKey={["project-time", project.id]} order={{ column: "work_date" }}
-        allowEdit={(r) => !r["invoice_id"]}
+        allowEdit={(r) => !r["invoice_id"] && (write || Boolean(effectiveStaffId && r["staff_id"] === effectiveStaffId))}
         fields={[
           { key: "work_date", label: "Date", type: "date", required: true, list: true, default: new Date().toISOString().slice(0, 10) },
           { key: "staff_id", label: "Staff", type: "ref", ref: { table: "staff_members", label: "full_name" }, list: true },

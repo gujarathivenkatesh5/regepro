@@ -7,11 +7,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SectionCard } from "@/components/manage/shared";
-import { supabase } from "@/integrations/supabase/client";
 import {
   getOpsWorkspace,
+  listRoomWorkspaceForStaff,
   saveIndustryRecord,
   updateIndustryRecordStatus,
+  updateRoomReservationStatusForStaff,
 } from "@/lib/ops-suite.functions";
 import { STAY_LABELS, type StayStatus } from "@/lib/operations";
 import type { ModuleScreenProps } from "./registry";
@@ -30,6 +31,8 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
   const [busy, setBusy] = useState<string | null>(null);
 
   const loadOpsFn = useServerFn(getOpsWorkspace);
+  const loadRoomsFn = useServerFn(listRoomWorkspaceForStaff);
+  const updateStayStatusFn = useServerFn(updateRoomReservationStatusForStaff);
   const saveTaskFn = useServerFn(saveIndustryRecord);
   const statusTaskFn = useServerFn(updateIndustryRecordStatus);
 
@@ -41,35 +44,18 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
 
   const staysQ = useQuery({
     queryKey: ["ops", "rooms", businessId],
-    queryFn: async () => {
-      const [t, r] = await Promise.all([
-        supabase.from("room_types").select("id, name").eq("business_id", businessId),
-        supabase
-          .from("room_reservations")
-          .select("id, room_type_id, guest_name, guest_phone, rooms, check_in, check_out, status")
-          .eq("business_id", businessId)
-          .not("status", "in", '("cancelled","checked_out")')
-          .order("check_in"),
-      ]);
-      if (t.error) throw t.error;
-      if (r.error) throw r.error;
-      return { types: t.data ?? [], res: r.data ?? [] };
-    },
+    queryFn: () => loadRoomsFn({ data: { businessId, openOnly: true } }),
     refetchInterval: 15_000,
   });
 
   const setStayStatus = useMutation({
-    mutationFn: async (p: { id: string; status: StayStatus }) => {
-      const { error } = await supabase
-        .from("room_reservations")
-        .update({ status: p.status })
-        .eq("id", p.id)
-        .eq("business_id", businessId);
-      if (error) throw error;
-    },
+    mutationFn: (p: { id: string; status: StayStatus }) =>
+      updateStayStatusFn({ data: { businessId, id: p.id, status: p.status } }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["ops", "rooms", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
       void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+      void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
       toast.success("Stay status updated");
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not update stay"),
@@ -104,8 +90,10 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
       setTaskNote("");
       toast.success("Housekeeping task added");
       await Promise.all([
+        qc.invalidateQueries({ queryKey: ["ops", "rooms", businessId] }),
         qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
         qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
       ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not add task");
@@ -123,8 +111,10 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
       await statusTaskFn({ data: { businessId, id, status } });
       toast.success("Room status updated");
       await Promise.all([
+        qc.invalidateQueries({ queryKey: ["ops", "rooms", businessId] }),
         qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
         qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
       ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not update room");

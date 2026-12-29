@@ -113,7 +113,13 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
     try {
       await fn();
       toast.success(ok);
-      await qc.invalidateQueries({ queryKey: ["universal-ops", businessId] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["universal-ops", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ops", "shoots", businessId] }),
+        qc.invalidateQueries({ queryKey: ["records", "projects", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
+        qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
+      ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Operation failed");
     } finally {

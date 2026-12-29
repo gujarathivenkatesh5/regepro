@@ -263,6 +263,9 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
     void qc.invalidateQueries({ queryKey: ["stock", businessId] });
     void qc.invalidateQueries({ queryKey: ["records", "products", businessId] });
     void qc.invalidateQueries({ queryKey: ["product-options", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
   };
   const rows = useMemo(
     () =>
@@ -972,10 +975,15 @@ export function ExpensesScreen({
   perms,
   myStaffId,
 }: ModuleProps & { myStaffId?: string }) {
+  const qc = useQueryClient();
   const finance = has(perms, "finance.manage");
   const approver = has(perms, "finance.manage", "expenses.approve");
   const currency = useCurrency(businessId);
   const [uploading, setUploading] = useState<string | null>(null);
+  const onChanged = () => {
+    void qc.invalidateQueries({ queryKey: ["approvals", businessId] });
+    void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
+  };
   async function attach(row: Row, reload: () => void) {
     const input = document.createElement("input");
     input.type = "file";
@@ -1043,6 +1051,7 @@ export function ExpensesScreen({
       }
       canWrite={finance || !!myStaffId}
       canDelete={finance}
+      onChanged={onChanged}
       match={mine && myStaffId ? { staff_id: myStaffId } : undefined}
       defaults={
         mine && myStaffId ? { staff_id: myStaffId, paid_by: "employee" } : { paid_by: "company" }

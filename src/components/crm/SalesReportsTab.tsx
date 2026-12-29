@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Download, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { downloadCsv, SectionCard, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import { isDeletedLead } from "@/lib/crm-lead-assistant";
+import { listCrmLeadsBoard } from "@/lib/crm-leads.functions";
 import { readAllPages } from "@/lib/complete-read";
 import type { Tables } from "@/integrations/supabase/types";
 import type { PermissionSet } from "@/lib/people-rules";
@@ -43,6 +45,7 @@ export function SalesReportsTab({
   const qc = useQueryClient();
   const acc = crmAccess(perms);
   const refs = useCrmRefs(businessId);
+  const boardFn = useServerFn(listCrmLeadsBoard);
   const timezone = refs.data?.timezone;
   const now = new Date();
   const months = lastMonths(6, now, timezone);
@@ -50,28 +53,48 @@ export function SalesReportsTab({
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["sales-report", businessId, monthsKey],
     queryFn: async () => {
-      const [leads, targets] = await Promise.all([
-        readAllPages((from, to) =>
-          supabase
-            .from("leads")
-            .select("id, status, value, source, created_at, won_at, expected_close, assigned_staff_id, branch_id, lost_reason, custom")
-            .eq("business_id", businessId)
-            .order("id")
-            .range(from, to),
-        ),
-        readAllPages<Tables<"sales_targets">>((from, to) =>
-          supabase
-            .from("sales_targets")
-            .select("*")
-            .eq("business_id", businessId)
-            .in("month", months)
-            .order("id")
-            .range(from, to),
-        ),
+      const [leadsResult, targetsResult] = await Promise.all([
+        (async () => {
+          if (acc.reports && !acc.seeAll) {
+            try {
+              return await readAllPages<Tables<"leads">>((from, to) =>
+                supabase
+                  .from("leads")
+                  .select("*")
+                  .eq("business_id", businessId)
+                  .order("id")
+                  .range(from, to),
+              );
+            } catch {
+              const res = await boardFn({ data: { businessId } });
+              return res.leads;
+            }
+          }
+          const res = await boardFn({ data: { businessId } });
+          return res.leads;
+        })(),
+        (async (): Promise<{ targets: Tables<"sales_targets">[]; restricted: boolean }> => {
+          try {
+            const rows = await readAllPages<Tables<"sales_targets">>((from, to) =>
+              supabase
+                .from("sales_targets")
+                .select("*")
+                .eq("business_id", businessId)
+                .in("month", months)
+                .order("id")
+                .range(from, to),
+            );
+            return { targets: rows, restricted: false };
+          } catch (err) {
+            if (!acc.reports) return { targets: [], restricted: true };
+            throw err;
+          }
+        })(),
       ]);
       return {
-        leads: leads.filter((l) => !isDeletedLead(l)).map((l) => ({ ...l, value: Number(l.value) })),
-        targets,
+        leads: leadsResult.filter((l) => !isDeletedLead(l)).map((l) => ({ ...l, value: Number(l.value) })),
+        targets: targetsResult.targets,
+        targetsRestricted: targetsResult.restricted,
       };
     },
   });
@@ -85,7 +108,7 @@ export function SalesReportsTab({
   if (error || refs.error) return (
     <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
       <span>{(error ?? refs.error) instanceof Error ? (error ?? refs.error)!.message : "Couldn't load sales reports."}</span>
-      <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
+      <Button type="button" size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
     </div>
   );
   if (isLoading || !data || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
@@ -156,6 +179,8 @@ export function SalesReportsTab({
         });
         void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
         void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+        void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+        void qc.invalidateQueries({ queryKey: ["leads", businessId] });
       }
     } finally {
       setSavingKeys((prev) => {
@@ -195,6 +220,8 @@ export function SalesReportsTab({
         });
         void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
         void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+        void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+        void qc.invalidateQueries({ queryKey: ["leads", businessId] });
       }
     } finally {
       setSavingKeys((prev) => {
@@ -210,6 +237,7 @@ export function SalesReportsTab({
       title={title}
       actions={
         <Button
+          type="button"
           size="sm"
           variant="ghost"
           disabled={!rows.length}
@@ -271,6 +299,7 @@ export function SalesReportsTab({
           title="Lost reasons"
           actions={
             <Button
+              type="button"
               size="sm"
               variant="ghost"
               disabled={!lostRows.length}
@@ -295,6 +324,7 @@ export function SalesReportsTab({
           description="Open leads with an expected close date, weighted by stage."
           actions={
             <Button
+              type="button"
               size="sm"
               variant="ghost"
               disabled={!forecast.some((f) => f.v > 0)}
@@ -313,7 +343,16 @@ export function SalesReportsTab({
           <ul className="grid gap-1 text-sm tabular-nums">{forecast.map((f) => <li key={f.m} className="flex justify-between gap-2"><span>{f.m}</span><span>{formatMoney(f.v, currency)}</span></li>)}</ul>
         </SectionCard>
       </div>
-      <SectionCard title={`Targets for ${thisMonth}`} description={acc.manage ? "Set a monthly target for the business and for each person." : "Monthly targets set by your manager."}>
+      <SectionCard
+        title={`Targets for ${thisMonth}`}
+        description={
+          data.targetsRestricted
+            ? "Team targets are visible to users with Sales reports permission."
+            : acc.manage
+              ? "Set a monthly target for the business and for each person."
+              : "Monthly targets set by your manager."
+        }
+      >
         <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[520px] text-sm tabular-nums">
           <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">Who</th><th>Won</th><th>Target</th><th>Progress</th>{acc.manage && <th className="text-right">Actions</th>}</tr></thead>
           <tbody className="divide-y divide-border">
@@ -349,6 +388,7 @@ export function SalesReportsTab({
                     <td className="text-right">
                       <div className="inline-flex items-center gap-1">
                         <Button
+                          type="button"
                           size="sm"
                           variant="ghost"
                           disabled={rowBusy || isSelfLocked || edit[k] === undefined}
@@ -358,6 +398,7 @@ export function SalesReportsTab({
                         </Button>
                         {existing && !isSelfLocked && (
                           <Button
+                            type="button"
                             size="icon"
                             variant="ghost"
                             className="size-8 text-muted-foreground hover:text-destructive"

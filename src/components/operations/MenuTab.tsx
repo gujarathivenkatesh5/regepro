@@ -67,15 +67,20 @@ export function MenuTab({
       return data as Item[];
     },
   });
+  const invalidateMenuAndPos = () => {
+    void qc.invalidateQueries({ queryKey: ["ops", "menu", businessId] });
+    void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+  };
   const toggle = useMutation({
     mutationFn: async (i: Item) => {
       const { error } = await supabase
         .from("catalog_items")
         .update({ is_available: !i.is_available })
-        .eq("id", i.id);
+        .eq("id", i.id)
+        .eq("business_id", businessId);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["ops", "menu", businessId] }),
+    onSuccess: invalidateMenuAndPos,
     onError: (e) => toast.error(errMsg(e)),
   });
   const del = useMutation({
@@ -85,7 +90,7 @@ export function MenuTab({
     },
     onSuccess: () => {
       toast.success("Removed");
-      qc.invalidateQueries({ queryKey: ["ops", "menu", businessId] });
+      invalidateMenuAndPos();
     },
     onError: (e) => toast.error(errMsg(e)),
   });
@@ -126,7 +131,7 @@ export function MenuTab({
           ? `Added ${n} — set prices, then switch them on`
           : "Everything from Business setup is already here",
       );
-      qc.invalidateQueries({ queryKey: ["ops", "menu", businessId] });
+      invalidateMenuAndPos();
     },
     onError: (e) => toast.error(errMsg(e)),
   });
@@ -301,12 +306,14 @@ function ItemDialog({
             .from("catalog_items")
             .update(row as never)
             .eq("id", item.id)
+            .eq("business_id", businessId)
         : await supabase.from("catalog_items").insert(row as never);
       if (error) throw error;
     },
     onSuccess: () => {
       toast.success("Saved");
-      qc.invalidateQueries({ queryKey: ["ops", "menu", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ops", "menu", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
       onClose();
     },
     onError: (e) => toast.error(errMsg(e)),
@@ -452,7 +459,8 @@ function TablesSection({ businessId }: { businessId: string }) {
     },
     onSuccess: () => {
       setLabel("");
-      qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
     },
     onError: (e) => toast.error(errMsg(e)),
   });
@@ -463,7 +471,10 @@ function TablesSection({ businessId }: { businessId: string }) {
         : await supabase.from("dining_tables").update({ is_active: !!p.is_active }).eq("id", p.id).eq("business_id", businessId);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+    },
     onError: (e) => toast.error(errMsg(e)),
   });
   const link = (token: string) => `${invitationOrigin()}/order/${businessId}?table=${token}`;

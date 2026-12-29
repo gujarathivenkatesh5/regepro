@@ -38,7 +38,7 @@ export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
   });
   async function setStatus(row: Row, status: string) {
     const { error } = await db.from("appointments").update({ status }).eq("id", row.id).eq("business_id", businessId);
-    if (error) toast.error(errorMessage(error)); else { qc.invalidateQueries({ queryKey: ["appt-day", businessId] }); qc.invalidateQueries({ queryKey: ["records", "appointments", businessId] }); }
+    if (error) toast.error(errorMessage(error)); else { qc.invalidateQueries({ queryKey: ["appt-day", businessId] }); qc.invalidateQueries({ queryKey: ["records", "appointments", businessId] }); void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }); }
   }
   const shift = (n: number) => setDay(dayStr(new Date(new Date(`${day}T12:00:00`).getTime() + n * 86_400_000)));
   const cols = [...(data?.res ?? []), { id: "", name: "No calendar" }].filter((c) => c.id || (data?.appts ?? []).some((a) => !a["resource_id"]));
@@ -74,6 +74,10 @@ export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
       </SectionCard>
       <RecordTable businessId={businessId} table="appointments" title="All appointments" currency={currency} customEntity="appointments"
         description="The database blocks double-booking a calendar and going over the guest capacity. A manager can override the capacity only with a reason (logged)." canWrite={write} order={{ column: "starts_at" }} addLabel="New appointment"
+        onChanged={() => {
+          void qc.invalidateQueries({ queryKey: ["appt-day", businessId] });
+          void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+        }}
         search={["customer_name", "customer_phone", "service_name", "number"]}
         filters={[{ key: "status", label: "Status", options: APPT_STATUS }]}
         stats={(rows) => [

@@ -10,7 +10,8 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { chunkIds } from "@/lib/chunk";
 import { readAllPages } from "@/lib/complete-read";
 import { asUntypedDb } from "@/lib/untyped-db";
-import type { Json } from "@/integrations/supabase/types";
+import type { Database, Json, Tables } from "@/integrations/supabase/types";
+import { countryLocale } from "@/lib/world-locale";
 import {
   appendLeadDraftHistory,
   clearLeadDeletedCustom,
@@ -49,8 +50,8 @@ const VALID_RECORD_TASK_SET = new Set<string>(RECORD_TASK_IDS);
 type AuthContext = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any;
-  userId?: string;
-  claims?: Record<string, unknown>;
+  userId?: string | undefined;
+  claims?: Record<string, unknown> | undefined;
 };
 
 type CallerAccess = {
@@ -61,6 +62,7 @@ type CallerAccess = {
   canManage: boolean;
   canViewAll: boolean;
   canOwn: boolean;
+  isActiveStaff: boolean;
   isViewAs: boolean;
   staffId: string | null;
   branchId: string | null;
@@ -83,7 +85,9 @@ async function resolveCallerAccess(ctx: AuthContext, businessId: string): Promis
   const userEmail = typeof rawEmail === "string" ? rawEmail : "";
   if (!userId) throw new Error("Please sign in again.");
 
-  const [masterRes, manageBizRes, crmManageRes, crmViewRes, crmOwnRes, viewAsRes] =
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+  const [masterRes, manageBizRes, crmManageRes, crmViewRes, crmOwnRes, viewAsRes, bizRes, staffRes] =
     await Promise.all([
       sb.rpc("has_role", { _user_id: userId, _role: "admin" }),
       sb.rpc("can_manage_business", { _business_id: businessId }),
@@ -91,6 +95,24 @@ async function resolveCallerAccess(ctx: AuthContext, businessId: string): Promis
       sb.rpc("has_business_permission", { _business_id: businessId, _permission: "crm.view" }),
       sb.rpc("has_business_permission", { _business_id: businessId, _permission: "crm.own" }),
       sb.rpc("view_as_active_for", { _business_id: businessId }),
+      supabaseAdmin
+        .from("businesses")
+        .select("id, account_status, deleted_at, archived_at")
+        .eq("id", businessId)
+        .maybeSingle(),
+      asUntypedDb(supabaseAdmin)
+        .from<{
+          id: string;
+          branch_id: string | null;
+          business_roles?: { scope?: string | null; is_active?: boolean | null } | null;
+        }>("staff_members")
+        .select("id, branch_id, business_roles(scope, is_active)")
+        .eq("business_id", businessId)
+        .eq("user_id", userId)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle(),
     ]);
   assertRpcOk("has_role", masterRes);
   assertRpcOk("can_manage_business", manageBizRes);
@@ -98,28 +120,32 @@ async function resolveCallerAccess(ctx: AuthContext, businessId: string): Promis
   assertRpcOk("crm.view", crmViewRes);
   assertRpcOk("crm.own", crmOwnRes);
   assertRpcOk("view_as_active_for", viewAsRes);
+  if (bizRes.error) throw new Error(`Couldn't verify business status: ${bizRes.error.message}`);
+  if (staffRes.error) throw new Error(`Couldn't verify staff branch assignment: ${staffRes.error.message}`);
 
   const isAdmin = masterRes.data === true;
+  const biz = bizRes.data;
+  if (!biz || biz.deleted_at) throw new Error("Business not found.");
+  if (
+    !isAdmin &&
+    (biz.archived_at || biz.account_status === "suspended" || biz.account_status === "archived")
+  ) {
+    throw new Error("This business is currently suspended or archived.");
+  }
+
   const isOwnerOrBizMgr = manageBizRes.data === true;
   const canManage = isAdmin || isOwnerOrBizMgr || crmManageRes.data === true;
   const canViewAll = canManage || crmViewRes.data === true;
   const canOwn = crmOwnRes.data === true;
   const isViewAs = viewAsRes.data === true;
 
-  let staffId: string | null = null;
-  let branchId: string | null = null;
-  if (!isAdmin && !isOwnerOrBizMgr) {
-    const { data: staffRow, error: staffErr } = await sb
-      .from("staff_members")
-      .select("id, branch_id")
-      .eq("business_id", businessId)
-      .eq("user_id", userId)
-      .is("deleted_at", null)
-      .maybeSingle();
-    if (staffErr) throw new Error(`Couldn't verify staff branch assignment: ${staffErr.message}`);
-    staffId = staffRow?.id ?? null;
-    branchId = staffRow?.branch_id ?? null;
-  }
+  const staffRow = staffRes.data ?? null;
+  const staffId = staffRow?.id ?? null;
+  const isActiveStaff = Boolean(staffId);
+  const branchId =
+    !isAdmin && !isOwnerOrBizMgr && staffRow?.business_roles?.scope === "branch"
+      ? (staffRow.branch_id ?? null)
+      : null;
 
   return {
     userId,
@@ -129,6 +155,7 @@ async function resolveCallerAccess(ctx: AuthContext, businessId: string): Promis
     canManage,
     canViewAll,
     canOwn,
+    isActiveStaff,
     isViewAs,
     staffId,
     branchId,
@@ -150,9 +177,26 @@ function canAccessLeadRecord(
   lead: { branch_id?: string | null; assigned_staff_id?: string | null },
 ): boolean {
   if (access.isAdmin || access.isOwnerOrBizMgr) return true;
-  if (access.branchId && lead.branch_id !== access.branchId) return false;
+  // Active staff explicitly assigned a lead/customer always have access even without crm.own or across branches.
+  if (access.isActiveStaff && access.staffId && lead.assigned_staff_id === access.staffId) {
+    return true;
+  }
+  if (access.branchId && lead.branch_id && lead.branch_id !== access.branchId) return false;
   if (access.canViewAll) return true;
-  if (access.canOwn && access.staffId && lead.assigned_staff_id === access.staffId) return true;
+  return false;
+}
+
+function canEditLeadRecord(
+  access: CallerAccess,
+  lead: { branch_id?: string | null; assigned_staff_id?: string | null },
+): boolean {
+  if (access.isAdmin || access.isOwnerOrBizMgr) return true;
+  if (access.isActiveStaff && access.staffId && lead.assigned_staff_id === access.staffId) {
+    return true;
+  }
+  if (access.canManage) {
+    return !access.branchId || !lead.branch_id || lead.branch_id === access.branchId;
+  }
   return false;
 }
 
@@ -762,7 +806,7 @@ export const checkDncMatches = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const access = await resolveCallerAccess(context as AuthContext, data.businessId);
-    if (!access.canViewAll && !access.canOwn) {
+    if (!access.canViewAll && !access.canOwn && !access.isActiveStaff) {
       throw new Error("You don't have CRM access in this business.");
     }
     const expanded: { phone?: string; email?: string }[] = [];
@@ -848,7 +892,7 @@ export const saveLeadAiPrefs = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const access = await resolveCallerAccess(context as AuthContext, data.businessId);
     if (access.isViewAs) throw new Error("Exit View-As before updating record preferences.");
-    if (!access.canManage && !access.canOwn) {
+    if (!access.canManage && !access.canOwn && !access.isActiveStaff) {
       throw new Error("You don't have edit permission for this record.");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -863,7 +907,7 @@ export const saveLeadAiPrefs = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!rec || (isLead && isDeletedLead(rec))) throw new Error(isLead ? "Lead not found." : "Customer not found.");
-    if (!canAccessLeadRecord(access, rec)) throw new Error("You don't have access to this record.");
+    if (!canEditLeadRecord(access, rec)) throw new Error("You don't have access to this record.");
 
     const nextCustom = mergeLeadAiPrefs(rec.custom, {
       ...(data.leadTypeOverride !== undefined ? { leadTypeOverride: data.leadTypeOverride } : {}),
@@ -940,7 +984,7 @@ export const saveLeadEntityConfirm = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const access = await resolveCallerAccess(context as AuthContext, data.businessId);
     if (access.isViewAs) throw new Error("Exit View-As before saving changes to a record.");
-    if (!access.canManage && !access.canOwn) {
+    if (!access.canManage && !access.canOwn && !access.isActiveStaff) {
       throw new Error("You don't have edit permission for this record.");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -955,7 +999,7 @@ export const saveLeadEntityConfirm = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!rec || (isLead && isDeletedLead(rec))) throw new Error(isLead ? "Lead not found." : "Customer not found.");
-    if (!canAccessLeadRecord(access, rec)) throw new Error("You don't have access to this record.");
+    if (!canEditLeadRecord(access, rec)) throw new Error("You don't have access to this record.");
 
     const existingEnt = readLeadEntityInfo(rec.custom);
     const b2b = data.b2bExtras;
@@ -1065,7 +1109,7 @@ export const listLeadDrafts = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<{ drafts: LeadDraftEntry[]; updatedAt: string }> => {
     const access = await resolveCallerAccess(context as AuthContext, data.businessId);
-    if (!access.canViewAll && !access.canOwn) {
+    if (!access.canViewAll && !access.canOwn && !access.isActiveStaff) {
       throw new Error("You don't have CRM access in this business.");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -1115,7 +1159,7 @@ export const rateLeadDraft = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const access = await resolveCallerAccess(context as AuthContext, data.businessId);
     if (access.isViewAs) throw new Error("Exit View-As before rating drafts.");
-    if (!access.canManage && !access.canOwn) {
+    if (!access.canManage && !access.canOwn && !access.isActiveStaff) {
       throw new Error("You don't have edit permission to rate drafts in this business.");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -1130,7 +1174,7 @@ export const rateLeadDraft = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!rec || (isLead && isDeletedLead(rec))) throw new Error(isLead ? "Lead not found." : "Customer not found.");
-    if (!canAccessLeadRecord(access, rec)) throw new Error("You don't have access to this record.");
+    if (!canEditLeadRecord(access, rec)) throw new Error("You don't have access to this record.");
 
     const nextCustom = updateLeadDraftThumb(rec.custom, data.draftId, data.thumb);
     const { error: updErr } = await asUntypedDb(supabaseAdmin)
@@ -1239,7 +1283,7 @@ export const listCrmSavedMixes = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
   .handler(async ({ data, context }): Promise<CrmSavedMix[]> => {
     const access = await resolveCallerAccess(context as AuthContext, data.businessId);
-    if (!access.canViewAll && !access.canOwn) return [];
+    if (!access.canViewAll && !access.canOwn && !access.isActiveStaff) return [];
     const raw = await readFeatureJsonRow(data.businessId, SAVED_MIXES_FEATURE);
     return parseSavedMixesJson(raw);
   });
@@ -1303,7 +1347,7 @@ export const listCrmCustomActions = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
   .handler(async ({ data, context }): Promise<CrmCustomAction[]> => {
     const access = await resolveCallerAccess(context as AuthContext, data.businessId);
-    if (!access.canViewAll && !access.canOwn) return [];
+    if (!access.canViewAll && !access.canOwn && !access.isActiveStaff) return [];
     const raw = await readFeatureJsonRow(data.businessId, CUSTOM_ACTIONS_FEATURE);
     return parseCustomActionsJson(raw);
   });
@@ -1429,10 +1473,644 @@ export const getCrmAiQuotaStatus = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
   .handler(async ({ data, context }) => {
     const access = await resolveCallerAccess(context as AuthContext, data.businessId);
-    if (!access.canViewAll && !access.canOwn) {
+    if (!access.canViewAll && !access.canOwn && !access.isActiveStaff) {
       throw new Error("You don't have CRM access in this business.");
     }
     return readCrmAiQuotaCount(access.userId);
+  });
+
+// ---------- Staff Assigned Leads Visibility & Cross-Branch Board Sync ----------
+const LEAD_STAGE_ZOD = z.enum([
+  "new",
+  "contacted",
+  "qualified",
+  "follow_up",
+  "proposal",
+  "negotiation",
+  "won",
+  "lost",
+]);
+
+export type CrmBoardResult = {
+  leads: Tables<"leads">[];
+  pages: { id: string; title: string }[];
+  myStaffId: string | null;
+  isManager: boolean;
+  seeAll: boolean;
+  hasOwnPerm: boolean;
+};
+
+export const hasStaffAssignedLeads = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
+  .handler(async ({ data, context }): Promise<{ assignedCount: number; staffId: string | null }> => {
+    const ctx = context as AuthContext;
+    const userId = ctx.userId ?? "";
+    if (!userId) throw new Error("Please sign in again.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const [bizRes, staffRes] = await Promise.all([
+      supabaseAdmin
+        .from("businesses")
+        .select("id, account_status, deleted_at, archived_at")
+        .eq("id", data.businessId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from("staff_members")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("user_id", userId)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle(),
+    ]);
+    if (bizRes.error) throw new Error(`Couldn't verify business status: ${bizRes.error.message}`);
+    if (staffRes.error) throw new Error(`Couldn't verify staff assignment: ${staffRes.error.message}`);
+
+    const biz = bizRes.data;
+    if (
+      !biz ||
+      biz.deleted_at ||
+      biz.archived_at ||
+      biz.account_status === "suspended" ||
+      biz.account_status === "archived"
+    ) {
+      return { assignedCount: 0, staffId: null };
+    }
+
+    const staffId = staffRes.data?.id ?? null;
+    if (!staffId) return { assignedCount: 0, staffId: null };
+
+    const assignedRows = await readAllPages<{ id: string; custom: Json }>((from, to) =>
+      supabaseAdmin
+        .from("leads")
+        .select("id, custom")
+        .eq("business_id", data.businessId)
+        .eq("assigned_staff_id", staffId)
+        .order("id")
+        .range(from, to),
+    );
+    const assignedCount = assignedRows.filter((l) => !isDeletedLead(l)).length;
+    return { assignedCount, staffId };
+  });
+
+export const listCrmLeadsBoard = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
+  .handler(async ({ data, context }): Promise<CrmBoardResult> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (!access.canViewAll && !access.canOwn && !access.isActiveStaff) {
+      throw new Error("You don't have CRM access in this business.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const [rawLeads, pageRows] = await Promise.all([
+      access.canViewAll
+        ? readAllPages<Tables<"leads">>((from, to) =>
+            supabaseAdmin
+              .from("leads")
+              .select("*")
+              .eq("business_id", data.businessId)
+              .order("created_at", { ascending: false })
+              .order("id", { ascending: false })
+              .range(from, to),
+          )
+        : access.staffId
+          ? readAllPages<Tables<"leads">>((from, to) =>
+              supabaseAdmin
+                .from("leads")
+                .select("*")
+                .eq("business_id", data.businessId)
+                .eq("assigned_staff_id", access.staffId!)
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: false })
+                .range(from, to),
+            )
+          : Promise.resolve([] as Tables<"leads">[]),
+      readAllPages<{ id: string; title: string }>((from, to) =>
+        supabaseAdmin
+          .from("landing_pages")
+          .select("id, title")
+          .eq("business_id", data.businessId)
+          .is("deleted_at", null)
+          .order("id")
+          .range(from, to),
+      ),
+    ]);
+
+    const leads = rawLeads
+      .filter((l) => {
+        if (isDeletedLead(l)) {
+          return access.canManage && canManageLeadBranch(access, l.branch_id);
+        }
+        return canAccessLeadRecord(access, l);
+      })
+      .map((l) => ({ ...l, value: Number(l.value) }));
+
+    return {
+      leads,
+      pages: pageRows,
+      myStaffId: access.staffId,
+      isManager: access.canManage,
+      seeAll: access.canViewAll,
+      hasOwnPerm: access.canOwn,
+    };
+  });
+
+export const getCrmRefsServer = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (!access.canViewAll && !access.canOwn && !access.isActiveStaff) {
+      throw new Error("You don't have CRM access in this business.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    type StaffRefRow = {
+      id: string;
+      full_name: string;
+      display_name: string;
+      branch_id: string | null;
+      business_roles?: { permissions?: string[] | null } | null;
+    };
+    const [staffRows, branchRows, settingsRes, bizRes] = await Promise.all([
+      readAllPages<StaffRefRow>((from, to) =>
+        asUntypedDb(supabaseAdmin)
+          .from<StaffRefRow>("staff_members")
+          .select("id, full_name, display_name, branch_id, business_roles(permissions)")
+          .eq("business_id", data.businessId)
+          .eq("status", "active")
+          .is("deleted_at", null)
+          .is("archived_at", null)
+          .order("full_name")
+          .order("id")
+          .range(from, to),
+      ),
+      readAllPages<{ id: string; name: string }>((from, to) =>
+        supabaseAdmin
+          .from("branches")
+          .select("id, name")
+          .eq("business_id", data.businessId)
+          .eq("is_active", true)
+          .is("deleted_at", null)
+          .is("archived_at", null)
+          .order("position")
+          .order("id")
+          .range(from, to),
+      ),
+      supabaseAdmin
+        .from("crm_settings")
+        .select("currency, auto_assign")
+        .eq("business_id", data.businessId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from("businesses")
+        .select("country, timezone")
+        .eq("id", data.businessId)
+        .maybeSingle(),
+    ]);
+    if (settingsRes.error) throw new Error(settingsRes.error.message);
+    if (bizRes.error) throw new Error(bizRes.error.message);
+
+    const team = staffRows.map((s) => {
+      const perms = s.business_roles?.permissions ?? [];
+      return {
+        id: s.id,
+        full_name: s.display_name?.trim() || s.full_name,
+        branch_id: s.branch_id ?? "",
+        can_own: perms.includes("crm.own") || perms.includes("crm.manage"),
+      };
+    });
+    const loc = countryLocale(bizRes.data?.country);
+    return {
+      team,
+      branches: branchRows,
+      currency: settingsRes.data?.currency?.trim() || loc.currency,
+      autoAssign: settingsRes.data?.auto_assign ?? false,
+      country: bizRes.data?.country ?? "",
+      timezone: bizRes.data?.timezone?.trim() || loc.timezone,
+    };
+  });
+
+export const updateAssignedLeadStatusOrNotes = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        leadId: z.string().uuid(),
+        status: LEAD_STAGE_ZOD.optional(),
+        lost_reason: z.string().max(200).optional(),
+        name: z.string().trim().min(1).max(120).optional(),
+        phone: z.string().max(30).optional(),
+        email: z.string().max(255).optional(),
+        interest: z.string().max(200).optional(),
+        notes: z.string().max(2000).optional(),
+        next_step: z.string().max(500).optional(),
+        value: z.number().min(0).max(999_999_999_999).optional(),
+        expected_close: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        source: z.string().max(60).optional(),
+        consent: z.boolean().optional(),
+        entityType: entityTypeOptionalEmptyZod.optional(),
+        businessName: z.string().max(120).optional(),
+        businessCategory: z.string().max(60).optional(),
+        contactPerson: z.string().max(120).optional(),
+        assigned_staff_id: z.string().uuid().nullable().optional(),
+        branch_id: z.string().uuid().nullable().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<{ lead: Tables<"leads"> }> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before updating leads.");
+    if (!access.canManage && !access.canOwn && !access.isActiveStaff) {
+      throw new Error("You don't have permission to update leads in this business.");
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: lead, error: loadErr } = await supabaseAdmin
+      .from("leads")
+      .select("*")
+      .eq("id", data.leadId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (loadErr) throw new Error(`Couldn't load lead: ${loadErr.message}`);
+    if (!lead || isDeletedLead(lead)) throw new Error("Lead not found.");
+
+    const isManager =
+      access.isAdmin ||
+      access.isOwnerOrBizMgr ||
+      (access.canManage && (!access.branchId || !lead.branch_id || lead.branch_id === access.branchId));
+    const isAssignedStaff = Boolean(
+      access.isActiveStaff && access.staffId && lead.assigned_staff_id === access.staffId,
+    );
+    if (!isManager && !isAssignedStaff) {
+      throw new Error("You can only update leads assigned to you.");
+    }
+    if (!isManager && (data.assigned_staff_id !== undefined || data.branch_id !== undefined)) {
+      throw new Error("Only managers can reassign leads or change branch.");
+    }
+
+    const nextPhone = data.phone !== undefined ? data.phone.trim() : lead.phone;
+    const nextEmail = data.email !== undefined ? data.email.trim().toLowerCase() : lead.email;
+    if ((data.phone !== undefined || data.email !== undefined) && !nextPhone && !nextEmail) {
+      throw new Error("Enter a phone number or email.");
+    }
+    if (data.email !== undefined && nextEmail && !/^\S+@\S+\.\S+$/.test(nextEmail)) {
+      throw new Error("Enter a valid email or leave it empty.");
+    }
+
+    const patch: Database["public"]["Tables"]["leads"]["Update"] = {};
+    const nowIso = new Date().toISOString();
+
+    if (data.name !== undefined) patch.name = data.name.trim();
+    if (data.phone !== undefined) patch.phone = nextPhone;
+    if (data.email !== undefined) patch.email = nextEmail;
+    if (data.interest !== undefined) patch.interest = data.interest.trim();
+    if (data.notes !== undefined) patch.notes = data.notes.trim();
+    if (data.value !== undefined) patch.value = data.value;
+    if (data.expected_close !== undefined) patch.expected_close = data.expected_close;
+    if (data.source !== undefined) patch.source = data.source.trim() || lead.source;
+    if (data.consent !== undefined) patch.consent = data.consent;
+
+    if (data.status !== undefined) {
+      if (data.status === "lost" && data.lost_reason !== undefined && !data.lost_reason.trim()) {
+        throw new Error("Enter a lost reason.");
+      }
+      patch.status = data.status;
+      if (data.status !== lead.status) {
+        patch.stage_changed_at = nowIso;
+        patch.won_at = data.status === "won" ? (lead.won_at ?? nowIso) : null;
+      }
+      if (data.status === "lost" && data.lost_reason !== undefined) {
+        patch.lost_reason = data.lost_reason.trim().slice(0, 200);
+      } else if (data.status !== "lost" && lead.status === "lost") {
+        patch.lost_reason = "";
+      }
+    } else if (data.lost_reason !== undefined && lead.status === "lost") {
+      patch.lost_reason = data.lost_reason.trim().slice(0, 200);
+    }
+
+    if (isManager) {
+      if (data.assigned_staff_id !== undefined) patch.assigned_staff_id = data.assigned_staff_id;
+      if (data.branch_id !== undefined) patch.branch_id = data.branch_id;
+    }
+
+    const touchCustom =
+      data.entityType !== undefined ||
+      data.businessName !== undefined ||
+      data.businessCategory !== undefined ||
+      data.contactPerson !== undefined ||
+      data.next_step !== undefined;
+    if (touchCustom) {
+      const existingEnt = readLeadEntityInfo(lead.custom);
+      const nextEntityType =
+        data.entityType !== undefined ? data.entityType : existingEnt.entityType;
+      let mergedCustom: Record<string, unknown> = mergeLeadEntityCustom(lead.custom, {
+        entityType: nextEntityType,
+        businessName: data.businessName !== undefined ? data.businessName : existingEnt.businessName,
+        businessCategory:
+          data.businessCategory !== undefined ? data.businessCategory : existingEnt.businessCategory,
+        contactPerson:
+          data.contactPerson !== undefined ? data.contactPerson : existingEnt.contactPerson,
+      });
+      if (data.entityType !== undefined && nextEntityType !== existingEnt.entityType) {
+        mergedCustom = mergeLeadAiPrefs(mergedCustom, { leadTypeOverride: "auto" });
+      }
+      if (data.next_step !== undefined) {
+        const trimmedStep = data.next_step.trim();
+        if (trimmedStep) mergedCustom["next_step"] = trimmedStep;
+        else delete mergedCustom["next_step"];
+      }
+      patch.custom = mergedCustom as NonNullable<Json>;
+    }
+
+    if (Object.keys(patch).length === 0) {
+      return { lead: { ...lead, value: Number(lead.value) } };
+    }
+
+    const { data: updated, error: updErr } = await supabaseAdmin
+      .from("leads")
+      .update(patch)
+      .eq("id", lead.id)
+      .eq("business_id", data.businessId)
+      .select("*")
+      .single();
+    if (updErr) throw new Error(updErr.message);
+
+    return { lead: { ...updated, value: Number(updated.value) } };
+  });
+
+export async function isActiveStaffAssignedToLead(
+  ctx: AuthContext,
+  businessId: string,
+  leadId: string,
+): Promise<boolean> {
+  const access = await resolveCallerAccess(ctx, businessId);
+  if (!access.isActiveStaff || !access.staffId) return false;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: lead, error } = await supabaseAdmin
+    .from("leads")
+    .select("id, business_id, assigned_staff_id, custom")
+    .eq("id", leadId)
+    .eq("business_id", businessId)
+    .maybeSingle();
+  if (error || !lead || isDeletedLead(lead)) return false;
+  return lead.business_id === businessId && lead.assigned_staff_id === access.staffId;
+}
+
+const ACTIVITY_KIND_ZOD = z.enum([
+  "call",
+  "whatsapp",
+  "email",
+  "sms",
+  "meeting",
+  "site_visit",
+  "callback",
+  "note",
+]);
+
+export const listLeadActivitiesForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        leadId: z.string().uuid(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<Tables<"crm_activities">[]> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (!access.canViewAll && !access.canOwn && !access.isActiveStaff) {
+      throw new Error("You don't have CRM access in this business.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: lead, error: leadErr } = await supabaseAdmin
+      .from("leads")
+      .select("id, business_id, branch_id, assigned_staff_id, custom")
+      .eq("id", data.leadId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (leadErr) throw new Error(`Couldn't load lead: ${leadErr.message}`);
+    if (!lead || isDeletedLead(lead)) throw new Error("Lead not found.");
+    if (!canAccessLeadRecord(access, lead)) {
+      throw new Error("You don't have access to this lead's history.");
+    }
+    return readAllPages<Tables<"crm_activities">>((from, to) =>
+      supabaseAdmin
+        .from("crm_activities")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .eq("lead_id", data.leadId)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    );
+  });
+
+export const createLeadActivityForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        leadId: z.string().uuid(),
+        kind: ACTIVITY_KIND_ZOD,
+        summary: z.string().max(2000).default(""),
+        outcome: z.string().max(300).optional(),
+        due_at: z.string().max(64).nullable().optional(),
+        assigned_staff_id: z.string().uuid().nullable().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<Tables<"crm_activities">> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before adding activities.");
+    if (!access.canManage && !access.canOwn && !access.isActiveStaff) {
+      throw new Error("You don't have permission to add activities for this lead.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: lead, error: leadErr } = await supabaseAdmin
+      .from("leads")
+      .select("id, business_id, branch_id, assigned_staff_id, custom")
+      .eq("id", data.leadId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (leadErr) throw new Error(`Couldn't load lead: ${leadErr.message}`);
+    if (!lead || isDeletedLead(lead)) throw new Error("Lead not found.");
+    if (!canEditLeadRecord(access, lead)) {
+      throw new Error("You can only add activities to leads assigned to you.");
+    }
+
+    const summary = data.summary.trim();
+    const rawDue = data.due_at?.trim() || "";
+    if (!summary && !rawDue) {
+      throw new Error("Write what happened or pick a follow-up time.");
+    }
+    let dueIso: string | null = null;
+    if (rawDue) {
+      const parsed = Date.parse(rawDue);
+      if (Number.isNaN(parsed)) throw new Error("Enter a valid follow-up date and time.");
+      dueIso = new Date(parsed).toISOString();
+    }
+
+    const isManager =
+      access.isAdmin ||
+      access.isOwnerOrBizMgr ||
+      (access.canManage && (!access.branchId || !lead.branch_id || lead.branch_id === access.branchId));
+
+    let assigneeId: string | null = null;
+    if (data.assigned_staff_id !== undefined && data.assigned_staff_id !== null) {
+      if (!isManager && data.assigned_staff_id !== access.staffId) {
+        throw new Error("You can only assign follow-ups to yourself.");
+      }
+      assigneeId = data.assigned_staff_id;
+    } else if (!isManager && access.staffId) {
+      assigneeId = access.staffId;
+    }
+
+    const nowIso = new Date().toISOString();
+    const insertRow: Database["public"]["Tables"]["crm_activities"]["Insert"] = {
+      business_id: data.businessId,
+      lead_id: data.leadId,
+      kind: data.kind,
+      summary,
+      outcome: dueIso ? "" : (data.outcome ?? "").trim().slice(0, 300),
+      due_at: dueIso,
+      done_at: dueIso ? null : nowIso,
+      assigned_staff_id: assigneeId,
+      created_by: access.userId,
+    };
+    const { data: created, error } = await supabaseAdmin
+      .from("crm_activities")
+      .insert(insertRow)
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return created;
+  });
+
+export const completeLeadActivityForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        leadId: z.string().uuid(),
+        activityId: z.string().uuid(),
+        outcome: z.string().max(300).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<Tables<"crm_activities">> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before updating activities.");
+    if (!access.canManage && !access.canOwn && !access.isActiveStaff) {
+      throw new Error("You don't have permission to complete activities for this lead.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: lead, error: leadErr } = await supabaseAdmin
+      .from("leads")
+      .select("id, business_id, branch_id, assigned_staff_id, custom")
+      .eq("id", data.leadId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (leadErr) throw new Error(`Couldn't load lead: ${leadErr.message}`);
+    if (!lead || isDeletedLead(lead)) throw new Error("Lead not found.");
+    if (!canEditLeadRecord(access, lead)) {
+      throw new Error("You can only complete activities on leads assigned to you.");
+    }
+
+    const { data: existing, error: actErr } = await supabaseAdmin
+      .from("crm_activities")
+      .select("id")
+      .eq("id", data.activityId)
+      .eq("business_id", data.businessId)
+      .eq("lead_id", data.leadId)
+      .maybeSingle();
+    if (actErr) throw new Error(`Couldn't load activity: ${actErr.message}`);
+    if (!existing) throw new Error("Activity not found for this lead.");
+
+    const trimmedOutcome = data.outcome?.trim().slice(0, 300);
+    const patch: Database["public"]["Tables"]["crm_activities"]["Update"] = {
+      done_at: new Date().toISOString(),
+      ...(trimmedOutcome ? { outcome: trimmedOutcome } : {}),
+    };
+    const { data: updated, error } = await supabaseAdmin
+      .from("crm_activities")
+      .update(patch)
+      .eq("id", data.activityId)
+      .eq("business_id", data.businessId)
+      .eq("lead_id", data.leadId)
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return updated;
+  });
+
+export const deleteLeadActivityForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        leadId: z.string().uuid(),
+        activityId: z.string().uuid(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<{ ok: true }> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before deleting activities.");
+    if (!access.canManage && !access.canOwn && !access.isActiveStaff) {
+      throw new Error("You don't have permission to delete activities for this lead.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: lead, error: leadErr } = await supabaseAdmin
+      .from("leads")
+      .select("id, business_id, branch_id, assigned_staff_id, custom")
+      .eq("id", data.leadId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (leadErr) throw new Error(`Couldn't load lead: ${leadErr.message}`);
+    if (!lead || isDeletedLead(lead)) throw new Error("Lead not found.");
+    if (!canEditLeadRecord(access, lead)) {
+      throw new Error("You can only delete activities on leads assigned to you.");
+    }
+
+    const { data: existing, error: actErr } = await supabaseAdmin
+      .from("crm_activities")
+      .select("id, kind, created_by, assigned_staff_id")
+      .eq("id", data.activityId)
+      .eq("business_id", data.businessId)
+      .eq("lead_id", data.leadId)
+      .maybeSingle();
+    if (actErr) throw new Error(`Couldn't load activity: ${actErr.message}`);
+    if (!existing) throw new Error("Activity not found for this lead.");
+    if (existing.kind === "system") {
+      throw new Error("System history entries cannot be deleted.");
+    }
+
+    const isManager =
+      access.isAdmin ||
+      access.isOwnerOrBizMgr ||
+      (access.canManage && (!access.branchId || !lead.branch_id || lead.branch_id === access.branchId));
+    const isCreator = Boolean(existing.created_by && existing.created_by === access.userId);
+    const isAssignee = Boolean(access.staffId && existing.assigned_staff_id === access.staffId);
+    if (!isManager && !isCreator && !isAssignee) {
+      throw new Error("You can only delete activities you created or are assigned to.");
+    }
+
+    const { error } = await supabaseAdmin
+      .from("crm_activities")
+      .delete()
+      .eq("id", data.activityId)
+      .eq("business_id", data.businessId)
+      .eq("lead_id", data.leadId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
   });
 
 export { readFeatureJsonRow };

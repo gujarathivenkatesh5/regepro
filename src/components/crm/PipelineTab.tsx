@@ -46,7 +46,7 @@ import {
   LEAD_BUSINESS_CATEGORY_MAX_LEN, LEAD_BUSINESS_NAME_MAX_LEN, LEAD_CONTACT_PERSON_MAX_LEN,
   LEAD_SOURCES, LEAD_STAGES, leadScore, LOST_REASONS, mergeLeadEntityCustom,
   pipelineValue, readLeadEntityInfo, scoreBand, sourceLabel, stageLabel,
-  type LeadEntityType,
+  type LeadEntityType, type LeadStage,
 } from "@/lib/crm-rules";
 import {
   buildLosslessLeadExport,
@@ -67,9 +67,11 @@ import {
 } from "@/lib/crm-lead-assistant";
 import {
   checkDncMatches,
+  listCrmLeadsBoard,
   permanentDeleteLeads,
   restoreLeads,
   softDeleteLeads,
+  updateAssignedLeadStatusOrNotes,
 } from "@/lib/crm-leads.functions";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/components/people/usePeopleRefs";
@@ -77,7 +79,7 @@ import { ActivityPanel } from "./ActivityPanel";
 import { AiPanel } from "./AiPanel";
 import { LeadImportWizard } from "./LeadImportWizard";
 import { LeadIntelSection } from "./LeadIntelSection";
-import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
+import { canEditCrmRecord, crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
 import { downloadSampleCsv } from "@/lib/csv-tools";
 
 type Lead = Tables<"leads">;
@@ -118,37 +120,35 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   const qc = useQueryClient();
   const acc = crmAccess(perms);
   const refs = useCrmRefs(businessId);
-  const canDrag = acc.manage || acc.own;
   const key = ["leads", businessId];
+  const boardFn = useServerFn(listCrmLeadsBoard);
+  const updateAssignedFn = useServerFn(updateAssignedLeadStatusOrNotes);
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const [leadsRows, pagesRows] = await Promise.all([
-        readAllPages<Lead>((from, to) =>
-          supabase
-            .from("leads")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .order("id", { ascending: false })
-            .range(from, to),
-        ),
-        readAllPages<{ id: string; title: string }>((from, to) =>
-          supabase
-            .from("landing_pages")
-            .select("id, title")
-            .eq("business_id", businessId)
-            .is("deleted_at", null)
-            .order("id")
-            .range(from, to),
-        ),
-      ]);
+      const res = await boardFn({ data: { businessId } });
       return {
-        leads: leadsRows.map((l) => ({ ...l, value: Number(l.value) })),
-        pages: new Map(pagesRows.map((p) => [p.id, p.title])),
+        leads: res.leads.map((l) => ({ ...l, value: Number(l.value) })),
+        pages: new Map(res.pages.map((p) => [p.id, p.title])),
+        myStaffId: res.myStaffId,
+        isManager: res.isManager,
+        seeAll: res.seeAll,
+        hasOwnPerm: res.hasOwnPerm,
       };
     },
   });
+  const myStaffId = data?.myStaffId ?? null;
+  const effectiveAcc = useMemo(
+    () => ({
+      ...acc,
+      manage: acc.manage || Boolean(data?.isManager),
+      seeAll: acc.seeAll || Boolean(data?.seeAll),
+      own: acc.own || Boolean(data?.hasOwnPerm),
+    }),
+    [acc, data?.isManager, data?.seeAll, data?.hasOwnPerm],
+  );
+  const canEditLead = (l: Lead) => canEditCrmRecord(effectiveAcc, myStaffId, l.assigned_staff_id);
+  const canDrag = effectiveAcc.manage || effectiveAcc.own || Boolean(myStaffId);
   const softDeleteFn = useServerFn(softDeleteLeads);
   const restoreFn = useServerFn(restoreLeads);
   const permanentDeleteFn = useServerFn(permanentDeleteLeads);
@@ -206,7 +206,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     setPicked(new Set());
   }, [businessId, q, source, stageFilter, who, entityFilter, intelFilter]);
 
-  const allLoadedLeads = data?.leads ?? [];
+  const allLoadedLeads = useMemo(() => data?.leads ?? [], [data?.leads]);
   const leads = useMemo(() => allLoadedLeads.filter((l) => !isDeletedLead(l)), [allLoadedLeads]);
   const deletedLeads = useMemo(() => allLoadedLeads.filter((l) => isDeletedLead(l)), [allLoadedLeads]);
   const team = refs.data?.team ?? [];
@@ -246,6 +246,9 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
     void qc.invalidateQueries({ queryKey: ["crm-ai-diag", businessId] });
     void qc.invalidateQueries({ queryKey: ["crm-lead-drafts", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    void qc.invalidateQueries({ queryKey: ["quotations", businessId] });
+    void qc.invalidateQueries({ queryKey: ["work-assigned-leads-count", businessId] });
   };
 
   const baseRows = useMemo(() => {
@@ -302,6 +305,10 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
 
   async function setStage(l: Lead, status: string, lost_reason = ""): Promise<boolean> {
     if (status === l.status || busyLeadIds.has(l.id)) return false;
+    if (!canEditLead(l)) {
+      toast.error("You can only update leads assigned to you.");
+      return false;
+    }
     if (status === "lost" && !lost_reason) {
       setOtherLostMode(false);
       setCustomLostReason("");
@@ -314,18 +321,20 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
       return next;
     });
     try {
-      const { error } = await supabase
-        .from("leads")
-        .update({ status, ...(status === "lost" ? { lost_reason } : {}) })
-        .eq("id", l.id)
-        .eq("business_id", businessId);
-      if (error) {
-        toast.error(error.message);
-        return false;
-      }
+      await updateAssignedFn({
+        data: {
+          businessId,
+          leadId: l.id,
+          status: status as LeadStage,
+          ...(status === "lost" ? { lost_reason } : {}),
+        },
+      });
       toast.success(`${l.name} moved to ${stageLabel(status)}`);
       refresh();
       return true;
+    } catch (e) {
+      toast.error(errorText(e));
+      return false;
     } finally {
       setBusyLeadIds((prev) => {
         const next = new Set(prev);
@@ -354,10 +363,15 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
         }
         count += updated?.length ?? 0;
       }
+      const assigneeName = staffId === NONE ? "" : teamName(team, staffId);
       toast.success(
-        count === ids.length
-          ? `${count} lead(s) assigned`
-          : `${count} of ${ids.length} lead(s) assigned`,
+        staffId === NONE
+          ? count === ids.length
+            ? `Unassigned ${count} lead(s)`
+            : `Unassigned ${count} of ${ids.length} lead(s)`
+          : count === ids.length
+            ? `${count} lead(s) assigned to ${assigneeName}`
+            : `${count} of ${ids.length} lead(s) assigned to ${assigneeName}`,
       );
       setPicked(new Set());
       refresh();
@@ -490,7 +504,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   if (error || refs.error) return (
     <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
       <span>{(error ?? refs.error) instanceof Error ? (error ?? refs.error)!.message : "Couldn't load leads pipeline."}</span>
-      <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
+      <Button type="button" size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
     </div>
   );
   if (isLoading || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
@@ -512,17 +526,18 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
       </div>
       <SectionCard
         title="Sales pipeline"
-        description={acc.seeAll ? "Every enquiry and lead, from first contact to won or lost. Drag cards between stages." : "Leads assigned to you. Drag cards between stages."}
+        description={effectiveAcc.seeAll ? "Every enquiry and lead, from first contact to won or lost. Drag cards between stages." : "Leads assigned to you. Drag cards between stages."}
         actions={<>
-          <Button size="sm" variant={view === "board" ? "secondary" : "ghost"} onClick={() => setView("board")}><KanbanSquare className="size-4" /> Board</Button>
-          <Button size="sm" variant={view === "list" ? "secondary" : "ghost"} onClick={() => setView("list")}><List className="size-4" /> List</Button>
-          {acc.manage && (
-            <Button size="sm" variant={view === "deleted" ? "secondary" : "ghost"} onClick={() => setView("deleted")}>
+          <Button type="button" size="sm" variant={view === "board" ? "secondary" : "ghost"} onClick={() => setView("board")}><KanbanSquare className="size-4" /> Board</Button>
+          <Button type="button" size="sm" variant={view === "list" ? "secondary" : "ghost"} onClick={() => setView("list")}><List className="size-4" /> List</Button>
+          {effectiveAcc.manage && (
+            <Button type="button" size="sm" variant={view === "deleted" ? "secondary" : "ghost"} onClick={() => setView("deleted")}>
               <Trash2 className="size-4" /> Deleted leads{deletedLeads.length > 0 ? ` (${deletedLeads.length})` : ""}
             </Button>
           )}
           {view === "board" && (hasHiddenInBoard || expandAllCols) && (
             <Button
+              type="button"
               size="sm"
               variant="outline"
               onClick={() => {
@@ -535,6 +550,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
             </Button>
           )}
           <Button
+            type="button"
             size="sm"
             variant="glass"
             disabled={!rows.length}
@@ -552,6 +568,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
             <Download className="size-4" /> CSV
           </Button>
           <Button
+            type="button"
             size="sm"
             variant="glass"
             disabled={!rows.length || exportingXlsx}
@@ -577,6 +594,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
             {exportingXlsx ? <Loader2 className="size-4 animate-spin" /> : <FileSpreadsheet className="size-4" />} Excel
           </Button>
           <Button
+            type="button"
             size="sm"
             variant="ghost"
             disabled={!rows.length}
@@ -587,12 +605,12 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
           >
             <FileJson className="size-4" /> JSON
           </Button>
-          {acc.manage && (
-            <Button size="sm" variant="glass" onClick={() => setImportOpen(true)}>
+          {effectiveAcc.manage && (
+            <Button type="button" size="sm" variant="glass" onClick={() => setImportOpen(true)}>
               <Upload className="size-4" /> Import leads
             </Button>
           )}
-          {(acc.manage || acc.own) && <Button size="sm" variant="hero" onClick={() => setOpenId("new")}><Plus className="size-4" /> New lead</Button>}
+          {(effectiveAcc.manage || effectiveAcc.own) && <Button type="button" size="sm" variant="hero" onClick={() => setOpenId("new")}><Plus className="size-4" /> New lead</Button>}
         </>}
       >
         <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_150px_150px_160px_160px]">
@@ -624,39 +642,61 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
               { value: "low_rating", label: "Rating below 4.0" },
             ]}
           />
-          {acc.seeAll && <SimpleSelect id="ld-who" value={who} onChange={(v) => { setWho(v); setListLimit(100); }} options={[{ value: "all", label: "Anyone" }, { value: NONE, label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.full_name }))]} />}
+          {effectiveAcc.seeAll && <SimpleSelect id="ld-who" value={who} onChange={(v) => { setWho(v); setListLimit(100); }} options={[{ value: "all", label: "Anyone" }, { value: NONE, label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.full_name }))]} />}
         </div>
-        {leads.length > 0 && (
+        {(leads.length > 0 || Boolean(myStaffId)) && (
           <div className="mb-4 flex min-w-0 flex-wrap items-center gap-1.5">
-            <Button
-              type="button"
-              size="sm"
-              variant={stageFilter === "all" ? "secondary" : "ghost"}
-              className="h-8 min-h-8 rounded-pill px-2.5 text-xs"
-              onClick={() => { setStageFilter("all"); setListLimit(100); }}
-            >
-              All stages
-              <Badge variant="outline" className="ml-1 tabular-nums">{baseRows.length}</Badge>
-            </Button>
-            {LEAD_STAGES.map((st) => {
-              const cnt = stageCounts.get(st.value) ?? 0;
-              return (
+            {myStaffId && (
+              <Button
+                type="button"
+                size="sm"
+                variant={who === myStaffId ? "secondary" : "outline"}
+                className="h-8 min-h-8 rounded-pill px-2.5 text-xs"
+                onClick={() => {
+                  setWho((cur) => (cur === myStaffId ? "all" : myStaffId));
+                  setListLimit(100);
+                }}
+              >
+                <UserCheck className="mr-1 size-3.5" />
+                Assigned to me
+                <Badge variant="outline" className="ml-1 tabular-nums">
+                  {leads.filter((l) => l.assigned_staff_id === myStaffId).length}
+                </Badge>
+              </Button>
+            )}
+            {leads.length > 0 && (
+              <>
                 <Button
-                  key={st.value}
                   type="button"
                   size="sm"
-                  variant={stageFilter === st.value ? "secondary" : "ghost"}
+                  variant={stageFilter === "all" ? "secondary" : "ghost"}
                   className="h-8 min-h-8 rounded-pill px-2.5 text-xs"
-                  onClick={() => { setStageFilter(st.value); setListLimit(100); }}
+                  onClick={() => { setStageFilter("all"); setListLimit(100); }}
                 >
-                  {st.label}
-                  <Badge variant="outline" className="ml-1 tabular-nums">{cnt}</Badge>
+                  All stages
+                  <Badge variant="outline" className="ml-1 tabular-nums">{baseRows.length}</Badge>
                 </Button>
-              );
-            })}
+                {LEAD_STAGES.map((st) => {
+                  const cnt = stageCounts.get(st.value) ?? 0;
+                  return (
+                    <Button
+                      key={st.value}
+                      type="button"
+                      size="sm"
+                      variant={stageFilter === st.value ? "secondary" : "ghost"}
+                      className="h-8 min-h-8 rounded-pill px-2.5 text-xs"
+                      onClick={() => { setStageFilter(st.value); setListLimit(100); }}
+                    >
+                      {st.label}
+                      <Badge variant="outline" className="ml-1 tabular-nums">{cnt}</Badge>
+                    </Button>
+                  );
+                })}
+              </>
+            )}
           </div>
         )}
-        {view === "deleted" && acc.manage ? (
+        {view === "deleted" && effectiveAcc.manage ? (
           deletedLeads.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
               Deleted leads is empty. Moving a lead here keeps its stage and history until you restore it or permanently delete it.
@@ -808,7 +848,11 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
             </div>
           )
         ) : leads.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">No leads yet. Add one, import a CSV, or publish a landing page with an enquiry form.</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            {effectiveAcc.manage || effectiveAcc.own
+              ? "No leads yet. Add one, import a CSV, or publish a landing page with an enquiry form."
+              : "No leads assigned to you yet."}
+          </p>
         ) : rows.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">No leads match the current filters.</p>
         ) : view === "board" ? (
@@ -833,7 +877,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                     if (!canDrag) { setDragId(null); return; }
                     const l = leads.find((x) => x.id === dragId);
                     setDragId(null);
-                    if (l) void setStage(l, st.value);
+                    if (l && canEditLead(l)) void setStage(l, st.value);
                   }}
                 >
                   <div className="mb-2 flex min-w-0 items-center justify-between gap-2 px-1 text-sm">
@@ -843,23 +887,26 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                     </span>
                   </div>
                   <ul className="flex max-h-[68vh] min-w-0 flex-col gap-2 overflow-y-auto overflow-x-hidden pr-0.5">
-                    {visibleCol.map((l) => (
-                      <LeadCard
-                        key={l.id}
-                        l={l}
-                        team={team}
-                        currency={currency}
-                        canDrag={canDrag}
-                        canDelete={acc.manage}
-                        canMarkContacted={canDrag && l.status === "new"}
-                        busy={busyLeadIds.has(l.id)}
-                        onMarkContacted={() => void setStage(l, "contacted")}
-                        onDelete={() => setConfirmDeleteLead(l)}
-                        onOpen={() => setOpenId(l.id)}
-                        onDrag={() => setDragId(l.id)}
-                        onDragEnd={() => setDragId(null)}
-                      />
-                    ))}
+                    {visibleCol.map((l) => {
+                      const editable = canEditLead(l);
+                      return (
+                        <LeadCard
+                          key={l.id}
+                          l={l}
+                          team={team}
+                          currency={currency}
+                          canDrag={editable}
+                          canDelete={effectiveAcc.manage}
+                          canMarkContacted={editable && l.status === "new"}
+                          busy={busyLeadIds.has(l.id)}
+                          onMarkContacted={() => void setStage(l, "contacted")}
+                          onDelete={() => setConfirmDeleteLead(l)}
+                          onOpen={() => setOpenId(l.id)}
+                          onDrag={() => setDragId(l.id)}
+                          onDragEnd={() => setDragId(null)}
+                        />
+                      );
+                    })}
                   </ul>
                   {remaining > 0 && (
                     <div className="mt-2 flex flex-col gap-1.5 px-1">
@@ -904,7 +951,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
           </div>
         ) : (
           <div className="space-y-3">
-            {acc.manage && (
+            {effectiveAcc.manage && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/30 px-3 py-2 text-xs">
                 <div className="flex flex-wrap items-center gap-3">
                   <label className="flex cursor-pointer items-center gap-2 font-medium text-foreground">
@@ -970,9 +1017,10 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
             <ul className="flex min-w-0 flex-col gap-2">
               {rows.slice(0, listLimit).map((l) => {
                 const isBusy = busyLeadIds.has(l.id);
+                const editable = canEditLead(l);
                 return (
                   <li key={l.id} className="flex min-w-0 items-center gap-2">
-                    {acc.manage && (
+                    {effectiveAcc.manage && (
                       <Checkbox
                         aria-label={`Select ${l.name}`}
                         checked={picked.has(l.id)}
@@ -1024,7 +1072,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                           {l.status === "contacted" && <CheckCircle2 className="mr-1 size-3" />}
                           {stageLabel(l.status)}
                         </Badge>
-                        {canDrag && l.status === "new" && (
+                        {editable && l.status === "new" && (
                           <Button
                             type="button"
                             size="sm"
@@ -1037,7 +1085,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                             Mark contacted
                           </Button>
                         )}
-                        {acc.manage && (
+                        {effectiveAcc.manage && (
                           <Button
                             type="button"
                             size="sm"
@@ -1093,7 +1141,8 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
           businessId={businessId}
           lead={openId === "new" ? null : openLead}
           leads={leads}
-          acc={acc}
+          acc={effectiveAcc}
+          myStaffId={myStaffId}
           busyStage={openLead ? busyLeadIds.has(openLead.id) : false}
           pageName={pageName}
           onClose={() => setOpenId(null)}
@@ -1144,6 +1193,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
               {LOST_REASONS.map((r) => (
                 <Button
                   key={r}
+                  type="button"
                   variant="glass"
                   onClick={() => {
                     if (r === "Other") {
@@ -1401,13 +1451,14 @@ function initialLeadForm(lead: Lead | null): LeadFormState {
   };
 }
 
-function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose, onSaved, onStage }: {
-  businessId: string; lead: Lead | null; leads: Lead[]; acc: ReturnType<typeof crmAccess>; busyStage: boolean; pageName: (id: string | null) => string;
+function LeadDialog({ businessId, lead, leads, acc, myStaffId, busyStage, pageName, onClose, onSaved, onStage }: {
+  businessId: string; lead: Lead | null; leads: Lead[]; acc: ReturnType<typeof crmAccess>; myStaffId: string | null; busyStage: boolean; pageName: (id: string | null) => string;
   onClose: () => void; onSaved: () => void; onStage: (l: Lead, s: string) => Promise<boolean>;
 }) {
   const refs = useCrmRefs(businessId);
   const softDeleteFn = useServerFn(softDeleteLeads);
   const checkDncFn = useServerFn(checkDncMatches);
+  const updateAssignedFn = useServerFn(updateAssignedLeadStatusOrNotes);
   const team = refs.data?.team ?? [];
   const branches = refs.data?.branches ?? [];
   const [f, setF] = useState<LeadFormState>(() => initialLeadForm(lead));
@@ -1423,6 +1474,7 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
   >(null);
 
   const isDirty = JSON.stringify(f) !== savedSnapshot;
+  const canQueryCustomers = acc.manage || acc.seeAll || acc.own;
   const {
     data: customers = [],
     isLoading: customersLoading,
@@ -1430,6 +1482,7 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
     refetch: refetchDupCustomers,
   } = useQuery({
     queryKey: ["crm-dup-customers", businessId],
+    enabled: canQueryCustomers,
     queryFn: async () =>
       readAllPages<{ id: string; name: string; phone: string; email: string; status: string }>((from, to) =>
         supabase
@@ -1445,12 +1498,13 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
     : null;
   const linkedCustomerDnc =
     linkedCustomer?.status === "do_not_contact" || readLeadDncFlag(lead?.custom).active;
-  const waitingForLinkedStatus = Boolean(lead?.customer_id && (customersLoading || dupCheckError));
+  const waitingForLinkedStatus = Boolean(canQueryCustomers && lead?.customer_id && (customersLoading || dupCheckError));
   const dial = lead ? dialDigits(lead.phone, refs.data?.country) : "";
 
   const dups = [...findDuplicates({ phone: f.phone, email: f.email.trim(), ...(lead ? { id: lead.id } : {}) }, leads).map((d) => `lead “${d.name}” (${stageLabel(d.status)})`),
     ...findDuplicates({ phone: f.phone, email: f.email.trim() }, customers).filter((c) => c.id !== lead?.customer_id).map((d) => `customer “${d.name}”`)];
-  const canEdit = !lead || acc.manage || acc.own;
+  const canEdit = !lead ? (acc.manage || acc.own) : canEditCrmRecord(acc, myStaffId, lead.assigned_staff_id);
+  const canConvertLead = (acc.manage || acc.own) && canEdit;
   const actionBusy = busy || deleting || converting || retryingDncSync || busyStage;
 
   async function save(e: FormEvent) {
@@ -1485,6 +1539,31 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
     };
     setBusy(true);
     try {
+      if (lead && !acc.manage) {
+        await updateAssignedFn({
+          data: {
+            businessId,
+            leadId: lead.id,
+            name: values.name,
+            phone: values.phone,
+            email: values.email,
+            interest: values.interest,
+            notes: values.notes,
+            value: values.value,
+            expected_close: values.expected_close,
+            source: values.source,
+            consent: values.consent,
+            entityType: nextEntityType,
+            businessName: f.business_name,
+            businessCategory: f.business_category,
+            contactPerson: f.contact_person,
+          },
+        });
+        toast.success("Saved");
+        setSavedSnapshot(JSON.stringify(f));
+        onSaved();
+        return;
+      }
       let nextCustom = values.custom;
       let nextConsent = values.consent;
       if (!lead) {
@@ -1498,8 +1577,8 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
             nextConsent = false;
             toast.warning("This contact was previously marked Do Not Contact — the hold has been kept active.");
           }
-        } catch (e) {
-          toast.error(`Couldn't check Do Not Contact history: ${errorText(e)}`);
+        } catch (err) {
+          toast.error(`Couldn't check Do Not Contact history: ${errorText(err)}`);
           return;
         }
       }
@@ -1507,10 +1586,21 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
         ? await supabase.from("leads").update(values).eq("id", lead.id).eq("business_id", businessId)
         : await supabase.from("leads").insert({ ...values, consent: nextConsent, custom: nextCustom, business_id: businessId });
       if (res.error) { toast.error(res.error.message); return; }
-      toast.success(lead ? "Saved" : "Lead added");
+      const assignedId = acc.manage && f.assigned !== NONE ? f.assigned : null;
+      const assignedChanged = Boolean(lead && assignedId && assignedId !== lead.assigned_staff_id);
+      const assigneeName = assignedId ? teamName(team, assignedId) : "";
+      if (!lead && assignedId) {
+        toast.success(`Lead added and assigned to ${assigneeName}`);
+      } else if (assignedChanged) {
+        toast.success(`Saved and assigned to ${assigneeName}`);
+      } else {
+        toast.success(lead ? "Saved" : "Lead added");
+      }
       setSavedSnapshot(JSON.stringify(f));
       onSaved();
       if (!lead) onClose();
+    } catch (err) {
+      toast.error(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -1879,7 +1969,7 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
             {!linkedCustomerDnc && !waitingForLinkedStatus && dial && <Button asChild variant="glass" className="h-9"><a href={`tel:+${dial}`}><Phone /> Call</a></Button>}
             {!linkedCustomerDnc && !waitingForLinkedStatus && dial && <Button asChild variant="glass" className="h-9"><a href={`https://wa.me/${dial}`} target="_blank" rel="noreferrer"><MessageCircle /> WhatsApp</a></Button>}
             {!linkedCustomerDnc && !waitingForLinkedStatus && lead.email && <Button asChild variant="glass" className="h-9"><a href={`mailto:${lead.email}`}><Mail /> Email</a></Button>}
-            {canEdit && <Button variant="secondary" className="h-9" disabled={actionBusy || Boolean(dncSyncFailure)} onClick={requestConvert}>{converting ? <Loader2 className="animate-spin" /> : <UserCheck />} {lead.customer_id ? "Mark won" : "Won → save as customer"}</Button>}
+            {canConvertLead && <Button type="button" variant="secondary" className="h-9" disabled={actionBusy || Boolean(dncSyncFailure)} onClick={requestConvert}>{converting ? <Loader2 className="animate-spin" /> : <UserCheck />} {lead.customer_id ? "Mark won" : "Won → save as customer"}</Button>}
           </div>
         )}
         {lead ? (
@@ -1909,8 +1999,8 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
           </Tabs>
         ) : details}
         <DialogFooter className="gap-2">
-          {lead && acc.manage && <Button variant="ghost" className="text-destructive sm:mr-auto" disabled={actionBusy} onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>}
-          <Button variant="ghost" disabled={actionBusy} onClick={requestClose}>Close</Button>
+          {lead && acc.manage && <Button type="button" variant="ghost" className="text-destructive sm:mr-auto" disabled={actionBusy} onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>}
+          <Button type="button" variant="ghost" disabled={actionBusy} onClick={requestClose}>Close</Button>
           {canEdit && <Button type="submit" form="lead-form" variant="hero" disabled={actionBusy}>{busy && <Loader2 className="animate-spin" />} {lead ? "Save" : "Add lead"}</Button>}
         </DialogFooter>
 

@@ -221,6 +221,7 @@ const REPAIR_STATUS = opts([
   ["dismissed", "Dismissed"],
 ]);
 export function RepairCentreScreen({ businessId, perms }: ModuleProps) {
+  const qc = useQueryClient();
   const write = has(perms, "seo.manage");
   async function toTask(r: Row, reload: () => void) {
     const { error } = await db.from("staff_tasks").insert({
@@ -234,6 +235,8 @@ export function RepairCentreScreen({ businessId, perms }: ModuleProps) {
       toast.error(errorMessage(error));
       return;
     }
+    void qc.invalidateQueries({ queryKey: ["staff-tasks", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
     const { error: updError } = await db.from("repair_items").update({ status: "task" }).eq("id", r.id).eq("business_id", businessId);
     if (updError) {
       toast.error(`Task created, but couldn't update repair item: ${errorMessage(updError)}`);
@@ -383,6 +386,8 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
         `Google reviews synced: ${r.added} new, ${r.updated}${r.hasMore ? " (more available — click Sync next page)" : ""}`,
       );
       void qc.invalidateQueries({ queryKey: ["review-inbox", businessId] });
+      void qc.invalidateQueries({ queryKey: ["overview", businessId] });
+      void qc.invalidateQueries({ queryKey: ["overview-ops", businessId] });
       void googleStatus.refetch();
     } catch (e) {
       toast.error(errorMessage(e));
@@ -1233,6 +1238,7 @@ export function ContentCalendarScreen({ businessId, perms }: ModuleProps) {
     else {
       toast.success("Added to calendar as a draft");
       qc.invalidateQueries({ queryKey: ["records", "content_calendar", businessId] });
+      void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
     }
   }
   return (

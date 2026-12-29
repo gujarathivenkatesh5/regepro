@@ -13,6 +13,7 @@ import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
 import { has, StatusBadge, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
+import { supabase } from "@/integrations/supabase/client";
 import { DEFAULT_SLA, ticketOverdue, type SlaSettings } from "@/lib/ops-rules";
 import { invitationOrigin } from "@/lib/public-origin";
 
@@ -20,10 +21,10 @@ const PRIORITY = opts([["low", "Low"], ["normal", "Normal"], ["high", "High"], [
 const STATUS = opts([["open", "Open"], ["pending", "Waiting on customer"], ["resolved", "Resolved"], ["closed", "Closed"]]);
 const CHANNEL = opts([["manual", "Manual"], ["phone", "Phone"], ["email", "Email"], ["walk_in", "Walk-in"], ["whatsapp", "WhatsApp"], ["portal", "Help page"], ["web", "Website"]]);
 
-export function TicketsScreen({ businessId, perms }: ModuleProps) {
+export function TicketsScreen({ businessId, perms, myStaffId }: ModuleProps & { myStaffId?: string | undefined }) {
   const [open, setOpen] = useState<Row | null>(null);
   const write = has(perms, "support.manage");
-  if (open) return <TicketDetail businessId={businessId} perms={perms} ticket={open} onBack={() => setOpen(null)} />;
+  if (open) return <TicketDetail businessId={businessId} perms={perms} myStaffId={myStaffId} ticket={open} onBack={() => setOpen(null)} />;
   return (
     <div className="grid gap-4">
       <SectionCard title="Customer help page" description="Customers send requests and read your help articles here. Each ticket gets a private link for replies."
@@ -97,9 +98,8 @@ function SupportSettings({ businessId, owner }: { businessId: string; owner: boo
   );
 }
 
-function TicketDetail({ businessId, perms, ticket, onBack }: ModuleProps & { ticket: Row; onBack: () => void }) {
+function TicketDetail({ businessId, perms, myStaffId, ticket, onBack }: ModuleProps & { myStaffId?: string | undefined; ticket: Row; onBack: () => void }) {
   const qc = useQueryClient();
-  const write = has(perms, "support.manage");
   const key = ["ticket", ticket.id];
   const { data, error, refetch } = useQuery({
     queryKey: key,
@@ -110,12 +110,34 @@ function TicketDetail({ businessId, perms, ticket, onBack }: ModuleProps & { tic
       return { t: (t.data ?? ticket) as Row, msgs: (m.data ?? []) as Row[] };
     },
   });
+  const meQ = useQuery({
+    queryKey: ["my-staff-id", businessId],
+    enabled: !myStaffId,
+    queryFn: async () => {
+      const { data: u } = await supabase.auth.getUser();
+      const uid = u.user?.id;
+      if (!uid) return null;
+      const { data: row } = await db
+        .from("staff_members")
+        .select("id")
+        .eq("business_id", businessId)
+        .eq("user_id", uid)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle();
+      return (row as { id?: string } | null)?.id ?? null;
+    },
+  });
   const [body, setBody] = useState("");
   const [internal, setInternal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const draft = useServerFn(draftTicketReply);
   const t = data?.t ?? ticket;
+  const resolvedStaffId = myStaffId ?? meQ.data ?? null;
+  const isAssignee = Boolean(resolvedStaffId && t["assignee_staff_id"] === resolvedStaffId);
+  const canAct = has(perms, "support.manage") || has(perms, "support.view") || isAssignee;
   async function aiDraft() {
     setDrafting(true);
     try { setBody(await draft({ data: { businessId, ticketId: ticket.id } })); setInternal(false); toast.success("Draft written — check it before sending"); } catch (e) { toast.error(errorMessage(e)); }
@@ -125,11 +147,23 @@ function TicketDetail({ businessId, perms, ticket, onBack }: ModuleProps & { tic
     setBusy(true);
     const { error } = await db.from("ticket_messages").insert({ business_id: businessId, ticket_id: ticket.id, author_kind: "staff", author_name: "", body: body.trim(), internal });
     setBusy(false);
-    if (error) toast.error(errorMessage(error)); else { setBody(""); qc.invalidateQueries({ queryKey: key }); }
+    if (error) toast.error(errorMessage(error));
+    else {
+      setBody("");
+      void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+      void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    }
   }
   async function setField(patch: Record<string, unknown>) {
     const { error } = await db.from("support_tickets").update(patch).eq("id", ticket.id).eq("business_id", businessId);
-    if (error) toast.error(errorMessage(error)); else { qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ["records", "support_tickets", businessId] }); }
+    if (error) toast.error(errorMessage(error));
+    else {
+      void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: ["records", "support_tickets", businessId] });
+      void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+      void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    }
   }
   const link = typeof window !== "undefined" ? `${invitationOrigin()}/ticket/${String(t["portal_token"])}` : "";
   return (
@@ -145,12 +179,12 @@ function TicketDetail({ businessId, perms, ticket, onBack }: ModuleProps & { tic
         <SectionCard title="Conversation">
           {t["description"] ? <p className="mb-3 whitespace-pre-wrap break-words rounded-xl bg-secondary/40 p-3 text-sm">{String(t["description"])}</p> : null}
           <ul className="flex min-w-0 flex-col gap-2">{(data?.msgs ?? []).map((m) => <li key={m.id} className={`min-w-0 overflow-hidden rounded-xl p-3 text-sm ${m["internal"] ? "border border-dashed border-border" : m["author_kind"] === "staff" ? "bg-primary/10" : "bg-secondary/50"}`}><p className="truncate text-xs text-muted-foreground">{m["author_kind"] === "staff" ? "Team" : String(m["author_name"] || "Customer")}{m["internal"] ? " · internal note" : ""} · {new Date(String(m["created_at"])).toLocaleString()}</p><p className="whitespace-pre-wrap break-words">{String(m["body"] ?? "")}</p></li>)}</ul>
-          {write && <div className="mt-3 grid gap-2"><Textarea aria-label="Reply" rows={3} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a reply…" />
-            <div className="flex flex-wrap items-center justify-between gap-2"><label className="flex items-center gap-2 text-sm"><Switch className="shrink-0" checked={internal} onCheckedChange={setInternal} /> Internal note (customer can't see)</label>{has(perms, "ai.use") && <Button variant="glass" disabled={drafting} onClick={aiDraft}>{drafting ? <Loader2 className="animate-spin" /> : <Sparkles />} AI draft</Button>}<Button variant="hero" disabled={busy || !body.trim()} onClick={send}>{busy ? <Loader2 className="animate-spin" /> : <Send />} Send</Button></div></div>}
+          {canAct && <div className="mt-3 grid gap-2"><Textarea aria-label="Reply" rows={3} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a reply…" />
+            <div className="flex flex-wrap items-center justify-between gap-2"><label className="flex items-center gap-2 text-sm"><Switch className="shrink-0" checked={internal} onCheckedChange={setInternal} /> Internal note (customer can't see)</label>{has(perms, "ai.use") && <Button type="button" variant="glass" disabled={drafting} onClick={aiDraft}>{drafting ? <Loader2 className="animate-spin" /> : <Sparkles />} AI draft</Button>}<Button type="button" variant="hero" disabled={busy || !body.trim()} onClick={send}>{busy ? <Loader2 className="animate-spin" /> : <Send />} Send</Button></div></div>}
         </SectionCard>
         <div className="grid min-w-0 content-start gap-3">
-          <SimpleSelect id="tk-status" label="Status" value={String(t["status"] ?? "open")} onChange={(v) => setField({ status: v })} options={STATUS} />
-          <SimpleSelect id="tk-pri" label="Priority" value={String(t["priority"] ?? "normal")} onChange={(v) => setField({ priority: v })} options={PRIORITY} />
+          {canAct && <SimpleSelect id="tk-status" label="Status" value={String(t["status"] ?? "open")} onChange={(v) => setField({ status: v })} options={STATUS} />}
+          {has(perms, "support.manage") && <SimpleSelect id="tk-pri" label="Priority" value={String(t["priority"] ?? "normal")} onChange={(v) => setField({ priority: v })} options={PRIORITY} />}
           <div className="min-w-0 overflow-hidden rounded-xl border border-border p-3 text-sm"><p className="truncate font-medium">{String(t["name"] || "Unnamed")}</p>{[t["phone"], t["email"]].filter(Boolean).length > 0 && <p className="break-all text-muted-foreground">{[t["phone"], t["email"]].filter(Boolean).join(" · ")}</p>}
             {t["due_at"] ? <p className="mt-1 text-xs">Due {new Date(String(t["due_at"])).toLocaleString()}</p> : null}{t["csat"] ? <p className="mt-1 text-xs">Customer rating {String(t["csat"])}/5</p> : null}</div>
           {link && <Button variant="glass" size="sm" onClick={() => { void navigator.clipboard.writeText(link).then(() => toast.success("Customer link copied"), () => toast.error("Could not copy link")); }}>Copy customer's ticket link</Button>}

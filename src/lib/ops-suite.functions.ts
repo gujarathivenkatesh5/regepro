@@ -179,6 +179,7 @@ const OPS_WORKSPACE_PERMS = [
   "housekeeping.manage",
   "service_jobs.manage",
   "rooms.manage",
+  "projects.manage",
 ];
 
 export interface WaiterCallRow {
@@ -1168,6 +1169,7 @@ export const updateMenuItemMeta = createServerFn({ method: "POST" })
         itemId: uuid,
         kotStationId: uuid.nullable().default(null),
         productId: uuid.nullable().default(null),
+        price: z.number().min(0).max(10_000_000).optional(),
         taxRate: z.number().min(0).max(40).default(5),
         hsnSac: z.string().trim().max(20).default(""),
         spiceLevel: z.enum(["none", "mild", "medium", "hot", "extra_hot"]).default("none"),
@@ -1186,19 +1188,23 @@ export const updateMenuItemMeta = createServerFn({ method: "POST" })
       assertTenantRef(db, "kitchen_stations", data.kotStationId, data.businessId, "Kitchen station"),
       assertTenantRef(db, "products", data.productId, data.businessId, "Product"),
     ]);
+    const patch: Record<string, unknown> = {
+      kot_station_id: data.kotStationId,
+      product_id: data.productId,
+      tax_rate: data.taxRate,
+      hsn_sac: data.hsnSac,
+      spice_level: data.spiceLevel,
+      prep_time_min: data.prepTimeMin,
+      menu_window: data.menuWindow,
+      image_url: data.imageUrl,
+      updated_at: new Date().toISOString(),
+    };
+    if (data.price !== undefined) {
+      patch["price"] = Math.round(data.price * 100) / 100;
+    }
     const { error } = await db
       .from("catalog_items")
-      .update({
-        kot_station_id: data.kotStationId,
-        product_id: data.productId,
-        tax_rate: data.taxRate,
-        hsn_sac: data.hsnSac,
-        spice_level: data.spiceLevel,
-        prep_time_min: data.prepTimeMin,
-        menu_window: data.menuWindow,
-        image_url: data.imageUrl,
-        updated_at: new Date().toISOString(),
-      })
+      .update(patch)
       .eq("id", data.itemId)
       .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);
@@ -1402,7 +1408,7 @@ export const createPosOrder = createServerFn({ method: "POST" })
           grand_total: bill.grandTotal,
           status: "accepted",
           payment_status: "unpaid",
-          source: "pos",
+          source: "manual",
           note: data.note,
           idempotency_key: data.idempotencyKey,
         })
@@ -2811,6 +2817,7 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
       "service_jobs.manage",
       "bookings.manage",
       "rooms.manage",
+      "projects.manage",
     ]);
     const db = await dbAdmin();
     await assertOpsModuleEnabled(db, data.businessId, data.industryKey);
@@ -2852,21 +2859,42 @@ export const updateIndustryRecordStatus = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireOpsPermission(context.supabase, data.businessId, [
-      "housekeeping.manage",
-      "service_jobs.manage",
-      "bookings.manage",
-      "rooms.manage",
-    ]);
     const db = await dbAdmin();
     const { data: existing, error: readErr } = await db
-      .from<{ industry_key: string }>("industry_module_records")
-      .select("industry_key")
+      .from<{ industry_key: string; staff_id: string | null }>("industry_module_records")
+      .select("industry_key, staff_id")
       .eq("id", data.id)
       .eq("business_id", data.businessId)
       .maybeSingle();
     if (readErr) throw new Error(readErr.message);
     if (!existing) throw new Error("Record not found.");
+
+    const { data: userData, error: userErr } = await context.supabase.auth.getUser();
+    if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+    const userId = userData.user?.id ?? "";
+    let isAssignee = false;
+    if (existing.staff_id && userId) {
+      const { data: staffRow, error: staffErr } = await db
+        .from<{ id: string }>("staff_members")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("user_id", userId)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle();
+      if (staffErr) throw new Error(staffErr.message);
+      isAssignee = Boolean(staffRow && staffRow.id === existing.staff_id);
+    }
+    if (!isAssignee) {
+      await requireOpsPermission(context.supabase, data.businessId, [
+        "housekeeping.manage",
+        "service_jobs.manage",
+        "bookings.manage",
+        "rooms.manage",
+        "projects.manage",
+      ]);
+    }
     await assertOpsModuleEnabled(db, data.businessId, existing.industry_key);
     const { error } = await db
       .from("industry_module_records")
@@ -3034,6 +3062,56 @@ export const getKotStatusesForOrders = createServerFn({ method: "POST" })
     return out;
   });
 
+export const listOrdersForBoard = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        view: z.enum(["live", "today", "all"]).default("live"),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<OpsOrderRow[]> => {
+    await requireOpsPermission(
+      context.supabase,
+      data.businessId,
+      [
+        "orders.manage",
+        "delivery.manage",
+        "tables.manage",
+        "kitchen.manage",
+        "bar.manage",
+        "pos.operate",
+        "bookings.manage",
+        "shop.manage",
+      ],
+      { write: false },
+    );
+    const db = await dbAdmin();
+    let q = db
+      .from<OpsOrderRow>("customer_orders")
+      .select("*")
+      .eq("business_id", data.businessId)
+      .order("created_at", { ascending: data.view === "live" })
+      .limit(300);
+    if (data.view === "live") {
+      q = q.in("status", ["placed", "accepted", "preparing", "ready", "served"]);
+    } else if (data.view === "today") {
+      const bizRes = await db
+        .from<{ timezone?: string | null }>("businesses")
+        .select("timezone")
+        .eq("id", data.businessId)
+        .maybeSingle();
+      const tz = bizRes.data?.timezone || "UTC";
+      const localDay = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
+      q = q.gte("created_at", `${localDay}T00:00:00`);
+    }
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+    return rows ?? [];
+  });
+
 export const updateOrderDispatchStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -3059,8 +3137,8 @@ export const updateOrderDispatchStatus = createServerFn({ method: "POST" })
     ]);
     const db = await dbAdmin();
     const { data: ord, error: ordErr } = await db
-      .from<{ id: string; status: string }>("customer_orders")
-      .select("id, status")
+      .from<{ id: string; status: string; table_id: string | null }>("customer_orders")
+      .select("id, status, table_id")
       .eq("id", data.orderId)
       .eq("business_id", data.businessId)
       .maybeSingle();
@@ -3072,6 +3150,81 @@ export const updateOrderDispatchStatus = createServerFn({ method: "POST" })
       .eq("id", data.orderId)
       .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);
+
+    // Keep linked KOT/BOT tickets and dining table states synchronized with order transitions.
+    const nowIso = new Date().toISOString();
+    const ticketSyncMap: Partial<Record<typeof data.status, { ticket: TicketStatus; item: string; from: TicketStatus[] }>> = {
+      accepted: { ticket: "accepted", item: "new", from: ["new"] },
+      preparing: { ticket: "preparing", item: "preparing", from: ["new", "accepted"] },
+      ready: { ticket: "ready", item: "ready", from: ["new", "accepted", "preparing"] },
+      served: { ticket: "served", item: "served", from: ["new", "accepted", "preparing", "ready"] },
+      completed: { ticket: "served", item: "served", from: ["new", "accepted", "preparing", "ready"] },
+      cancelled: { ticket: "cancelled", item: "cancelled", from: ["new", "accepted", "preparing", "ready"] },
+    };
+    const syncTarget = ticketSyncMap[data.status];
+    if (syncTarget) {
+      const ticketsRes = await db
+        .from<{ id: string; status: TicketStatus }>("kot_tickets")
+        .select("id, status")
+        .eq("order_id", ord.id)
+        .eq("business_id", data.businessId)
+        .in("status", syncTarget.from);
+      if (!ticketsRes.error && (ticketsRes.data ?? []).length > 0) {
+        const tIds = (ticketsRes.data ?? []).map((t) => t.id);
+        await db
+          .from("kot_tickets")
+          .update({
+            status: syncTarget.ticket,
+            updated_by: userId,
+            updated_at: nowIso,
+            ...(syncTarget.ticket === "accepted" ? { accepted_at: nowIso } : {}),
+            ...(syncTarget.ticket === "ready" ? { ready_at: nowIso } : {}),
+            ...(syncTarget.ticket === "served" ? { served_at: nowIso } : {}),
+          })
+          .in("id", tIds)
+          .eq("business_id", data.businessId);
+        await db
+          .from("kot_ticket_items")
+          .update({
+            status: syncTarget.item,
+            ...(syncTarget.ticket === "ready" || syncTarget.ticket === "served"
+              ? { completed_at: nowIso }
+              : {}),
+          })
+          .in("ticket_id", tIds)
+          .eq("business_id", data.businessId)
+          .not("status", "in", '("rejected","cancelled","served")');
+      }
+    }
+
+    if (ord.table_id) {
+      let nextTableStatus: TableStatus | null = null;
+      if (data.status === "placed" || data.status === "accepted") nextTableStatus = "order_placed";
+      else if (data.status === "preparing") nextTableStatus = "preparing";
+      else if (data.status === "ready") nextTableStatus = "ready_to_serve";
+      else if (data.status === "served") nextTableStatus = "occupied";
+      else if (data.status === "completed" || data.status === "cancelled") {
+        const remainingRes = await db
+          .from<{ id: string }>("customer_orders")
+          .select("id")
+          .eq("business_id", data.businessId)
+          .eq("table_id", ord.table_id)
+          .not("status", "in", '("completed","cancelled")')
+          .limit(1);
+        if (!remainingRes.error && (remainingRes.data ?? []).length === 0) {
+          nextTableStatus = data.status === "cancelled" ? "available" : "cleaning";
+        }
+      }
+      if (nextTableStatus) {
+        const tblUpd = await db
+          .from("dining_tables")
+          .update({ status: nextTableStatus, updated_at: nowIso })
+          .eq("id", ord.table_id)
+          .eq("business_id", data.businessId);
+        if (tblUpd.error) console.error("order status table sync failed:", tblUpd.error.message);
+      }
+    }
+
     const { error: evErr } = await db.from("order_status_events").insert({
       business_id: data.businessId,
       order_id: data.orderId,
@@ -3441,6 +3594,717 @@ export const adminToggleGlobalOpsModule = createServerFn({ method: "POST" })
       .eq("module_key", data.moduleKey);
     if (error) throw new Error(error.message);
     return { ok: true };
+  });
+
+// ---------- Rooms & Housekeeping Staff Server Functions ----------
+const ROOM_READ_PERMS = ["rooms.manage", "housekeeping.manage", "bookings.view", "bookings.manage"];
+const ROOM_WRITE_PERMS = ["rooms.manage", "housekeeping.manage", "bookings.manage"];
+
+export interface StaffRoomTypeRow {
+  id: string;
+  business_id: string;
+  name: string;
+  capacity: number;
+  rooms_count: number;
+  base_rate: number;
+  is_active: boolean;
+  description: string;
+  position: number;
+  image_url?: string;
+}
+
+export interface StaffRoomReservationRow {
+  id: string;
+  business_id: string;
+  room_type_id: string;
+  check_in: string;
+  check_out: string;
+  rooms: number;
+  guests: number;
+  guest_name: string;
+  guest_phone: string;
+  guest_email: string;
+  note: string;
+  rate: number;
+  total: number | null;
+  status: string;
+  source: string;
+}
+
+const stayStatusEnum = z.enum([
+  "enquiry",
+  "confirmed",
+  "checked_in",
+  "checked_out",
+  "cancelled",
+]);
+
+export const listRoomWorkspaceForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        sinceDays: z.number().int().min(0).max(3650).default(60),
+        openOnly: z.boolean().default(false),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, ROOM_READ_PERMS, {
+      write: false,
+    });
+    const db = await dbAdmin();
+    let resQ = db
+      .from<StaffRoomReservationRow>("room_reservations")
+      .select("*")
+      .eq("business_id", data.businessId)
+      .order("check_in")
+      .limit(500);
+    if (data.openOnly) {
+      resQ = resQ.not("status", "in", '("cancelled","checked_out")');
+    } else if (data.sinceDays > 0) {
+      const cutoff = new Date(Date.now() - data.sinceDays * 86_400_000).toISOString().slice(0, 10);
+      resQ = resQ.gte("check_out", cutoff);
+    }
+    const [typesRes, resRes] = await Promise.all([
+      db
+        .from<StaffRoomTypeRow>("room_types")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("position")
+        .order("name"),
+      resQ,
+    ]);
+    if (typesRes.error) throw new Error(typesRes.error.message);
+    if (resRes.error) throw new Error(resRes.error.message);
+    return {
+      types: typesRes.data ?? [],
+      res: resRes.data ?? [],
+    };
+  });
+
+export const saveRoomTypeForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        id: uuid.optional(),
+        name: z.string().trim().min(1).max(120).optional(),
+        capacity: z.number().int().min(1).max(20).optional(),
+        rooms_count: z.number().int().min(0).max(1000).optional(),
+        base_rate: z.number().min(0).max(100_000_000).optional(),
+        is_active: z.boolean().optional(),
+        description: z.string().max(1000).optional(),
+        image_url: z.string().max(1000).optional(),
+        position: z.number().int().min(0).max(10000).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, ROOM_WRITE_PERMS);
+    const db = await dbAdmin();
+    if (data.id) {
+      const patch: Record<string, unknown> = {};
+      if (data.name !== undefined) patch["name"] = data.name;
+      if (data.capacity !== undefined) patch["capacity"] = data.capacity;
+      if (data.rooms_count !== undefined) patch["rooms_count"] = data.rooms_count;
+      if (data.base_rate !== undefined) patch["base_rate"] = data.base_rate;
+      if (data.is_active !== undefined) patch["is_active"] = data.is_active;
+      if (data.description !== undefined) patch["description"] = data.description;
+      if (data.image_url !== undefined) patch["image_url"] = data.image_url;
+      if (data.position !== undefined) patch["position"] = data.position;
+      const { data: row, error } = await db
+        .from<StaffRoomTypeRow>("room_types")
+        .update(patch)
+        .eq("id", data.id)
+        .eq("business_id", data.businessId)
+        .select("*")
+        .single();
+      if (error || !row) throw new Error(error?.message ?? "Room type not found.");
+      return row;
+    }
+    if (!data.name) throw new Error("Room type name is required.");
+    const insertRow: Record<string, unknown> = {
+      business_id: data.businessId,
+      name: data.name,
+      capacity: data.capacity ?? 2,
+      rooms_count: data.rooms_count ?? 1,
+      base_rate: data.base_rate ?? 0,
+      is_active: data.is_active ?? true,
+      description: data.description ?? "",
+      position: data.position ?? 0,
+    };
+    if (data.image_url !== undefined) insertRow["image_url"] = data.image_url;
+    const { data: row, error } = await db
+      .from<StaffRoomTypeRow>("room_types")
+      .insert(insertRow)
+      .select("*")
+      .single();
+    if (error || !row) throw new Error(error?.message ?? "Failed to create room type.");
+    return row;
+  });
+
+export const deleteRoomTypeForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: uuid }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, ROOM_WRITE_PERMS);
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("room_types")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) {
+      throw new Error(
+        error.code === "23503"
+          ? "This room type has reservations — switch it off instead"
+          : error.message,
+      );
+    }
+    return { ok: true };
+  });
+
+export const updateRoomReservationStatusForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, id: uuid, status: stayStatusEnum }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, ROOM_WRITE_PERMS);
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("room_reservations")
+      .update({ status: data.status, updated_at: new Date().toISOString() })
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const saveRoomReservationForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        room_type_id: uuid,
+        check_in: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        check_out: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        rooms: z.number().int().min(1).max(100).default(1),
+        guests: z.number().int().min(1).max(500).default(2),
+        guest_name: z.string().trim().min(1).max(120),
+        guest_phone: z.string().max(30).default(""),
+        guest_email: z.string().max(120).default(""),
+        note: z.string().max(600).default(""),
+        rate: z.number().min(0).max(100_000_000).optional(),
+        status: stayStatusEnum.default("confirmed"),
+        source: z.string().max(40).default("manual"),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, ROOM_WRITE_PERMS);
+    const db = await dbAdmin();
+    const { data: roomType, error: rtErr } = await db
+      .from<{ id: string; base_rate: number }>("room_types")
+      .select("id, base_rate")
+      .eq("id", data.room_type_id)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (rtErr) throw new Error(rtErr.message);
+    if (!roomType) throw new Error("Room type not found for this business.");
+    const { data: row, error } = await db
+      .from<StaffRoomReservationRow>("room_reservations")
+      .insert({
+        business_id: data.businessId,
+        room_type_id: data.room_type_id,
+        check_in: data.check_in,
+        check_out: data.check_out,
+        rooms: data.rooms,
+        guests: data.guests,
+        guest_name: data.guest_name,
+        guest_phone: data.guest_phone,
+        guest_email: data.guest_email,
+        note: data.note,
+        rate: data.rate ?? Number(roomType.base_rate ?? 0),
+        status: data.status,
+        source: data.source,
+      })
+      .select("*")
+      .single();
+    if (error || !row) throw new Error(error?.message ?? "Failed to save reservation.");
+    return row;
+  });
+
+// ---------- Photo Shoots Staff Server Functions ----------
+const SHOOT_READ_PERMS = ["shoots.manage", "projects.view", "projects.manage"];
+const SHOOT_WRITE_PERMS = ["shoots.manage", "projects.manage"];
+
+export interface StaffShootRow {
+  id: string;
+  business_id: string;
+  title: string;
+  client_name: string;
+  client_phone: string;
+  client_email: string;
+  package_id: string | null;
+  shoot_date: string | null;
+  shoot_time: string;
+  location: string;
+  status: string;
+  amount_total: number;
+  gallery_url: string;
+  gallery_shared: boolean;
+  gallery_token: string;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StaffShootPackageRow {
+  id: string;
+  business_id: string;
+  name: string;
+  price: number;
+  hours: number;
+  deliverables: string;
+  description: string;
+  is_active: boolean;
+  position: number;
+  created_at: string;
+}
+
+export interface StaffShootPaymentRow {
+  id: string;
+  business_id: string;
+  shoot_id: string;
+  amount: number;
+  method: string;
+  note: string;
+  paid_on: string;
+  created_at: string;
+}
+
+const shootStatusEnum = z.enum([
+  "enquiry",
+  "booked",
+  "shot",
+  "editing",
+  "delivered",
+  "cancelled",
+]);
+
+export const listShootsWorkspaceForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, SHOOT_READ_PERMS, {
+      write: false,
+    });
+    const db = await dbAdmin();
+    const [shoots, pkgRes, payments] = await Promise.all([
+      readAllPages<StaffShootRow>((from, to) =>
+        db
+          .from<StaffShootRow>("studio_shoots")
+          .select("*")
+          .eq("business_id", data.businessId)
+          .order("shoot_date", { ascending: true, nullsFirst: false })
+          .order("id")
+          .range(from, to),
+      ),
+      db
+        .from<StaffShootPackageRow>("studio_packages")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("position")
+        .order("name"),
+      readAllPages<StaffShootPaymentRow>((from, to) =>
+        db
+          .from<StaffShootPaymentRow>("studio_payments")
+          .select("*")
+          .eq("business_id", data.businessId)
+          .order("id")
+          .range(from, to),
+      ),
+    ]);
+    if (pkgRes.error) throw new Error(pkgRes.error.message);
+    return {
+      shoots,
+      packages: pkgRes.data ?? [],
+      payments,
+    };
+  });
+
+export const saveStudioShootForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        id: uuid.optional(),
+        title: z.string().trim().min(1).max(120),
+        client_name: z.string().trim().min(1).max(80),
+        client_phone: z.string().max(30).default(""),
+        client_email: z.string().max(120).default(""),
+        package_id: uuid.nullable().default(null),
+        shoot_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
+        shoot_time: z.string().max(40).default(""),
+        location: z.string().max(200).default(""),
+        status: shootStatusEnum.default("enquiry"),
+        amount_total: z.number().min(0).max(100_000_000).default(0),
+        gallery_url: z.string().max(1000).default(""),
+        gallery_shared: z.boolean().default(false),
+        notes: z.string().max(1000).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, SHOOT_WRITE_PERMS);
+    const db = await dbAdmin();
+    if (data.gallery_url && !/^https:\/\/\S+$/.test(data.gallery_url.trim())) {
+      throw new Error("Gallery link must be a full https:// URL.");
+    }
+    await assertTenantRef(db, "studio_packages", data.package_id, data.businessId, "Package");
+    const row = {
+      business_id: data.businessId,
+      title: data.title,
+      client_name: data.client_name,
+      client_phone: data.client_phone,
+      client_email: data.client_email,
+      package_id: data.package_id,
+      shoot_date: data.shoot_date,
+      shoot_time: data.shoot_time,
+      location: data.location,
+      status: data.status,
+      amount_total: data.amount_total,
+      gallery_url: data.gallery_url.trim(),
+      gallery_shared: data.gallery_shared && data.gallery_url.trim() !== "",
+      notes: data.notes,
+      updated_at: new Date().toISOString(),
+    };
+    const res = data.id
+      ? await db
+          .from<StaffShootRow>("studio_shoots")
+          .update(row)
+          .eq("id", data.id)
+          .eq("business_id", data.businessId)
+          .select("*")
+          .single()
+      : await db.from<StaffShootRow>("studio_shoots").insert(row).select("*").single();
+    if (res.error || !res.data) throw new Error(res.error?.message ?? "Failed to save shoot.");
+    return res.data;
+  });
+
+export const saveStudioPackageForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        id: uuid.optional(),
+        name: z.string().trim().min(1).max(120).optional(),
+        price: z.number().min(0).max(100_000_000).optional(),
+        hours: z.number().min(0).max(1000).optional(),
+        deliverables: z.string().max(600).optional(),
+        is_active: z.boolean().optional(),
+        position: z.number().int().min(0).max(10000).optional(),
+        copyFromServices: z.boolean().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, SHOOT_WRITE_PERMS);
+    const db = await dbAdmin();
+    if (data.copyFromServices) {
+      const [svcRes, pkgRes] = await Promise.all([
+        db
+          .from<{ name: string; description: string | null }>("business_services")
+          .select("name, description")
+          .eq("business_id", data.businessId)
+          .order("position"),
+        db
+          .from<{ name: string }>("studio_packages")
+          .select("name")
+          .eq("business_id", data.businessId),
+      ]);
+      if (svcRes.error) throw new Error(svcRes.error.message);
+      if (pkgRes.error) throw new Error(pkgRes.error.message);
+      const existing = pkgRes.data ?? [];
+      const have = new Set(existing.map((p) => p.name.trim().toLowerCase()));
+      const rows = (svcRes.data ?? [])
+        .filter((s) => s.name.trim() && !have.has(s.name.trim().toLowerCase()))
+        .map((s, i) => ({
+          business_id: data.businessId,
+          name: s.name.trim().slice(0, 120),
+          deliverables: (s.description ?? "").slice(0, 600),
+          price: 0,
+          position: existing.length + i,
+        }));
+      if (rows.length > 0) {
+        const ins = await db.from("studio_packages").insert(rows);
+        if (ins.error) throw new Error(ins.error.message);
+      }
+      return { copied: rows.length };
+    }
+    if (data.id) {
+      const patch: Record<string, unknown> = {};
+      if (data.name !== undefined) patch["name"] = data.name;
+      if (data.price !== undefined) patch["price"] = data.price;
+      if (data.hours !== undefined) patch["hours"] = data.hours;
+      if (data.deliverables !== undefined) patch["deliverables"] = data.deliverables;
+      if (data.is_active !== undefined) patch["is_active"] = data.is_active;
+      if (data.position !== undefined) patch["position"] = data.position;
+      const { data: row, error } = await db
+        .from<StaffShootPackageRow>("studio_packages")
+        .update(patch)
+        .eq("id", data.id)
+        .eq("business_id", data.businessId)
+        .select("*")
+        .single();
+      if (error || !row) throw new Error(error?.message ?? "Package not found.");
+      return { row };
+    }
+    if (!data.name) throw new Error("Package name is required.");
+    const { data: row, error } = await db
+      .from<StaffShootPackageRow>("studio_packages")
+      .insert({
+        business_id: data.businessId,
+        name: data.name,
+        price: data.price ?? 0,
+        hours: data.hours ?? 0,
+        deliverables: data.deliverables ?? "",
+        is_active: data.is_active ?? true,
+        position: data.position ?? 0,
+      })
+      .select("*")
+      .single();
+    if (error || !row) throw new Error(error?.message ?? "Failed to save package.");
+    return { row };
+  });
+
+export const addStudioPaymentForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        shoot_id: uuid,
+        amount: z.number().positive().max(100_000_000),
+        method: z.string().min(1).max(30).default("upi"),
+        note: z.string().max(200).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, SHOOT_WRITE_PERMS);
+    const db = await dbAdmin();
+    await assertTenantRef(db, "studio_shoots", data.shoot_id, data.businessId, "Shoot");
+    const { data: row, error } = await db
+      .from<StaffShootPaymentRow>("studio_payments")
+      .insert({
+        business_id: data.businessId,
+        shoot_id: data.shoot_id,
+        amount: data.amount,
+        method: data.method,
+        note: data.note,
+      })
+      .select("*")
+      .single();
+    if (error || !row) throw new Error(error?.message ?? "Failed to record payment.");
+    return row;
+  });
+
+export const deleteStudioRowForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        table: z.enum(["studio_shoots", "studio_packages", "studio_payments"]),
+        id: uuid,
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, SHOOT_WRITE_PERMS);
+    const db = await dbAdmin();
+    const { error } = await db
+      .from(data.table)
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+// ---------- Projects & Timesheets Staff Server Functions ----------
+export type StaffProjectJsonRow = { id: string } & Record<string, JsonValue>;
+
+export const listProjectsForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
+  .handler(async ({ data, context }): Promise<{
+    projects: StaffProjectJsonRow[];
+    myStaffId: string | null;
+    canViewAll: boolean;
+  }> => {
+    const { data: userData, error: userErr } = await context.supabase.auth.getUser();
+    if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+    const userId = userData.user?.id ?? "";
+    const [canBiz, isAdmin, permOk, staffRes] = await Promise.all([
+      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
+      context.supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+      context.supabase.rpc("has_any_business_permission", {
+        _business_id: data.businessId,
+        _permissions: ["projects.view", "projects.manage"],
+      }),
+      context.supabase
+        .from("staff_members")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("user_id", userId)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle(),
+    ]);
+    if (canBiz.error) throw new Error(canBiz.error.message);
+    if (isAdmin.error) throw new Error(isAdmin.error.message);
+    if (permOk.error) throw new Error(permOk.error.message);
+    if (staffRes.error) throw new Error(staffRes.error.message);
+
+    const db = await dbAdmin();
+    const staffId = (staffRes.data as { id?: string } | null)?.id ?? null;
+    const canViewAll = canBiz.data === true || isAdmin.data === true || permOk.data === true;
+
+    if (canViewAll) {
+      const { data: rows, error } = await db
+        .from<StaffProjectJsonRow>("projects")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("created_at", { ascending: false });
+      if (error) throw new Error(error.message);
+      return { projects: rows ?? [], myStaffId: staffId, canViewAll: true };
+    }
+
+    if (!staffId) {
+      throw new Error("You don't have permission to view projects for this business.");
+    }
+
+    const [assignedItemsRes, managedRes] = await Promise.all([
+      db
+        .from<{ project_id: string }>("project_items")
+        .select("project_id")
+        .eq("business_id", data.businessId)
+        .eq("assignee_staff_id", staffId),
+      db
+        .from<{ id: string }>("projects")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("manager_staff_id", staffId),
+    ]);
+    if (assignedItemsRes.error) throw new Error(assignedItemsRes.error.message);
+    if (managedRes.error) throw new Error(managedRes.error.message);
+    const projectIds = [
+      ...new Set([
+        ...(assignedItemsRes.data ?? []).map((x) => x.project_id),
+        ...(managedRes.data ?? []).map((x) => x.id),
+      ]),
+    ];
+    if (projectIds.length === 0) {
+      return { projects: [], myStaffId: staffId, canViewAll: false };
+    }
+    const { data: rows, error } = await db
+      .from<StaffProjectJsonRow>("projects")
+      .select("*")
+      .eq("business_id", data.businessId)
+      .in("id", projectIds)
+      .order("created_at", { ascending: false });
+    if (error) throw new Error(error.message);
+    return { projects: rows ?? [], myStaffId: staffId, canViewAll: false };
+  });
+
+export const listProjectDetailForStaff = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, projectId: uuid }).parse(d))
+  .handler(async ({ data, context }): Promise<{
+    items: StaffProjectJsonRow[];
+    time: StaffProjectJsonRow[];
+    myStaffId: string | null;
+    isAssigned: boolean;
+  }> => {
+    const { data: userData, error: userErr } = await context.supabase.auth.getUser();
+    if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+    const userId = userData.user?.id ?? "";
+    const [canBiz, isAdmin, permOk, staffRes] = await Promise.all([
+      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
+      context.supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+      context.supabase.rpc("has_any_business_permission", {
+        _business_id: data.businessId,
+        _permissions: ["projects.view", "projects.manage"],
+      }),
+      context.supabase
+        .from("staff_members")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("user_id", userId)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle(),
+    ]);
+    if (canBiz.error) throw new Error(canBiz.error.message);
+    if (isAdmin.error) throw new Error(isAdmin.error.message);
+    if (permOk.error) throw new Error(permOk.error.message);
+    if (staffRes.error) throw new Error(staffRes.error.message);
+
+    const db = await dbAdmin();
+    const staffId = (staffRes.data as { id?: string } | null)?.id ?? null;
+    const canViewAll = canBiz.data === true || isAdmin.data === true || permOk.data === true;
+
+    const [projRes, itemsRes, timeRes] = await Promise.all([
+      db
+        .from<{ id: string; manager_staff_id: string | null }>("projects")
+        .select("id, manager_staff_id")
+        .eq("id", data.projectId)
+        .eq("business_id", data.businessId)
+        .maybeSingle(),
+      db
+        .from<StaffProjectJsonRow & { assignee_staff_id?: string | null }>("project_items")
+        .select("*")
+        .eq("project_id", data.projectId)
+        .eq("business_id", data.businessId)
+        .order("position"),
+      db
+        .from<StaffProjectJsonRow>("time_entries")
+        .select("*")
+        .eq("project_id", data.projectId)
+        .eq("business_id", data.businessId)
+        .order("work_date", { ascending: false }),
+    ]);
+    if (projRes.error) throw new Error(projRes.error.message);
+    if (!projRes.data) throw new Error("Project not found.");
+    if (itemsRes.error) throw new Error(itemsRes.error.message);
+    if (timeRes.error) throw new Error(timeRes.error.message);
+
+    const items = itemsRes.data ?? [];
+    const isAssigned = Boolean(
+      staffId &&
+        (projRes.data.manager_staff_id === staffId ||
+          items.some((i) => i.assignee_staff_id === staffId)),
+    );
+    if (!canViewAll && !isAssigned) {
+      throw new Error("You don't have permission to view this project.");
+    }
+    return {
+      items,
+      time: timeRes.data ?? [],
+      myStaffId: staffId,
+      isAssigned,
+    };
   });
 
 // ---------- Helper for generating unique client idempotency keys ----------

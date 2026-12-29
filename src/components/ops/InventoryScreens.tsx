@@ -212,8 +212,13 @@ export function ProductsScreen({ businessId, perms }: ModuleProps) {
           product={move}
           onClose={() => setMove(null)}
           onSaved={() => {
-            qc.invalidateQueries({ queryKey: ["records", "products", businessId] });
-            qc.invalidateQueries({ queryKey: ["stock", businessId] });
+            void qc.invalidateQueries({ queryKey: ["records", "products", businessId] });
+            void qc.invalidateQueries({ queryKey: ["stock", businessId] });
+            void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+            void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+            void qc.invalidateQueries({ queryKey: ["product-options", businessId] });
+            void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
+            void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
           }}
         />
       )}
@@ -688,10 +693,12 @@ export function PurchaseOrdersScreen({ businessId, perms }: ModuleProps) {
   const [open, setOpen] = useState<Po | "new" | null>(null);
   const reload = () => {
     void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: ["approvals", businessId] });
     void qc.invalidateQueries({ queryKey: ["stock", businessId] });
     void qc.invalidateQueries({ queryKey: ["records", "products", businessId] });
     void qc.invalidateQueries({ queryKey: ["product-options", businessId] });
     void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
   };
   if (error) return <div role="alert" className="glass flex flex-wrap items-center justify-between gap-2 rounded-2xl p-4 text-sm text-destructive"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (isLoading || !data) return <div className="glass h-48 animate-pulse rounded-2xl" />;

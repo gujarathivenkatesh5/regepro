@@ -6,6 +6,7 @@ import { readAllPages } from "@/lib/complete-read";
 import { can, type Permission, type PermissionSet } from "@/lib/people-rules";
 import { countryLocale, currencySymbol, formatMoneyIntl, localeForCurrency } from "@/lib/world-locale";
 import { getTaxPreset } from "@/lib/global-tax-rules";
+import { listStaffPickerForBusiness } from "@/lib/staff-picker.functions";
 
 export type ModuleProps = { businessId: string; perms: PermissionSet; timezone?: string };
 
@@ -94,10 +95,17 @@ function staffDirectoryQuery(businessId: string) {
   return {
     queryKey: ["staff-options", businessId],
     queryFn: async () => {
-      const data = await readAllPages<{ id: string; full_name: string; status: string; deleted_at: string | null; archived_at: string | null }>((from, to) =>
-        db.from("staff_members").select("id, full_name, status, deleted_at, archived_at").eq("business_id", businessId).order("full_name").order("id").range(from, to));
-      return data
-        .map((r) => ({ id: r.id, full_name: r.full_name, retired: r.status === "revoked" || !!r.deleted_at || !!r.archived_at }));
+      try {
+        const data = await readAllPages<{ id: string; full_name: string; status: string; deleted_at: string | null; archived_at: string | null }>((from, to) =>
+          db.from("staff_members").select("id, full_name, status, deleted_at, archived_at").eq("business_id", businessId).order("full_name").order("id").range(from, to));
+        if (data.length > 0) {
+          return data
+            .map((r) => ({ id: r.id, full_name: r.full_name, retired: r.status === "revoked" || !!r.deleted_at || !!r.archived_at }));
+        }
+      } catch {
+        // Direct staff_members read may fail RLS for non-HR managers; fall back to authenticated server picker.
+      }
+      return await listStaffPickerForBusiness({ data: { businessId } });
     },
   };
 }

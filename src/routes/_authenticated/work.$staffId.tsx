@@ -45,6 +45,8 @@ import { HrDocumentsTab, MyDocumentsTab } from "@/components/people/HrDocumentsT
 import { AnnouncementsTab } from "@/components/people/AnnouncementsTab";
 import { MODULES, MODULE_IDS, ModuleView, canSeeModule } from "@/components/ops/registry";
 import { LiveOpsDeskBanner } from "@/components/ops/LiveOpsDeskBanner";
+import { RoleCalendarPanel } from "@/components/ops/RoleCalendarPanel";
+import { hasStaffAssignedLeads } from "@/lib/crm-leads.functions";
 import { getGoogleStatus } from "@/lib/google-reviews.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkplaces } from "@/hooks/use-workplaces";
@@ -73,6 +75,7 @@ import { isModuleAllowedForIndustry } from "@/lib/industry-capabilities";
 
 const VIEWS = [
   "me",
+  "calendars",
   "my_tasks",
   "payslips",
   "payroll",
@@ -186,6 +189,14 @@ function WorkPage() {
     retry: false,
     queryFn: () => googleStatusFn({ data: { businessId: w!.business_id } }),
   });
+  const hasAssignedLeadsFn = useServerFn(hasStaffAssignedLeads);
+  const assignedLeadsQ = useQuery({
+    queryKey: ["work-assigned-leads-count", w?.business_id],
+    enabled: Boolean(w?.business_id),
+    retry: false,
+    queryFn: () => hasAssignedLeadsFn({ data: { businessId: w!.business_id } }),
+  });
+  const assignedCount = assignedLeadsQ.data?.assignedCount ?? 0;
 
   if (isLoading)
     return (
@@ -220,8 +231,9 @@ function WorkPage() {
   const perms: PermissionSet = { all: false, perms: w.permissions };
   const branchId = w.role_scope === "branch" ? w.branch_id : null;
   const crm = crmAccess(perms);
-  const tabs: { id: View; label: string; show: boolean }[] = [
+  const coreTabs: { id: View; label: string; show: boolean }[] = [
     { id: "me", label: "Me", show: true },
+    { id: "calendars", label: "Calendar & tasks", show: true },
     { id: "my_tasks", label: "My tasks", show: true },
     { id: "news", label: "Announcements", show: true },
     { id: "performance", label: "My performance", show: true },
@@ -251,7 +263,14 @@ function WorkPage() {
     { id: "payroll", label: "Payroll", show: can(perms, "payroll.manage") },
     { id: "hr_documents", label: "HR documents", show: can(perms, "documents.manage") },
     { id: "crm", label: "Sales dashboard", show: hasCrm(perms) && (crm.own || crm.seeAll) },
-    { id: "leads", label: "Leads", show: crm.own || crm.seeAll },
+    {
+      id: "leads",
+      label:
+        assignedCount > 0 && !crm.own && !crm.seeAll
+          ? `My assigned leads (${assignedCount})`
+          : "Leads",
+      show: crm.own || crm.seeAll || assignedCount > 0,
+    },
     { id: "customers", label: "Customers", show: crm.own || crm.seeAll },
     { id: "quotes", label: "Quotations", show: crm.own || crm.seeAll },
     { id: "reports", label: "Sales reports", show: crm.reports },
@@ -270,19 +289,22 @@ function WorkPage() {
       label: "Awards",
       show: canAny(perms, ["appreciation.view", "appreciation.manage"]),
     },
-    ...MODULES.map((m) => ({
-      id: m.id as View,
-      label:
-        m.everyone && !m.view.some((p) => can(perms, p as never))
-          ? `My ${m.label.toLowerCase()}`
-          : m.label,
-      show: canSeeModule(m, perms),
-    })),
   ];
+  const moduleTabs: { id: View; label: string; show: boolean }[] = MODULES.filter(
+    (m) => m.id !== "calendars",
+  ).map((m) => ({
+    id: m.id as View,
+    label:
+      m.everyone && !(m.view ?? []).some((p) => can(perms, p as never))
+        ? `My ${m.label.toLowerCase()}`
+        : m.label,
+    show: canSeeModule(m, perms),
+  }));
+  const tabs = [...coreTabs, ...moduleTabs];
   // Team views follow the business's Modules & Features settings; personal views (my tasks, payslips…) always stay.
   const visible = tabs.filter((t, i) => {
     if (t.id === "google_profile" && !googleQ.data?.configured) return false;
-    const isModule = i >= tabs.length - MODULES.length;
+    const isModule = i >= coreTabs.length;
     if (isModule && !capAllowed(t.id)) return false;
     return (
       t.show &&
@@ -313,6 +335,7 @@ function WorkPage() {
             return (
               <Button
                 key={t.id}
+                type="button"
                 role="tab"
                 aria-selected={current === t.id}
                 size="sm"
@@ -337,6 +360,15 @@ function WorkPage() {
                 void navigate({ search: { view: target }, replace: true, resetScroll: false });
               }
             }}
+          />
+          <RoleCalendarPanel
+            businessId={w.business_id}
+            perms={perms}
+            timezone={w.timezone}
+            myStaffId={w.staff_id}
+            compact
+            isStaffPortal
+            onNavigate={(v) => navigate({ search: { view: v }, replace: true, resetScroll: false })}
           />
           <MyDay
             staffId={staffId}
@@ -373,6 +405,16 @@ function WorkPage() {
       {current === "customers" && <CustomersTab key={w.business_id} businessId={w.business_id} perms={perms} />}
       {current === "quotes" && <QuotationsTab key={w.business_id} businessId={w.business_id} perms={perms} />}
       {current === "reports" && <SalesReportsTab key={w.business_id} businessId={w.business_id} perms={perms} myStaffId={w.staff_id} />}
+      {current === "calendars" && (
+        <RoleCalendarPanel
+          businessId={w.business_id}
+          perms={perms}
+          timezone={w.timezone}
+          myStaffId={w.staff_id}
+          isStaffPortal
+          onNavigate={(v) => navigate({ search: { view: v }, replace: true, resetScroll: false })}
+        />
+      )}
       {current === "my_tasks" && (
         <TasksTab
           businessId={w.business_id}
@@ -380,6 +422,9 @@ function WorkPage() {
           timezone={w.timezone}
           myStaffId={staffId}
           myName={w.full_name}
+          onOpenCalendar={() =>
+            void navigate({ search: { view: "calendars" }, replace: true, resetScroll: false })
+          }
         />
       )}
       {current === "team_tasks" && (
@@ -388,6 +433,9 @@ function WorkPage() {
           perms={perms}
           timezone={w.timezone}
           myName={w.full_name}
+          onOpenCalendar={() =>
+            void navigate({ search: { view: "calendars" }, replace: true, resetScroll: false })
+          }
         />
       )}
       {current === "news" && (
@@ -426,7 +474,8 @@ function WorkPage() {
           myBranchId={branchId}
         />
       )}
-      {MODULE_IDS.has(current) &&
+      {current !== "calendars" &&
+        MODULE_IDS.has(current) &&
         (current !== "google_profile" || Boolean(googleQ.data?.configured)) &&
         capAllowed(current) &&
         !sectionHidden(current, moduleAccess) && (

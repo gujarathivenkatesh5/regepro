@@ -89,7 +89,7 @@ export function RestaurantFloorPosPanel({
   const floors = d?.floors ?? [];
   const tables = d?.tables ?? [];
   const stations = d?.stations ?? [];
-  const menu = d?.menu ?? [];
+  const menu = useMemo(() => d?.menu ?? [], [d?.menu]);
   const orders = d?.orders ?? [];
   const openShift = (d?.cashShifts ?? []).find((s) => s.status === "open") ?? null;
 
@@ -125,8 +125,9 @@ export function RestaurantFloorPosPanel({
   const [draftPayKey, setDraftPayKey] = useState(() => makeOpsKey("pay"));
   const [openingCash, setOpeningCash] = useState("2000");
 
-  // Station form
+  // Station form & inline price drafts
   const [stForm, setStForm] = useState({ name: "", kind: "kot" as "kot" | "bot", targetMin: "15" });
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
 
   // Reservations & Waitlist
   const [resForm, setResForm] = useState({
@@ -180,6 +181,11 @@ export function RestaurantFloorPosPanel({
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
         qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ops", "menu", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] }),
+        qc.invalidateQueries({ queryKey: ["order-kot-badges", businessId] }),
+        qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
         qc.invalidateQueries({ queryKey: ["invoices", businessId] }),
         qc.invalidateQueries({ queryKey: ["finance-dash", businessId] }),
         qc.invalidateQueries({ queryKey: ["stock", businessId] }),
@@ -547,25 +553,43 @@ export function RestaurantFloorPosPanel({
                   No menu items found. Add items in the Menu tab first.
                 </p>
               ) : (
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                  {filteredMenu.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      disabled={!item.is_available}
-                      onClick={() => addToCart(item)}
-                      className="flex flex-col items-start gap-1 rounded-xl border border-border bg-card p-3 text-left transition hover:border-primary disabled:opacity-50"
-                    >
-                      <span className="line-clamp-1 font-medium">{item.name}</span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {item.category || "General"} · {bizLocale.taxLabel} {item.tax_rate}%
+                <>
+                  {menu.some((m) => Number(m.price) === 0) && (
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
+                      <span className="text-muted-foreground">
+                        Items at {fmt(0)} still need a menu price (such as items imported from Business setup).
                       </span>
-                      <span className="mt-auto font-mono text-sm font-bold text-primary tabular-nums">
-                        {fmt(item.price)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        onClick={() => setTab("menu_stations")}
+                      >
+                        Set prices
+                      </Button>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                    {filteredMenu.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        disabled={!item.is_available}
+                        onClick={() => addToCart(item)}
+                        className="flex flex-col items-start gap-1 rounded-xl border border-border bg-card p-3 text-left transition hover:border-primary disabled:opacity-50"
+                      >
+                        <span className="line-clamp-1 font-medium">{item.name}</span>
+                        <span className="text-[11px] text-muted-foreground">
+                          {item.category || "General"} · {bizLocale.taxLabel} {item.tax_rate}%
+                        </span>
+                        <span className="mt-auto font-mono text-sm font-bold text-primary tabular-nums">
+                          {fmt(item.price)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
               )}
             </SectionCard>
 
@@ -575,8 +599,9 @@ export function RestaurantFloorPosPanel({
             >
               <div className="space-y-2.5">
                 {orders.slice(0, 12).map((o) => {
-                  const rec = reconcilePayments(o.grand_total, paymentsByOrder.get(o.id) ?? []);
-                  const remaining = rec.balance > 0 ? rec.balance : o.grand_total;
+                  const orderTotal = Number(o.grand_total || o.subtotal || 0);
+                  const rec = reconcilePayments(orderTotal, paymentsByOrder.get(o.id) ?? []);
+                  const remaining = rec.balance > 0 ? rec.balance : orderTotal;
                   return (
                   <div
                     key={o.id}
@@ -588,7 +613,7 @@ export function RestaurantFloorPosPanel({
                         {o.customer_name || "Walk-in"}
                       </p>
                       <p className="text-muted-foreground tabular-nums">
-                        {fmt(o.grand_total)} · {bizLocale.taxLabel} {fmt(o.tax_total)}
+                        {fmt(orderTotal)} · {bizLocale.taxLabel} {fmt(o.tax_total)}
                         {o.payment_status === "partial" && rec.paidTotal > 0
                           ? ` · Paid ${fmt(rec.paidTotal)} · Due ${fmt(remaining)}`
                           : ""}
@@ -892,11 +917,19 @@ export function RestaurantFloorPosPanel({
           </SectionCard>
 
           <SectionCard
-            title="Item Routing & GST Mapping"
-            description="Map every menu item to its kitchen/bar station and GST rate."
+            title="Item Pricing, Routing & GST Mapping"
+            description="Set item prices and map every menu item to its kitchen/bar station and GST rate."
           >
             <div className="divide-y divide-border text-xs">
-              {menu.map((item) => (
+              {menu.map((item) => {
+                const draftPrice = priceDrafts[item.id] ?? String(item.price);
+                const parsedPrice = Number(draftPrice);
+                const dirtyPrice =
+                  draftPrice.trim() !== "" &&
+                  Number.isFinite(parsedPrice) &&
+                  parsedPrice >= 0 &&
+                  parsedPrice !== Number(item.price);
+                return (
                 <div
                   key={item.id}
                   className="flex flex-wrap items-center justify-between gap-2 py-2.5"
@@ -908,7 +941,55 @@ export function RestaurantFloorPosPanel({
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1">
+                      <Input
+                        aria-label={`Price for ${item.name}`}
+                        className="h-8 w-24 text-xs tabular-nums"
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={draftPrice}
+                        onChange={(e) =>
+                          setPriceDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))
+                        }
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={dirtyPrice ? "hero" : "outline"}
+                        className="h-8 px-2 text-xs"
+                        disabled={busy || !dirtyPrice}
+                        onClick={() =>
+                          void run(
+                            () =>
+                              menuMetaFn({
+                                data: {
+                                  businessId,
+                                  itemId: item.id,
+                                  kotStationId: item.kot_station_id,
+                                  price: parsedPrice,
+                                  taxRate: item.tax_rate,
+                                  spiceLevel: (item.spice_level as "none") || "none",
+                                  prepTimeMin: item.prep_time_min,
+                                  menuWindow: (item.menu_window as "all_day") || "all_day",
+                                  imageUrl: item.image_url,
+                                },
+                              }).then(() =>
+                                setPriceDrafts((prev) => {
+                                  const next = { ...prev };
+                                  delete next[item.id];
+                                  return next;
+                                }),
+                              ),
+                            `${item.name} price updated`,
+                          )
+                        }
+                      >
+                        Save
+                      </Button>
+                    </div>
                     <select
+                      aria-label={`Station for ${item.name}`}
                       className="h-8 rounded border border-border bg-background px-2 text-xs"
                       value={item.kot_station_id ?? ""}
                       onChange={(e) =>
@@ -939,7 +1020,8 @@ export function RestaurantFloorPosPanel({
                     </select>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </SectionCard>
         </div>

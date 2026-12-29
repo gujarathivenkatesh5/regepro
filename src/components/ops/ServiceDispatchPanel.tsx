@@ -82,6 +82,7 @@ export function ServiceJobsScreen({ businessId }: ModuleScreenProps) {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
         qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
       ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not create job");
@@ -98,6 +99,7 @@ export function ServiceJobsScreen({ businessId }: ModuleScreenProps) {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
         qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
       ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not update job");

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CheckCircle2, Loader2, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, CheckCircle2, Loader2, MessageSquare, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,13 @@ import { errorText, nameOf, usePeopleRefs } from "./usePeopleRefs";
 type Task = Tables<"staff_tasks">;
 const NONE = "__none__";
 const ALL = "__all__";
+const ALL_CATS = "all";
+
+function addDaysYmdLocal(ymd: string, delta: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  if (!y || !m || !d) return ymd;
+  return new Date(Date.UTC(y, m - 1, d + delta)).toISOString().slice(0, 10);
+}
 
 function useTeam(businessId: string) {
   return useQuery({
@@ -36,7 +43,21 @@ function useTeam(businessId: string) {
 }
 
 /** Staff tasks. Managers (tasks.manage) plan, assign and approve; with `myStaffId` only that person's tasks are listed. */
-export function TasksTab({ businessId, perms, timezone, myStaffId, myName }: { businessId: string; perms: PermissionSet; timezone: string; myStaffId?: string; myName: string }) {
+export function TasksTab({
+  businessId,
+  perms,
+  timezone,
+  myStaffId,
+  myName,
+  onOpenCalendar,
+}: {
+  businessId: string;
+  perms: PermissionSet;
+  timezone: string;
+  myStaffId?: string | undefined;
+  myName: string;
+  onOpenCalendar?: (() => void) | undefined;
+}) {
   const qc = useQueryClient();
   const manager = can(perms, "tasks.manage") && !myStaffId;
   const refs = usePeopleRefs(businessId);
@@ -50,17 +71,22 @@ export function TasksTab({ businessId, perms, timezone, myStaffId, myName }: { b
       return data;
     },
   });
-  const [filter, setFilter] = useState<"open" | "all" | "approval" | "overdue">("open");
+  const [filter, setFilter] = useState<"open" | "upcoming" | "overdue" | "approval" | "all">("open");
+  const [category, setCategory] = useState<string>(ALL_CATS);
   const [person, setPerson] = useState(ALL);
   const [edit, setEdit] = useState<Task | "new" | null>(null);
   const [open, setOpen] = useState<Task | null>(null);
   const today = localDateIn(timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-  const refresh = () => qc.invalidateQueries({ queryKey: key });
+  const weekEnd = addDaysYmdLocal(today, 7);
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+  };
 
   if (error || refs.error || team.error) return (
     <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
       <span>{errorText(error ?? refs.error ?? team.error)}</span>
-      <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); void team.refetch(); }}>Retry</Button>
+      <Button type="button" size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); void team.refetch(); }}>Retry</Button>
     </div>
   );
   if (isLoading || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
@@ -68,9 +94,19 @@ export function TasksTab({ businessId, perms, timezone, myStaffId, myName }: { b
   const people = everyone.filter((p) => !p.retired);
   const myBranch = people.find((p) => p.id === myStaffId)?.branch_id ?? null;
   const mine = myStaffId ? tasks.filter((t) => t.assigned_to === myStaffId || (!t.assigned_to && t.branch_id && t.branch_id === myBranch)) : tasks;
+  const isOpenTask = (t: Task) => ["todo", "in_progress"].includes(t.status) || awaitingApproval(t);
   const shown = sortTasks(mine.filter((t) =>
     (person === ALL || t.assigned_to === person) &&
-    (filter === "all" ? true : filter === "approval" ? awaitingApproval(t) : filter === "overdue" ? isOverdue(t, today) : ["todo", "in_progress"].includes(t.status) || awaitingApproval(t))));
+    (category === ALL_CATS || t.category === category) &&
+    (filter === "all"
+      ? true
+      : filter === "approval"
+        ? awaitingApproval(t)
+        : filter === "overdue"
+          ? isOverdue(t, today)
+          : filter === "upcoming"
+            ? isOpenTask(t) && !!t.due_date && t.due_date >= today && t.due_date <= weekEnd
+            : isOpenTask(t))));
   const assignee = (t: Task) => t.assigned_to ? (everyone.find((p) => p.id === t.assigned_to)?.name ?? "Staff member") : t.branch_id ? `Everyone at ${nameOf(refs.data!.branches, t.branch_id)}` : "Not assigned";
 
   async function setStatus(t: Task, status: TaskStatus) {
@@ -102,10 +138,12 @@ export function TasksTab({ businessId, perms, timezone, myStaffId, myName }: { b
       </div>
       <SectionCard title={myStaffId ? "My tasks" : "Staff tasks"} description={manager ? "Assign work to a person or a whole branch, add a checklist and approve finished work." : "Tick the checklist and mark your progress. Your manager approves finished work."}
         actions={<div className="flex flex-wrap gap-2">
-          <SimpleSelect id="task-filter" value={filter} onChange={(v) => setFilter(v as typeof filter)} options={[{ value: "open", label: "Open" }, { value: "overdue", label: "Overdue" }, { value: "approval", label: "Waiting for approval" }, { value: "all", label: "All" }]} />
+          <SimpleSelect id="task-filter" value={filter} onChange={(v) => setFilter(v as typeof filter)} options={[{ value: "open", label: "Open" }, { value: "upcoming", label: "Next 7 days" }, { value: "overdue", label: "Overdue" }, { value: "approval", label: "Waiting for approval" }, { value: "all", label: "All" }]} />
+          <SimpleSelect id="task-category" value={category} onChange={setCategory} options={[{ value: ALL_CATS, label: "All categories" }, ...TASK_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))]} />
           {manager && <SimpleSelect id="task-person" value={person} onChange={setPerson} options={[{ value: ALL, label: "Everyone" }, ...people.map((p) => ({ value: p.id, label: p.name }))]} />}
-          {manager && <Button size="sm" variant="glass" onClick={() => downloadCsv(`tasks-${businessId}.csv`, ["Title", "Assigned to", "Category", "Priority", "Status", "Due", "Checklist", "Finished"], shown.map((t) => { const p = checklistProgress(parseChecklist(t.checklist)); return [t.title, assignee(t), t.category, t.priority, statusLabel(t.status), t.due_date ?? "", p.total ? `${p.done}/${p.total}` : "", t.completed_at?.slice(0, 10) ?? ""]; }))}>Export CSV</Button>}
-          {manager && <Button size="sm" onClick={() => setEdit("new")}><Plus /> New task</Button>}
+          {onOpenCalendar && <Button type="button" size="sm" variant="outline" onClick={onOpenCalendar}><CalendarDays className="mr-1.5 h-3.5 w-3.5" /> Calendar view</Button>}
+          {manager && <Button type="button" size="sm" variant="glass" onClick={() => downloadCsv(`tasks-${businessId}.csv`, ["Title", "Assigned to", "Category", "Priority", "Status", "Due", "Checklist", "Finished"], shown.map((t) => { const p = checklistProgress(parseChecklist(t.checklist)); return [t.title, assignee(t), t.category, t.priority, statusLabel(t.status), t.due_date ?? "", p.total ? `${p.done}/${p.total}` : "", t.completed_at?.slice(0, 10) ?? ""]; }))}>Export CSV</Button>}
+          {manager && <Button type="button" size="sm" onClick={() => setEdit("new")}><Plus /> New task</Button>}
         </div>}>
         {shown.length === 0 ? <p className="text-sm text-muted-foreground">{manager ? "No tasks here. Create one to get started." : "Nothing here right now."}</p> : (
           <ul className="flex min-w-0 flex-col gap-3">
@@ -113,16 +151,35 @@ export function TasksTab({ businessId, perms, timezone, myStaffId, myName }: { b
               const items = parseChecklist(t.checklist);
               const prog = checklistProgress(items);
               const options = manager ? TASK_STATUSES.map((s) => s.value) : staffStatusOptions(t.status as TaskStatus);
+              const overdue = isOverdue(t, today);
+              const dueToday = isOpenTask(t) && t.due_date === today;
               return (
-                <li key={t.id} className="min-w-0 overflow-hidden rounded-xl border border-border/60 p-3">
+                <li
+                  key={t.id}
+                  className={
+                    overdue
+                      ? "min-w-0 overflow-hidden rounded-xl border border-destructive/40 bg-destructive/5 p-3"
+                      : dueToday
+                        ? "min-w-0 overflow-hidden rounded-xl border border-warning/40 bg-warning-container/40 p-3"
+                        : "min-w-0 overflow-hidden rounded-xl border border-border/60 p-3"
+                  }
+                >
                   <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <p className="break-words font-medium">{t.title}</p>
-                      <p className="break-words text-xs text-muted-foreground">{assignee(t)} · {TASK_CATEGORIES.find((c) => c.value === t.category)?.label}{t.due_date ? ` · due ${t.due_date}` : ""}</p>
+                      <p className="break-words text-xs text-muted-foreground">
+                        {assignee(t)} · {TASK_CATEGORIES.find((c) => c.value === t.category)?.label}
+                        {t.due_date ? (
+                          <span className={overdue ? " font-medium text-destructive" : dueToday ? " font-medium text-warning" : undefined}>
+                            {` · due ${t.due_date}`}
+                          </span>
+                        ) : null}
+                      </p>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                       {t.priority === "urgent" || t.priority === "high" ? <Badge variant={t.priority === "urgent" ? "destructive" : "secondary"}>{TASK_PRIORITIES.find((p) => p.value === t.priority)?.label}</Badge> : null}
-                      {isOverdue(t, today) && <Badge variant="destructive">Overdue</Badge>}
+                      {overdue && <Badge variant="destructive">Overdue</Badge>}
+                      {!overdue && dueToday && <Badge variant="warning">Due today</Badge>}
                       {awaitingApproval(t) && <Badge variant="secondary">Waiting for approval</Badge>}
                       <Badge variant={t.status === "approved" ? "default" : "outline"}>{statusLabel(t.status)}</Badge>
                     </div>
@@ -141,10 +198,10 @@ export function TasksTab({ businessId, perms, timezone, myStaffId, myName }: { b
                   )}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {options.length > 0 && <SimpleSelect id={`st-${t.id}`} value={t.status} onChange={(v) => setStatus(t, v as TaskStatus)} options={TASK_STATUSES.filter((s) => options.includes(s.value) || s.value === t.status)} />}
-                    {manager && awaitingApproval(t) && <Button size="sm" onClick={() => setStatus(t, "approved")}><CheckCircle2 /> Approve</Button>}
-                    <Button size="sm" variant="ghost" onClick={() => setOpen(t)}><MessageSquare /> Comments</Button>
-                    {manager && <Button size="sm" variant="ghost" onClick={() => setEdit(t)}>Edit</Button>}
-                    {manager && <Button size="sm" variant="ghost" aria-label="Delete task" onClick={() => remove(t)}><Trash2 /></Button>}
+                    {manager && awaitingApproval(t) && <Button type="button" size="sm" onClick={() => setStatus(t, "approved")}><CheckCircle2 /> Approve</Button>}
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(t)}><MessageSquare /> Comments</Button>
+                    {manager && <Button type="button" size="sm" variant="ghost" onClick={() => setEdit(t)}>Edit</Button>}
+                    {manager && <Button type="button" size="sm" variant="ghost" aria-label="Delete task" onClick={() => remove(t)}><Trash2 /></Button>}
                   </div>
                 </li>
               );
@@ -199,7 +256,7 @@ function TaskDialog({ businessId, task, people, branches, onClose, onSaved }: {
           </div>
           <div className="grid gap-1.5"><Label htmlFor="t-check">Checklist (one step per line)</Label><Textarea id="t-check" rows={4} value={v.checklist} onChange={(e) => setV({ ...v, checklist: e.target.value })} /></div>
         </div>
-        <DialogFooter><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy}>{busy && <Loader2 className="animate-spin" />} Save</Button></DialogFooter>
+        <DialogFooter><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="button" onClick={save} disabled={busy}>{busy && <Loader2 className="animate-spin" />} Save</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -236,7 +293,7 @@ function CommentsDialog({ task, myName, onClose }: { task: Task; myName: string;
           <Label htmlFor="tc-body">Add a comment</Label>
           <Textarea id="tc-body" maxLength={1000} value={body} onChange={(e) => setBody(e.target.value)} />
         </div>
-        <DialogFooter><Button onClick={add} disabled={busy || !body.trim()}>{busy && <Loader2 className="animate-spin" />} Post</Button></DialogFooter>
+        <DialogFooter><Button type="button" onClick={add} disabled={busy || !body.trim()}>{busy && <Loader2 className="animate-spin" />} Post</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

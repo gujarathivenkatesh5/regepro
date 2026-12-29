@@ -2,8 +2,10 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createPublicClient } from "./public-client.server";
+import { calculateGstBill } from "./ops-suite-rules";
 import { allowRateLimit, redisConfigured } from "./redis.server";
 import { visitorHash } from "./visitor.server";
+import { countryLocale } from "./world-locale";
 
 // Public (visitor) side of the industry tools. Everything goes through security-definer functions that
 // re-check prices, capacity and availability; visitors can never read other customers' records.
@@ -87,8 +89,6 @@ async function enforcePublicActionRateLimit(
 function fail(error: { message: string } | null): never {
   throw new Error(error?.message?.replace(/^.*?ERROR:\s*/, "") || "Something went wrong");
 }
-
-import { countryLocale } from "./world-locale";
 
 async function businessCard(sb: ReturnType<typeof createPublicClient>, id: string) {
   const { data } = await sb
@@ -194,7 +194,7 @@ export const placeOrder = createServerFn({ method: "POST" })
       const { asUntypedDb } = await import("./untyped-db");
       const { splitItemsIntoStationTickets } = await import("./ops-suite-rules");
       const db = asUntypedDb(supabaseAdmin);
-      const [ordRes, catRes, stRes] = await Promise.all([
+      const [ordRes, catRes, stRes, taxRes] = await Promise.all([
         db
           .from<{ table_label: string; table_id: string | null }>("customer_orders")
           .select("table_label, table_id")
@@ -202,10 +202,15 @@ export const placeOrder = createServerFn({ method: "POST" })
           .eq("business_id", data.businessId)
           .maybeSingle(),
         db
-          .from<{ id: string; name: string; kot_station_id: string | null; prep_time_min: number }>(
-            "catalog_items",
-          )
-          .select("id, name, kot_station_id, prep_time_min")
+          .from<{
+            id: string;
+            name: string;
+            price: number | string;
+            tax_rate?: number | string | null;
+            kot_station_id: string | null;
+            prep_time_min: number;
+          }>("catalog_items")
+          .select("id, name, price, tax_rate, kot_station_id, prep_time_min")
           .eq("business_id", data.businessId),
         db
           .from<{ id: string; name: string; station_kind: "kot" | "bot"; target_prep_min: number }>(
@@ -213,12 +218,81 @@ export const placeOrder = createServerFn({ method: "POST" })
           )
           .select("id, name, station_kind, target_prep_min")
           .eq("business_id", data.businessId),
+        db
+          .from<{
+            default_tax_rate?: number | null;
+            prices_include_tax?: boolean | null;
+            interstate_mode?: boolean | null;
+            service_charge_enabled?: boolean | null;
+            service_charge_pct?: number | null;
+          }>("tax_configurations")
+          .select(
+            "default_tax_rate, prices_include_tax, interstate_mode, service_charge_enabled, service_charge_pct",
+          )
+          .eq("business_id", data.businessId)
+          .maybeSingle(),
       ]);
       if (ordRes.error) console.error("[placeOrder] order lookup failed:", ordRes.error.message);
       if (catRes.error) console.error("[placeOrder] catalog lookup failed:", catRes.error.message);
       if (stRes.error) console.error("[placeOrder] kitchen_stations lookup failed:", stRes.error.message);
       const catMap = new Map((catRes.data ?? []).map((c) => [c.id, c]));
       const stMap = new Map((stRes.data ?? []).map((s) => [s.id, s]));
+
+      // Compute & persist tax + grand_total so QR table and online orders match POS billing & invoices.
+      let tableSvcPct: number | undefined;
+      if (ordRes.data?.table_id) {
+        const tSvcRes = await db
+          .from<{ service_charge_pct?: number | null }>("dining_tables")
+          .select("service_charge_pct")
+          .eq("id", ordRes.data.table_id)
+          .eq("business_id", data.businessId)
+          .maybeSingle();
+        if (!tSvcRes.error && tSvcRes.data?.service_charge_pct != null) {
+          tableSvcPct = Number(tSvcRes.data.service_charge_pct);
+        }
+      }
+      const billLines = data.items
+        .map((it) => {
+          const cat = catMap.get(it.id);
+          if (!cat) return null;
+          return {
+            price: Number(cat.price ?? 0),
+            qty: it.qty,
+            taxRate: cat.tax_rate != null ? Number(cat.tax_rate) : null,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+      if (billLines.length > 0) {
+        const taxCfg = taxRes.error || !taxRes.data ? null : taxRes.data;
+        const bill = calculateGstBill(
+          billLines,
+          0,
+          {
+            defaultTaxRate: Number(taxCfg?.default_tax_rate ?? 5),
+            pricesIncludeTax: Boolean(taxCfg?.prices_include_tax),
+            interstateMode: Boolean(taxCfg?.interstate_mode),
+            serviceChargeEnabled: Boolean(taxCfg?.service_charge_enabled),
+            serviceChargePct: Number(taxCfg?.service_charge_pct ?? 0),
+          },
+          data.mode === "dine_in" ? tableSvcPct : 0,
+        );
+        const totUpd = await db
+          .from("customer_orders")
+          .update({
+            order_type: data.mode,
+            cgst: bill.cgst,
+            sgst: bill.sgst,
+            igst: bill.igst,
+            service_charge: bill.serviceCharge,
+            tax_total: bill.taxTotal,
+            grand_total: bill.grandTotal,
+          })
+          .eq("id", r.order_id)
+          .eq("business_id", data.businessId);
+        if (totUpd.error) {
+          console.error("[placeOrder] order total sync failed:", totUpd.error.message);
+        }
+      }
       const groups = splitItemsIntoStationTickets(
         data.items
           .map((it) => {

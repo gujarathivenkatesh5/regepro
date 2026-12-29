@@ -13,6 +13,12 @@ import { SimpleSelect } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { readAllPages } from "@/lib/complete-read";
+import {
+  completeLeadActivityForStaff,
+  createLeadActivityForStaff,
+  deleteLeadActivityForStaff,
+  listLeadActivitiesForStaff,
+} from "@/lib/crm-leads.functions";
 import { ACTIVITY_KINDS, activityLabel, followUpBucket } from "@/lib/crm-rules";
 import { teamName } from "./useCrmRefs";
 
@@ -61,9 +67,15 @@ export function ActivityPanel({ businessId, leadId, customerId, leadIds = [], te
         return [...byId.values()];
       }
       if (leadId) {
-        return readAllPages<ActivityRow>((from, to) =>
-          base().eq("lead_id", leadId).range(from, to),
-        );
+        try {
+          const rows = await readAllPages<ActivityRow>((from, to) =>
+            base().eq("lead_id", leadId).range(from, to),
+          );
+          if (rows.length > 0) return rows;
+          return await listLeadActivitiesForStaff({ data: { businessId, leadId } });
+        } catch {
+          return await listLeadActivitiesForStaff({ data: { businessId, leadId } });
+        }
       }
       return readAllPages<ActivityRow>((from, to) => base().range(from, to));
     },
@@ -78,6 +90,8 @@ export function ActivityPanel({ businessId, leadId, customerId, leadIds = [], te
     void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
     void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
     void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    void qc.invalidateQueries({ queryKey: ["work-assigned-leads-count", businessId] });
   };
 
   async function add(e: FormEvent) {
@@ -102,7 +116,31 @@ export function ActivityPanel({ businessId, leadId, customerId, leadIds = [], te
         done_at: f.due ? null : new Date().toISOString(),
         ...(f.assignee !== "__me__" ? { assigned_staff_id: f.assignee } : {}),
       });
-      if (error) { toast.error(error.message); return; }
+      if (error) {
+        if (leadId && !customerId) {
+          try {
+            await createLeadActivityForStaff({
+              data: {
+                businessId,
+                leadId,
+                kind: f.kind as (typeof ACTIVITY_KINDS)[number]["value"],
+                summary: f.summary.trim(),
+                ...(f.due ? {} : { outcome: f.outcome.trim() }),
+                ...(f.due ? { due_at: new Date(parsedDue).toISOString() } : {}),
+                ...(f.assignee !== "__me__" ? { assigned_staff_id: f.assignee } : {}),
+              },
+            });
+            toast.success(f.due ? "Follow-up scheduled" : "Saved to history");
+            setF({ ...f, summary: "", outcome: "", due: "" });
+            refresh();
+          } catch (staffErr) {
+            toast.error(staffErr instanceof Error ? staffErr.message : error.message);
+          }
+          return;
+        }
+        toast.error(error.message);
+        return;
+      }
       toast.success(f.due ? "Follow-up scheduled" : "Saved to history");
       setF({ ...f, summary: "", outcome: "", due: "" });
       refresh();
@@ -118,13 +156,34 @@ export function ActivityPanel({ businessId, leadId, customerId, leadIds = [], te
     if (trimmedOutcome) patch.outcome = trimmedOutcome;
     setBusyIds((prev) => new Set(prev).add(targetId));
     try {
-      const { error } = await supabase
+      const { data: updated, error } = await supabase
         .from("crm_activities")
         .update(patch)
         .eq("id", targetId)
-        .eq("business_id", businessId);
-      if (error) toast.error(error.message);
-      else {
+        .eq("business_id", businessId)
+        .select("id");
+      if (error || !updated?.length) {
+        if (leadId && !customerId) {
+          try {
+            await completeLeadActivityForStaff({
+              data: {
+                businessId,
+                leadId,
+                activityId: targetId,
+                ...(trimmedOutcome ? { outcome: trimmedOutcome } : {}),
+              },
+            });
+            toast.success("Follow-up marked done");
+            setCompletingId(null);
+            setOutcomeText("");
+            refresh();
+          } catch (staffErr) {
+            toast.error(staffErr instanceof Error ? staffErr.message : error?.message ?? "Couldn't mark follow-up done.");
+          }
+          return;
+        }
+        toast.error(error?.message ?? "Couldn't mark follow-up done.");
+      } else {
         toast.success("Follow-up marked done");
         setCompletingId(null);
         setOutcomeText("");
@@ -143,9 +202,27 @@ export function ActivityPanel({ businessId, leadId, customerId, leadIds = [], te
     const id = deletingId;
     setBusyIds((prev) => new Set(prev).add(id));
     try {
-      const { error } = await supabase.from("crm_activities").delete().eq("id", id).eq("business_id", businessId);
-      if (error) toast.error(error.message);
-      else {
+      const { data: deleted, error } = await supabase
+        .from("crm_activities")
+        .delete()
+        .eq("id", id)
+        .eq("business_id", businessId)
+        .select("id");
+      if (error || !deleted?.length) {
+        if (leadId && !customerId) {
+          try {
+            await deleteLeadActivityForStaff({
+              data: { businessId, leadId, activityId: id },
+            });
+            setDeletingId(null);
+            refresh();
+          } catch (staffErr) {
+            toast.error(staffErr instanceof Error ? staffErr.message : error?.message ?? "Couldn't delete activity.");
+          }
+          return;
+        }
+        toast.error(error?.message ?? "Couldn't delete activity.");
+      } else {
         setDeletingId(null);
         refresh();
       }

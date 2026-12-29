@@ -25,6 +25,7 @@ function load<T extends Record<string, unknown>>(imp: () => Promise<T>, name: ke
 const fin = () => import("./FinanceScreens");
 const inv = () => import("./InventoryScreens");
 const bk = () => import("./BookingScreens");
+const cal = () => import("./RoleCalendarPanel");
 const pj = () => import("./ProjectScreens");
 const sp = () => import("./SupportScreens");
 const ls = () => import("./LoyaltyShopScreens");
@@ -244,10 +245,11 @@ export const MODULES: ModuleDef[] = [
   },
   {
     id: "calendars",
-    label: "Staff & room calendars",
+    label: "Calendars & upcoming tasks",
     group: "Operations",
-    view: ["bookings.manage"],
-    screen: load(bk, "ResourcesScreen"),
+    view: [],
+    everyone: true,
+    screen: load(cal, "RoleCalendarModuleView"),
   },
   {
     id: "booking_page",

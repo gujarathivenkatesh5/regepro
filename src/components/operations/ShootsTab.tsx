@@ -1,10 +1,18 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Copy, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
-import type { Database } from "@/integrations/supabase/types";
-import { readAllPages } from "@/lib/complete-read";
+import {
+  addStudioPaymentForStaff,
+  deleteStudioRowForStaff,
+  listShootsWorkspaceForStaff,
+  saveStudioPackageForStaff,
+  saveStudioShootForStaff,
+  type StaffShootPackageRow,
+  type StaffShootPaymentRow,
+  type StaffShootRow,
+} from "@/lib/ops-suite.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,45 +27,28 @@ import { errMsg } from "./ShareLink";
 import { useBusinessLocale } from "@/components/ops/common";
 import { invitationOrigin } from "@/lib/public-origin";
 
-type Shoot = Database["public"]["Tables"]["studio_shoots"]["Row"];
-type Pkg = Database["public"]["Tables"]["studio_packages"]["Row"];
-type Payment = Database["public"]["Tables"]["studio_payments"]["Row"];
+type Shoot = StaffShootRow;
+type Pkg = StaffShootPackageRow;
+type Payment = StaffShootPaymentRow;
 
 /** Shoots pipeline with packages, payments received / due and private client gallery links. */
 export function ShootsTab({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
   const fmt = bizLocale.format;
+  const listShootsFn = useServerFn(listShootsWorkspaceForStaff);
   const [edit, setEdit] = useState<Shoot | "new" | null>(null);
   const [filter, setFilter] = useState<"open" | "due" | "all">("open");
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["ops", "shoots", businessId],
-    queryFn: async () => {
-      const [shoots, p, payments] = await Promise.all([
-        readAllPages((from, to) =>
-          supabase
-            .from("studio_shoots")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("shoot_date", { ascending: true, nullsFirst: false })
-            .order("id")
-            .range(from, to),
-        ),
-        supabase.from("studio_packages").select("*").eq("business_id", businessId).order("position").order("name"),
-        readAllPages((from, to) =>
-          supabase
-            .from("studio_payments")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("id")
-            .range(from, to),
-        ),
-      ]);
-      if (p.error) throw p.error;
-      return { shoots, packages: p.data, payments };
-    },
+    queryFn: () => listShootsFn({ data: { businessId } }),
   });
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["ops", "shoots", businessId] });
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: ["ops", "shoots", businessId] });
+    void qc.invalidateQueries({ queryKey: ["universal-ops", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+  };
   if (error) return <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>Could not load shoots and packages.</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (isLoading || !data) return <p className="text-muted-foreground">Loading…</p>;
   const dueOf = (s: Shoot) => amountDue(Number(s.amount_total), data.payments.filter((p) => p.shoot_id === s.id).map((p) => ({ amount: Number(p.amount) })));
@@ -108,31 +99,39 @@ export function ShootsTab({ businessId }: { businessId: string }) {
 function Packages({ businessId, packages, onChange }: { businessId: string; packages: Pkg[]; onChange: () => void }) {
   const bizLocale = useBusinessLocale(businessId);
   const fmt = bizLocale.format;
+  const savePkgFn = useServerFn(saveStudioPackageForStaff);
+  const delRowFn = useServerFn(deleteStudioRowForStaff);
   const [f, setF] = useState({ name: "", price: "", hours: "", deliverables: "" });
   const add = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.from("studio_packages").insert({ business_id: businessId, name: f.name.trim(), price: Math.max(0, Number(f.price) || 0), hours: Math.max(0, Number(f.hours) || 0), deliverables: f.deliverables.trim().slice(0, 600), position: packages.length });
-      if (error) throw error;
-    },
+    mutationFn: () =>
+      savePkgFn({
+        data: {
+          businessId,
+          name: f.name.trim(),
+          price: Math.max(0, Number(f.price) || 0),
+          hours: Math.max(0, Number(f.hours) || 0),
+          deliverables: f.deliverables.trim().slice(0, 600),
+          position: packages.length,
+        },
+      }),
     onSuccess: () => { setF({ name: "", price: "", hours: "", deliverables: "" }); onChange(); },
     onError: (e) => toast.error(errMsg(e)),
   });
   const upd = useMutation({
     mutationFn: async (p: { id: string; is_active?: boolean; remove?: boolean }) => {
-      const { error } = p.remove ? await supabase.from("studio_packages").delete().eq("id", p.id).eq("business_id", businessId) : await supabase.from("studio_packages").update({ is_active: !!p.is_active }).eq("id", p.id).eq("business_id", businessId);
-      if (error) throw error;
+      if (p.remove) {
+        await delRowFn({ data: { businessId, table: "studio_packages", id: p.id } });
+        return;
+      }
+      await savePkgFn({ data: { businessId, id: p.id, is_active: !!p.is_active } });
     },
     onSuccess: onChange,
     onError: (e) => toast.error(errMsg(e)),
   });
   const importSetup = useMutation({
     mutationFn: async () => {
-      const { data, error } = await supabase.from("business_services").select("name, description").eq("business_id", businessId).order("position");
-      if (error) throw error;
-      const have = new Set(packages.map((p) => p.name.trim().toLowerCase()));
-      const rows = (data ?? []).filter((s) => s.name.trim() && !have.has(s.name.trim().toLowerCase())).map((s, i) => ({ business_id: businessId, name: s.name.trim().slice(0, 120), deliverables: (s.description ?? "").slice(0, 600), price: 0, position: packages.length + i }));
-      if (rows.length) { const r = await supabase.from("studio_packages").insert(rows); if (r.error) throw r.error; }
-      return rows.length;
+      const res = await savePkgFn({ data: { businessId, copyFromServices: true } });
+      return res.copied ?? 0;
     },
     onSuccess: (n) => { toast.success(n ? `Added ${n} — set the prices` : "Everything from Business setup is already here"); onChange(); },
     onError: (e) => toast.error(errMsg(e)),
@@ -166,32 +165,52 @@ function ShootDialog({ businessId, shoot, packages, payments, onClose, onChange 
     status: (shoot?.status as ShootStatus) ?? "enquiry", amount_total: String(shoot?.amount_total ?? ""), gallery_url: shoot?.gallery_url ?? "", gallery_shared: shoot?.gallery_shared ?? false, notes: shoot?.notes ?? "",
   });
   const [pay, setPay] = useState({ amount: "", method: "upi", note: "" });
+  const saveShootFn = useServerFn(saveStudioShootForStaff);
+  const addPayFn = useServerFn(addStudioPaymentForStaff);
+  const delRowFn = useServerFn(deleteStudioRowForStaff);
   const badUrl = f.gallery_url !== "" && !/^https:\/\/\S+$/.test(f.gallery_url.trim());
   const save = useMutation({
-    mutationFn: async () => {
-      const row = { business_id: businessId, title: f.title.trim(), client_name: f.client_name.trim(), client_phone: f.client_phone.trim(), client_email: f.client_email.trim(),
-        package_id: f.package_id || null, shoot_date: f.shoot_date || null, shoot_time: f.shoot_time.trim(), location: f.location.trim(), status: f.status,
-        amount_total: Math.max(0, Number(f.amount_total) || 0), gallery_url: f.gallery_url.trim(), gallery_shared: f.gallery_shared && f.gallery_url.trim() !== "", notes: f.notes.trim() };
-      const { error } = shoot ? await supabase.from("studio_shoots").update(row).eq("id", shoot.id).eq("business_id", businessId) : await supabase.from("studio_shoots").insert(row);
-      if (error) throw error;
-    },
+    mutationFn: () =>
+      saveShootFn({
+        data: {
+          businessId,
+          ...(shoot ? { id: shoot.id } : {}),
+          title: f.title.trim(),
+          client_name: f.client_name.trim(),
+          client_phone: f.client_phone.trim(),
+          client_email: f.client_email.trim(),
+          package_id: f.package_id || null,
+          shoot_date: f.shoot_date || null,
+          shoot_time: f.shoot_time.trim(),
+          location: f.location.trim(),
+          status: f.status,
+          amount_total: Math.max(0, Number(f.amount_total) || 0),
+          gallery_url: f.gallery_url.trim(),
+          gallery_shared: f.gallery_shared && f.gallery_url.trim() !== "",
+          notes: f.notes.trim(),
+        },
+      }),
     onSuccess: () => { toast.success("Saved"); onChange(); onClose(); },
     onError: (e) => toast.error(errMsg(e)),
   });
   const addPay = useMutation({
     mutationFn: async () => {
       if (!shoot) return;
-      const { error } = await supabase.from("studio_payments").insert({ business_id: businessId, shoot_id: shoot.id, amount: Number(pay.amount), method: pay.method, note: pay.note.trim() });
-      if (error) throw error;
+      await addPayFn({
+        data: {
+          businessId,
+          shoot_id: shoot.id,
+          amount: Number(pay.amount),
+          method: pay.method,
+          note: pay.note.trim(),
+        },
+      });
     },
     onSuccess: () => { setPay({ amount: "", method: "upi", note: "" }); toast.success("Payment recorded"); onChange(); },
     onError: (e) => toast.error(errMsg(e)),
   });
   const delPay = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from("studio_payments").delete().eq("id", id).eq("business_id", businessId);
-      if (error) throw error;
-    },
+    mutationFn: (id: string) => delRowFn({ data: { businessId, table: "studio_payments", id } }),
     onSuccess: onChange,
     onError: (e) => toast.error(errMsg(e)),
   });

@@ -167,6 +167,7 @@ export function KitchenBarDisplayPanel({
         qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
         qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
         qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] }),
+        qc.invalidateQueries({ queryKey: ["order-kot-badges", businessId] }),
       ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not update ticket");

@@ -100,7 +100,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
         o.table_label,
         o.subtotal.toFixed(2),
         o.tax_total.toFixed(2),
-        o.grand_total.toFixed(2),
+        Number(o.grand_total || o.subtotal || 0).toFixed(2),
         o.payment_status,
       ]),
     ];

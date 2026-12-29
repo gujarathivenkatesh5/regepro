@@ -61,6 +61,7 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["biz-promotions", businessId] });
     void qc.invalidateQueries({ queryKey: ["promotion-history"] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
   };
 
   const redeemMut = useMutation({

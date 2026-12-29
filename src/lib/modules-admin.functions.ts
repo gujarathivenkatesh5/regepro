@@ -47,7 +47,7 @@ export const modulesOverview = createServerFn({ method: "POST" })
       sa.from("plans").select("id, name, status, features").neq("status", "archived").order("position", { ascending: true }),
       sa.from("business_overrides").select("key, mode, enabled, expires_at").eq("kind", "feature"),
       sa.from("businesses").select("id", { count: "exact", head: true }).is("deleted_at", null),
-      sa.from("admin_action_audit").select("id, created_at, action, target_id, target_label, prev_status, new_status, reason").eq("module", "modules").order("created_at", { ascending: false }).limit(30),
+      sa.from("admin_action_audit").select("id, created_at, action, target_id, target_label, prev_status, new_status, reason").eq("module", "admin").in("action", ["module.switch", "module.plan_control"]).order("created_at", { ascending: false }).limit(30),
     ]);
     if (catRes.error) throw new Error(`Couldn't load module catalog: ${catRes.error.message}`);
     if (flagsRes.error) throw new Error(`Couldn't load module switches: ${flagsRes.error.message}`);
@@ -98,7 +98,7 @@ export const setModuleSwitch = createServerFn({ method: "POST" })
     const label = MODULE_CATALOG.find((e) => e.key === data.key)?.label ?? FEATURE_KEYS.find((f) => f.key === data.key)?.label ?? data.key;
     const { error } = await sa.from("feature_flags").upsert({ key: flagKey, label: label.slice(0, 120), description: data.reason.slice(0, 500), enabled: data.enabled, updated_at: new Date().toISOString() }, { onConflict: "key" });
     if (error) throw new Error("Couldn't save the switch. Please try again.");
-    const { error: auditErr } = await sa.from("admin_action_audit").insert({ actor_id: ctx.userId, actor_role: "master_admin", module: "modules", action: "module.switch", target_type: "module", target_id: data.key, target_label: label, prev_status: before ? (before.enabled ? "on" : "off") : "on", new_status: data.enabled ? "on" : "off", reason: data.reason, result: "ok" });
+    const { error: auditErr } = await sa.from("admin_action_audit").insert({ actor_id: ctx.userId, actor_role: "master_admin", module: "admin", action: "module.switch", target_type: "module", target_id: data.key, target_label: label, prev_status: before ? (before.enabled ? "on" : "off") : "on", new_status: data.enabled ? "on" : "off", reason: data.reason, result: "ok" });
     if (auditErr) console.error("[modules-admin] audit insert failed:", auditErr.message);
     return { ok: true };
   });
@@ -120,7 +120,7 @@ export const setModulePlanControl = createServerFn({ method: "POST" })
     if (!before) throw new Error("Open Modules & Features again so the module is registered first.");
     const { error } = await sa.from("access_permissions").update({ plan_gated: data.planGated, updated_at: new Date().toISOString() }).eq("key", data.key);
     if (error) throw new Error("Couldn't save. Please try again.");
-    const { error: auditErr } = await sa.from("admin_action_audit").insert({ actor_id: ctx.userId, actor_role: "master_admin", module: "modules", action: "module.plan_control", target_type: "module", target_id: data.key, target_label: e.label, prev_status: before.plan_gated ? "plan" : "all_plans", new_status: data.planGated ? "plan" : "all_plans", reason: data.reason, result: "ok" });
+    const { error: auditErr } = await sa.from("admin_action_audit").insert({ actor_id: ctx.userId, actor_role: "master_admin", module: "admin", action: "module.plan_control", target_type: "module", target_id: data.key, target_label: e.label, prev_status: before.plan_gated ? "plan" : "all_plans", new_status: data.planGated ? "plan" : "all_plans", reason: data.reason, result: "ok" });
     if (auditErr) console.error("[modules-admin] audit insert failed:", auditErr.message);
     return { ok: true };
   });

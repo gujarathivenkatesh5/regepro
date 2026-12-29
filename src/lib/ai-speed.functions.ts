@@ -58,19 +58,6 @@ async function readConfiguredIntervalMinutes(fallbackHours: number, selection: s
   return normalizeSpeedCheckMinutes(fallbackHours * 60, fallbackHours);
 }
 
-async function saveConfiguredIntervalMinutes(minutes: SpeedCheckIntervalMinutes): Promise<void> {
-  try {
-    const { getRedis } = await import("./redis.server");
-    const redis = getRedis();
-    if (redis) {
-      if (redis.status === "wait") await redis.connect();
-      await redis.set(SPEED_CHECK_REDIS_KEY, String(minutes));
-    }
-  } catch {
-    // Non-fatal if Redis is absent.
-  }
-}
-
 export type SpeedRankRow = {
   provider: string;
   model: string;
@@ -186,10 +173,12 @@ export const getModelSpeed = createServerFn({ method: "POST" }).middleware([requ
     hybrid_order?: string | null;
     platform_fallback_enabled?: boolean | null;
   };
+  const { loadPlatformCustomPolicy } = await import("./ai-custom-policy.server");
+  const customPolicy = await loadPlatformCustomPolicy(db);
   const selection = parseModelSelection(s.model_selection);
   const hours = s.speed_check_hours ?? 1;
-  const minSuccessRate = s.min_success_rate ?? 80;
-  const intervalMinutes = await readConfiguredIntervalMinutes(hours, selection);
+  const minSuccessRate = customPolicy.minSuccessRate;
+  const intervalMinutes = customPolicy.checkIntervalMinutes;
   const bizNameMap = new Map<string, string>(
     ((bizNamesRes.data ?? []) as { id: string; name: string }[]).map((b) => [b.id, b.name]),
   );
@@ -298,7 +287,7 @@ export const getModelSpeed = createServerFn({ method: "POST" }).middleware([requ
     platformWinner,
     winners,
     rows,
-    workerCadence: "Every 10 minutes (UTC) via BullMQ scheduler + manual runs",
+    workerCadence: "Every 5 minutes (UTC) via BullMQ scheduler + manual runs",
   };
 });
 
@@ -317,17 +306,19 @@ export const saveModelSelection = createServerFn({ method: "POST" }).middleware(
     const db = await aiAdmin(context);
     const intervalMinutes = data.intervalMinutes ?? normalizeSpeedCheckMinutes((data.hours ?? 1) * 60, data.hours ?? 1);
     const hours = Math.max(1, Math.min(24, Math.round(intervalMinutes / 60)));
-    const { error } = await db
-      .from("ai_platform_settings")
-      .update({
-        model_selection: data.selection,
-        speed_check_hours: hours,
-        ...(data.minSuccessRate !== undefined ? { min_success_rate: data.minSuccessRate } : {}),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", 1);
-    if (error) throw new Error("Model selection could not be saved.");
-    await saveConfiguredIntervalMinutes(intervalMinutes);
+    const { loadPlatformCustomPolicy, savePlatformCustomPolicy } = await import("./ai-custom-policy.server");
+    const current = await loadPlatformCustomPolicy(db);
+    await savePlatformCustomPolicy(
+      db,
+      {
+        ...current,
+        selectionMode: data.selection,
+        strictSingleModel: data.selection === "fastest",
+        checkIntervalMinutes: intervalMinutes,
+        ...(data.minSuccessRate !== undefined ? { minSuccessRate: data.minSuccessRate } : {}),
+      },
+      context.userId,
+    );
     return { ok: true, intervalMinutes, hours };
   });
 

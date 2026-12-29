@@ -69,7 +69,7 @@ async function businessGate(db: Db, businessId: string, feature: string): Promis
 
 type ProviderFull = import("./ai-providers.server").ProviderRow & { catalogue_only?: boolean; max_retries?: number; circuit_open_until?: string | null; consecutive_failures?: number | null };
 
-async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: { task: string; feature: string; businessId: string | null; branchId: string | null; keyGroup: string; fallback: boolean; fallbackReason: FallbackReason | null; strategy: string; requestId: string; generation: AiGenerationOverrides; access: BusinessAiAccess | null; onError: (kind: string) => void; onProviderStart: () => void; onProviderRejected: () => void; stream?: AiStreamHooks | undefined; singleAttempt?: boolean; hasMoreTargets?: boolean }): Promise<string | null> {
+async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: { task: string; feature: string; businessId: string | null; branchId: string | null; keyGroup: string; fallback: boolean; fallbackReason: FallbackReason | null; strategy: string; requestId: string; generation: AiGenerationOverrides; access: BusinessAiAccess | null; onError: (kind: string) => void; onProviderStart: () => void; onProviderRejected: () => void; stream?: AiStreamHooks | undefined; singleAttempt?: boolean; hasMoreTargets?: boolean; timeoutOverrideMs?: number | null }): Promise<string | null> {
   if (ctx.stream?.signal?.aborted) throw new AiStop("Stopped.");
   if (ctx.access && (!providerAllowedForBusiness(ctx.access, t.providerId) || !modelAllowedForBusiness(ctx.access, t.model) || !capabilityAllowedForBusiness(ctx.access, "text"))) return null;
   const [provRes, modelRes, keyRows] = await Promise.all([
@@ -89,10 +89,11 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
       return q.order("id").range(from, to);
     }).catch(() => { throw new AiStop("AI key status could not be checked. Please try again later."); }),
   ]);
-  const provider = provRes.data;
+  const rawProvider = provRes.data;
   // Platform keys need the admin's (test-gated) activation; a business's own tested keys may use any connectable
   // platform provider, while business gateways must be verified.
-  if (!provider || provider.catalogue_only || isCircuitOpen(provider.circuit_open_until)) { ctx.onError("provider_inactive"); return null; }
+  if (!rawProvider || rawProvider.catalogue_only || isCircuitOpen(rawProvider.circuit_open_until)) { ctx.onError("provider_inactive"); return null; }
+  const provider: ProviderFull = ctx.timeoutOverrideMs != null ? { ...rawProvider, timeout_ms: ctx.timeoutOverrideMs } : rawProvider;
   if (!provider.active && (t.scope === "platform" || (provider as ProviderFull & { business_owned?: boolean }).business_owned)) { ctx.onError("provider_inactive"); return null; }
   // Approval gate: only admin-approved models run, for platform and business keys alike.
   const m = modelRes.data;
@@ -318,26 +319,48 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
     const auto = await resolveOwnKeyRoute(db, businessId, access, ownKeys).catch(() => null);
     if (auto) businessRoute = { provider_id: auto.providerId, model: auto.model, backup_provider_id: auto.backupProviderId, backup_model: auto.backupModel, byok_policy: "optional", fallback_to_builtin: true };
   }
-  // "Fastest" mode strictly picks the single #1 fastest healthy model (limit=1) with no slower backups.
-  // "Balanced" mode ranks the top 5 healthy models balancing speed, success rate, and cost.
-  const fastestOnly = settings.model_selection === "fastest";
-  if (settings.model_selection === "fastest" || settings.model_selection === "balanced") {
+  // Resolve customizable routing policy (Platform → Business override if allowed → Feature override).
+  const { resolveEffectiveAiPolicyForCall } = await import("./ai-custom-policy.server");
+  const { effective } = await resolveEffectiveAiPolicyForCall(db, businessId, feature).catch(() => ({
+    effective: {
+      selectionMode: (settings.model_selection === "manual" ? "manual" : settings.model_selection === "balanced" ? "balanced" : "fastest") as "manual" | "fastest" | "balanced",
+      strictSingleModel: settings.model_selection === "fastest",
+      maxPoolSize: settings.model_selection === "fastest" ? 1 : 5,
+      minSuccessRate: settings.min_success_rate ?? 80,
+      maxLatencyMs: null as number | null,
+      requestTimeoutMs: null as number | null,
+      speedMetric: "ttft" as const,
+      weights: { speed: 60, reliability: 30, cost: 10 },
+      fallbackOrder: resolveHybridOrder(access?.hybrid_order, settings.hybrid_order),
+      allowBuiltinFallback: settings.platform_fallback_enabled ?? true,
+      source: "platform" as const,
+    },
+  }));
+  const fastestOnly = effective.strictSingleModel && effective.selectionMode !== "manual";
+  if (effective.selectionMode !== "manual") {
     const { fastestModelPool } = await import("./ai-speed.server");
-    const rank = { selection: settings.model_selection, minSuccessRate: settings.min_success_rate ?? 80, ...(fastestOnly ? { limit: 1 } : {}) } as const;
+    const rank = {
+      selection: effective.selectionMode,
+      minSuccessRate: effective.minSuccessRate,
+      limit: effective.maxPoolSize,
+      speedMetric: effective.speedMetric,
+      maxLatencyMs: effective.maxLatencyMs,
+      weights: effective.weights,
+    };
     const [platPool, ownPool] = await Promise.all([
       fastestModelPool(db, "platform", null, null, rank),
       businessId && access?.allow_byok ? fastestModelPool(db, "business", businessId, access, rank) : Promise.resolve([]),
     ]);
-    if (platPool.length) platformRoute = { ...(platformRoute ?? { provider_id: null, model: "", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: true }), model_pool: platPool, ordered: true };
-    if (ownPool.length) businessRoute = { ...(businessRoute ?? { provider_id: null, model: "", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: true }), model_pool: ownPool, ordered: true };
+    if (platPool.length) platformRoute = { ...(platformRoute ?? { provider_id: null, model: "", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: effective.allowBuiltinFallback }), model_pool: platPool, ordered: true };
+    if (ownPool.length) businessRoute = { ...(businessRoute ?? { provider_id: null, model: "", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: effective.allowBuiltinFallback }), model_pool: ownPool, ordered: true };
   }
-  const hybridOrder = resolveHybridOrder(access?.hybrid_order, settings.hybrid_order);
+  const hybridOrder = resolveHybridOrder(access?.hybrid_order, effective.fallbackOrder);
   const managedFirst = !!access && hybridOrder === "managed_first" && access.preferred_mode !== "byok" && access.preferred_mode !== "platform";
   const platformFallback =
     settings.fallback_provider_id && settings.fallback_model
       ? { providerId: settings.fallback_provider_id, model: settings.fallback_model }
       : null;
-  const plan = planTargets({ businessRoute, platformRoute, platformFallback, allowByok: !!access?.allow_byok, allowPlatform: access ? access.allow_platform : true, isBusiness: !!access, hasBusinessKeys: ownKeys.some((k) => k.active), hasSavedKeys: ownKeys.length > 0, preferredMode: access?.preferred_mode ?? null, platformFallbackEnabled: settings.platform_fallback_enabled ?? true, requestId, hybridOrder, fastestOnly });
+  const plan = planTargets({ businessRoute, platformRoute, platformFallback, allowByok: !!access?.allow_byok, allowPlatform: access ? access.allow_platform : true, isBusiness: !!access, hasBusinessKeys: ownKeys.some((k) => k.active), hasSavedKeys: ownKeys.length > 0, preferredMode: access?.preferred_mode ?? null, platformFallbackEnabled: (settings.platform_fallback_enabled ?? true) && effective.allowBuiltinFallback, requestId, hybridOrder, fastestOnly });
   if (plan.reason && !plan.targets.length) throw new AiStop(plan.reason);
   const rawGeneration = aiGenerationOverrides(access?.taskRuntime);
   // Apply natural creative sampling for customer-facing reviews and replies when the owner
@@ -368,7 +391,7 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
       const isFallback = !!access && (managedFirst ? t.scope === "business" : t.scope === "platform" && access.preferred_mode !== "platform");
       let text: string | null;
       try {
-      text = await tryTarget(db, secret, t, input, { task, feature, businessId, branchId, keyGroup: branchRoute?.key_group ?? "", fallback: isFallback, fallbackReason: reason, stream: opts.stream, strategy: t.scope === "business" ? resolveBranchStrategy(String((access as (typeof access & { key_strategy?: string }))?.key_strategy ?? "priority"), branchSettings) : settings.strategy ?? "priority", requestId, generation, access, onProviderStart, onProviderRejected, singleAttempt: opts.singleAttempt ?? false, hasMoreTargets,
+      text = await tryTarget(db, secret, t, input, { task, feature, businessId, branchId, keyGroup: branchRoute?.key_group ?? "", fallback: isFallback, fallbackReason: reason, stream: opts.stream, strategy: t.scope === "business" ? resolveBranchStrategy(String((access as (typeof access & { key_strategy?: string }))?.key_strategy ?? "priority"), branchSettings) : settings.strategy ?? "priority", requestId, generation, access, onProviderStart, onProviderRejected, singleAttempt: opts.singleAttempt ?? false, hasMoreTargets, timeoutOverrideMs: effective.requestTimeoutMs,
         onError: (kind) => { lastErrorKind = kind; lastModel = t.model; if (t.scope === "business") { ownTried = true; reason = reasonFromError(kind); } else if (!reason) { reason = reasonFromError(kind); } } });
       } catch (e) {
         if (!(opts.singleAttempt && e instanceof AiRequestRejected)) throw e;

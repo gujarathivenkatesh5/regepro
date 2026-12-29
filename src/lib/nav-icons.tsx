@@ -364,6 +364,7 @@ const AI_SECTION_ICONS: Record<string, NavIconComponent> = {
   speed: Zap,
   winners: Target,
   schedule: Clock,
+  custom_policy: SlidersHorizontal,
   directory: Compass,
   connected: KeyRound,
   saved: Database,

@@ -7,6 +7,7 @@ import { Loader2, Lock, RefreshCw, Workflow, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/manage/shared";
+import { BusinessCustomAiPolicyEditor } from "@/components/ai/CustomAiPolicyEditor";
 import { getBusinessModelSpeed, runBusinessSpeedCheckNow } from "@/lib/ai-speed.functions";
 import { HEALTH_LABEL, speedCheckIntervalLabel, type HealthStatus } from "@/lib/ai-health";
 import { errorMessage } from "@/lib/db";
@@ -106,6 +107,7 @@ export function BusinessModelSpeedTab({
             <strong className="text-foreground">3. Safe failure handling:</strong> If a provider times out or drops mid-stream, the request stops immediately without retrying so you are never double-billed.
           </li>
         </ol>
+        <BusinessCustomAiPolicyEditor businessId={businessId} />
       </SectionCard>
     );
   }

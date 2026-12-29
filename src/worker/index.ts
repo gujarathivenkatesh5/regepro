@@ -43,10 +43,10 @@ async function registerSchedules() {
       { name: "db-job", data: { name: job.name, sql: job.sql }, opts: { attempts: 2, backoff: { type: "exponential", delay: 60_000 } } },
     );
   }
-  // Every 10 minutes: evaluate AI model speeds for fastest/balanced routing (honors configured check cadence).
+  // Every 5 minutes: evaluate AI model speeds for custom/fastest/balanced routing (honors configured check interval down to 5 min).
   await q.upsertJobScheduler(
     "app:ai-speed-check",
-    { pattern: "*/10 * * * *", tz: "UTC" },
+    { pattern: "*/5 * * * *", tz: "UTC" },
     { name: "ai-speed-check", data: {}, opts: { attempts: 1 } },
   );
   // Every 30 minutes: evaluate loyalty automation rules, occasion calendar, StampPass reminders & recurring billing drafts

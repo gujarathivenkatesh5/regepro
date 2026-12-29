@@ -1,6 +1,7 @@
-// "Fastest model" selection: ranks each scope's working models by measured response time, and runs frequent
-// speed checks. Business rankings only use that business's own tested keys (no cross-tenant reads).
+// "Fastest model" selection: ranks each scope's working models by measured response time / custom policy,
+// and runs frequent speed checks. Business rankings only use that business's own tested keys (no cross-tenant reads).
 import { nextLatency, type ModelPoolEntry } from "./ai-features";
+import { rankModelsCustom, type CustomSelectionMode, type RankingWeights, type SpeedMetric } from "./ai-custom-policy";
 import { isPaused, rankModels, type RankRow } from "./ai-health";
 import { isTextGenerationModelType, modelAllowedForBusiness, providerAllowedForBusiness, type BusinessAiAccess } from "./ai-hub-rules";
 import { readAllPages } from "./complete-read";
@@ -20,10 +21,17 @@ function usable(r: TestRow): boolean {
     && r.ai_models.status === "enabled" && isTextGenerationModelType(r.ai_models.model_type);
 }
 
-/** Automatic routing pool: healthy, measured models ranked by real recent latency (see rankModels). */
+/** Automatic routing pool: healthy, measured models ranked by real recent latency or custom weights. */
 export async function fastestModelPool(db: Db, scope: "platform" | "business", businessId: string | null,
   access?: Pick<BusinessAiAccess, "allowed_provider_ids" | "allowed_model_ids"> | null,
-  rank: { selection: "fastest" | "balanced"; minSuccessRate: number; limit?: number } = { selection: "fastest", minSuccessRate: 80 }): Promise<ModelPoolEntry[]> {
+  rank: {
+    selection: Exclude<CustomSelectionMode, "manual">;
+    minSuccessRate: number;
+    limit?: number;
+    speedMetric?: SpeedMetric;
+    maxLatencyMs?: number | null;
+    weights?: RankingWeights;
+  } = { selection: "fastest", minSuccessRate: 80 }): Promise<ModelPoolEntry[]> {
   let data: TestRow[];
   try {
     data = await readAllPages<TestRow>((from, to) => {
@@ -40,7 +48,17 @@ export async function fastestModelPool(db: Db, scope: "platform" | "business", b
       const pin = r.ai_models!.price_in_per_m; const pout = r.ai_models!.price_out_per_m;
       return { ...r, provider_id: r.ai_models!.provider_id, model_id: r.ai_models!.model_id, cost_per_1k: pin != null || pout != null ? ((pin ?? 0) + (pout ?? 0)) / 1000 : null };
     });
-  return rankModels(rows, rank.selection, rank.minSuccessRate, rank.limit ?? 5);
+  if (rank.selection === "fastest" && !rank.speedMetric && rank.maxLatencyMs == null && !rank.weights) {
+    return rankModels(rows, "fastest", rank.minSuccessRate, rank.limit ?? 5);
+  }
+  return rankModelsCustom(rows, {
+    mode: rank.selection,
+    minSuccessRate: rank.minSuccessRate,
+    speedMetric: rank.speedMetric ?? "ttft",
+    maxLatencyMs: rank.maxLatencyMs ?? null,
+    ...(rank.weights ? { weights: rank.weights } : {}),
+    limit: rank.limit ?? 5,
+  });
 }
 
 export type SpeedCheckSummary = {
@@ -55,18 +73,28 @@ export type SpeedCheckSummary = {
 
 /**
  * Times a tiny real reply from working model/key pairs (oldest check first, bounded concurrency),
- * and re-checks transient-failed pairs whose pause has expired so recovered fast models re-enter ranking.
+ * optionally re-checking recovered transient failures and newly enabled untested models.
  */
 export async function runSpeedChecks(
   db: Db,
-  opts: { limit?: number; businessId?: string | null; scope?: "platform" | "business" | "all"; concurrency?: number } = {},
+  opts: {
+    limit?: number;
+    businessId?: string | null;
+    scope?: "platform" | "business" | "all";
+    concurrency?: number;
+    includeRecovered?: boolean;
+    includeUntested?: boolean;
+  } = {},
 ): Promise<SpeedCheckSummary> {
-  const batchLimit = Math.max(1, Math.min(200, opts.limit ?? 20));
-  const concurrency = Math.max(1, Math.min(4, opts.concurrency ?? 3));
+  const batchLimit = Math.max(1, Math.min(100, opts.limit ?? 24));
+  const concurrency = Math.max(1, Math.min(6, opts.concurrency ?? 3));
+  const includeRecovered = opts.includeRecovered ?? true;
+  const includeUntested = opts.includeUntested ?? true;
+  const statuses = ["ok", ...(includeRecovered ? ["failed"] : []), ...(includeUntested ? ["untested"] : [])];
   let q = db
     .from("ai_model_key_tests")
     .select(SELECT)
-    .in("test_status", ["ok", "failed"])
+    .in("test_status", statuses)
     .order("speed_checked_at", { ascending: true, nullsFirst: true })
     .order("key_id")
     .order("model_id")
@@ -80,8 +108,8 @@ export async function runSpeedChecks(
   const rows = ((data ?? []) as TestRow[])
     .filter(usable)
     .filter((r) => {
-      if (r.test_status === "ok") return true;
-      // Re-check transiently failed models once any cooldown/pause window expires so recovered fast models return.
+      if (r.test_status === "ok" || (includeUntested && r.test_status === "untested")) return true;
+      if (!includeRecovered) return false;
       const transient = r.last_failure_kind === "rate" || r.last_failure_kind === "timeout" || r.last_failure_kind === "server";
       return transient && !isPaused(r, nowMs);
     })

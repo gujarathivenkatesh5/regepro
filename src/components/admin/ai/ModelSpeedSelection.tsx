@@ -74,6 +74,7 @@ export function ModelSpeedSelection({ view = "all" }: { view?: "all" | "winners"
     onSuccess: () => {
       toast.success("AI speed & model selection saved");
       void qc.invalidateQueries({ queryKey: ["ai-model-speed"] });
+      void qc.invalidateQueries({ queryKey: ["ai-custom-policy-platform"] });
     },
     onError: (e) => toast.error(err(e)),
   });

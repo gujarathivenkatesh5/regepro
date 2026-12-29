@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -497,7 +498,27 @@ export function IntegrationsScreen({ businessId, perms }: ModuleProps) {
   };
   return (
     <div className="grid gap-4">
-      {write && <OwnerConnections key={businessId} businessId={businessId} />}
+      {write &&
+        (google.isPending ? null : google.data?.isAdmin ? (
+          <SectionCard
+            title="Connected accounts"
+            description="Master Admin configures developer applications only. Sign in as this business's owner or administrator to connect Google or social accounts."
+            actions={
+              <Button asChild size="sm" variant="outline">
+                <Link to="/api-center" search={{ tab: "oauth" }}>
+                  Open Developer applications
+                </Link>
+              </Button>
+            }
+          >
+            <p className="text-xs text-muted-foreground">
+              Once the business owner connects their own Google account and picks a location, status
+              updates automatically below.
+            </p>
+          </SectionCard>
+        ) : (
+          <OwnerConnections key={businessId} businessId={businessId} />
+        ))}
       <SectionCard title="Integration directory" description="Only working connections are marked connected. Account-specific services stay off until the business authorizes them.">
         <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(220px,1fr)_240px]">
           <Input aria-label="Search integrations" placeholder="Search a service or capability" value={search} onChange={(e) => setSearch(e.target.value)} />

@@ -502,7 +502,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       readAllPages<WalletGiftRef & { id: string }>((from, to) =>
         db
           .from<WalletGiftRef & { id: string }>("loyalty_gifts")
-          .select("id, phone_key, redeemed_at, expires_at")
+          .select("id, card_code, redeemed_at, expires_at")
           .eq("business_id", data.businessId)
           .order("id")
           .range(from, to),
@@ -523,7 +523,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       readAllPages<WalletCardRef>((from, to) =>
         db
           .from<WalletCardRef>("loyalty_cards")
-          .select("customer_id, phone_key, frozen_at")
+          .select("code, customer_id, phone_key, frozen_at")
           .eq("business_id", data.businessId)
           .order("id")
           .range(from, to),
@@ -531,7 +531,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       readAllPages<WalletStatusRef>((from, to) =>
         db
           .from<WalletStatusRef>("loyalty_visit_packs")
-          .select("customer_id, phone_key, status, frozen_at, expires_at")
+          .select("code, customer_id, phone_key, status, frozen_at, expires_at")
           .eq("business_id", data.businessId)
           .order("id")
           .range(from, to),
@@ -539,7 +539,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       readAllPages<WalletStatusRef>((from, to) =>
         db
           .from<WalletStatusRef>("customer_vouchers")
-          .select("customer_id, phone_key, status, frozen_at, expires_at")
+          .select("code, customer_id, phone_key, status, frozen_at, expires_at")
           .eq("business_id", data.businessId)
           .order("id")
           .range(from, to),
@@ -547,7 +547,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       readAllPages<WalletStatusRef>((from, to) =>
         db
           .from<WalletStatusRef>("loyalty_accounts")
-          .select("customer_id, status, frozen_at, expires_at")
+          .select("code, customer_id, status, frozen_at, expires_at")
           .eq("business_id", data.businessId)
           .order("id")
           .range(from, to),
@@ -555,7 +555,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       readAllPages<WalletPhoneRef>((from, to) =>
         db
           .from<WalletPhoneRef>("loyalty_spin_cards")
-          .select("phone_key, frozen")
+          .select("code, phone_key, frozen")
           .eq("business_id", data.businessId)
           .order("id")
           .range(from, to),
@@ -563,7 +563,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       readAllPages<WalletPhoneRef>((from, to) =>
         db
           .from<WalletPhoneRef>("loyalty_challenge_cards")
-          .select("phone_key, frozen")
+          .select("code, phone_key, frozen")
           .eq("business_id", data.businessId)
           .order("id")
           .range(from, to),
@@ -2294,25 +2294,25 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
     if (data.activeWalletsOnly) {
       const [wCards, wPacks, wVch, wAcc, wSpin, wChal, wGifts] = await Promise.all([
         readAllPages<WalletCardRef>((from, to) =>
-          db.from<WalletCardRef>("loyalty_cards").select("customer_id, phone_key, frozen_at").eq("business_id", data.businessId).order("id").range(from, to),
+          db.from<WalletCardRef>("loyalty_cards").select("code, customer_id, phone_key, frozen_at").eq("business_id", data.businessId).order("id").range(from, to),
         ),
         readAllPages<WalletStatusRef>((from, to) =>
-          db.from<WalletStatusRef>("loyalty_visit_packs").select("customer_id, phone_key, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
+          db.from<WalletStatusRef>("loyalty_visit_packs").select("code, customer_id, phone_key, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
         ),
         readAllPages<WalletStatusRef>((from, to) =>
-          db.from<WalletStatusRef>("customer_vouchers").select("customer_id, phone_key, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
+          db.from<WalletStatusRef>("customer_vouchers").select("code, customer_id, phone_key, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
         ),
         readAllPages<WalletStatusRef>((from, to) =>
-          db.from<WalletStatusRef>("loyalty_accounts").select("customer_id, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
+          db.from<WalletStatusRef>("loyalty_accounts").select("code, customer_id, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
         ),
         readAllPages<WalletPhoneRef>((from, to) =>
-          db.from<WalletPhoneRef>("loyalty_spin_cards").select("phone_key, frozen").eq("business_id", data.businessId).order("id").range(from, to),
+          db.from<WalletPhoneRef>("loyalty_spin_cards").select("code, phone_key, frozen").eq("business_id", data.businessId).order("id").range(from, to),
         ),
         readAllPages<WalletPhoneRef>((from, to) =>
-          db.from<WalletPhoneRef>("loyalty_challenge_cards").select("phone_key, frozen").eq("business_id", data.businessId).order("id").range(from, to),
+          db.from<WalletPhoneRef>("loyalty_challenge_cards").select("code, phone_key, frozen").eq("business_id", data.businessId).order("id").range(from, to),
         ),
         readAllPages<WalletGiftRef>((from, to) =>
-          db.from<WalletGiftRef>("loyalty_gifts").select("phone_key, redeemed_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
+          db.from<WalletGiftRef>("loyalty_gifts").select("card_code, redeemed_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
         ),
       ]);
       const { activeWalletCustomerIds } = computeActiveWalletCounts({

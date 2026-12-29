@@ -101,4 +101,29 @@ describe("computeActiveWalletCounts", () => {
     expect(byId.get("u1-dup")?.hasActiveWallet).toBe(false);
     expect(byId.get("u2")?.hasActiveWallet).toBe(false);
   });
+
+  it("matches loyalty_gifts by card_code (spin/stamp/birthday) without requiring phone_key", () => {
+    const res = computeActiveWalletCounts({
+      customers: [
+        { id: "a1b2c3d4-0000-0000-0000-000000000001", name: "Birthday User", phone: "9876500010" },
+        { id: "f1e2d3c4-0000-0000-0000-000000000002", name: "Spin Winner", phone: "9876500020" },
+      ],
+      cards: [{ code: "STAMP99", customer_id: "f1e2d3c4-0000-0000-0000-000000000002", frozen_at: null }],
+      packs: [],
+      vouchers: [],
+      accounts: [],
+      spinCards: [],
+      challengeCards: [],
+      gifts: [
+        { card_code: "BD-A1B2C3", redeemed_at: null, expires_at: future },
+        { card_code: "STAMP99", redeemed_at: null, expires_at: future },
+        { card_code: "STAMP99", redeemed_at: past, expires_at: future },
+      ],
+      nowMs,
+    });
+    expect(res.activeWalletHolderCount).toBe(2);
+    const byId = new Map(res.customersWithWallet.map((c) => [c.id, c]));
+    expect(byId.get("a1b2c3d4-0000-0000-0000-000000000001")?.activeWalletCount).toBe(1);
+    expect(byId.get("f1e2d3c4-0000-0000-0000-000000000002")?.activeWalletCount).toBe(2);
+  });
 });

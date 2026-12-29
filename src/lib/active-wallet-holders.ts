@@ -9,12 +9,14 @@ export interface WalletCustomerBase {
 }
 
 export interface WalletCardRef {
+  code?: string | null;
   customer_id: string | null;
   phone_key?: string | null;
   frozen_at?: string | null;
 }
 
 export interface WalletStatusRef {
+  code?: string | null;
   customer_id: string | null;
   phone_key?: string | null;
   status: string;
@@ -23,12 +25,14 @@ export interface WalletStatusRef {
 }
 
 export interface WalletPhoneRef {
+  code?: string | null;
   phone_key: string;
   frozen?: boolean | null;
 }
 
 export interface WalletGiftRef {
-  phone_key: string;
+  card_code?: string | null;
+  phone_key?: string | null;
   redeemed_at?: string | null;
   expires_at?: string | null;
 }
@@ -80,29 +84,56 @@ export function computeActiveWalletCounts<T extends WalletCustomerBase>(input: {
     if (pk) phoneCardCounts.set(pk, (phoneCardCounts.get(pk) ?? 0) + 1);
   };
 
+  // Map card codes to their owner so loyalty_gifts (which stores card_code, not phone_key)
+  // resolves to the exact same customer across every card type.
+  const codeToOwner = new Map<string, { customer_id: string | null; phone_key: string }>();
+  const registerCode = (
+    code: string | null | undefined,
+    customerId: string | null | undefined,
+    phoneKey?: string | null,
+  ) => {
+    const clean = (code ?? "").trim().toUpperCase();
+    if (!clean) return;
+    codeToOwner.set(clean, {
+      customer_id: customerId ?? null,
+      phone_key: normalizeWalletPhoneKey(phoneKey),
+    });
+  };
+  const birthdayCodeToCustomer = new Map<string, string>();
+  for (const c of input.customers) {
+    const prefix = c.id.replace(/-/g, "").slice(0, 6).toUpperCase();
+    if (prefix.length === 6) birthdayCodeToCustomer.set(`BD-${prefix}`, c.id);
+  }
+
   for (const r of input.cards) {
+    registerCode(r.code, r.customer_id, r.phone_key);
     if (r.frozen_at) continue;
     bump(r.customer_id, r.phone_key);
   }
   for (const r of input.packs) {
+    registerCode(r.code, r.customer_id, r.phone_key);
     if (r.status !== "active" || r.frozen_at || isWalletExpired(r.expires_at, nowMs)) continue;
     bump(r.customer_id, r.phone_key);
   }
   for (const r of input.vouchers) {
+    registerCode(r.code, r.customer_id, r.phone_key);
     if (r.status !== "active" || r.frozen_at || isWalletExpired(r.expires_at, nowMs)) continue;
     bump(r.customer_id, r.phone_key);
   }
   for (const r of input.accounts) {
+    registerCode(r.code, r.customer_id);
     if (r.status !== "active" || r.frozen_at || isWalletExpired(r.expires_at, nowMs)) continue;
     bump(r.customer_id);
   }
 
   for (const r of input.spinCards) {
+    registerCode(r.code, null, r.phone_key);
     if (r.frozen) continue;
     const pk = normalizeWalletPhoneKey(r.phone_key);
     if (pk) phoneCardCounts.set(pk, (phoneCardCounts.get(pk) ?? 0) + 1);
   }
   for (const r of input.challengeCards) {
+    registerCode(r.code, null, r.phone_key);
     if (r.frozen) continue;
     const pk = normalizeWalletPhoneKey(r.phone_key);
     if (pk) phoneCardCounts.set(pk, (phoneCardCounts.get(pk) ?? 0) + 1);
@@ -110,7 +141,19 @@ export function computeActiveWalletCounts<T extends WalletCustomerBase>(input: {
   for (const r of input.gifts ?? []) {
     if (r.redeemed_at || isWalletExpired(r.expires_at, nowMs)) continue;
     const pk = normalizeWalletPhoneKey(r.phone_key);
-    if (pk) phoneCardCounts.set(pk, (phoneCardCounts.get(pk) ?? 0) + 1);
+    if (pk) {
+      phoneCardCounts.set(pk, (phoneCardCounts.get(pk) ?? 0) + 1);
+      continue;
+    }
+    const code = (r.card_code ?? "").trim().toUpperCase();
+    if (!code) continue;
+    const owner = codeToOwner.get(code);
+    if (owner) {
+      bump(owner.customer_id, owner.phone_key);
+      continue;
+    }
+    const bdayCustomerId = birthdayCodeToCustomer.get(code);
+    if (bdayCustomerId) bump(bdayCustomerId);
   }
 
   // Pick at most ONE canonical customer row per phone number so duplicate CRM rows never

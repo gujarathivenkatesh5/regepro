@@ -822,7 +822,6 @@ export const spinWheelDraw = createServerFn({ method: "POST" })
           card_kind: "spin",
           card_code: card.code,
           customer_name: card.customer_name,
-          phone_key: card.phone_key,
           title: picked.prize.title,
           source: data.byPhone ? "phone_spin" : "counter_spin",
           expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
@@ -830,38 +829,20 @@ export const spinWheelDraw = createServerFn({ method: "POST" })
         .select("id")
         .single();
       if (giftErr) {
-        // Fallback retry without phone_key in case older schema omits loyalty_gifts.phone_key.
-        const retry = await db
-          .from<LoyaltyGiftRow>("loyalty_gifts")
-          .insert({
-            business_id: data.businessId,
-            card_kind: "spin",
-            card_code: card.code,
-            customer_name: card.customer_name,
-            title: picked.prize.title,
-            source: data.byPhone ? "phone_spin" : "counter_spin",
-            expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        console.error("[spinWheelDraw] gift insert failed", giftErr.message);
+        await db
+          .from("loyalty_spin_cards")
+          .update({
+            visits_balance: currentBalance,
+            total_spins: Number(card.total_spins ?? 0),
+            updated_at: new Date().toISOString(),
           })
-          .select("id")
-          .single();
-        if (retry.error) {
-          console.error("[spinWheelDraw] gift insert failed", giftErr.message, retry.error.message);
-          await db
-            .from("loyalty_spin_cards")
-            .update({
-              visits_balance: currentBalance,
-              total_spins: Number(card.total_spins ?? 0),
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", card.id)
-            .eq("business_id", data.businessId)
-            .eq("visits_balance", nextBalance);
-          throw new Error("Could not save your won prize. Your spin visits were refunded — please try again.");
-        }
-        giftId = retry.data?.id ?? null;
-      } else {
-        giftId = gift?.id ?? null;
+          .eq("id", card.id)
+          .eq("business_id", data.businessId)
+          .eq("visits_balance", nextBalance);
+        throw new Error("Could not save your won prize. Your spin visits were refunded — please try again.");
       }
+      giftId = gift?.id ?? null;
     }
 
     const { error: spinTxErr } = await db.from("loyalty_transactions_ext").insert({

@@ -1503,31 +1503,16 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                   "BIRTHDAY",
                 );
                 if (giftReserved) {
-                  const phoneKey = normalizeWalletPhoneKey(cust.phone);
-                  let giftErr: { message: string } | null = null;
-                  const insWithPhone = await db.from("loyalty_gifts").insert({
+                  const ins = await db.from("loyalty_gifts").insert({
                     business_id: s.business_id,
                     card_kind: "birthday",
                     card_code: giftCode,
                     customer_name: cust.name.slice(0, 80),
-                    ...(phoneKey ? { phone_key: phoneKey } : {}),
                     title: (s.birthday_gift || "Free birthday treat").slice(0, 120),
                     source: "birthday_auto",
                     expires_at: new Date(now.getTime() + 30 * 86_400_000).toISOString(),
                   });
-                  giftErr = insWithPhone.error;
-                  if (giftErr && phoneKey) {
-                    const fallback = await db.from("loyalty_gifts").insert({
-                      business_id: s.business_id,
-                      card_kind: "birthday",
-                      card_code: giftCode,
-                      customer_name: cust.name.slice(0, 80),
-                      title: (s.birthday_gift || "Free birthday treat").slice(0, 120),
-                      source: "birthday_auto",
-                      expires_at: new Date(now.getTime() + 30 * 86_400_000).toISOString(),
-                    });
-                    giftErr = fallback.error;
-                  }
+                  const giftErr = ins.error;
                   if (giftErr) {
                     await logNotification({
                       businessId: s.business_id,

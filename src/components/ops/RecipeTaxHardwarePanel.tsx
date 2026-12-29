@@ -2,18 +2,33 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Download, Printer, Receipt, Scale } from "lucide-react";
+import { Download, Pencil, Plus, Printer, Receipt, Scale, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { SectionCard } from "@/components/manage/shared";
 import {
+  deleteHardwarePrinter,
+  deleteRecipe,
   getOpsWorkspace,
   markPrinterTestPrinted,
   saveHardwarePrinter,
   saveRecipe,
   saveTaxConfig,
+  type HardwarePrinterRow,
+  type RecipeRow,
 } from "@/lib/ops-suite.functions";
 import { useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
@@ -26,8 +41,10 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
 
   const loadFn = useServerFn(getOpsWorkspace);
   const saveRecipeFn = useServerFn(saveRecipe);
+  const deleteRecipeFn = useServerFn(deleteRecipe);
   const saveTaxFn = useServerFn(saveTaxConfig);
   const savePrinterFn = useServerFn(saveHardwarePrinter);
+  const deletePrinterFn = useServerFn(deleteHardwarePrinter);
   const testPrintFn = useServerFn(markPrinterTestPrinted);
 
   const q = useQuery({
@@ -76,17 +93,97 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
     endpoint: "",
   });
 
+  const [editRecipe, setEditRecipe] = useState<{
+    id: string;
+    catalogItemId: string;
+    itemName: string;
+    yieldQty: string;
+    wastagePct: string;
+    notes: string;
+    ingredients: {
+      key: string;
+      productId: string;
+      qtyPerServing: string;
+      unit: string;
+      costPerUnit: string;
+    }[];
+  } | null>(null);
+
+  const [editPrinter, setEditPrinter] = useState<{
+    id: string;
+    name: string;
+    role: HardwarePrinterRow["role"];
+    paperWidth: HardwarePrinterRow["paper_width"];
+    connectionMode: HardwarePrinterRow["connection_mode"];
+    endpoint: string;
+    stationId: string | null;
+    active: boolean;
+  } | null>(null);
+
+  const [confirmDelete, setConfirmDelete] = useState<
+    | { kind: "recipe"; id: string; label: string }
+    | { kind: "printer"; id: string; label: string }
+    | null
+  >(null);
+
   async function run(fn: () => Promise<unknown>, msg: string) {
     setBusy(true);
     try {
       await fn();
       toast.success(msg);
-      await qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
+      ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to save");
     } finally {
       setBusy(false);
     }
+  }
+
+  function openEditRecipe(r: RecipeRow) {
+    const item = d?.menu.find((m) => m.id === r.catalog_item_id);
+    const firstProd = d?.products[0];
+    setEditRecipe({
+      id: r.id,
+      catalogItemId: r.catalog_item_id,
+      itemName: item?.name ?? r.catalog_item_id,
+      yieldQty: String(r.yield_qty ?? 1),
+      wastagePct: String(r.wastage_pct ?? 0),
+      notes: r.notes ?? "",
+      ingredients:
+        r.ingredients.length > 0
+          ? r.ingredients.map((ing, idx) => ({
+              key: ing.id || `ing-${idx}`,
+              productId: ing.product_id,
+              qtyPerServing: String(ing.qty_per_serving),
+              unit: ing.unit || "unit",
+              costPerUnit: String(ing.cost_per_unit ?? 0),
+            }))
+          : [
+              {
+                key: `new-${Date.now()}`,
+                productId: firstProd?.id ?? "",
+                qtyPerServing: "1",
+                unit: firstProd?.unit || "unit",
+                costPerUnit: String(firstProd?.cost ?? 0),
+              },
+            ],
+    });
+  }
+
+  function openEditPrinter(p: HardwarePrinterRow) {
+    setEditPrinter({
+      id: p.id,
+      name: p.name,
+      role: p.role,
+      paperWidth: p.paper_width,
+      connectionMode: p.connection_mode,
+      endpoint: p.endpoint ?? "",
+      stationId: p.station_id ?? null,
+      active: Boolean(p.active),
+    });
   }
 
   function exportCsv() {
@@ -128,7 +225,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
       {q.error && (
         <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
           <span>{q.error instanceof Error ? q.error.message : "Could not load recipes, tax settings, and hardware."}</span>
-          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
         </div>
       )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -191,6 +288,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
             onChange={(e) => setRecipeForm({ ...recipeForm, qtyPerServing: e.target.value })}
           />
           <Button
+            type="button"
             variant="hero"
             disabled={busy || !recipeForm.catalogItemId || !recipeForm.productId}
             onClick={() =>
@@ -222,13 +320,44 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
           <div className="mt-3 grid gap-2 md:grid-cols-2">
             {d!.recipes.map((r) => {
               const item = d!.menu.find((m) => m.id === r.catalog_item_id);
+              const label = item?.name ?? r.catalog_item_id;
               return (
-                <div key={r.id} className="rounded-xl border border-border bg-card p-3 text-xs">
-                  <p className="font-semibold">{item?.name ?? r.catalog_item_id}</p>
-                  <p className="text-muted-foreground tabular-nums">
-                    Est. cost {fmt(Number(r.estimated_cost))}/serving · Wastage{" "}
-                    {r.wastage_pct}% · {r.ingredients.length} ingredient(s)
-                  </p>
+                <div
+                  key={r.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{label}</p>
+                    <p className="text-muted-foreground tabular-nums">
+                      Est. cost {fmt(Number(r.estimated_cost))}/serving · Yield {r.yield_qty} ·
+                      Wastage {r.wastage_pct}% · {r.ingredients.length} ingredient(s)
+                    </p>
+                    {r.notes && <p className="mt-0.5 truncate text-muted-foreground">{r.notes}</p>}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 px-2"
+                      aria-label={`Edit recipe for ${label}`}
+                      disabled={busy}
+                      onClick={() => openEditRecipe(r)}
+                    >
+                      <Pencil className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 px-2 text-destructive hover:text-destructive"
+                      aria-label={`Delete recipe for ${label}`}
+                      disabled={busy}
+                      onClick={() => setConfirmDelete({ kind: "recipe", id: r.id, label })}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
                 </div>
               );
             })}
@@ -298,6 +427,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
             </label>
           </div>
           <Button
+            type="button"
             className="mt-3"
             variant="hero"
             disabled={busy}
@@ -384,8 +514,16 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
               <option value="local_bridge">Local Print Bridge (requires agent)</option>
               <option value="network_escpos">Network ESC/POS IP (LAN bridge)</option>
             </select>
+            <Input
+              className="sm:col-span-2"
+              placeholder="Optional IP / bridge endpoint (e.g. 192.168.1.50:9100)"
+              aria-label="Printer endpoint"
+              value={printerForm.endpoint}
+              onChange={(e) => setPrinterForm({ ...printerForm, endpoint: e.target.value })}
+            />
           </div>
           <Button
+            type="button"
             className="mt-3"
             variant="hero"
             disabled={busy || !printerForm.name.trim()}
@@ -393,8 +531,13 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
               void run(
                 () =>
                   savePrinterFn({
-                    data: { businessId, ...printerForm, name: printerForm.name.trim() },
-                  }).then(() => setPrinterForm({ ...printerForm, name: "" })),
+                    data: {
+                      businessId,
+                      ...printerForm,
+                      name: printerForm.name.trim(),
+                      endpoint: printerForm.endpoint.trim(),
+                    },
+                  }).then(() => setPrinterForm({ ...printerForm, name: "", endpoint: "" })),
                 "Printer profile saved",
               )
             }
@@ -408,29 +551,59 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-2.5"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold">
-                    {p.name} ({p.paper_width})
-                  </p>
-                  <p className="text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="font-semibold">
+                      {p.name} ({p.paper_width})
+                    </p>
+                    {!p.active && <Badge variant="secondary">Inactive</Badge>}
+                  </div>
+                  <p className="truncate text-muted-foreground">
                     {p.role} · {p.connection_mode.replace(/_/g, " ")}
+                    {p.endpoint ? ` · ${p.endpoint}` : ""}
                   </p>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 text-[11px]"
-                  onClick={() =>
-                    void run(
-                      () =>
-                        testPrintFn({ data: { businessId, printerId: p.id } }).then(() =>
-                          window.print(),
-                        ),
-                      "Test print triggered",
-                    )
-                  }
-                >
-                  <Printer className="size-3" /> Test
-                </Button>
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-[11px]"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(
+                        () =>
+                          testPrintFn({ data: { businessId, printerId: p.id } }).then(() =>
+                            window.print(),
+                          ),
+                        "Test print triggered",
+                      )
+                    }
+                  >
+                    <Printer className="size-3" /> Test
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 px-2"
+                    aria-label={`Edit printer ${p.name}`}
+                    disabled={busy}
+                    onClick={() => openEditPrinter(p)}
+                  >
+                    <Pencil className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 px-2 text-destructive hover:text-destructive"
+                    aria-label={`Delete printer ${p.name}`}
+                    disabled={busy}
+                    onClick={() => setConfirmDelete({ kind: "printer", id: p.id, label: p.name })}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
@@ -449,7 +622,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
               </Badge>
             ))}
           </div>
-          <Button size="sm" variant="outline" onClick={exportCsv}>
+          <Button type="button" size="sm" variant="outline" onClick={exportCsv}>
             <Download className="size-3.5" /> Export Orders CSV
           </Button>
         </div>
@@ -466,6 +639,415 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
           </div>
         )}
       </SectionCard>
+
+      {/* ---------- EDIT RECIPE DIALOG ---------- */}
+      <Dialog open={editRecipe !== null} onOpenChange={(o) => !o && setEditRecipe(null)}>
+        <DialogContent size="lg">
+          <DialogHeader>
+            <DialogTitle>Edit Recipe{editRecipe ? ` — ${editRecipe.itemName}` : ""}</DialogTitle>
+            <DialogDescription>
+              Update yield, wastage percentage, notes, and linked stock ingredients.
+            </DialogDescription>
+          </DialogHeader>
+          {editRecipe && (
+            <div className="grid gap-3 py-2 text-xs">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-recipe-yield">Yield qty (servings)</Label>
+                  <Input
+                    id="edit-recipe-yield"
+                    type="number"
+                    min={0.01}
+                    max={1000}
+                    step="0.1"
+                    value={editRecipe.yieldQty}
+                    onChange={(e) => setEditRecipe({ ...editRecipe, yieldQty: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-recipe-waste">Wastage % (0–50)</Label>
+                  <Input
+                    id="edit-recipe-waste"
+                    type="number"
+                    min={0}
+                    max={50}
+                    step="0.5"
+                    value={editRecipe.wastagePct}
+                    onChange={(e) => setEditRecipe({ ...editRecipe, wastagePct: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="edit-recipe-notes">Recipe notes</Label>
+                <Textarea
+                  id="edit-recipe-notes"
+                  rows={2}
+                  maxLength={300}
+                  placeholder="Prep notes or portion guidance"
+                  value={editRecipe.notes}
+                  onChange={(e) => setEditRecipe({ ...editRecipe, notes: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Label>Ingredients</Label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs"
+                    disabled={editRecipe.ingredients.length >= 40 || (d?.products ?? []).length === 0}
+                    onClick={() => {
+                      const firstProd = d?.products[0];
+                      setEditRecipe({
+                        ...editRecipe,
+                        ingredients: [
+                          ...editRecipe.ingredients,
+                          {
+                            key: `new-${Date.now()}-${editRecipe.ingredients.length}`,
+                            productId: firstProd?.id ?? "",
+                            qtyPerServing: "1",
+                            unit: firstProd?.unit || "unit",
+                            costPerUnit: String(firstProd?.cost ?? 0),
+                          },
+                        ],
+                      });
+                    }}
+                  >
+                    <Plus className="size-3" /> Add ingredient
+                  </Button>
+                </div>
+                {(d?.products ?? []).length === 0 && (
+                  <p className="text-muted-foreground">
+                    No inventory products found. Add products first to link recipe ingredients.
+                  </p>
+                )}
+                <div className="space-y-2">
+                  {editRecipe.ingredients.map((ing, idx) => (
+                    <div
+                      key={ing.key}
+                      className="grid grid-cols-1 gap-2 rounded-xl border border-border bg-muted/20 p-2 sm:grid-cols-12"
+                    >
+                      <select
+                        aria-label={`Ingredient ${idx + 1} product`}
+                        className="h-9 rounded-md border border-border bg-background px-2 text-xs sm:col-span-5"
+                        value={ing.productId}
+                        onChange={(e) => {
+                          const nextProd = d?.products.find((p) => p.id === e.target.value);
+                          setEditRecipe({
+                            ...editRecipe,
+                            ingredients: editRecipe.ingredients.map((row, rIdx) =>
+                              rIdx === idx
+                                ? {
+                                    ...row,
+                                    productId: e.target.value,
+                                    unit: nextProd?.unit || row.unit || "unit",
+                                    costPerUnit:
+                                      nextProd !== undefined
+                                        ? String(nextProd.cost ?? 0)
+                                        : row.costPerUnit,
+                                  }
+                                : row,
+                            ),
+                          });
+                        }}
+                      >
+                        <option value="">Select product</option>
+                        {(d?.products ?? []).map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.stock_qty} {p.unit})
+                          </option>
+                        ))}
+                      </select>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min={0.001}
+                        aria-label={`Ingredient ${idx + 1} quantity per serving`}
+                        placeholder="Qty"
+                        className="sm:col-span-2"
+                        value={ing.qtyPerServing}
+                        onChange={(e) =>
+                          setEditRecipe({
+                            ...editRecipe,
+                            ingredients: editRecipe.ingredients.map((row, rIdx) =>
+                              rIdx === idx ? { ...row, qtyPerServing: e.target.value } : row,
+                            ),
+                          })
+                        }
+                      />
+                      <Input
+                        maxLength={20}
+                        aria-label={`Ingredient ${idx + 1} unit`}
+                        placeholder="Unit"
+                        className="sm:col-span-2"
+                        value={ing.unit}
+                        onChange={(e) =>
+                          setEditRecipe({
+                            ...editRecipe,
+                            ingredients: editRecipe.ingredients.map((row, rIdx) =>
+                              rIdx === idx ? { ...row, unit: e.target.value } : row,
+                            ),
+                          })
+                        }
+                      />
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        aria-label={`Ingredient ${idx + 1} cost per unit`}
+                        placeholder="Cost"
+                        className="sm:col-span-2"
+                        value={ing.costPerUnit}
+                        onChange={(e) =>
+                          setEditRecipe({
+                            ...editRecipe,
+                            ingredients: editRecipe.ingredients.map((row, rIdx) =>
+                              rIdx === idx ? { ...row, costPerUnit: e.target.value } : row,
+                            ),
+                          })
+                        }
+                      />
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-9 w-9 text-destructive hover:text-destructive sm:col-span-1"
+                        aria-label={`Remove ingredient ${idx + 1}`}
+                        disabled={editRecipe.ingredients.length <= 1}
+                        onClick={() =>
+                          setEditRecipe({
+                            ...editRecipe,
+                            ingredients: editRecipe.ingredients.filter((_, rIdx) => rIdx !== idx),
+                          })
+                        }
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setEditRecipe(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="hero"
+              disabled={
+                busy ||
+                !editRecipe ||
+                !(Number(editRecipe.yieldQty) > 0) ||
+                Number(editRecipe.wastagePct) < 0 ||
+                Number(editRecipe.wastagePct) > 50 ||
+                editRecipe.ingredients.length === 0 ||
+                editRecipe.ingredients.some(
+                  (i) =>
+                    !i.productId ||
+                    !(Number(i.qtyPerServing) > 0) ||
+                    !i.unit.trim() ||
+                    Number(i.costPerUnit) < 0,
+                )
+              }
+              onClick={() => {
+                if (!editRecipe) return;
+                void run(
+                  () =>
+                    saveRecipeFn({
+                      data: {
+                        businessId,
+                        catalogItemId: editRecipe.catalogItemId,
+                        yieldQty: Number(editRecipe.yieldQty) || 1,
+                        wastagePct: Math.max(0, Math.min(50, Number(editRecipe.wastagePct) || 0)),
+                        notes: editRecipe.notes.trim(),
+                        ingredients: editRecipe.ingredients.map((i) => ({
+                          productId: i.productId,
+                          qtyPerServing: Number(i.qtyPerServing),
+                          unit: i.unit.trim() || "unit",
+                          costPerUnit: Math.max(0, Number(i.costPerUnit) || 0),
+                        })),
+                      },
+                    }).then(() => setEditRecipe(null)),
+                  "Recipe updated",
+                );
+              }}
+            >
+              Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ---------- EDIT PRINTER DIALOG ---------- */}
+      <Dialog open={editPrinter !== null} onOpenChange={(o) => !o && setEditPrinter(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Hardware Printer</DialogTitle>
+            <DialogDescription>
+              Update printer name, role, paper width, connection mode, endpoint, or active status.
+            </DialogDescription>
+          </DialogHeader>
+          {editPrinter && (
+            <div className="grid gap-3 py-2 text-xs">
+              <div className="grid gap-1.5">
+                <Label htmlFor="edit-pr-name">Printer name</Label>
+                <Input
+                  id="edit-pr-name"
+                  maxLength={80}
+                  value={editPrinter.name}
+                  onChange={(e) => setEditPrinter({ ...editPrinter, name: e.target.value })}
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-pr-role">Role</Label>
+                  <select
+                    id="edit-pr-role"
+                    className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                    value={editPrinter.role}
+                    onChange={(e) =>
+                      setEditPrinter({
+                        ...editPrinter,
+                        role: e.target.value as HardwarePrinterRow["role"],
+                      })
+                    }
+                  >
+                    <option value="receipt">Receipt</option>
+                    <option value="kitchen">Kitchen (KOT)</option>
+                    <option value="bar">Bar (BOT)</option>
+                    <option value="invoice_a4">A4 Invoice</option>
+                    <option value="label">Barcode Label</option>
+                  </select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-pr-paper">Paper width</Label>
+                  <select
+                    id="edit-pr-paper"
+                    className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                    value={editPrinter.paperWidth}
+                    onChange={(e) =>
+                      setEditPrinter({
+                        ...editPrinter,
+                        paperWidth: e.target.value as HardwarePrinterRow["paper_width"],
+                      })
+                    }
+                  >
+                    <option value="58mm">58mm thermal</option>
+                    <option value="80mm">80mm thermal</option>
+                    <option value="A4">A4 sheet</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="edit-pr-mode">Connection mode</Label>
+                <select
+                  id="edit-pr-mode"
+                  className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                  value={editPrinter.connectionMode}
+                  onChange={(e) =>
+                    setEditPrinter({
+                      ...editPrinter,
+                      connectionMode: e.target.value as HardwarePrinterRow["connection_mode"],
+                    })
+                  }
+                >
+                  <option value="browser_print">Browser Print (ready on all OS)</option>
+                  <option value="local_bridge">Local Print Bridge (requires agent)</option>
+                  <option value="network_escpos">Network ESC/POS IP (LAN bridge)</option>
+                </select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="edit-pr-endpoint">Endpoint / IP (optional)</Label>
+                <Input
+                  id="edit-pr-endpoint"
+                  maxLength={200}
+                  placeholder="192.168.1.50:9100 or http://localhost:4100"
+                  value={editPrinter.endpoint}
+                  onChange={(e) => setEditPrinter({ ...editPrinter, endpoint: e.target.value })}
+                />
+              </div>
+              <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+                Active printer
+                <Switch
+                  checked={editPrinter.active}
+                  onCheckedChange={(v) => setEditPrinter({ ...editPrinter, active: v })}
+                />
+              </label>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setEditPrinter(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="hero"
+              disabled={busy || !editPrinter?.name.trim()}
+              onClick={() => {
+                if (!editPrinter) return;
+                void run(
+                  () =>
+                    savePrinterFn({
+                      data: {
+                        id: editPrinter.id,
+                        businessId,
+                        name: editPrinter.name.trim(),
+                        role: editPrinter.role,
+                        paperWidth: editPrinter.paperWidth,
+                        connectionMode: editPrinter.connectionMode,
+                        endpoint: editPrinter.endpoint.trim(),
+                        stationId: editPrinter.stationId,
+                        active: editPrinter.active,
+                      },
+                    }).then(() => setEditPrinter(null)),
+                  "Printer profile updated",
+                );
+              }}
+            >
+              Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ---------- DELETE CONFIRMATION ---------- */}
+      <ConfirmActionDialog
+        open={confirmDelete !== null}
+        onOpenChange={(o) => !o && setConfirmDelete(null)}
+        destructive
+        busy={busy}
+        title={`Delete ${confirmDelete?.kind === "recipe" ? "recipe for " : "printer "}${confirmDelete?.label ?? ""}?`}
+        description={
+          confirmDelete?.kind === "recipe"
+            ? "Future POS orders for this dish will no longer auto-deduct ingredients. Existing stock movements are kept."
+            : "This printer configuration will be permanently removed."
+        }
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (!confirmDelete) return;
+          const target = confirmDelete;
+          if (target.kind === "recipe") {
+            return run(
+              () =>
+                deleteRecipeFn({ data: { businessId, recipeId: target.id } }).then(() =>
+                  setConfirmDelete(null),
+                ),
+              `Recipe for "${target.label}" deleted`,
+            );
+          }
+          return run(
+            () =>
+              deletePrinterFn({ data: { businessId, printerId: target.id } }).then(() =>
+                setConfirmDelete(null),
+              ),
+            `Printer "${target.label}" deleted`,
+          );
+        }}
+      />
     </div>
   );
 }

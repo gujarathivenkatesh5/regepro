@@ -5,10 +5,11 @@ import { toast } from "sonner";
 import QRCode from "qrcode";
 import { Loader2, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { deleteDiningTable } from "@/lib/ops-suite.functions";
+import { deleteDiningTable, saveDiningTable } from "@/lib/ops-suite.functions";
 import { normalizeServiceCategory } from "@/lib/review-rules";
 import type { Database } from "@/integrations/supabase/types";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -24,6 +25,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -56,6 +58,7 @@ export function MenuTab({
   const word = catalogueWord(businessType);
   const isFood = businessType === "food_beverage";
   const [edit, setEdit] = useState<Item | "new" | null>(null);
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState<Item | null>(null);
   const { data: items = [], error, isLoading, refetch } = useQuery({
     queryKey: ["ops", "menu", businessId],
     queryFn: async () => {
@@ -160,13 +163,14 @@ export function MenuTab({
         </p>
         <div className="flex flex-wrap gap-2">
           <Button
+            type="button"
             variant="glass"
             disabled={importSetup.isPending}
             onClick={() => importSetup.mutate()}
           >
             Copy from Business setup
           </Button>
-          <Button variant="hero" onClick={() => setEdit("new")}>
+          <Button type="button" variant="hero" onClick={() => setEdit("new")}>
             <Plus /> Add {word.one}
           </Button>
         </div>
@@ -174,7 +178,7 @@ export function MenuTab({
       {error ? (
         <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
           <span>Could not load menu items.</span>
-          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>
       ) : isLoading ? (
         <p className="text-muted-foreground">Loading…</p>
@@ -232,14 +236,22 @@ export function MenuTab({
                     />
                   </td>
                   <td className="whitespace-nowrap pr-3 text-right">
-                    <Button size="sm" variant="ghost" aria-label="Edit" onClick={() => setEdit(i)}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Edit ${i.name}`}
+                      onClick={() => setEdit(i)}
+                    >
                       <Pencil />
                     </Button>
                     <Button
+                      type="button"
                       size="sm"
                       variant="ghost"
-                      aria-label="Delete"
-                      onClick={() => confirm(`Remove ${i.name}?`) && del.mutate(i.id)}
+                      className="text-destructive hover:text-destructive"
+                      aria-label={`Delete ${i.name}`}
+                      onClick={() => setConfirmDeleteItem(i)}
                     >
                       <Trash2 />
                     </Button>
@@ -261,6 +273,24 @@ export function MenuTab({
           onClose={() => setEdit(null)}
         />
       )}
+      <ConfirmActionDialog
+        open={confirmDeleteItem !== null}
+        onOpenChange={(o) => !o && setConfirmDeleteItem(null)}
+        destructive
+        busy={del.isPending}
+        title={`Remove ${confirmDeleteItem?.name ?? "item"}?`}
+        description="This item will be permanently removed from your catalogue."
+        confirmLabel="Remove"
+        onConfirm={async () => {
+          if (!confirmDeleteItem) return;
+          try {
+            await del.mutateAsync(confirmDeleteItem.id);
+            setConfirmDeleteItem(null);
+          } catch {
+            // Error toast handled by mutation onError
+          }
+        }}
+      />
     </div>
   );
 }
@@ -413,10 +443,11 @@ function ItemDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button
+            type="button"
             variant="hero"
             disabled={!f.name.trim() || save.isPending}
             onClick={() => save.mutate()}
@@ -429,10 +460,48 @@ function ItemDialog({
   );
 }
 
+type MenuTableRow = Database["public"]["Tables"]["dining_tables"]["Row"] & {
+  branch_id?: string | null;
+  floor_id?: string | null;
+  section_name?: string | null;
+  shape?: "square" | "round" | "rect" | "combined" | null;
+  capacity?: number | null;
+  pos_x?: number | null;
+  pos_y?: number | null;
+  assigned_staff_id?: string | null;
+  service_charge_pct?: number | null;
+};
+
 function TablesSection({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const deleteTableFn = useServerFn(deleteDiningTable);
+  const saveTableFn = useServerFn(saveDiningTable);
   const [label, setLabel] = useState("");
+  const [editTable, setEditTable] = useState<{
+    id: string;
+    label: string;
+    capacity: string;
+    shape: "square" | "round" | "rect" | "combined";
+    isActive: boolean;
+    branchId: string | null;
+    floorId: string | null;
+    sectionName: string;
+    posX: number;
+    posY: number;
+    assignedStaffId: string | null;
+    serviceChargePct: number;
+  } | null>(null);
+  const [confirmDeleteTable, setConfirmDeleteTable] = useState<{
+    id: string;
+    label: string;
+  } | null>(null);
+
+  const invalidateTableQueries = () => {
+    void qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] });
+    void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+  };
+
   const { data: tables = [] } = useQuery({
     queryKey: ["ops", "tables", businessId],
     queryFn: async () => {
@@ -442,7 +511,7 @@ function TablesSection({ businessId }: { businessId: string }) {
         .eq("business_id", businessId)
         .order("created_at");
       if (error) throw error;
-      return data;
+      return data as MenuTableRow[];
     },
   });
   const add = useMutation({
@@ -462,8 +531,7 @@ function TablesSection({ businessId }: { businessId: string }) {
     },
     onSuccess: () => {
       setLabel("");
-      void qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] });
-      void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+      invalidateTableQueries();
     },
     onError: (e) => toast.error(errMsg(e)),
   });
@@ -471,7 +539,7 @@ function TablesSection({ businessId }: { businessId: string }) {
     mutationFn: async (p: { id: string; is_active?: boolean; remove?: boolean }) => {
       if (p.remove) {
         await deleteTableFn({ data: { businessId, tableId: p.id } });
-        return;
+        return "deleted" as const;
       }
       const { error } = await supabase
         .from("dining_tables")
@@ -479,11 +547,39 @@ function TablesSection({ businessId }: { businessId: string }) {
         .eq("id", p.id)
         .eq("business_id", businessId);
       if (error) throw error;
+      return "updated" as const;
+    },
+    onSuccess: (mode) => {
+      if (mode === "deleted") toast.success("Table deleted");
+      invalidateTableQueries();
+    },
+    onError: (e) => toast.error(errMsg(e)),
+  });
+  const saveEdit = useMutation({
+    mutationFn: async () => {
+      if (!editTable || !editTable.label.trim()) return;
+      await saveTableFn({
+        data: {
+          id: editTable.id,
+          businessId,
+          branchId: editTable.branchId,
+          floorId: editTable.floorId,
+          label: editTable.label.trim(),
+          sectionName: editTable.sectionName || "Main",
+          shape: editTable.shape,
+          capacity: Math.max(1, Math.min(40, Number(editTable.capacity) || 4)),
+          posX: Math.max(0, Math.min(2000, Math.round(editTable.posX))),
+          posY: Math.max(0, Math.min(2000, Math.round(editTable.posY))),
+          assignedStaffId: editTable.assignedStaffId,
+          serviceChargePct: Math.max(0, Math.min(25, editTable.serviceChargePct)),
+          isActive: editTable.isActive,
+        },
+      });
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] });
-      void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
-      void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+      toast.success("Table updated");
+      setEditTable(null);
+      invalidateTableQueries();
     },
     onError: (e) => toast.error(errMsg(e)),
   });
@@ -520,13 +616,19 @@ function TablesSection({ businessId }: { businessId: string }) {
           placeholder="Table names, e.g. 1, 2, 3, Patio 1"
         />
         <Button
+          type="button"
           variant="glass"
           disabled={!label.trim() || add.isPending}
           onClick={() => add.mutate()}
         >
           <Plus /> Add tables
         </Button>
-        <Button variant="glass" disabled={!tables.some((t) => t.is_active)} onClick={printAll}>
+        <Button
+          type="button"
+          variant="glass"
+          disabled={!tables.some((t) => t.is_active)}
+          onClick={printAll}
+        >
           <Printer /> Print table QR codes
         </Button>
       </div>
@@ -546,6 +648,7 @@ function TablesSection({ businessId }: { businessId: string }) {
                   aria-label={`Table ${t.label} active`}
                 />
                 <Button
+                  type="button"
                   size="sm"
                   variant="ghost"
                   aria-label="Copy table link"
@@ -558,13 +661,36 @@ function TablesSection({ businessId }: { businessId: string }) {
                   Link
                 </Button>
                 <Button
+                  type="button"
                   size="sm"
                   variant="ghost"
-                  aria-label="Delete table"
+                  aria-label={`Edit table ${t.label}`}
                   onClick={() =>
-                    confirm(`Delete table ${t.label}? Its printed QR will stop working.`) &&
-                    update.mutate({ id: t.id, remove: true })
+                    setEditTable({
+                      id: t.id,
+                      label: t.label,
+                      capacity: String(t.capacity ?? 4),
+                      shape: t.shape ?? "square",
+                      isActive: t.is_active,
+                      branchId: t.branch_id ?? null,
+                      floorId: t.floor_id ?? null,
+                      sectionName: t.section_name ?? "Main",
+                      posX: Number(t.pos_x ?? 0),
+                      posY: Number(t.pos_y ?? 0),
+                      assignedStaffId: t.assigned_staff_id ?? null,
+                      serviceChargePct: Number(t.service_charge_pct ?? 0),
+                    })
                   }
+                >
+                  <Pencil />
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive hover:text-destructive"
+                  aria-label={`Delete table ${t.label}`}
+                  onClick={() => setConfirmDeleteTable({ id: t.id, label: t.label })}
                 >
                   <Trash2 />
                 </Button>
@@ -573,6 +699,101 @@ function TablesSection({ businessId }: { businessId: string }) {
           ))}
         </ul>
       )}
+
+      <Dialog open={editTable !== null} onOpenChange={(o) => !o && setEditTable(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Table</DialogTitle>
+            <DialogDescription>
+              Update table label, capacity, shape, or active QR ordering status. Existing QR links keep working.
+            </DialogDescription>
+          </DialogHeader>
+          {editTable && (
+            <div className="grid gap-3 py-2">
+              <div className="grid gap-1.5">
+                <Label htmlFor="menu-tbl-label">Table label</Label>
+                <Input
+                  id="menu-tbl-label"
+                  maxLength={40}
+                  value={editTable.label}
+                  onChange={(e) => setEditTable({ ...editTable, label: e.target.value })}
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="menu-tbl-cap">Seats</Label>
+                  <Input
+                    id="menu-tbl-cap"
+                    type="number"
+                    min={1}
+                    max={40}
+                    value={editTable.capacity}
+                    onChange={(e) => setEditTable({ ...editTable, capacity: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="menu-tbl-shape">Shape</Label>
+                  <select
+                    id="menu-tbl-shape"
+                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    value={editTable.shape}
+                    onChange={(e) =>
+                      setEditTable({
+                        ...editTable,
+                        shape: e.target.value as typeof editTable.shape,
+                      })
+                    }
+                  >
+                    <option value="square">Square</option>
+                    <option value="round">Round</option>
+                    <option value="rect">Rectangle</option>
+                    <option value="combined">Combined</option>
+                  </select>
+                </div>
+              </div>
+              <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+                Active (QR ordering enabled)
+                <Switch
+                  checked={editTable.isActive}
+                  onCheckedChange={(v) => setEditTable({ ...editTable, isActive: v })}
+                />
+              </label>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => setEditTable(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="hero"
+              disabled={!editTable?.label.trim() || saveEdit.isPending}
+              onClick={() => saveEdit.mutate()}
+            >
+              {saveEdit.isPending && <Loader2 className="animate-spin" />} Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmActionDialog
+        open={confirmDeleteTable !== null}
+        onOpenChange={(o) => !o && setConfirmDeleteTable(null)}
+        destructive
+        busy={update.isPending}
+        title={`Delete Table ${confirmDeleteTable?.label ?? ""}?`}
+        description="Its printed QR code will stop working. Completed order history is preserved; active orders must be closed first."
+        confirmLabel="Delete"
+        onConfirm={async () => {
+          if (!confirmDeleteTable) return;
+          try {
+            await update.mutateAsync({ id: confirmDeleteTable.id, remove: true });
+            setConfirmDeleteTable(null);
+          } catch {
+            // Error toast handled by mutation onError
+          }
+        }}
+      />
     </section>
   );
 }

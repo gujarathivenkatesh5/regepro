@@ -66,6 +66,7 @@ export interface AssetKitRow {
   business_id: string;
   name: string;
   description: string;
+  active: boolean;
   assetIds: string[];
 }
 
@@ -111,6 +112,7 @@ export interface BusinessDocumentRow {
   expires_on: string | null;
   notes: string;
   created_at: string;
+  updated_at: string;
 }
 
 export const getUniversalWorkspace = createServerFn({ method: "POST" })
@@ -137,7 +139,13 @@ export const getUniversalWorkspace = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId)
         .order("name"),
       db
-        .from<{ id: string; business_id: string; name: string; description: string }>("asset_kits")
+        .from<{
+          id: string;
+          business_id: string;
+          name: string;
+          description: string;
+          active: boolean;
+        }>("asset_kits")
         .select("*")
         .eq("business_id", data.businessId)
         .order("name"),
@@ -217,6 +225,7 @@ export const getUniversalWorkspace = createServerFn({ method: "POST" })
 
     const kits: AssetKitRow[] = (kitsRes.data ?? []).map((k) => ({
       ...k,
+      active: k.active !== false,
       assetIds: itemsByKit.get(k.id) ?? [],
     }));
 
@@ -233,12 +242,38 @@ export const getUniversalWorkspace = createServerFn({ method: "POST" })
     };
   });
 
+const ASSET_STATUSES = [
+  "available",
+  "reserved",
+  "allocated",
+  "in_use",
+  "returned",
+  "under_maintenance",
+  "damaged",
+  "missing",
+  "retired",
+] as const;
+
+function throwAssetWriteError(
+  error: { code?: string; message?: string } | null | undefined,
+  assetCode: string,
+  fallback: string,
+): never {
+  if (error && (error.code === "23505" || /duplicate key|unique/i.test(error.message ?? ""))) {
+    throw new Error(
+      `Asset code "${assetCode.toUpperCase()}" is already in use for this business. Please choose another code.`,
+    );
+  }
+  throw new Error(error?.message ?? fallback);
+}
+
 export const saveBusinessAsset = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
     z
       .object({
         businessId: bizId,
+        id: uuid.nullable().default(null),
         assetCode: z.string().trim().min(1).max(40),
         name: z.string().trim().min(1).max(120),
         category: z.string().trim().max(60).default("general"),
@@ -247,6 +282,9 @@ export const saveBusinessAsset = createServerFn({ method: "POST" })
         model: z.string().trim().max(60).default(""),
         storageLocation: z.string().trim().max(100).default(""),
         purchaseValue: z.number().min(0).max(100_000_000).default(0),
+        warrantyUntil: z.string().nullable().optional(),
+        status: z.enum(ASSET_STATUSES).optional(),
+        conditionNote: z.string().max(400).optional(),
         imageUrl: z.string().max(500).default(""),
         nfcTagId: z.string().max(64).default(""),
       })
@@ -255,10 +293,15 @@ export const saveBusinessAsset = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const userId = await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
-    const { data: row, error } = await db
-      .from<BusinessAssetRow>("business_assets")
-      .insert({
-        business_id: data.businessId,
+    const warrantyVal =
+      data.warrantyUntil !== undefined
+        ? data.warrantyUntil && data.warrantyUntil.trim()
+          ? data.warrantyUntil.trim()
+          : null
+        : undefined;
+
+    if (data.id) {
+      const updatePayload: Record<string, unknown> = {
         asset_code: data.assetCode.toUpperCase(),
         name: data.name,
         category: data.category,
@@ -269,13 +312,80 @@ export const saveBusinessAsset = createServerFn({ method: "POST" })
         purchase_value: data.purchaseValue,
         image_url: data.imageUrl,
         nfc_tag_id: data.nfcTagId,
-        status: "available",
-        created_by: userId,
-      })
+        updated_at: new Date().toISOString(),
+      };
+      if (data.status !== undefined) updatePayload["status"] = data.status;
+      if (data.conditionNote !== undefined) updatePayload["condition_note"] = data.conditionNote;
+      if (warrantyVal !== undefined) updatePayload["warranty_until"] = warrantyVal;
+
+      const { data: row, error } = await db
+        .from<BusinessAssetRow>("business_assets")
+        .update(updatePayload)
+        .eq("id", data.id)
+        .eq("business_id", data.businessId)
+        .select("*")
+        .maybeSingle();
+      if (error) throwAssetWriteError(error, data.assetCode, "Failed to update asset.");
+      if (!row) throw new Error("Asset not found for this business.");
+      return row;
+    }
+
+    const insertPayload: Record<string, unknown> = {
+      business_id: data.businessId,
+      asset_code: data.assetCode.toUpperCase(),
+      name: data.name,
+      category: data.category,
+      serial_number: data.serialNumber,
+      brand: data.brand,
+      model: data.model,
+      storage_location: data.storageLocation,
+      purchase_value: data.purchaseValue,
+      image_url: data.imageUrl,
+      nfc_tag_id: data.nfcTagId,
+      status: data.status ?? "available",
+      condition_note: data.conditionNote ?? "",
+      created_by: userId,
+    };
+    if (warrantyVal !== undefined) insertPayload["warranty_until"] = warrantyVal;
+
+    const { data: row, error } = await db
+      .from<BusinessAssetRow>("business_assets")
+      .insert(insertPayload)
       .select("*")
       .single();
-    if (error || !row) throw new Error(error?.message ?? "Failed to create asset.");
+    if (error || !row) throwAssetWriteError(error, data.assetCode, "Failed to create asset.");
     return row;
+  });
+
+export const deleteBusinessAsset = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: uuid }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: activeAllocs, error: allocErr } = await db
+      .from<{ id: string }>("asset_allocations")
+      .select("id")
+      .eq("business_id", data.businessId)
+      .eq("asset_id", data.id)
+      .in("status", ["reserved", "checked_out"])
+      .limit(1);
+    if (allocErr) throw new Error(allocErr.message);
+    if ((activeAllocs ?? []).length > 0) {
+      throw new Error(
+        "Cannot delete this asset while it has active reserved or checked-out allocations. Return or cancel them first.",
+      );
+    }
+    const { data: deleted, error: delErr } = await db
+      .from<{ id: string }>("business_assets")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .select("id")
+      .maybeSingle();
+    if (delErr) throw new Error(delErr.message);
+    if (!deleted) throw new Error("Asset not found for this business.");
+    return { ok: true };
   });
 
 export const saveAssetKit = createServerFn({ method: "POST" })
@@ -284,9 +394,11 @@ export const saveAssetKit = createServerFn({ method: "POST" })
     z
       .object({
         businessId: bizId,
+        id: uuid.nullable().default(null),
         name: z.string().trim().min(1).max(100),
         description: z.string().max(240).default(""),
         assetIds: z.array(uuid).min(1).max(30),
+        active: z.boolean().optional(),
       })
       .parse(d),
   )
@@ -303,9 +415,68 @@ export const saveAssetKit = createServerFn({ method: "POST" })
     if ((foundAssets ?? []).length !== uniqueAssetIds.length) {
       throw new Error("One or more selected assets do not belong to this business.");
     }
+
+    if (data.id) {
+      const kitPatch: Record<string, unknown> = {
+        name: data.name,
+        description: data.description,
+      };
+      if (data.active !== undefined) kitPatch["active"] = data.active;
+
+      const { data: updatedKit, error: updErr } = await db
+        .from<{ id: string }>("asset_kits")
+        .update(kitPatch)
+        .eq("id", data.id)
+        .eq("business_id", data.businessId)
+        .select("id")
+        .maybeSingle();
+      if (updErr) throw new Error(updErr.message);
+      if (!updatedKit) throw new Error("Equipment kit not found for this business.");
+
+      const { data: existingItems, error: readItemsErr } = await db
+        .from<{ asset_id: string }>("asset_kit_items")
+        .select("asset_id")
+        .eq("kit_id", updatedKit.id)
+        .eq("business_id", data.businessId);
+      if (readItemsErr) throw new Error(readItemsErr.message);
+
+      const existingIds = new Set((existingItems ?? []).map((i) => i.asset_id));
+      const targetIds = new Set(uniqueAssetIds);
+      const toAdd = uniqueAssetIds.filter((assetId) => !existingIds.has(assetId));
+      const toRemove = [...existingIds].filter((assetId) => !targetIds.has(assetId));
+
+      if (toAdd.length > 0) {
+        const { error: addErr } = await db.from("asset_kit_items").insert(
+          toAdd.map((assetId) => ({
+            kit_id: updatedKit.id,
+            asset_id: assetId,
+            business_id: data.businessId,
+          })),
+        );
+        if (addErr) throw new Error(addErr.message);
+      }
+      if (toRemove.length > 0) {
+        const { error: remErr } = await db
+          .from("asset_kit_items")
+          .delete()
+          .eq("kit_id", updatedKit.id)
+          .eq("business_id", data.businessId)
+          .in("asset_id", toRemove);
+        if (remErr) throw new Error(remErr.message);
+      }
+      return { kitId: updatedKit.id };
+    }
+
+    const kitInsert: Record<string, unknown> = {
+      business_id: data.businessId,
+      name: data.name,
+      description: data.description,
+    };
+    if (data.active !== undefined) kitInsert["active"] = data.active;
+
     const { data: kit, error } = await db
       .from<{ id: string }>("asset_kits")
-      .insert({ business_id: data.businessId, name: data.name, description: data.description })
+      .insert(kitInsert)
       .select("id")
       .single();
     if (error || !kit) throw new Error(error?.message ?? "Failed to create equipment kit.");
@@ -316,8 +487,42 @@ export const saveAssetKit = createServerFn({ method: "POST" })
         business_id: data.businessId,
       })),
     );
-    if (itemErr) throw new Error(itemErr.message);
+    if (itemErr) {
+      await db.from("asset_kits").delete().eq("id", kit.id).eq("business_id", data.businessId);
+      throw new Error(itemErr.message);
+    }
     return { kitId: kit.id };
+  });
+
+export const deleteAssetKit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: uuid }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: kitRow, error: readErr } = await db
+      .from<{ id: string }>("asset_kits")
+      .select("id")
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (readErr) throw new Error(readErr.message);
+    if (!kitRow) throw new Error("Equipment kit not found for this business.");
+
+    const { error: unlinkErr } = await db
+      .from("asset_allocations")
+      .update({ kit_id: null })
+      .eq("kit_id", kitRow.id)
+      .eq("business_id", data.businessId);
+    if (unlinkErr) throw new Error(unlinkErr.message);
+
+    const { error: delErr } = await db
+      .from("asset_kits")
+      .delete()
+      .eq("id", kitRow.id)
+      .eq("business_id", data.businessId);
+    if (delErr) throw new Error(delErr.message);
+    return { ok: true };
   });
 
 /** Reserves a single asset OR every component inside a kit with strict server-side overlap checks. */
@@ -572,6 +777,63 @@ export const transitionAllocationStatus = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const deleteAssetAllocation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: uuid }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: alloc, error: readErr } = await db
+      .from<{ id: string; asset_id: string; status: string }>("asset_allocations")
+      .select("id, asset_id, status")
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (readErr) throw new Error(readErr.message);
+    if (!alloc) throw new Error("Allocation not found for this business.");
+    if (alloc.status === "checked_out") {
+      throw new Error(
+        "Cannot delete a checked-out allocation. Return it or mark it as damaged first.",
+      );
+    }
+
+    const { error: delErr } = await db
+      .from("asset_allocations")
+      .delete()
+      .eq("id", alloc.id)
+      .eq("business_id", data.businessId);
+    if (delErr) throw new Error(delErr.message);
+
+    const { data: assetRow, error: assetErr } = await db
+      .from<{ status: string }>("business_assets")
+      .select("status")
+      .eq("id", alloc.asset_id)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (assetErr) throw new Error(assetErr.message);
+
+    if (assetRow?.status === "reserved") {
+      const { data: remaining, error: remErr } = await db
+        .from<{ id: string }>("asset_allocations")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("asset_id", alloc.asset_id)
+        .in("status", ["reserved", "checked_out"])
+        .limit(1);
+      if (remErr) throw new Error(remErr.message);
+      if ((remaining ?? []).length === 0) {
+        const { error: updErr } = await db
+          .from("business_assets")
+          .update({ status: "available", updated_at: new Date().toISOString() })
+          .eq("id", alloc.asset_id)
+          .eq("business_id", data.businessId)
+          .eq("status", "reserved");
+        if (updErr) throw new Error(updErr.message);
+      }
+    }
+    return { ok: true };
+  });
+
 export const logAssetMaintenance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -614,6 +876,24 @@ export const logAssetMaintenance = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId);
       if (assetUpdErr) throw new Error(assetUpdErr.message);
     }
+    return { ok: true };
+  });
+
+export const deleteMaintenanceLog = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: uuid }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: deleted, error } = await db
+      .from<{ id: string }>("asset_maintenance_logs")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!deleted) throw new Error("Maintenance log entry not found for this business.");
     return { ok: true };
   });
 
@@ -660,6 +940,7 @@ export const saveBusinessDocument = createServerFn({ method: "POST" })
     z
       .object({
         businessId: bizId,
+        id: uuid.nullable().default(null),
         docKind: z.enum([
           "contract",
           "agreement",
@@ -690,20 +971,68 @@ export const saveBusinessDocument = createServerFn({ method: "POST" })
     const userId = await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
     if (data.customerId) {
-      const { data: cRow, error: cErr } = await db.from<{ id: string }>("customers").select("id").eq("id", data.customerId).eq("business_id", data.businessId).maybeSingle();
+      const { data: cRow, error: cErr } = await db
+        .from<{ id: string }>("customers")
+        .select("id")
+        .eq("id", data.customerId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
       if (cErr) throw new Error(cErr.message);
       if (!cRow) throw new Error("Customer not found in this business.");
     }
     if (data.mediaAssetId) {
-      const { data: mRow, error: mErr } = await db.from<{ id: string }>("vps_media_assets").select("id").eq("id", data.mediaAssetId).eq("business_id", data.businessId).maybeSingle();
+      const { data: mRow, error: mErr } = await db
+        .from<{ id: string }>("vps_media_assets")
+        .select("id")
+        .eq("id", data.mediaAssetId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
       if (mErr) throw new Error(mErr.message);
       if (!mRow) throw new Error("Media asset not found in this business.");
     }
     if (data.projectId) {
-      const { data: pRow, error: pErr } = await db.from<{ id: string }>("projects").select("id").eq("id", data.projectId).eq("business_id", data.businessId).maybeSingle();
+      const { data: pRow, error: pErr } = await db
+        .from<{ id: string }>("projects")
+        .select("id")
+        .eq("id", data.projectId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
       if (pErr) throw new Error(pErr.message);
       if (!pRow) throw new Error("Project not found in this business.");
     }
+    const expiresVal = data.expiresOn && data.expiresOn.trim() ? data.expiresOn.trim() : null;
+
+    if (data.id) {
+      const { data: existing, error: readErr } = await db
+        .from<{ id: string; version: number }>("business_documents")
+        .select("id, version")
+        .eq("id", data.id)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (readErr) throw new Error(readErr.message);
+      if (!existing) throw new Error("Document not found for this business.");
+
+      const { data: row, error } = await db
+        .from<BusinessDocumentRow>("business_documents")
+        .update({
+          doc_kind: data.docKind,
+          title: data.title,
+          project_id: data.projectId,
+          customer_id: data.customerId,
+          media_asset_id: data.mediaAssetId,
+          expires_on: expiresVal,
+          notes: data.notes,
+          version: (existing.version ?? 1) + 1,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", data.id)
+        .eq("business_id", data.businessId)
+        .select("*")
+        .single();
+      if (error || !row) throw new Error(error?.message ?? "Failed to update document.");
+      return row;
+    }
+
     const { data: row, error } = await db
       .from<BusinessDocumentRow>("business_documents")
       .insert({
@@ -713,7 +1042,7 @@ export const saveBusinessDocument = createServerFn({ method: "POST" })
         project_id: data.projectId,
         customer_id: data.customerId,
         media_asset_id: data.mediaAssetId,
-        expires_on: data.expiresOn,
+        expires_on: expiresVal,
         notes: data.notes,
         status: "draft",
         created_by: userId,
@@ -722,6 +1051,24 @@ export const saveBusinessDocument = createServerFn({ method: "POST" })
       .single();
     if (error || !row) throw new Error(error?.message ?? "Failed to save document.");
     return row;
+  });
+
+export const deleteBusinessDocument = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: uuid }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: deleted, error } = await db
+      .from<{ id: string }>("business_documents")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!deleted) throw new Error("Document not found for this business.");
+    return { ok: true };
   });
 
 export const updateDocumentStatus = createServerFn({ method: "POST" })

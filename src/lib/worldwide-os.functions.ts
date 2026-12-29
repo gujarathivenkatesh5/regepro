@@ -384,6 +384,58 @@ export const setInboxStatus = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const updateInboxConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        conversationId: z.string().uuid(),
+        customer_name: z.string().trim().min(1).max(120),
+        customer_contact: z.string().trim().max(160).default(""),
+        subject: z.string().trim().max(180).default(""),
+        status: z.enum(["open", "pending", "resolved", "spam"]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { data: updated, error } = await db
+      .from("omnichannel_conversations")
+      .update({
+        customer_name: data.customer_name,
+        customer_contact: data.customer_contact,
+        subject: data.subject,
+        status: data.status,
+      })
+      .eq("id", data.conversationId)
+      .eq("business_id", data.businessId)
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!updated) throw new Error("Conversation not found for this business.");
+    return { ok: true };
+  });
+
+export const deleteInboxConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bid, conversationId: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { data: deleted, error } = await db
+      .from("omnichannel_conversations")
+      .delete()
+      .eq("id", data.conversationId)
+      .eq("business_id", data.businessId)
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!deleted) throw new Error("Conversation not found for this business.");
+    return { ok: true };
+  });
+
 // -------- Client Portal & E-Signatures --------
 export const listPortalDocuments = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -404,6 +456,18 @@ export const listPortalDocuments = createServerFn({ method: "POST" })
       amount: Number((r as { amount?: number | string }).amount ?? 0),
     }));
   });
+
+function normalizePortalExpiry(raw: string | null): string | null {
+  if (!raw) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return new Date(`${raw}T23:59:59Z`).toISOString();
+  }
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new Error("Invalid expiry date.");
+  }
+  return parsed.toISOString();
+}
 
 export const createPortalDocument = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -436,12 +500,112 @@ export const createPortalDocument = createServerFn({ method: "POST" })
         amount: data.amount,
         currency: data.currency.toUpperCase(),
         status: "sent",
-        expires_at: data.expires_at ? new Date(`${data.expires_at}T23:59:59Z`).toISOString() : null,
+        expires_at: normalizePortalExpiry(data.expires_at),
       })
       .select("id, token")
       .single();
     if (error) throw new Error(error.message);
     return row as { id: string; token: string };
+  });
+
+export const updatePortalDocument = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        id: z.string().uuid(),
+        title: z.string().trim().min(2).max(180),
+        customer_name: z.string().trim().min(1).max(120),
+        customer_email: z.string().trim().max(200).default(""),
+        amount: z.number().min(0).max(100_000_000),
+        currency: z.string().trim().length(3),
+        body: z.string().max(15000).default(""),
+        expires_at: z.string().nullable().default(null),
+        status: z
+          .enum(["draft", "sent", "signed", "paid", "expired", "cancelled"])
+          .optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { data: existingDoc, error: readErr } = await db
+      .from("client_portal_documents")
+      .select("id, status")
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (readErr) throw new Error(readErr.message);
+    if (!existingDoc) throw new Error("Portal document not found.");
+    const existing = existingDoc as { id: string; status: string };
+    if (existing.status === "signed" || existing.status === "paid") {
+      throw new Error("Signed or paid portal documents cannot have their terms edited.");
+    }
+    if (data.status === "signed" || data.status === "paid") {
+      throw new Error(
+        "Portal documents can only be marked signed via e-signature or paid via Mark paid.",
+      );
+    }
+    const patch: Record<string, unknown> = {
+      title: data.title,
+      customer_name: data.customer_name,
+      customer_email: data.customer_email,
+      amount: data.amount,
+      currency: data.currency.toUpperCase(),
+      body: data.body,
+      expires_at: normalizePortalExpiry(data.expires_at),
+    };
+    if (data.status !== undefined) {
+      patch["status"] = data.status;
+    }
+    const { data: updated, error: updErr } = await db
+      .from("client_portal_documents")
+      .update(patch)
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .not("status", "in", "(signed,paid)")
+      .select("id")
+      .maybeSingle();
+    if (updErr) throw new Error(updErr.message);
+    if (!updated) {
+      throw new Error("Signed or paid portal documents cannot have their terms edited.");
+    }
+    return { ok: true };
+  });
+
+export const deletePortalDocument = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bid, id: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { data: existingDoc, error: readErr } = await db
+      .from("client_portal_documents")
+      .select("id, status")
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (readErr) throw new Error(readErr.message);
+    if (!existingDoc) throw new Error("Portal document not found.");
+    const existing = existingDoc as { id: string; status: string };
+    if (existing.status === "paid") {
+      throw new Error("Paid portal documents are linked to invoices and cannot be deleted.");
+    }
+    const { data: deleted, error: delErr } = await db
+      .from("client_portal_documents")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .neq("status", "paid")
+      .select("id")
+      .maybeSingle();
+    if (delErr) throw new Error(delErr.message);
+    if (!deleted) {
+      throw new Error("Paid portal documents are linked to invoices and cannot be deleted.");
+    }
+    return { ok: true };
   });
 
 export const markPortalDocPaid = createServerFn({ method: "POST" })
@@ -808,6 +972,62 @@ export const setRecurringStatus = createServerFn({ method: "POST" })
       .eq("id", data.id)
       .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const updateRecurringPlan = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        id: z.string().uuid(),
+        customer_name: z.string().trim().min(1).max(120),
+        customer_email: z.string().trim().max(200).default(""),
+        title: z.string().trim().min(2).max(160),
+        amount: z.number().positive().max(100_000_000),
+        currency: z.string().trim().length(3),
+        tax_rate: z.number().min(0).max(100).default(0),
+        cadence: z.enum(["weekly", "monthly", "quarterly", "yearly"]),
+        next_bill_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        dunning_days: z.number().int().min(0).max(60).default(3),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { businessId, id, ...rest } = data;
+    const { data: updated, error } = await db
+      .from("recurring_billing_plans")
+      .update({
+        ...rest,
+        currency: rest.currency.toUpperCase(),
+      })
+      .eq("id", id)
+      .eq("business_id", businessId)
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!updated) throw new Error("Recurring billing plan not found.");
+    return { ok: true };
+  });
+
+export const deleteRecurringPlan = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bid, id: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { data: deleted, error } = await db
+      .from("recurring_billing_plans")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!deleted) throw new Error("Recurring billing plan not found.");
     return { ok: true };
   });
 

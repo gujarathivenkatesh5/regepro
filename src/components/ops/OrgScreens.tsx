@@ -2,8 +2,17 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowRight, Check, Copy, Loader2, Mail, Plus, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Copy, Loader2, Mail, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -221,6 +230,9 @@ export function WorkflowsScreen({ businessId, perms, myStaffId }: ModuleScreenPr
     return { flows: (w.data ?? []) as Row[], items: (i.data ?? []) as Row[] };
   } });
   const [sel, setSel] = useState<string>(""); const [editing, setEditing] = useState<Row | "new" | null>(null); const [title, setTitle] = useState(""); const [who, setWho] = useState("");
+  const [editItem, setEditItem] = useState<{ id: string; title: string; assignee: string; due: string } | null>(null);
+  const [confirmDel, setConfirmDel] = useState<{ kind: "workflow" | "item"; id: string; label: string } | null>(null);
+  const [delBusy, setDelBusy] = useState(false);
   const flow = (data?.flows ?? []).find((f) => f.id === sel) ?? data?.flows[0];
   const stages = ((flow?.["stages"] as Stage[]) ?? []);
   const items = (data?.items ?? []).filter((i) => i["workflow_id"] === flow?.id);
@@ -230,30 +242,99 @@ export function WorkflowsScreen({ businessId, perms, myStaffId }: ModuleScreenPr
   };
   async function move(it: Row, to: number) { if (!mgr) return; const { error } = await db.rpc("advance_workflow_item", { _id: it.id, _to: to, _note: "" }); if (error) toast.error(errorMessage(error)); else reload(); }
   async function addItem() { if (!mgr || !flow || !title.trim()) return; const { error } = await db.from("workflow_items").insert({ business_id: businessId, workflow_id: flow.id, title: title.trim(), assignee_staff_id: who || myStaffId || null }); if (error) toast.error(errorMessage(error)); else { setTitle(""); reload(); } }
+  async function saveItemEdit() {
+    if (!mgr || !editItem || !editItem.title.trim()) return;
+    setDelBusy(true);
+    const { error } = await db.from("workflow_items").update({
+      title: editItem.title.trim(),
+      assignee_staff_id: editItem.assignee || null,
+      due_at: editItem.due ? new Date(`${editItem.due}T18:00:00Z`).toISOString() : null,
+    }).eq("id", editItem.id).eq("business_id", businessId);
+    setDelBusy(false);
+    if (error) { toast.error(errorMessage(error)); return; }
+    toast.success("Workflow item updated");
+    setEditItem(null);
+    reload();
+  }
+  async function runDelete() {
+    if (!mgr || !confirmDel) return;
+    setDelBusy(true);
+    const table = confirmDel.kind === "workflow" ? "workflows" : "workflow_items";
+    const { error } = await db.from(table).delete().eq("id", confirmDel.id).eq("business_id", businessId);
+    setDelBusy(false);
+    if (error) { toast.error(errorMessage(error)); return; }
+    toast.success(confirmDel.kind === "workflow" ? "Workflow deleted" : "Item removed");
+    if (confirmDel.kind === "workflow" && sel === confirmDel.id) setSel("");
+    setConfirmDel(null);
+    reload();
+  }
   const sname = (id: unknown) => staffName(id) ?? "Unassigned";
   return (
     <div className="grid gap-4">
       <SectionCard title="Workflows" description="Your own step-by-step processes (for example: order received → cutting → stitching → quality check → delivered). Stages can need a manager's approval and set a due date."
         actions={<>{(data?.flows ?? []).length > 1 && <SimpleSelect id="wf-pick" value={flow?.id ?? ""} onChange={setSel} options={data!.flows.map((f) => ({ value: f.id, label: String(f["name"]) }))} />}
-          {mgr && <Button size="sm" variant="glass" onClick={() => setEditing(flow ?? "new")} disabled={!flow}>Edit</Button>}{mgr && <Button size="sm" variant="hero" onClick={() => setEditing("new")}><Plus /> New workflow</Button>}</>}>
-        {error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : isLoading ? <Loader2 className="animate-spin" /> : !flow ? <p className="py-6 text-center text-sm text-muted-foreground">No workflows yet.</p> : (
+          {mgr && <Button type="button" size="sm" variant="glass" onClick={() => setEditing(flow ?? "new")} disabled={!flow}>Edit</Button>}
+          {mgr && flow && <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => setConfirmDel({ kind: "workflow", id: flow.id, label: String(flow["name"]) })}><Trash2 /> Delete</Button>}
+          {mgr && <Button type="button" size="sm" variant="hero" onClick={() => setEditing("new")}><Plus /> New workflow</Button>}</>}>
+        {error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"><span>{errorMessage(error)}</span><Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : isLoading ? <Loader2 className="animate-spin" /> : !flow ? <p className="py-6 text-center text-sm text-muted-foreground">No workflows yet.</p> : (
           <>
             {mgr && (
               <div className="mb-3 flex flex-wrap gap-2"><Input aria-label="New item" className="max-w-sm" placeholder={`Add to “${String(flow["name"])}”`} maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
                 <select aria-label="Assign to" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={who} onChange={(e) => setWho(e.target.value)}><option value="">{myStaffId ? "Me" : "Unassigned"}</option>{(staff.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select>
-                <Button variant="hero" disabled={!title.trim()} onClick={addItem}><Plus /> Add</Button></div>
+                <Button type="button" variant="hero" disabled={!title.trim()} onClick={addItem}><Plus /> Add</Button></div>
             )}
             <div className="flex gap-3 overflow-x-auto pb-2">{stages.map((s, si) => (
               <div key={si} className="w-64 shrink-0 rounded-xl bg-secondary/40 p-2">
                 <p className="mb-2 px-1 text-sm font-medium">{s.name}{s.approval ? " · needs approval" : ""} <span className="text-muted-foreground">({items.filter((i) => i["stage_index"] === si).length})</span></p>
                 <ul className="grid gap-2">{items.filter((i) => i["stage_index"] === si).map((i) => (
                   <li key={i.id} className="rounded-lg border border-border bg-background p-2 text-sm"><p className="font-medium">{String(i["title"])}</p><p className="text-xs text-muted-foreground">{sname(i["assignee_staff_id"])}{i["due_at"] ? ` · due ${new Date(String(i["due_at"])).toLocaleDateString()}` : ""}</p>
-                    {mgr && <div className="mt-1 flex justify-between">{si > 0 ? <Button size="icon" variant="ghost" aria-label="Move back" onClick={() => move(i, si - 1)}><ArrowLeft /></Button> : <span />}{si < stages.length - 1 && <Button size="icon" variant="ghost" aria-label="Move forward" onClick={() => move(i, si + 1)}><ArrowRight /></Button>}</div>}</li>))}</ul>
+                    {mgr && <div className="mt-1 flex items-center justify-between gap-1">{si > 0 ? <Button type="button" size="icon" variant="ghost" aria-label="Move back" onClick={() => move(i, si - 1)}><ArrowLeft /></Button> : <span />}<div className="flex items-center gap-0.5"><Button type="button" size="icon" variant="ghost" aria-label={`Edit ${String(i["title"])}`} onClick={() => setEditItem({ id: i.id, title: String(i["title"] ?? ""), assignee: String(i["assignee_staff_id"] ?? ""), due: i["due_at"] ? String(i["due_at"]).slice(0, 10) : "" })}><Pencil className="size-3.5" /></Button><Button type="button" size="icon" variant="ghost" className="text-destructive" aria-label={`Delete ${String(i["title"])}`} onClick={() => setConfirmDel({ kind: "item", id: i.id, label: String(i["title"]) })}><Trash2 className="size-3.5" /></Button>{si < stages.length - 1 && <Button type="button" size="icon" variant="ghost" aria-label="Move forward" onClick={() => move(i, si + 1)}><ArrowRight /></Button>}</div></div>}</li>))}</ul>
               </div>))}</div>
           </>
         )}
       </SectionCard>
       {editing && <WorkflowEditor businessId={businessId} row={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={(id) => { setSel(id); reload(); }} />}
+      <Dialog open={editItem !== null} onOpenChange={(o) => !o && setEditItem(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit workflow item</DialogTitle>
+            <DialogDescription>Update the item title, assignee, or target due date.</DialogDescription>
+          </DialogHeader>
+          {editItem && (
+            <div className="grid gap-3 py-2">
+              <div className="grid gap-1.5">
+                <Label htmlFor="wf-it-title">Title</Label>
+                <Input id="wf-it-title" maxLength={200} value={editItem.title} onChange={(e) => setEditItem({ ...editItem, title: e.target.value })} />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="wf-it-who">Assigned to</Label>
+                <select id="wf-it-who" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={editItem.assignee} onChange={(e) => setEditItem({ ...editItem, assignee: e.target.value })}>
+                  <option value="">Unassigned</option>
+                  {(staff.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}
+                </select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="wf-it-due">Due date</Label>
+                <Input id="wf-it-due" type="date" value={editItem.due} onChange={(e) => setEditItem({ ...editItem, due: e.target.value })} />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setEditItem(null)}>Cancel</Button>
+            <Button type="button" variant="hero" disabled={delBusy || !editItem?.title.trim()} onClick={() => void saveItemEdit()}>Save</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <ConfirmActionDialog
+        open={confirmDel !== null}
+        onOpenChange={(o) => !o && setConfirmDel(null)}
+        destructive
+        busy={delBusy}
+        title={confirmDel?.kind === "workflow" ? `Delete workflow "${confirmDel.label}"?` : `Delete item "${confirmDel?.label ?? ""}"?`}
+        description={confirmDel?.kind === "workflow" ? "All items in this workflow will also be deleted." : "This workflow item will be removed."}
+        confirmLabel="Delete"
+        onConfirm={() => void runDelete()}
+      />
     </div>
   );
 }

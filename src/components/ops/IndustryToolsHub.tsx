@@ -2,12 +2,24 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowUpRight, Briefcase, Plus, ShieldAlert } from "lucide-react";
+import { ArrowUpRight, Briefcase, Pencil, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { SectionCard } from "@/components/manage/shared";
 import {
+  deleteIndustryRecord,
   getOpsWorkspace,
   saveIndustryRecord,
   toggleBusinessOpsModule,
@@ -31,6 +43,7 @@ export function IndustryToolsHub({
 
   const loadFn = useServerFn(getOpsWorkspace);
   const saveRecFn = useServerFn(saveIndustryRecord);
+  const deleteRecFn = useServerFn(deleteIndustryRecord);
   const statusFn = useServerFn(updateIndustryRecordStatus);
   const toggleFn = useServerFn(toggleBusinessOpsModule);
 
@@ -52,6 +65,19 @@ export function IndustryToolsHub({
     extraTag: "",
     notes: "",
   });
+
+  const [editRec, setEditRec] = useState<{
+    id: string;
+    industryKey: IndustryKey;
+    recordType: string;
+    title: string;
+    amount: string;
+    dueDate: string;
+    extraTag: string;
+    notes: string;
+  } | null>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
 
   async function run(fn: () => Promise<unknown>, msg: string) {
     setBusy(true);
@@ -75,6 +101,7 @@ export function IndustryToolsHub({
       <div className="flex flex-wrap gap-2">
         {INDUSTRY_MODULES.map((m) => (
           <Button
+            type="button"
             key={m.key}
             size="sm"
             variant={selected === m.key ? "hero" : "outline"}
@@ -100,6 +127,7 @@ export function IndustryToolsHub({
         description={def.subtitle}
         actions={
           <Button
+            type="button"
             size="sm"
             variant={isEnabled ? "outline" : "hero"}
             disabled={busy}
@@ -124,6 +152,7 @@ export function IndustryToolsHub({
         <div className="mb-4 flex flex-wrap gap-2">
           {def.existingLinks.map((lnk) => (
             <Button
+              type="button"
               key={lnk.tab}
               size="sm"
               variant="outline"
@@ -200,51 +229,239 @@ export function IndustryToolsHub({
               No {def.title.toLowerCase()} records yet. Add your first operational entry above.
             </p>
           ) : (
-            records.map((r) => (
-              <div
-                key={r.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3"
-              >
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-semibold">{r.title}</span>
-                    <Badge variant="outline" className="capitalize">
-                      {r.record_type.replace(/_/g, " ")}
-                    </Badge>
-                  </div>
-                  <p className="text-muted-foreground tabular-nums">
-                    {bizLocale.format(Number(r.amount))} · {r.created_at.slice(0, 10)}
-                  </p>
-                </div>
-                <select
-                  className="h-7 rounded border border-border bg-background px-2 text-xs"
-                  value={r.status}
-                  onChange={(e) =>
-                    void run(
-                      () =>
-                        statusFn({
-                          data: {
-                            businessId,
-                            id: r.id,
-                            status: e.target.value as
-                              "open" | "in_progress" | "approved" | "completed" | "cancelled",
-                          },
-                        }),
-                      "Status updated",
-                    )
-                  }
+            records.map((r) => {
+              const tagText = typeof r.meta?.["tag"] === "string" ? r.meta["tag"] : "";
+              const notesText = typeof r.meta?.["notes"] === "string" ? r.meta["notes"] : "";
+              return (
+                <div
+                  key={r.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3"
                 >
-                  <option value="open">Open</option>
-                  <option value="in_progress">In progress</option>
-                  <option value="approved">Approved</option>
-                  <option value="completed">Completed</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
-              </div>
-            ))
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-semibold">{r.title}</span>
+                      <Badge variant="outline" className="capitalize">
+                        {r.record_type.replace(/_/g, " ")}
+                      </Badge>
+                      {r.due_date && (
+                        <Badge variant="secondary" className="tabular-nums">
+                          Due {r.due_date}
+                        </Badge>
+                      )}
+                      {tagText && <Badge variant="outline">{tagText}</Badge>}
+                    </div>
+                    <p className="text-muted-foreground tabular-nums">
+                      {bizLocale.format(Number(r.amount))} · {r.created_at.slice(0, 10)}
+                      {notesText ? ` · ${notesText}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      aria-label={`Status for ${r.title}`}
+                      className="h-8 rounded border border-border bg-background px-2 text-xs"
+                      value={r.status}
+                      disabled={busy}
+                      onChange={(e) =>
+                        void run(
+                          () =>
+                            statusFn({
+                              data: {
+                                businessId,
+                                id: r.id,
+                                status: e.target.value as
+                                  "open" | "in_progress" | "approved" | "completed" | "cancelled",
+                              },
+                            }),
+                          "Status updated",
+                        )
+                      }
+                    >
+                      <option value="open">Open</option>
+                      <option value="in_progress">In progress</option>
+                      <option value="approved">Approved</option>
+                      <option value="completed">Completed</option>
+                      <option value="cancelled">Cancelled</option>
+                    </select>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 px-2"
+                      aria-label={`Edit ${r.title}`}
+                      disabled={busy}
+                      onClick={() =>
+                        setEditRec({
+                          id: r.id,
+                          industryKey: r.industry_key,
+                          recordType: r.record_type,
+                          title: r.title,
+                          amount: String(r.amount ?? 0),
+                          dueDate: r.due_date ?? "",
+                          extraTag: tagText,
+                          notes: notesText,
+                        })
+                      }
+                    >
+                      <Pencil className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 px-2 text-destructive hover:text-destructive"
+                      aria-label={`Delete ${r.title}`}
+                      disabled={busy}
+                      onClick={() => setDeleteTarget({ id: r.id, title: r.title })}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })
           )}
         </div>
       </SectionCard>
+
+      {/* ---------- EDIT RECORD DIALOG ---------- */}
+      <Dialog open={editRec !== null} onOpenChange={(o) => !o && setEditRec(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit {def.title} Record</DialogTitle>
+            <DialogDescription>
+              Update record type, title, amount, due date, tag, or notes.
+            </DialogDescription>
+          </DialogHeader>
+          {editRec && (
+            <div className="grid gap-3 py-2 text-xs">
+              <div className="grid gap-1.5">
+                <Label htmlFor="edit-ind-type">Record type</Label>
+                <select
+                  id="edit-ind-type"
+                  className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                  value={editRec.recordType}
+                  onChange={(e) => setEditRec({ ...editRec, recordType: e.target.value })}
+                >
+                  {!def.recordTypes.some((rt) => rt.key === editRec.recordType) && (
+                    <option value={editRec.recordType}>
+                      {editRec.recordType.replace(/_/g, " ")}
+                    </option>
+                  )}
+                  {def.recordTypes.map((rt) => (
+                    <option key={rt.key} value={rt.key}>
+                      {rt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="edit-ind-title">Title / reference</Label>
+                <Input
+                  id="edit-ind-title"
+                  maxLength={120}
+                  value={editRec.title}
+                  onChange={(e) => setEditRec({ ...editRec, title: e.target.value })}
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-ind-amount">Amount ({bizLocale.symbol})</Label>
+                  <Input
+                    id="edit-ind-amount"
+                    type="number"
+                    min={0}
+                    value={editRec.amount}
+                    onChange={(e) => setEditRec({ ...editRec, amount: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-ind-due">Due date</Label>
+                  <Input
+                    id="edit-ind-due"
+                    type="date"
+                    aria-label="Due date"
+                    value={editRec.dueDate}
+                    onChange={(e) => setEditRec({ ...editRec, dueDate: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="edit-ind-tag">Tag (optional)</Label>
+                <Input
+                  id="edit-ind-tag"
+                  maxLength={120}
+                  placeholder="Reference tag or category"
+                  value={editRec.extraTag}
+                  onChange={(e) => setEditRec({ ...editRec, extraTag: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="edit-ind-notes">Notes</Label>
+                <Textarea
+                  id="edit-ind-notes"
+                  rows={3}
+                  maxLength={400}
+                  value={editRec.notes}
+                  onChange={(e) => setEditRec({ ...editRec, notes: e.target.value })}
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setEditRec(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="hero"
+              disabled={busy || !editRec?.title.trim()}
+              onClick={() => {
+                if (!editRec) return;
+                void run(
+                  () =>
+                    saveRecFn({
+                      data: {
+                        id: editRec.id,
+                        businessId,
+                        industryKey: editRec.industryKey,
+                        recordType: editRec.recordType,
+                        title: editRec.title.trim(),
+                        amount: Math.max(0, Number(editRec.amount) || 0),
+                        dueDate: editRec.dueDate || null,
+                        extraTag: editRec.extraTag.trim(),
+                        notes: editRec.notes.trim(),
+                      },
+                    }).then(() => setEditRec(null)),
+                  `${def.title} record updated`,
+                );
+              }}
+            >
+              Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmActionDialog
+        open={deleteTarget !== null}
+        onOpenChange={(o) => !o && setDeleteTarget(null)}
+        destructive
+        busy={busy}
+        title={`Delete "${deleteTarget?.title ?? ""}"?`}
+        description="This operational record will be permanently removed."
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (!deleteTarget) return;
+          const target = deleteTarget;
+          return run(
+            () =>
+              deleteRecFn({ data: { businessId, id: target.id } }).then(() =>
+                setDeleteTarget(null),
+              ),
+            `"${target.title}" deleted`,
+          );
+        }}
+      />
     </div>
   );
 }

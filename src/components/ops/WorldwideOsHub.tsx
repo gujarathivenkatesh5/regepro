@@ -14,11 +14,13 @@ import {
   Loader2,
   MessageSquarePlus,
   Pause,
+  Pencil,
   Play,
   RefreshCw,
   Repeat,
   Save,
   Send,
+  Trash2,
   Zap,
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -28,6 +30,21 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { SectionCard } from "@/components/manage/shared";
 import { GlobalTaxCalculatorPanel } from "./GlobalTaxCalculatorPanel";
 import { type ModuleProps } from "./common";
@@ -52,6 +69,9 @@ import {
   createInboxConversation,
   createPortalDocument,
   createRecurringPlan,
+  deleteInboxConversation,
+  deletePortalDocument,
+  deleteRecurringPlan,
   getGlobalSettings,
   getInboxMessages,
   listAutomationPlaybooks,
@@ -66,7 +86,12 @@ import {
   setInboxStatus,
   setRecurringStatus,
   toggleAutomationPlaybook,
+  updateInboxConversation,
+  updatePortalDocument,
+  updateRecurringPlan,
   type ConversationRow,
+  type PortalDocRow,
+  type RecurringPlanRow,
 } from "@/lib/worldwide-os.functions";
 
 function downloadText(filename: string, content: string, mime: string) {
@@ -152,6 +177,8 @@ function InboxPanel({ businessId }: { businessId: string }) {
   const msgFn = useServerFn(getInboxMessages);
   const sendFn = useServerFn(sendInboxMessage);
   const statusFn = useServerFn(setInboxStatus);
+  const updateFn = useServerFn(updateInboxConversation);
+  const deleteFn = useServerFn(deleteInboxConversation);
 
   const [channelFilter, setChannelFilter] = useState<string>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -165,6 +192,16 @@ function InboxPanel({ businessId }: { businessId: string }) {
     subject: "",
     body: "",
   });
+  const [editTarget, setEditTarget] = useState<ConversationRow | null>(null);
+  const [editForm, setEditForm] = useState({
+    customer_name: "",
+    customer_contact: "",
+    subject: "",
+    status: "open" as ConversationRow["status"],
+  });
+  const [editBusy, setEditBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ConversationRow | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const convsQ = useQuery({
     queryKey: ["omni-convs", businessId],
@@ -221,12 +258,67 @@ function InboxPanel({ businessId }: { businessId: string }) {
     }
   }
 
+  function openEdit(conv: ConversationRow) {
+    setEditTarget(conv);
+    setEditForm({
+      customer_name: conv.customer_name,
+      customer_contact: conv.customer_contact,
+      subject: conv.subject,
+      status: conv.status,
+    });
+  }
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editTarget) return;
+    setEditBusy(true);
+    try {
+      await updateFn({
+        data: {
+          businessId,
+          conversationId: editTarget.id,
+          customer_name: editForm.customer_name,
+          customer_contact: editForm.customer_contact,
+          subject: editForm.subject,
+          status: editForm.status,
+        },
+      });
+      setEditTarget(null);
+      await qc.invalidateQueries({ queryKey: ["omni-convs", businessId] });
+      toast.success("Conversation updated");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setEditBusy(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleteBusy(true);
+    try {
+      const deletedId = deleteTarget.id;
+      await deleteFn({ data: { businessId, conversationId: deletedId } });
+      setDeleteTarget(null);
+      if (selectedId === deletedId) setSelectedId(null);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["omni-convs", businessId] }),
+        qc.invalidateQueries({ queryKey: ["omni-msgs", businessId, deletedId] }),
+      ]);
+      toast.success("Conversation deleted");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
   return (
     <SectionCard
       title="Unified omnichannel inbox"
       description="Log internal WhatsApp, SMS, Email, Instagram, Facebook, Web Chat, and Review threads and notes. External WhatsApp/SMS/Email sending isn't connected yet."
       actions={
-        <Button size="sm" variant="hero" onClick={() => setNewOpen((v) => !v)}>
+        <Button type="button" size="sm" variant="hero" onClick={() => setNewOpen((v) => !v)}>
           <MessageSquarePlus /> New thread
         </Button>
       }
@@ -284,6 +376,7 @@ function InboxPanel({ businessId }: { businessId: string }) {
 
       <div className="mb-3 flex flex-wrap gap-1.5">
         <Button
+          type="button"
           size="sm"
           variant={channelFilter === "all" ? "hero" : "outline"}
           onClick={() => setChannelFilter("all")}
@@ -293,6 +386,7 @@ function InboxPanel({ businessId }: { businessId: string }) {
         {OMNI_CHANNELS.map((c) => (
           <Button
             key={c.id}
+            type="button"
             size="sm"
             variant={channelFilter === c.id ? "hero" : "outline"}
             onClick={() => setChannelFilter(c.id)}
@@ -348,15 +442,25 @@ function InboxPanel({ businessId }: { businessId: string }) {
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
-                <div>
-                  <p className="font-semibold">{active.customer_name}</p>
-                  <p className="text-xs text-muted-foreground">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">{active.customer_name}</p>
+                  <p className="truncate text-xs text-muted-foreground">
                     {active.channel.toUpperCase()}
                     {active.customer_contact ? ` · ${active.customer_contact}` : ""}
+                    {active.subject ? ` · ${active.subject}` : ""}
                   </p>
                 </div>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openEdit(active)}
+                  >
+                    <Pencil className="size-3.5" /> Edit
+                  </Button>
+                  <Button
+                    type="button"
                     size="sm"
                     variant="outline"
                     onClick={() =>
@@ -373,6 +477,15 @@ function InboxPanel({ businessId }: { businessId: string }) {
                   >
                     <CheckCircle2 className="size-3.5" />{" "}
                     {active.status === "resolved" ? "Reopen" : "Resolve"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => setDeleteTarget(active)}
+                  >
+                    <Trash2 className="size-3.5" /> Delete
                   </Button>
                 </div>
               </div>
@@ -425,7 +538,13 @@ function InboxPanel({ businessId }: { businessId: string }) {
                     onChange={(e) => setReply(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && void sendReply()}
                   />
-                  <Button size="sm" variant="hero" disabled={!reply.trim()} onClick={sendReply}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="hero"
+                    disabled={!reply.trim()}
+                    onClick={sendReply}
+                  >
                     <Send /> Save
                   </Button>
                 </div>
@@ -437,6 +556,100 @@ function InboxPanel({ businessId }: { businessId: string }) {
           )}
         </div>
       </div>
+
+      <Dialog
+        open={Boolean(editTarget)}
+        onOpenChange={(open) => {
+          if (!open && !editBusy) setEditTarget(null);
+        }}
+      >
+        <DialogContent size="sm">
+          <DialogHeader>
+            <DialogTitle>Edit conversation</DialogTitle>
+            <DialogDescription>
+              Update contact details, subject, or workflow status for this thread.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={saveEdit} className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="inbox-edit-name">Customer name</Label>
+              <Input
+                id="inbox-edit-name"
+                required
+                value={editForm.customer_name}
+                onChange={(e) => setEditForm({ ...editForm, customer_name: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="inbox-edit-contact">Contact</Label>
+              <Input
+                id="inbox-edit-contact"
+                placeholder="Phone / email / handle"
+                value={editForm.customer_contact}
+                onChange={(e) => setEditForm({ ...editForm, customer_contact: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="inbox-edit-subject">Subject</Label>
+              <Input
+                id="inbox-edit-subject"
+                placeholder="Subject (optional)"
+                value={editForm.subject}
+                onChange={(e) => setEditForm({ ...editForm, subject: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="inbox-edit-status">Status</Label>
+              <select
+                id="inbox-edit-status"
+                className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
+                value={editForm.status}
+                onChange={(e) =>
+                  setEditForm({
+                    ...editForm,
+                    status: e.target.value as ConversationRow["status"],
+                  })
+                }
+              >
+                <option value="open">Open</option>
+                <option value="pending">Pending</option>
+                <option value="resolved">Resolved</option>
+                <option value="spam">Spam</option>
+              </select>
+            </div>
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={editBusy}
+                onClick={() => setEditTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="hero" disabled={editBusy}>
+                {editBusy && <Loader2 className="animate-spin" />} Save changes
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmActionDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deleteBusy) setDeleteTarget(null);
+        }}
+        title={
+          deleteTarget
+            ? `Delete thread with ${deleteTarget.customer_name}?`
+            : "Delete conversation?"
+        }
+        description="This permanently deletes this conversation thread and all of its messages."
+        confirmLabel="Delete"
+        destructive
+        busy={deleteBusy}
+        onConfirm={() => confirmDelete()}
+      />
     </SectionCard>
   );
 }
@@ -446,6 +659,8 @@ function PortalPanel({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const listFn = useServerFn(listPortalDocuments);
   const createFn = useServerFn(createPortalDocument);
+  const updateFn = useServerFn(updatePortalDocument);
+  const deleteFn = useServerFn(deletePortalDocument);
   const paidFn = useServerFn(markPortalDocPaid);
   const [f, setF] = useState({
     doc_type: "proposal" as "proposal" | "contract" | "waiver" | "payment_link",
@@ -457,11 +672,105 @@ function PortalPanel({ businessId }: { businessId: string }) {
     body: "",
     expires_at: "",
   });
+  const [editDoc, setEditDoc] = useState<PortalDocRow | null>(null);
+  const [editForm, setEditForm] = useState({
+    title: "",
+    customer_name: "",
+    customer_email: "",
+    amount: "",
+    currency: "INR",
+    body: "",
+    expires_at: "",
+    status: "sent" as "draft" | "sent" | "expired" | "cancelled",
+  });
+  const [editBusy, setEditBusy] = useState(false);
+  const [deleteDoc, setDeleteDoc] = useState<PortalDocRow | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const q = useQuery({
     queryKey: ["portal-docs", businessId],
     queryFn: () => listFn({ data: { businessId } }),
   });
+
+  function openEdit(d: PortalDocRow) {
+    if (d.status === "signed" || d.status === "paid") return;
+    setEditDoc(d);
+    setEditForm({
+      title: d.title,
+      customer_name: d.customer_name,
+      customer_email: d.customer_email,
+      amount: String(d.amount ?? 0),
+      currency: d.currency || "INR",
+      body: d.body,
+      expires_at: d.expires_at ? d.expires_at.slice(0, 10) : "",
+      status:
+        d.status === "draft" ||
+        d.status === "sent" ||
+        d.status === "expired" ||
+        d.status === "cancelled"
+          ? d.status
+          : "sent",
+    });
+  }
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editDoc) return;
+    const parsedAmount = editForm.amount.trim() === "" ? 0 : Number(editForm.amount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+      toast.error("Enter a valid non-negative amount.");
+      return;
+    }
+    setEditBusy(true);
+    try {
+      await updateFn({
+        data: {
+          businessId,
+          id: editDoc.id,
+          title: editForm.title,
+          customer_name: editForm.customer_name,
+          customer_email: editForm.customer_email,
+          amount: parsedAmount,
+          currency: editForm.currency.trim().toUpperCase(),
+          body: editForm.body,
+          expires_at: editForm.expires_at || null,
+          status: editForm.status,
+        },
+      });
+      setEditDoc(null);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["portal-docs", businessId] }),
+        qc.invalidateQueries({ queryKey: ["invoices", businessId] }),
+        qc.invalidateQueries({ queryKey: ["finance-dash", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
+      ]);
+      toast.success("Portal document updated");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setEditBusy(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteDoc) return;
+    setDeleteBusy(true);
+    try {
+      await deleteFn({ data: { businessId, id: deleteDoc.id } });
+      setDeleteDoc(null);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["portal-docs", businessId] }),
+        qc.invalidateQueries({ queryKey: ["invoices", businessId] }),
+        qc.invalidateQueries({ queryKey: ["finance-dash", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
+      ]);
+      toast.success("Portal document deleted");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -577,79 +886,258 @@ function PortalPanel({ businessId }: { businessId: string }) {
         {(q.data ?? []).length === 0 ? (
           <p className="text-sm text-muted-foreground">No portal documents yet.</p>
         ) : (
-          <div className="space-y-2">
-            {q.data!.map((d) => {
-              const link = `${invitationOrigin()}/portal/${d.token}`;
-              return (
-                <div
-                  key={d.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-alt/40 p-3 text-sm"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate font-semibold">{d.title}</span>
-                      <Badge variant="outline" className="shrink-0 text-[10px] capitalize">
-                        {d.doc_type.replace("_", " ")}
-                      </Badge>
-                      <Badge
-                        variant={
-                          d.status === "signed" || d.status === "paid" ? "default" : "secondary"
-                        }
-                        className="shrink-0 text-[10px] capitalize"
-                      >
-                        {d.status}
-                      </Badge>
+          <TooltipProvider delayDuration={200}>
+            <div className="space-y-2">
+              {q.data!.map((d) => {
+                const link = `${invitationOrigin()}/portal/${d.token}`;
+                return (
+                  <div
+                    key={d.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-alt/40 p-3 text-sm"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate font-semibold">{d.title}</span>
+                        <Badge variant="outline" className="shrink-0 text-[10px] capitalize">
+                          {d.doc_type.replace("_", " ")}
+                        </Badge>
+                        <Badge
+                          variant={
+                            d.status === "signed" || d.status === "paid" ? "default" : "secondary"
+                          }
+                          className="shrink-0 text-[10px] capitalize"
+                        >
+                          {d.status}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {d.customer_name}
+                        {d.amount > 0 ? ` · ${formatGlobalMoney(d.amount, d.currency)}` : ""}
+                        {d.signer_name ? ` · Signed by ${d.signer_name}` : ""}
+                      </p>
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      {d.customer_name}
-                      {d.amount > 0 ? ` · ${formatGlobalMoney(d.amount, d.currency)}` : ""}
-                      {d.signer_name ? ` · Signed by ${d.signer_name}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(link);
-                        toast.success("Portal link copied");
-                      }}
-                    >
-                      <Copy className="size-3.5" /> Copy link
-                    </Button>
-                    <Button asChild size="sm" variant="ghost">
-                      <a href={link} target="_blank" rel="noreferrer">
-                        <ExternalLink className="size-3.5" /> Open
-                      </a>
-                    </Button>
-                    {d.status !== "paid" && (
+                    <div className="flex flex-wrap gap-1.5">
                       <Button
+                        type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() =>
-                          void paidFn({ data: { businessId, id: d.id } })
-                            .then(() => {
-                              toast.success("Marked paid");
-                              return Promise.all([
-                                qc.invalidateQueries({ queryKey: ["portal-docs", businessId] }),
-                                qc.invalidateQueries({ queryKey: ["invoices", businessId] }),
-                                qc.invalidateQueries({ queryKey: ["finance-dash", businessId] }),
-                                qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
-                              ]);
-                            })
-                            .catch((e) => toast.error(errorMessage(e)))
-                        }
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(link);
+                          toast.success("Portal link copied");
+                        }}
                       >
-                        Mark paid
+                        <Copy className="size-3.5" /> Copy link
                       </Button>
-                    )}
+                      <Button asChild size="sm" variant="ghost">
+                        <a href={link} target="_blank" rel="noreferrer">
+                          <ExternalLink className="size-3.5" /> Open
+                        </a>
+                      </Button>
+                      {d.status !== "signed" && d.status !== "paid" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEdit(d)}
+                        >
+                          <Pencil className="size-3.5" /> Edit
+                        </Button>
+                      )}
+                      {d.status !== "paid" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            void paidFn({ data: { businessId, id: d.id } })
+                              .then(() => {
+                                toast.success("Marked paid");
+                                return Promise.all([
+                                  qc.invalidateQueries({ queryKey: ["portal-docs", businessId] }),
+                                  qc.invalidateQueries({ queryKey: ["invoices", businessId] }),
+                                  qc.invalidateQueries({ queryKey: ["finance-dash", businessId] }),
+                                  qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
+                                ]);
+                              })
+                              .catch((e) => toast.error(errorMessage(e)))
+                          }
+                        >
+                          Mark paid
+                        </Button>
+                      )}
+                      {d.status === "paid" ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span
+                              className="inline-flex"
+                              tabIndex={0}
+                              title="Paid portal documents are linked to invoices and cannot be deleted."
+                            >
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled
+                                className="text-muted-foreground"
+                                aria-label="Paid portal documents cannot be deleted"
+                              >
+                                <Trash2 className="size-3.5" /> Delete
+                              </Button>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            Paid portal documents are linked to invoices and cannot be deleted.
+                          </TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => setDeleteDoc(d)}
+                        >
+                          <Trash2 className="size-3.5" /> Delete
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          </TooltipProvider>
         )}
       </SectionCard>
+
+      <Dialog
+        open={Boolean(editDoc)}
+        onOpenChange={(open) => {
+          if (!open && !editBusy) setEditDoc(null);
+        }}
+      >
+        <DialogContent size="lg">
+          <DialogHeader>
+            <DialogTitle>Edit portal document</DialogTitle>
+            <DialogDescription>
+              Update unsigned and unpaid document terms, expiry, or cancel the request.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={saveEdit} className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label htmlFor="pd-edit-title">Title</Label>
+              <Input
+                id="pd-edit-title"
+                required
+                value={editForm.title}
+                onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="pd-edit-name">Customer name</Label>
+              <Input
+                id="pd-edit-name"
+                required
+                value={editForm.customer_name}
+                onChange={(e) => setEditForm({ ...editForm, customer_name: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="pd-edit-email">Customer email</Label>
+              <Input
+                id="pd-edit-email"
+                type="email"
+                value={editForm.customer_email}
+                onChange={(e) => setEditForm({ ...editForm, customer_email: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="pd-edit-amount">Amount</Label>
+              <Input
+                id="pd-edit-amount"
+                inputMode="decimal"
+                value={editForm.amount}
+                onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="pd-edit-currency">Currency (ISO 4217)</Label>
+              <Input
+                id="pd-edit-currency"
+                maxLength={3}
+                className="uppercase"
+                required
+                value={editForm.currency}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, currency: e.target.value.toUpperCase() })
+                }
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="pd-edit-expires">Expires</Label>
+              <Input
+                id="pd-edit-expires"
+                type="date"
+                value={editForm.expires_at}
+                onChange={(e) => setEditForm({ ...editForm, expires_at: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="pd-edit-status">Status</Label>
+              <select
+                id="pd-edit-status"
+                className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
+                value={editForm.status}
+                onChange={(e) =>
+                  setEditForm({
+                    ...editForm,
+                    status: e.target.value as "draft" | "sent" | "expired" | "cancelled",
+                  })
+                }
+              >
+                <option value="draft">Draft</option>
+                <option value="sent">Sent</option>
+                <option value="expired">Expired</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label htmlFor="pd-edit-body">Scope / terms / waiver text</Label>
+              <Textarea
+                id="pd-edit-body"
+                rows={4}
+                value={editForm.body}
+                onChange={(e) => setEditForm({ ...editForm, body: e.target.value })}
+              />
+            </div>
+            <DialogFooter className="gap-2 pt-2 sm:col-span-2">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={editBusy}
+                onClick={() => setEditDoc(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="hero" disabled={editBusy}>
+                {editBusy && <Loader2 className="animate-spin" />} Save changes
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmActionDialog
+        open={Boolean(deleteDoc)}
+        onOpenChange={(open) => {
+          if (!open && !deleteBusy) setDeleteDoc(null);
+        }}
+        title={deleteDoc ? `Delete "${deleteDoc.title}"?` : "Delete portal document?"}
+        description="This permanently removes the portal document and invalidates its share link."
+        confirmLabel="Delete"
+        destructive
+        busy={deleteBusy}
+        onConfirm={() => confirmDelete()}
+      />
     </div>
   );
 }
@@ -659,6 +1147,8 @@ function RecurringPanel({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const listFn = useServerFn(listRecurringPlans);
   const createFn = useServerFn(createRecurringPlan);
+  const updateFn = useServerFn(updateRecurringPlan);
+  const deleteFn = useServerFn(deleteRecurringPlan);
   const runFn = useServerFn(runRecurringCycle);
   const statusFn = useServerFn(setRecurringStatus);
   const today = new Date().toISOString().slice(0, 10);
@@ -673,11 +1163,112 @@ function RecurringPanel({ businessId }: { businessId: string }) {
     next_bill_date: today,
     dunning_days: "3",
   });
+  const [editPlan, setEditPlan] = useState<RecurringPlanRow | null>(null);
+  const [editForm, setEditForm] = useState({
+    title: "",
+    customer_name: "",
+    customer_email: "",
+    amount: "",
+    currency: "INR",
+    tax_rate: "0",
+    cadence: "monthly" as BillingCadence,
+    next_bill_date: today,
+    dunning_days: "3",
+  });
+  const [editBusy, setEditBusy] = useState(false);
+  const [deletePlan, setDeletePlan] = useState<RecurringPlanRow | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const q = useQuery({
     queryKey: ["recurring-plans", businessId],
     queryFn: () => listFn({ data: { businessId } }),
   });
+
+  function openEdit(p: RecurringPlanRow) {
+    setEditPlan(p);
+    setEditForm({
+      title: p.title,
+      customer_name: p.customer_name,
+      customer_email: p.customer_email,
+      amount: String(p.amount),
+      currency: p.currency || "INR",
+      tax_rate: String(p.tax_rate ?? 0),
+      cadence: p.cadence,
+      next_bill_date: p.next_bill_date,
+      dunning_days: String(p.dunning_days ?? 3),
+    });
+  }
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editPlan) return;
+    const amount = Number(editForm.amount);
+    const taxRate = editForm.tax_rate.trim() === "" ? 0 : Number(editForm.tax_rate);
+    const dunningDays =
+      editForm.dunning_days.trim() === "" ? 0 : Number(editForm.dunning_days);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast.error("Amount must be greater than zero.");
+      return;
+    }
+    if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
+      toast.error("Tax rate must be between 0 and 100.");
+      return;
+    }
+    if (!Number.isInteger(dunningDays) || dunningDays < 0 || dunningDays > 60) {
+      toast.error("Dunning days must be a whole number from 0 to 60.");
+      return;
+    }
+    setEditBusy(true);
+    try {
+      await updateFn({
+        data: {
+          businessId,
+          id: editPlan.id,
+          title: editForm.title,
+          customer_name: editForm.customer_name,
+          customer_email: editForm.customer_email,
+          amount,
+          currency: editForm.currency.trim().toUpperCase(),
+          tax_rate: taxRate,
+          cadence: editForm.cadence,
+          next_bill_date: editForm.next_bill_date,
+          dunning_days: dunningDays,
+        },
+      });
+      setEditPlan(null);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["recurring-plans", businessId] }),
+        qc.invalidateQueries({ queryKey: ["invoices", businessId] }),
+        qc.invalidateQueries({ queryKey: ["finance-dash", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
+      ]);
+      toast.success("Recurring billing plan updated");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setEditBusy(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deletePlan) return;
+    setDeleteBusy(true);
+    try {
+      await deleteFn({ data: { businessId, id: deletePlan.id } });
+      setDeletePlan(null);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["recurring-plans", businessId] }),
+        qc.invalidateQueries({ queryKey: ["invoices", businessId] }),
+        qc.invalidateQueries({ queryKey: ["finance-dash", businessId] }),
+        qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
+      ]);
+      toast.success("Recurring billing plan deleted");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -713,7 +1304,9 @@ function RecurringPanel({ businessId }: { businessId: string }) {
         {q.error && (
           <div role="alert" className="alert-clear-error border mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
             <span>{errorMessage(q.error)}</span>
-            <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+              Retry
+            </Button>
           </div>
         )}
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -798,6 +1391,7 @@ function RecurringPanel({ businessId }: { businessId: string }) {
                 <div className="flex flex-wrap gap-1.5">
                   {p.status === "active" && (
                     <Button
+                      type="button"
                       size="sm"
                       variant="hero"
                       onClick={() =>
@@ -820,6 +1414,7 @@ function RecurringPanel({ businessId }: { businessId: string }) {
                     </Button>
                   )}
                   <Button
+                    type="button"
                     size="sm"
                     variant="outline"
                     onClick={() =>
@@ -851,12 +1446,167 @@ function RecurringPanel({ businessId }: { businessId: string }) {
                       </>
                     )}
                   </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openEdit(p)}
+                  >
+                    <Pencil className="size-3.5" /> Edit
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => setDeletePlan(p)}
+                  >
+                    <Trash2 className="size-3.5" /> Delete
+                  </Button>
                 </div>
               </div>
             ))}
           </div>
         )}
       </SectionCard>
+
+      <Dialog
+        open={Boolean(editPlan)}
+        onOpenChange={(open) => {
+          if (!open && !editBusy) setEditPlan(null);
+        }}
+      >
+        <DialogContent size="lg">
+          <DialogHeader>
+            <DialogTitle>Edit recurring billing plan</DialogTitle>
+            <DialogDescription>
+              Update schedule, pricing, tax rate, and dunning window for future cycles.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={saveEdit} className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label htmlFor="rec-edit-title">Plan title</Label>
+              <Input
+                id="rec-edit-title"
+                required
+                value={editForm.title}
+                onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="rec-edit-customer">Customer name</Label>
+              <Input
+                id="rec-edit-customer"
+                required
+                value={editForm.customer_name}
+                onChange={(e) => setEditForm({ ...editForm, customer_name: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="rec-edit-email">Customer email</Label>
+              <Input
+                id="rec-edit-email"
+                type="email"
+                value={editForm.customer_email}
+                onChange={(e) => setEditForm({ ...editForm, customer_email: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="rec-edit-amount">Amount</Label>
+              <Input
+                id="rec-edit-amount"
+                required
+                inputMode="decimal"
+                value={editForm.amount}
+                onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="rec-edit-currency">Currency (ISO 4217)</Label>
+              <Input
+                id="rec-edit-currency"
+                maxLength={3}
+                className="uppercase"
+                required
+                value={editForm.currency}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, currency: e.target.value.toUpperCase() })
+                }
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="rec-edit-tax">Tax %</Label>
+              <Input
+                id="rec-edit-tax"
+                inputMode="decimal"
+                value={editForm.tax_rate}
+                onChange={(e) => setEditForm({ ...editForm, tax_rate: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="rec-edit-cadence">Cadence</Label>
+              <select
+                id="rec-edit-cadence"
+                className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
+                value={editForm.cadence}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, cadence: e.target.value as BillingCadence })
+                }
+              >
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="yearly">Yearly</option>
+              </select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="rec-edit-next-date">Next bill date</Label>
+              <Input
+                id="rec-edit-next-date"
+                type="date"
+                required
+                value={editForm.next_bill_date}
+                onChange={(e) => setEditForm({ ...editForm, next_bill_date: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="rec-edit-dunning">Dunning days</Label>
+              <Input
+                id="rec-edit-dunning"
+                inputMode="numeric"
+                value={editForm.dunning_days}
+                onChange={(e) => setEditForm({ ...editForm, dunning_days: e.target.value })}
+              />
+            </div>
+            <DialogFooter className="gap-2 pt-2 sm:col-span-2">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={editBusy}
+                onClick={() => setEditPlan(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="hero" disabled={editBusy}>
+                {editBusy && <Loader2 className="animate-spin" />} Save changes
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmActionDialog
+        open={Boolean(deletePlan)}
+        onOpenChange={(open) => {
+          if (!open && !deleteBusy) setDeletePlan(null);
+        }}
+        title={deletePlan ? `Delete "${deletePlan.title}"?` : "Delete recurring plan?"}
+        description="Deleting this recurring plan stops future scheduled cycles while preserving any previously issued invoices."
+        confirmLabel="Delete"
+        destructive
+        busy={deleteBusy}
+        onConfirm={() => confirmDelete()}
+      />
     </div>
   );
 }
@@ -940,6 +1690,7 @@ function AutomationsAndWidgetsPanel({ businessId }: { businessId: string }) {
                   <p className="text-xs text-muted-foreground">{w.description}</p>
                 </div>
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   onClick={() => {
@@ -1134,7 +1885,7 @@ function GlobalTaxAndAccountingPanel({ businessId }: { businessId: string }) {
           </label>
         </div>
         <div className="mt-3 flex justify-end">
-          <Button size="sm" variant="hero" disabled={busy} onClick={save}>
+          <Button type="button" size="sm" variant="hero" disabled={busy} onClick={save}>
             {busy ? <Loader2 className="animate-spin" /> : <Save />} Save global profile
           </Button>
         </div>
@@ -1145,16 +1896,16 @@ function GlobalTaxAndAccountingPanel({ businessId }: { businessId: string }) {
         description="One-click live exports generated from your issued invoices and recorded expenses."
       >
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => void runExport("quickbooks")}>
+          <Button type="button" variant="outline" onClick={() => void runExport("quickbooks")}>
             <Download className="size-4" /> QuickBooks CSV
           </Button>
-          <Button variant="outline" onClick={() => void runExport("xero")}>
+          <Button type="button" variant="outline" onClick={() => void runExport("xero")}>
             <Download className="size-4" /> Xero CSV
           </Button>
-          <Button variant="outline" onClick={() => void runExport("generic")}>
+          <Button type="button" variant="outline" onClick={() => void runExport("generic")}>
             <Download className="size-4" /> Double-Entry Journal CSV
           </Button>
-          <Button variant="outline" onClick={() => void runExport("tally")}>
+          <Button type="button" variant="outline" onClick={() => void runExport("tally")}>
             <Download className="size-4" /> Tally XML
           </Button>
         </div>

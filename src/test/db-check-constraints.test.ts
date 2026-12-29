@@ -73,8 +73,39 @@ describe("database CHECK constraint compatibility", () => {
       "export const deleteKitchenStation",
       "export const deleteReservation",
       "export const deleteWaitlistEntry",
+      "export const deleteRecipe",
+      "export const saveHardwarePrinter",
+      "export const deleteHardwarePrinter",
+      "export const saveIndustryRecord",
+      "export const deleteIndustryRecord",
     ]) {
       expect(ops).toContain(sym);
+    }
+
+    const univ = read("src/lib/universal-ops.functions.ts");
+    for (const sym of [
+      "export const saveBusinessAsset",
+      "export const deleteBusinessAsset",
+      "export const saveAssetKit",
+      "export const deleteAssetKit",
+      "export const deleteAssetAllocation",
+      "export const deleteMaintenanceLog",
+      "export const saveBusinessDocument",
+      "export const deleteBusinessDocument",
+    ]) {
+      expect(univ).toContain(sym);
+    }
+
+    const wos = read("src/lib/worldwide-os.functions.ts");
+    for (const sym of [
+      "export const updateInboxConversation",
+      "export const deleteInboxConversation",
+      "export const updatePortalDocument",
+      "export const deletePortalDocument",
+      "export const updateRecurringPlan",
+      "export const deleteRecurringPlan",
+    ]) {
+      expect(wos).toContain(sym);
     }
   });
 });

@@ -2778,6 +2778,25 @@ export const saveRecipe = createServerFn({ method: "POST" })
     return { recipeId: recipe.id, estimatedCostPerServing: calc.estimatedCostPerServing };
   });
 
+export const deleteRecipe = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, recipeId: uuid }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    await assertBusinessCapability(data.businessId, "food_recipes");
+    const db = await dbAdmin();
+    await assertOpsModuleEnabled(db, data.businessId, "recipes");
+    const { error } = await db
+      .from("recipes")
+      .delete()
+      .eq("id", data.recipeId)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
 export const saveTaxConfig = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -2967,6 +2986,7 @@ export const saveHardwarePrinter = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
+        id: uuid.nullable().default(null),
         businessId: bizId,
         name: z.string().trim().min(1).max(80),
         role: z.enum(["receipt", "kitchen", "bar", "invoice_a4", "label"]).default("receipt"),
@@ -2976,6 +2996,7 @@ export const saveHardwarePrinter = createServerFn({ method: "POST" })
           .default("browser_print"),
         endpoint: z.string().trim().max(200).default(""),
         stationId: uuid.nullable().default(null),
+        active: z.boolean().optional(),
       })
       .parse(d),
   )
@@ -2983,21 +3004,48 @@ export const saveHardwarePrinter = createServerFn({ method: "POST" })
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
     await assertTenantRef(db, "kitchen_stations", data.stationId, data.businessId, "Kitchen station");
-    const { data: row, error } = await db
-      .from<HardwarePrinterRow>("hardware_printers")
-      .insert({
-        business_id: data.businessId,
-        name: data.name,
-        role: data.role,
-        paper_width: data.paperWidth,
-        connection_mode: data.connectionMode,
-        endpoint: data.endpoint,
-        station_id: data.stationId,
-      })
-      .select("*")
-      .single();
-    if (error || !row) throw new Error(error?.message ?? "Failed to save printer.");
-    return row;
+    const payload: Record<string, unknown> = {
+      business_id: data.businessId,
+      name: data.name,
+      role: data.role,
+      paper_width: data.paperWidth,
+      connection_mode: data.connectionMode,
+      endpoint: data.endpoint,
+      station_id: data.stationId,
+    };
+    if (data.active !== undefined) payload["active"] = data.active;
+    const res = data.id
+      ? await db
+          .from<HardwarePrinterRow>("hardware_printers")
+          .update(payload)
+          .eq("id", data.id)
+          .eq("business_id", data.businessId)
+          .select("*")
+          .single()
+      : await db
+          .from<HardwarePrinterRow>("hardware_printers")
+          .insert(payload)
+          .select("*")
+          .single();
+    if (res.error || !res.data) throw new Error(res.error?.message ?? "Failed to save printer.");
+    return res.data;
+  });
+
+export const deleteHardwarePrinter = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, printerId: uuid }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("hardware_printers")
+      .delete()
+      .eq("id", data.printerId)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
   });
 
 export const markPrinterTestPrinted = createServerFn({ method: "POST" })
@@ -3021,8 +3069,9 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
+        id: uuid.nullable().default(null),
         businessId: bizId,
-        branchId: uuid.nullable().default(null),
+        branchId: uuid.nullable().optional(),
         industryKey: z.enum([
           "retail",
           "supermarket",
@@ -3037,12 +3086,12 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
         ]),
         recordType: z.string().trim().min(1).max(60),
         title: z.string().trim().min(1).max(120),
-        customerId: uuid.nullable().default(null),
-        staffId: uuid.nullable().default(null),
+        customerId: uuid.nullable().optional(),
+        staffId: uuid.nullable().optional(),
         amount: z.number().min(0).max(100_000_000).default(0),
         dueDate: z.string().nullable().default(null),
-        notes: z.string().max(400).default(""),
-        extraTag: z.string().max(120).default(""),
+        notes: z.string().max(400).optional(),
+        extraTag: z.string().max(120).optional(),
       })
       .parse(d),
   )
@@ -3061,19 +3110,65 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
       assertTenantRef(db, "customers", data.customerId, data.businessId, "Customer"),
       assertTenantRef(db, "staff_members", data.staffId, data.businessId, "Staff member", { activeOnly: true }),
     ]);
+    const cleanDueDate = data.dueDate && data.dueDate.trim() ? data.dueDate.trim() : null;
+    if (data.id) {
+      const { data: existing, error: readErr } = await db
+        .from<{ id: string; industry_key: string; meta: Record<string, JsonValue> | null }>(
+          "industry_module_records",
+        )
+        .select("id, industry_key, meta")
+        .eq("id", data.id)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (readErr) throw new Error(readErr.message);
+      if (!existing) throw new Error("Record not found.");
+      if (existing.industry_key !== data.industryKey) {
+        await assertOpsModuleEnabled(db, data.businessId, existing.industry_key);
+      }
+      const baseMeta =
+        existing.meta && typeof existing.meta === "object" && !Array.isArray(existing.meta)
+          ? existing.meta
+          : {};
+      const nextMeta: Record<string, JsonValue> = {
+        ...baseMeta,
+        ...(data.notes !== undefined ? { notes: data.notes } : {}),
+        ...(data.extraTag !== undefined ? { tag: data.extraTag } : {}),
+      };
+      const updatePayload: Record<string, unknown> = {
+        industry_key: data.industryKey,
+        record_type: data.recordType,
+        title: data.title,
+        amount: data.amount,
+        due_date: cleanDueDate,
+        meta: nextMeta,
+        updated_at: new Date().toISOString(),
+      };
+      if (data.branchId !== undefined) updatePayload["branch_id"] = data.branchId;
+      if (data.customerId !== undefined) updatePayload["customer_id"] = data.customerId;
+      if (data.staffId !== undefined) updatePayload["staff_id"] = data.staffId;
+      const { data: row, error } = await db
+        .from<IndustryRecordRow>("industry_module_records")
+        .update(updatePayload)
+        .eq("id", data.id)
+        .eq("business_id", data.businessId)
+        .select("*")
+        .single();
+      if (error || !row) throw new Error(error?.message ?? "Failed to update record.");
+      return row;
+    }
     const { data: row, error } = await db
       .from<IndustryRecordRow>("industry_module_records")
       .insert({
         business_id: data.businessId,
-        branch_id: data.branchId,
+        branch_id: data.branchId ?? null,
         industry_key: data.industryKey,
         record_type: data.recordType,
         title: data.title,
-        customer_id: data.customerId,
-        staff_id: data.staffId,
+        customer_id: data.customerId ?? null,
+        staff_id: data.staffId ?? null,
         amount: data.amount,
-        due_date: data.dueDate,
-        meta: { notes: data.notes, tag: data.extraTag },
+        due_date: cleanDueDate,
+        meta: { notes: data.notes ?? "", tag: data.extraTag ?? "" },
         created_by: userId,
       })
       .select("*")
@@ -3134,6 +3229,29 @@ export const updateIndustryRecordStatus = createServerFn({ method: "POST" })
     const { error } = await db
       .from("industry_module_records")
       .update({ status: data.status, updated_at: new Date().toISOString() })
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteIndustryRecord = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, id: uuid }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, [
+      "housekeeping.manage",
+      "service_jobs.manage",
+      "bookings.manage",
+      "rooms.manage",
+      "projects.manage",
+    ]);
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("industry_module_records")
+      .delete()
       .eq("id", data.id)
       .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);

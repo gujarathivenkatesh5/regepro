@@ -2,16 +2,42 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Box, CalendarRange, FileText, Layers, Link2, Plus, Wrench } from "lucide-react";
+import {
+  Box,
+  CalendarRange,
+  FileText,
+  Layers,
+  Link2,
+  Pencil,
+  Plus,
+  Trash2,
+  Wrench,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { SectionCard } from "@/components/manage/shared";
 import { BrandIcon } from "@/components/icons/BrandIcon";
 import { MediaUploader } from "@/components/media/MediaUploader";
 import {
   allocateAssetOrKit,
+  deleteAssetAllocation,
+  deleteAssetKit,
+  deleteBusinessAsset,
+  deleteBusinessDocument,
+  deleteMaintenanceLog,
   getUniversalWorkspace,
   linkShootToProject,
   logAssetMaintenance,
@@ -20,30 +46,129 @@ import {
   saveBusinessDocument,
   transitionAllocationStatus,
   updateDocumentStatus,
+  type AssetKitRow,
+  type BusinessAssetRow,
+  type BusinessDocumentRow,
 } from "@/lib/universal-ops.functions";
 import {
   getDocumentExpiryState,
   INDUSTRY_BLUEPRINTS,
   mergeBlueprintsForCategories,
 } from "@/lib/universal-ops-rules";
+import { useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 
 type SubTab = "blueprints" | "assets" | "allocations" | "documents" | "shoots";
 
+const ASSET_STATUS_OPTIONS = [
+  { value: "available", label: "Available" },
+  { value: "reserved", label: "Reserved" },
+  { value: "allocated", label: "Allocated" },
+  { value: "in_use", label: "In use" },
+  { value: "returned", label: "Returned" },
+  { value: "under_maintenance", label: "Under maintenance" },
+  { value: "damaged", label: "Damaged" },
+  { value: "missing", label: "Missing" },
+  { value: "retired", label: "Retired" },
+] as const;
+
+type AssetStatus = (typeof ASSET_STATUS_OPTIONS)[number]["value"];
+
+const DOC_KIND_OPTIONS = [
+  { value: "contract", label: "Contract" },
+  { value: "agreement", label: "Agreement" },
+  { value: "quotation", label: "Quotation" },
+  { value: "work_order", label: "Work Order" },
+  { value: "job_card", label: "Job Card" },
+  { value: "call_sheet", label: "Call Sheet" },
+  { value: "shot_list", label: "Shot List" },
+  { value: "warranty", label: "Warranty" },
+  { value: "certificate", label: "Certificate" },
+  { value: "license", label: "License" },
+  { value: "service_report", label: "Service Report" },
+  { value: "delivery_proof", label: "Proof of Delivery" },
+  { value: "design_proof", label: "Design Proof" },
+  { value: "rental_agreement", label: "Rental Agreement" },
+  { value: "other", label: "Other" },
+] as const;
+
+type DocKind = (typeof DOC_KIND_OPTIONS)[number]["value"];
+type DocStatus = "draft" | "sent" | "approved" | "signed" | "expired" | "archived";
+
+interface EditAssetState {
+  id: string;
+  assetCode: string;
+  name: string;
+  category: string;
+  serialNumber: string;
+  brand: string;
+  model: string;
+  storageLocation: string;
+  purchaseValue: string;
+  warrantyUntil: string;
+  status: AssetStatus;
+  conditionNote: string;
+  imageUrl: string;
+  nfcTagId: string;
+}
+
+interface EditKitState {
+  id: string;
+  name: string;
+  description: string;
+  assetIds: string[];
+  active: boolean;
+}
+
+interface EditDocumentState {
+  id: string;
+  docKind: DocKind;
+  title: string;
+  projectId: string | null;
+  customerId: string | null;
+  mediaAssetId: string | null;
+  uploadedFilename: string;
+  expiresOn: string;
+  notes: string;
+}
+
+type DeleteTarget =
+  | { kind: "asset"; id: string; label: string }
+  | { kind: "kit"; id: string; label: string }
+  | { kind: "allocation"; id: string; label: string }
+  | { kind: "maintenance"; id: string; label: string }
+  | { kind: "document"; id: string; label: string };
+
+function normalizeAssetStatus(status: string): AssetStatus {
+  return ASSET_STATUS_OPTIONS.some((o) => o.value === status)
+    ? (status as AssetStatus)
+    : "available";
+}
+
+function normalizeDocKind(kind: string): DocKind {
+  return DOC_KIND_OPTIONS.some((o) => o.value === kind) ? (kind as DocKind) : "other";
+}
+
 export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
+  const locale = useBusinessLocale(businessId);
   const [tab, setTab] = useState<SubTab>("blueprints");
   const [selectedIndustries, setSelectedIndustries] = useState<string[]>(["photography"]);
   const [busy, setBusy] = useState(false);
 
   const loadFn = useServerFn(getUniversalWorkspace);
   const saveAssetFn = useServerFn(saveBusinessAsset);
+  const deleteAssetFn = useServerFn(deleteBusinessAsset);
   const saveKitFn = useServerFn(saveAssetKit);
+  const deleteKitFn = useServerFn(deleteAssetKit);
   const allocFn = useServerFn(allocateAssetOrKit);
   const transFn = useServerFn(transitionAllocationStatus);
+  const deleteAllocFn = useServerFn(deleteAssetAllocation);
   const maintFn = useServerFn(logAssetMaintenance);
+  const deleteMaintFn = useServerFn(deleteMaintenanceLog);
   const docFn = useServerFn(saveBusinessDocument);
   const docStatusFn = useServerFn(updateDocumentStatus);
+  const deleteDocFn = useServerFn(deleteBusinessDocument);
   const linkShootFn = useServerFn(linkShootToProject);
 
   const q = useQuery({
@@ -54,6 +179,8 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
   const d = q.data;
   const assets = d?.assets ?? [];
   const kits = d?.kits ?? [];
+  const activeKits = kits.filter((k) => k.active);
+  const assetById = new Map(assets.map((a) => [a.id, a]));
   const merged = mergeBlueprintsForCategories(selectedIndustries);
 
   const [assetForm, setAssetForm] = useState({
@@ -62,10 +189,14 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
     category: "Camera",
     serialNumber: "",
     brand: "",
+    model: "",
+    storageLocation: "",
     purchaseValue: "",
+    warrantyUntil: "",
     imageUrl: "",
   });
   const [kitName, setKitName] = useState("");
+  const [kitDescription, setKitDescription] = useState("");
   const [kitAssets, setKitAssets] = useState<string[]>([]);
   const [allocForm, setAllocForm] = useState({
     mode: "asset" as "asset" | "kit",
@@ -85,28 +216,18 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
     cost: "0",
   });
   const [docForm, setDocForm] = useState({
-    docKind: "contract" as
-      | "contract"
-      | "agreement"
-      | "quotation"
-      | "work_order"
-      | "job_card"
-      | "call_sheet"
-      | "shot_list"
-      | "warranty"
-      | "certificate"
-      | "license"
-      | "service_report"
-      | "delivery_proof"
-      | "design_proof"
-      | "rental_agreement"
-      | "other",
+    docKind: "contract" as DocKind,
     title: "",
     projectId: "",
     expiresOn: "",
     mediaAssetId: "",
     notes: "",
   });
+
+  const [editAsset, setEditAsset] = useState<EditAssetState | null>(null);
+  const [editKit, setEditKit] = useState<EditKitState | null>(null);
+  const [editDoc, setEditDoc] = useState<EditDocumentState | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
 
   async function run(fn: () => Promise<unknown>, ok: string) {
     setBusy(true);
@@ -137,12 +258,114 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
     );
   }
 
+  function openEditAsset(a: BusinessAssetRow) {
+    setEditAsset({
+      id: a.id,
+      assetCode: a.asset_code,
+      name: a.name,
+      category: a.category,
+      serialNumber: a.serial_number,
+      brand: a.brand,
+      model: a.model,
+      storageLocation: a.storage_location,
+      purchaseValue: String(a.purchase_value ?? 0),
+      warrantyUntil: a.warranty_until ?? "",
+      status: normalizeAssetStatus(a.status),
+      conditionNote: a.condition_note,
+      imageUrl: a.image_url,
+      nfcTagId: a.nfc_tag_id,
+    });
+  }
+
+  function openEditKit(k: AssetKitRow) {
+    setEditKit({
+      id: k.id,
+      name: k.name,
+      description: k.description,
+      assetIds: [...k.assetIds],
+      active: k.active,
+    });
+  }
+
+  function openEditDoc(doc: BusinessDocumentRow) {
+    setEditDoc({
+      id: doc.id,
+      docKind: normalizeDocKind(doc.doc_kind),
+      title: doc.title,
+      projectId: doc.project_id,
+      customerId: doc.customer_id,
+      mediaAssetId: doc.media_asset_id,
+      uploadedFilename: "",
+      expiresOn: doc.expires_on ?? "",
+      notes: doc.notes,
+    });
+  }
+
+  function confirmDeleteItem() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    if (target.kind === "asset") {
+      return run(
+        () =>
+          deleteAssetFn({ data: { businessId, id: target.id } }).then(() => {
+            setKitAssets((prev) => prev.filter((id) => id !== target.id));
+            if (allocForm.mode === "asset" && allocForm.targetId === target.id) {
+              setAllocForm((prev) => ({ ...prev, targetId: "" }));
+            }
+            if (maintForm.assetId === target.id) {
+              setMaintForm((prev) => ({ ...prev, assetId: "" }));
+            }
+            setDeleteTarget(null);
+          }),
+        `Asset "${target.label}" deleted`,
+      );
+    }
+    if (target.kind === "kit") {
+      return run(
+        () =>
+          deleteKitFn({ data: { businessId, id: target.id } }).then(() => {
+            if (allocForm.mode === "kit" && allocForm.targetId === target.id) {
+              setAllocForm((prev) => ({ ...prev, targetId: "" }));
+            }
+            setDeleteTarget(null);
+          }),
+        `Equipment kit "${target.label}" deleted`,
+      );
+    }
+    if (target.kind === "allocation") {
+      return run(
+        () =>
+          deleteAllocFn({ data: { businessId, id: target.id } }).then(() => setDeleteTarget(null)),
+        "Allocation removed",
+      );
+    }
+    if (target.kind === "maintenance") {
+      return run(
+        () =>
+          deleteMaintFn({ data: { businessId, id: target.id } }).then(() => setDeleteTarget(null)),
+        "Maintenance log entry deleted",
+      );
+    }
+    return run(
+      () =>
+        deleteDocFn({ data: { businessId, id: target.id } }).then(() => setDeleteTarget(null)),
+      `Document "${target.label}" deleted`,
+    );
+  }
+
   return (
     <div className="space-y-4">
       {q.error && (
-        <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
-          <span>{q.error instanceof Error ? q.error.message : "Could not load operations workspace."}</span>
-          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+        <div
+          role="alert"
+          className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs"
+        >
+          <span>
+            {q.error instanceof Error ? q.error.message : "Could not load operations workspace."}
+          </span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+            Retry
+          </Button>
         </div>
       )}
       <div className="flex flex-wrap gap-2">
@@ -157,6 +380,7 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
         ).map(({ id, label, icon: Icon }) => (
           <Button
             key={id}
+            type="button"
             size="sm"
             variant={tab === id ? "hero" : "outline"}
             onClick={() => setTab(id)}
@@ -197,9 +421,9 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
               })}
             </div>
 
-            <div className="mt-4 grid gap-3 rounded-xl border border-border bg-muted/20 p-4 md:grid-cols-3 text-xs">
+            <div className="mt-4 grid gap-3 rounded-xl border border-border bg-muted/20 p-4 text-xs md:grid-cols-3">
               <div>
-                <p className="font-semibold mb-1.5">Merged Dashboard Cards</p>
+                <p className="mb-1.5 font-semibold">Merged Dashboard Cards</p>
                 <div className="flex flex-wrap gap-1">
                   {merged.dashboardCards.map((c) => (
                     <Badge key={c} variant="outline">
@@ -209,7 +433,7 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                 </div>
               </div>
               <div>
-                <p className="font-semibold mb-1.5">Recommended Equipment Categories</p>
+                <p className="mb-1.5 font-semibold">Recommended Equipment Categories</p>
                 <div className="flex flex-wrap gap-1">
                   {merged.assetCategories.map((c) => (
                     <Badge key={c} variant="secondary">
@@ -219,7 +443,7 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                 </div>
               </div>
               <div>
-                <p className="font-semibold mb-1.5">Enabled Module Keys</p>
+                <p className="mb-1.5 font-semibold">Enabled Module Keys</p>
                 <div className="flex flex-wrap gap-1">
                   {merged.modules.map((m) => (
                     <Badge key={m} variant="outline" className="font-mono text-[10px]">
@@ -262,6 +486,37 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                 onChange={(e) => setAssetForm({ ...assetForm, serialNumber: e.target.value })}
               />
             </div>
+            <div className="mt-2 grid gap-2 md:grid-cols-5">
+              <Input
+                placeholder="Brand (optional)"
+                value={assetForm.brand}
+                onChange={(e) => setAssetForm({ ...assetForm, brand: e.target.value })}
+              />
+              <Input
+                placeholder="Model (optional)"
+                value={assetForm.model}
+                onChange={(e) => setAssetForm({ ...assetForm, model: e.target.value })}
+              />
+              <Input
+                placeholder="Storage location"
+                value={assetForm.storageLocation}
+                onChange={(e) => setAssetForm({ ...assetForm, storageLocation: e.target.value })}
+              />
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                placeholder="Purchase value"
+                value={assetForm.purchaseValue}
+                onChange={(e) => setAssetForm({ ...assetForm, purchaseValue: e.target.value })}
+              />
+              <Input
+                type="date"
+                title="Warranty until"
+                value={assetForm.warrantyUntil}
+                onChange={(e) => setAssetForm({ ...assetForm, warrantyUntil: e.target.value })}
+              />
+            </div>
             <div className="mt-3">
               <MediaUploader
                 businessId={businessId}
@@ -269,9 +524,11 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                 label="Upload equipment photo (optional)"
                 value={assetForm.imageUrl}
                 onUploaded={(a) => setAssetForm({ ...assetForm, imageUrl: a.url })}
+                onClear={() => setAssetForm({ ...assetForm, imageUrl: "" })}
               />
             </div>
             <Button
+              type="button"
               className="mt-3"
               variant="hero"
               disabled={busy || !assetForm.assetCode.trim() || !assetForm.name.trim()}
@@ -285,7 +542,11 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                         name: assetForm.name.trim(),
                         category: assetForm.category,
                         serialNumber: assetForm.serialNumber,
+                        brand: assetForm.brand,
+                        model: assetForm.model,
+                        storageLocation: assetForm.storageLocation,
                         purchaseValue: Number(assetForm.purchaseValue) || 0,
+                        warrantyUntil: assetForm.warrantyUntil || null,
                         imageUrl: assetForm.imageUrl,
                       },
                     }).then(() =>
@@ -295,7 +556,10 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                         category: "Camera",
                         serialNumber: "",
                         brand: "",
+                        model: "",
+                        storageLocation: "",
                         purchaseValue: "",
+                        warrantyUntil: "",
                         imageUrl: "",
                       }),
                     ),
@@ -308,68 +572,255 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
           </SectionCard>
 
           <SectionCard
-            title="Create Equipment Kit"
-            description="Group multiple assets (e.g. Wedding Cinema Kit) so booking reserves every component together and blocks overlaps."
+            title={`Registered Equipment / Assets (${assets.length})`}
+            description="Every tracked item with serial details, condition, warranty, and quick edit or removal."
           >
-            <div className="flex flex-wrap gap-2">
-              <Input
-                className="max-w-xs"
-                placeholder="Kit name (e.g. Wedding Cinema Kit)"
-                value={kitName}
-                onChange={(e) => setKitName(e.target.value)}
-              />
-              <Button
-                variant="hero"
-                disabled={busy || !kitName.trim() || kitAssets.length === 0}
-                onClick={() =>
-                  void run(
-                    () =>
-                      saveKitFn({
-                        data: { businessId, name: kitName.trim(), assetIds: kitAssets },
-                      }).then(() => {
-                        setKitName("");
-                        setKitAssets([]);
-                      }),
-                    "Equipment kit created",
-                  )
-                }
-              >
-                Save Kit ({kitAssets.length})
-              </Button>
-            </div>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
-              {assets.map((a) => {
-                const checked = kitAssets.includes(a.id);
-                return (
-                  <label
-                    key={a.id}
-                    className={`flex items-center justify-between gap-2 rounded-xl border p-3 cursor-pointer ${
-                      checked ? "border-primary bg-primary/10" : "border-border bg-card"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) =>
-                          setKitAssets((p) =>
-                            e.target.checked ? [...p, a.id] : p.filter((x) => x !== a.id),
-                          )
-                        }
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold">
-                          {a.asset_code} · {a.name}
-                        </p>
-                        <p className="text-muted-foreground">{a.category}</p>
+            {assets.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                No equipment registered yet. Add your first asset above.
+              </p>
+            ) : (
+              <div className="grid gap-2.5 md:grid-cols-2">
+                {assets.map((a) => {
+                  const brandModel = [a.brand, a.model].filter(Boolean).join(" ");
+                  return (
+                    <div
+                      key={a.id}
+                      className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border bg-card p-3 text-xs"
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        {a.image_url ? (
+                          <img
+                            src={a.image_url}
+                            alt={a.name}
+                            className="size-12 shrink-0 rounded-lg border border-border bg-surface-alt object-cover"
+                          />
+                        ) : (
+                          <div className="grid size-12 shrink-0 place-items-center rounded-lg border border-border bg-surface-alt text-muted-foreground">
+                            <Box className="size-5" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="secondary" className="font-mono text-[10px]">
+                              {a.asset_code}
+                            </Badge>
+                            <span className="truncate text-sm font-semibold">{a.name}</span>
+                            <Badge variant="outline" className="capitalize">
+                              {a.status.replace(/_/g, " ")}
+                            </Badge>
+                          </div>
+                          <p className="text-muted-foreground">
+                            {a.category}
+                            {a.serial_number ? ` · S/N ${a.serial_number}` : ""}
+                            {brandModel ? ` · ${brandModel}` : ""}
+                          </p>
+                          {(a.storage_location ||
+                            a.purchase_value > 0 ||
+                            a.warranty_until ||
+                            a.condition_note) && (
+                            <p className="text-[11px] text-muted-foreground">
+                              {[
+                                a.storage_location ? `Location: ${a.storage_location}` : "",
+                                a.purchase_value > 0 ? locale.format(a.purchase_value) : "",
+                                a.warranty_until ? `Warranty until ${a.warranty_until}` : "",
+                                a.condition_note,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => openEditAsset(a)}
+                        >
+                          <Pencil className="size-3.5" /> Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="text-destructive hover:text-destructive"
+                          disabled={busy}
+                          onClick={() =>
+                            setDeleteTarget({
+                              kind: "asset",
+                              id: a.id,
+                              label: `${a.asset_code} · ${a.name}`,
+                            })
+                          }
+                        >
+                          <Trash2 className="size-3.5" /> Delete
+                        </Button>
                       </div>
                     </div>
-                    <Badge variant="outline" className="capitalize">
-                      {a.status.replace(/_/g, " ")}
-                    </Badge>
-                  </label>
-                );
-              })}
+                  );
+                })}
+              </div>
+            )}
+          </SectionCard>
+
+          <SectionCard
+            title={`Equipment Kits (${kits.length})`}
+            description="Group multiple assets (e.g. Wedding Cinema Kit) so booking reserves every component together and blocks overlaps."
+          >
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  className="max-w-xs"
+                  placeholder="Kit name (e.g. Wedding Cinema Kit)"
+                  value={kitName}
+                  onChange={(e) => setKitName(e.target.value)}
+                />
+                <Input
+                  className="max-w-sm"
+                  placeholder="Description (optional)"
+                  value={kitDescription}
+                  onChange={(e) => setKitDescription(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="hero"
+                  disabled={busy || !kitName.trim() || kitAssets.length === 0}
+                  onClick={() =>
+                    void run(
+                      () =>
+                        saveKitFn({
+                          data: {
+                            businessId,
+                            name: kitName.trim(),
+                            description: kitDescription.trim(),
+                            assetIds: kitAssets,
+                          },
+                        }).then(() => {
+                          setKitName("");
+                          setKitDescription("");
+                          setKitAssets([]);
+                        }),
+                      "Equipment kit created",
+                    )
+                  }
+                >
+                  Save Kit ({kitAssets.length})
+                </Button>
+              </div>
+
+              <div className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                {assets.map((a) => {
+                  const checked = kitAssets.includes(a.id);
+                  return (
+                    <label
+                      key={a.id}
+                      className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border p-3 ${
+                        checked ? "border-primary bg-primary/10" : "border-border bg-card"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setKitAssets((p) =>
+                              e.target.checked ? [...p, a.id] : p.filter((x) => x !== a.id),
+                            )
+                          }
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold">
+                            {a.asset_code} · {a.name}
+                          </p>
+                          <p className="text-muted-foreground">{a.category}</p>
+                        </div>
+                      </div>
+                      <Badge variant="outline" className="capitalize">
+                        {a.status.replace(/_/g, " ")}
+                      </Badge>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-5 border-t border-border pt-4">
+              <h4 className="mb-3 text-sm font-semibold">Saved Equipment Kits</h4>
+              {kits.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                  No equipment kits yet. Select assets above and click Save Kit.
+                </p>
+              ) : (
+                <div className="grid gap-2.5 md:grid-cols-2">
+                  {kits.map((k) => {
+                    const memberLabels = k.assetIds
+                      .map((aid) => {
+                        const asset = assetById.get(aid);
+                        return asset ? `${asset.asset_code} · ${asset.name}` : aid;
+                      })
+                      .filter(Boolean);
+                    return (
+                      <div
+                        key={k.id}
+                        className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-3 text-xs"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-sm font-semibold">{k.name}</span>
+                              <Badge variant={k.active ? "success" : "secondary"}>
+                                {k.active ? "Active" : "Inactive"}
+                              </Badge>
+                              <Badge variant="outline">
+                                {k.assetIds.length}{" "}
+                                {k.assetIds.length === 1 ? "member" : "members"}
+                              </Badge>
+                            </div>
+                            {k.description && (
+                              <p className="text-muted-foreground">{k.description}</p>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() => openEditKit(k)}
+                            >
+                              <Pencil className="size-3.5" /> Edit
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="text-destructive hover:text-destructive"
+                              disabled={busy}
+                              onClick={() =>
+                                setDeleteTarget({ kind: "kit", id: k.id, label: k.name })
+                              }
+                            >
+                              <Trash2 className="size-3.5" /> Delete
+                            </Button>
+                          </div>
+                        </div>
+                        {memberLabels.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {memberLabels.map((lbl) => (
+                              <Badge key={lbl} variant="secondary" className="text-[10px]">
+                                {lbl}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </SectionCard>
         </div>
@@ -410,7 +861,7 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                           {a.asset_code} · {a.name}
                         </option>
                       ))
-                    : kits.map((k) => (
+                    : activeKits.map((k) => (
                         <option key={k.id} value={k.id}>
                           {k.name} ({k.assetIds.length} items)
                         </option>
@@ -441,6 +892,7 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                 onChange={(e) => setAllocForm({ ...allocForm, purpose: e.target.value })}
               />
               <Button
+                type="button"
                 variant="hero"
                 disabled={busy || !allocForm.targetId}
                 onClick={() =>
@@ -465,28 +917,32 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
               </Button>
             </div>
             <div className="mt-3 space-y-2 text-xs">
-              {(d?.allocations ?? []).slice(0, 12).map((al) => {
-                const a = assets.find((x) => x.id === al.asset_id);
+              {(d?.allocations ?? []).map((al) => {
+                const a = assetById.get(al.asset_id);
+                const assetLabel = a ? `${a.asset_code} · ${a.name}` : al.asset_id;
                 return (
                   <div
                     key={al.id}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-2.5"
                   >
-                    <div>
-                      <p className="font-semibold">{a?.name ?? al.asset_id}</p>
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold">{assetLabel}</p>
                       <p className="text-muted-foreground">
-                        {al.purpose || "Allocation"} · {al.start_at.slice(0, 10)}
+                        {al.purpose || "Allocation"} · {al.start_at.slice(0, 10)} →{" "}
+                        {al.end_at.slice(0, 10)}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Badge variant="outline" className="capitalize">
                         {al.status.replace(/_/g, " ")}
                       </Badge>
                       {al.status === "reserved" && (
                         <Button
+                          type="button"
                           size="sm"
                           variant="hero"
                           className="h-6 text-[10px]"
+                          disabled={busy}
                           onClick={() =>
                             void run(
                               () =>
@@ -502,9 +958,11 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                       )}
                       {al.status === "checked_out" && (
                         <Button
+                          type="button"
                           size="sm"
                           variant="outline"
                           className="h-6 text-[10px]"
+                          disabled={busy}
                           onClick={() =>
                             void run(
                               () =>
@@ -516,6 +974,24 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                           }
                         >
                           Return
+                        </Button>
+                      )}
+                      {al.status !== "checked_out" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[10px] text-destructive hover:text-destructive"
+                          disabled={busy}
+                          onClick={() =>
+                            setDeleteTarget({
+                              kind: "allocation",
+                              id: al.id,
+                              label: assetLabel,
+                            })
+                          }
+                        >
+                          <Trash2 className="size-3" /> Delete
                         </Button>
                       )}
                     </div>
@@ -539,7 +1015,7 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                   <option value="">Select asset</option>
                   {assets.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.name}
+                      {a.asset_code} · {a.name}
                     </option>
                   ))}
                 </select>
@@ -566,6 +1042,7 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                 onChange={(e) => setMaintForm({ ...maintForm, summary: e.target.value })}
               />
               <Button
+                type="button"
                 variant="hero"
                 disabled={busy || !maintForm.assetId || !maintForm.summary.trim()}
                 onClick={() =>
@@ -588,14 +1065,42 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
               </Button>
             </div>
             <div className="mt-3 space-y-2 text-xs">
-              {(d?.maintenanceLogs ?? []).slice(0, 8).map((ml) => (
-                <div key={ml.id} className="rounded-xl border border-border bg-card p-2.5">
-                  <p className="font-semibold capitalize">
-                    {ml.log_kind}: {ml.summary}
-                  </p>
-                  <p className="text-muted-foreground">{ml.created_at.slice(0, 10)}</p>
-                </div>
-              ))}
+              {(d?.maintenanceLogs ?? []).map((ml) => {
+                const asset = assetById.get(ml.asset_id);
+                return (
+                  <div
+                    key={ml.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold capitalize">
+                        {ml.log_kind}: {ml.summary}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {asset ? `${asset.asset_code} · ${asset.name} · ` : ""}
+                        {ml.created_at.slice(0, 10)}
+                        {ml.cost > 0 ? ` · ${locale.format(ml.cost)}` : ""}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-destructive hover:text-destructive"
+                      disabled={busy}
+                      onClick={() =>
+                        setDeleteTarget({
+                          kind: "maintenance",
+                          id: ml.id,
+                          label: `${ml.log_kind}: ${ml.summary}`,
+                        })
+                      }
+                    >
+                      <Trash2 className="size-3.5" /> Delete
+                    </Button>
+                  </div>
+                );
+              })}
             </div>
           </SectionCard>
         </div>
@@ -607,24 +1112,17 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
           title="Contracts, Call Sheets, Warranties & Compliance Vault"
           description="Upload private files to secure storage, track approval states, and monitor expiry reminders."
         >
-          <div className="grid gap-2 md:grid-cols-4 text-xs">
+          <div className="grid gap-2 text-xs md:grid-cols-4">
             <select
               className="h-9 rounded-md border border-border bg-background px-2"
               value={docForm.docKind}
-              onChange={(e) =>
-                setDocForm({ ...docForm, docKind: e.target.value as typeof docForm.docKind })
-              }
+              onChange={(e) => setDocForm({ ...docForm, docKind: e.target.value as DocKind })}
             >
-              <option value="contract">Contract</option>
-              <option value="agreement">Agreement</option>
-              <option value="call_sheet">Call Sheet</option>
-              <option value="shot_list">Shot List</option>
-              <option value="job_card">Job Card</option>
-              <option value="warranty">Warranty</option>
-              <option value="license">License</option>
-              <option value="certificate">Certificate</option>
-              <option value="delivery_proof">Proof of Delivery</option>
-              <option value="design_proof">Design Proof</option>
+              {DOC_KIND_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
             </select>
             <Input
               className="md:col-span-2"
@@ -638,6 +1136,12 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
               onChange={(e) => setDocForm({ ...docForm, expiresOn: e.target.value })}
             />
           </div>
+          <Input
+            className="mt-2 text-xs"
+            placeholder="Notes (optional)"
+            value={docForm.notes}
+            onChange={(e) => setDocForm({ ...docForm, notes: e.target.value })}
+          />
           <div className="mt-3">
             <MediaUploader
               businessId={businessId}
@@ -648,6 +1152,7 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
             />
           </div>
           <Button
+            type="button"
             className="mt-3"
             variant="hero"
             disabled={busy || !docForm.title.trim()}
@@ -664,7 +1169,13 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                       notes: docForm.notes,
                     },
                   }).then(() =>
-                    setDocForm({ ...docForm, title: "", expiresOn: "", mediaAssetId: "" }),
+                    setDocForm({
+                      ...docForm,
+                      title: "",
+                      expiresOn: "",
+                      mediaAssetId: "",
+                      notes: "",
+                    }),
                   ),
                 "Document saved privately",
               )
@@ -680,44 +1191,70 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                   key={doc.id}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3"
                 >
-                  <div>
+                  <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-sm">{doc.title}</span>
+                      <span className="text-sm font-semibold">{doc.title}</span>
                       <Badge variant="outline" className="capitalize">
                         {doc.doc_kind.replace(/_/g, " ")}
                       </Badge>
+                      {doc.media_asset_id && <Badge variant="secondary">File attached</Badge>}
                       {exp === "expired" && <Badge variant="destructive">Expired</Badge>}
-                      {exp === "expiring_soon" && <Badge variant="secondary">Expiring soon</Badge>}
+                      {exp === "expiring_soon" && <Badge variant="warning">Expiring soon</Badge>}
                     </div>
                     <p className="text-muted-foreground">
-                      v{doc.version} {doc.expires_on ? `· Expires ${doc.expires_on}` : ""}
+                      v{doc.version}
+                      {doc.expires_on ? ` · Expires ${doc.expires_on}` : ""}
+                      {doc.notes ? ` · ${doc.notes}` : ""}
                     </p>
                   </div>
-                  <select
-                    className="h-7 rounded border border-border bg-background px-2 text-xs"
-                    value={doc.status}
-                    onChange={(e) =>
-                      void run(
-                        () =>
-                          docStatusFn({
-                            data: {
-                              businessId,
-                              id: doc.id,
-                              status: e.target.value as
-                                "draft" | "sent" | "approved" | "signed" | "expired" | "archived",
-                            },
-                          }),
-                        "Document status updated",
-                      )
-                    }
-                  >
-                    <option value="draft">Draft</option>
-                    <option value="sent">Sent</option>
-                    <option value="approved">Approved</option>
-                    <option value="signed">Signed</option>
-                    <option value="expired">Expired</option>
-                    <option value="archived">Archived</option>
-                  </select>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      aria-label="Document status"
+                      className="h-8 rounded border border-border bg-background px-2 text-xs"
+                      value={doc.status}
+                      onChange={(e) =>
+                        void run(
+                          () =>
+                            docStatusFn({
+                              data: {
+                                businessId,
+                                id: doc.id,
+                                status: e.target.value as DocStatus,
+                              },
+                            }),
+                          "Document status updated",
+                        )
+                      }
+                    >
+                      <option value="draft">Draft</option>
+                      <option value="sent">Sent</option>
+                      <option value="approved">Approved</option>
+                      <option value="signed">Signed</option>
+                      <option value="expired">Expired</option>
+                      <option value="archived">Archived</option>
+                    </select>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => openEditDoc(doc)}
+                    >
+                      <Pencil className="size-3.5" /> Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive"
+                      disabled={busy}
+                      onClick={() =>
+                        setDeleteTarget({ kind: "document", id: doc.id, label: doc.title })
+                      }
+                    >
+                      <Trash2 className="size-3.5" /> Delete
+                    </Button>
+                  </div>
                 </div>
               );
             })}
@@ -743,8 +1280,8 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                   className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3"
                 >
                   <div>
-                    <p className="font-semibold text-sm">{sh.title}</p>
-                    <p className="text-muted-foreground capitalize">
+                    <p className="text-sm font-semibold">{sh.title}</p>
+                    <p className="capitalize text-muted-foreground">
                       {sh.status.replace(/_/g, " ")}
                     </p>
                   </div>
@@ -774,6 +1311,469 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
           )}
         </SectionCard>
       )}
+
+      {/* ---------- EDIT ASSET DIALOG ---------- */}
+      <Dialog open={editAsset !== null} onOpenChange={(o) => !o && !busy && setEditAsset(null)}>
+        <DialogContent size="lg">
+          <DialogHeader>
+            <DialogTitle>Edit Equipment / Asset</DialogTitle>
+            <DialogDescription>
+              Update asset code, specs, location, warranty, status, condition notes, or photo.
+            </DialogDescription>
+          </DialogHeader>
+          {editAsset && (
+            <div className="grid gap-3 py-2 text-xs">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-1">
+                  <Label htmlFor="edit-asset-code">Asset code</Label>
+                  <Input
+                    id="edit-asset-code"
+                    value={editAsset.assetCode}
+                    onChange={(e) => setEditAsset({ ...editAsset, assetCode: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="edit-asset-name">Name</Label>
+                  <Input
+                    id="edit-asset-name"
+                    value={editAsset.name}
+                    onChange={(e) => setEditAsset({ ...editAsset, name: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-3">
+                <div className="grid gap-1">
+                  <Label htmlFor="edit-asset-category">Category</Label>
+                  <Input
+                    id="edit-asset-category"
+                    value={editAsset.category}
+                    onChange={(e) => setEditAsset({ ...editAsset, category: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="edit-asset-serial">Serial number</Label>
+                  <Input
+                    id="edit-asset-serial"
+                    value={editAsset.serialNumber}
+                    onChange={(e) => setEditAsset({ ...editAsset, serialNumber: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="edit-asset-status">Status</Label>
+                  <select
+                    id="edit-asset-status"
+                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    value={editAsset.status}
+                    onChange={(e) =>
+                      setEditAsset({ ...editAsset, status: e.target.value as AssetStatus })
+                    }
+                  >
+                    {ASSET_STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-3">
+                <div className="grid gap-1">
+                  <Label htmlFor="edit-asset-brand">Brand</Label>
+                  <Input
+                    id="edit-asset-brand"
+                    value={editAsset.brand}
+                    onChange={(e) => setEditAsset({ ...editAsset, brand: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="edit-asset-model">Model</Label>
+                  <Input
+                    id="edit-asset-model"
+                    value={editAsset.model}
+                    onChange={(e) => setEditAsset({ ...editAsset, model: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="edit-asset-location">Storage location</Label>
+                  <Input
+                    id="edit-asset-location"
+                    value={editAsset.storageLocation}
+                    onChange={(e) =>
+                      setEditAsset({ ...editAsset, storageLocation: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-1">
+                  <Label htmlFor="edit-asset-value">Purchase value</Label>
+                  <Input
+                    id="edit-asset-value"
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={editAsset.purchaseValue}
+                    onChange={(e) => setEditAsset({ ...editAsset, purchaseValue: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="edit-asset-warranty">Warranty until</Label>
+                  <Input
+                    id="edit-asset-warranty"
+                    type="date"
+                    value={editAsset.warrantyUntil}
+                    onChange={(e) => setEditAsset({ ...editAsset, warrantyUntil: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-1">
+                <Label htmlFor="edit-asset-condition">Condition note</Label>
+                <Textarea
+                  id="edit-asset-condition"
+                  rows={2}
+                  maxLength={400}
+                  value={editAsset.conditionNote}
+                  onChange={(e) => setEditAsset({ ...editAsset, conditionNote: e.target.value })}
+                />
+              </div>
+
+              <MediaUploader
+                businessId={businessId}
+                category="general"
+                label="Equipment photo"
+                value={editAsset.imageUrl}
+                onUploaded={(uploaded) => setEditAsset({ ...editAsset, imageUrl: uploaded.url })}
+                onClear={() => setEditAsset({ ...editAsset, imageUrl: "" })}
+              />
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setEditAsset(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="hero"
+              disabled={busy || !editAsset?.assetCode.trim() || !editAsset.name.trim()}
+              onClick={() => {
+                if (!editAsset) return;
+                void run(
+                  () =>
+                    saveAssetFn({
+                      data: {
+                        businessId,
+                        id: editAsset.id,
+                        assetCode: editAsset.assetCode.trim(),
+                        name: editAsset.name.trim(),
+                        category: editAsset.category.trim() || "general",
+                        serialNumber: editAsset.serialNumber.trim(),
+                        brand: editAsset.brand.trim(),
+                        model: editAsset.model.trim(),
+                        storageLocation: editAsset.storageLocation.trim(),
+                        purchaseValue: Number(editAsset.purchaseValue) || 0,
+                        warrantyUntil: editAsset.warrantyUntil.trim() || null,
+                        status: editAsset.status,
+                        conditionNote: editAsset.conditionNote.trim(),
+                        imageUrl: editAsset.imageUrl,
+                        nfcTagId: editAsset.nfcTagId,
+                      },
+                    }).then(() => setEditAsset(null)),
+                  "Asset updated",
+                );
+              }}
+            >
+              Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ---------- EDIT KIT DIALOG ---------- */}
+      <Dialog open={editKit !== null} onOpenChange={(o) => !o && !busy && setEditKit(null)}>
+        <DialogContent size="lg">
+          <DialogHeader>
+            <DialogTitle>Edit Equipment Kit</DialogTitle>
+            <DialogDescription>
+              Rename this kit, update its description, toggle active state, or change included assets.
+            </DialogDescription>
+          </DialogHeader>
+          {editKit && (
+            <div className="grid gap-3 py-2 text-xs">
+              <div className="grid gap-1">
+                <Label htmlFor="edit-kit-name">Kit name</Label>
+                <Input
+                  id="edit-kit-name"
+                  value={editKit.name}
+                  onChange={(e) => setEditKit({ ...editKit, name: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="edit-kit-description">Description</Label>
+                <Textarea
+                  id="edit-kit-description"
+                  rows={2}
+                  maxLength={240}
+                  value={editKit.description}
+                  onChange={(e) => setEditKit({ ...editKit, description: e.target.value })}
+                />
+              </div>
+              <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+                <span>Active for new reservations</span>
+                <Switch
+                  checked={editKit.active}
+                  onCheckedChange={(checked) => setEditKit({ ...editKit, active: checked })}
+                />
+              </label>
+              <div className="grid gap-1.5">
+                <Label>Included assets ({editKit.assetIds.length} selected)</Label>
+                <div className="grid max-h-56 gap-2 overflow-y-auto rounded-xl border border-border p-2 sm:grid-cols-2">
+                  {assets.map((a) => {
+                    const checked = editKit.assetIds.includes(a.id);
+                    return (
+                      <label
+                        key={a.id}
+                        className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border p-2 ${
+                          checked ? "border-primary bg-primary/10" : "border-border bg-card"
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setEditKit({
+                                ...editKit,
+                                assetIds: e.target.checked
+                                  ? [...editKit.assetIds, a.id]
+                                  : editKit.assetIds.filter((id) => id !== a.id),
+                              })
+                            }
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold">
+                              {a.asset_code} · {a.name}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">{a.category}</p>
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setEditKit(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="hero"
+              disabled={busy || !editKit?.name.trim() || editKit.assetIds.length === 0}
+              onClick={() => {
+                if (!editKit) return;
+                void run(
+                  () =>
+                    saveKitFn({
+                      data: {
+                        businessId,
+                        id: editKit.id,
+                        name: editKit.name.trim(),
+                        description: editKit.description.trim(),
+                        assetIds: editKit.assetIds,
+                        active: editKit.active,
+                      },
+                    }).then(() => setEditKit(null)),
+                  "Equipment kit updated",
+                );
+              }}
+            >
+              Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ---------- EDIT DOCUMENT DIALOG ---------- */}
+      <Dialog open={editDoc !== null} onOpenChange={(o) => !o && !busy && setEditDoc(null)}>
+        <DialogContent size="md">
+          <DialogHeader>
+            <DialogTitle>Edit Document</DialogTitle>
+            <DialogDescription>
+              Updating a document creates a new revision (increments version number).
+            </DialogDescription>
+          </DialogHeader>
+          {editDoc && (
+            <div className="grid gap-3 py-2 text-xs">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-1">
+                  <Label htmlFor="edit-doc-kind">Document type</Label>
+                  <select
+                    id="edit-doc-kind"
+                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    value={editDoc.docKind}
+                    onChange={(e) =>
+                      setEditDoc({ ...editDoc, docKind: e.target.value as DocKind })
+                    }
+                  >
+                    {DOC_KIND_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="edit-doc-expires">Expires on</Label>
+                  <Input
+                    id="edit-doc-expires"
+                    type="date"
+                    value={editDoc.expiresOn}
+                    onChange={(e) => setEditDoc({ ...editDoc, expiresOn: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="edit-doc-title">Title</Label>
+                <Input
+                  id="edit-doc-title"
+                  value={editDoc.title}
+                  onChange={(e) => setEditDoc({ ...editDoc, title: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="edit-doc-notes">Notes</Label>
+                <Textarea
+                  id="edit-doc-notes"
+                  rows={3}
+                  maxLength={400}
+                  value={editDoc.notes}
+                  onChange={(e) => setEditDoc({ ...editDoc, notes: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    {editDoc.mediaAssetId
+                      ? editDoc.uploadedFilename
+                        ? `New attachment: ${editDoc.uploadedFilename}`
+                        : "Private attachment linked"
+                      : "No file attached"}
+                  </span>
+                  {editDoc.mediaAssetId && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-xs text-destructive hover:text-destructive"
+                      onClick={() =>
+                        setEditDoc({ ...editDoc, mediaAssetId: null, uploadedFilename: "" })
+                      }
+                    >
+                      Remove attachment
+                    </Button>
+                  )}
+                </div>
+                <MediaUploader
+                  businessId={businessId}
+                  category="document"
+                  accessType="private"
+                  label={
+                    editDoc.mediaAssetId
+                      ? "Replace private document (optional)"
+                      : "Attach private document (optional)"
+                  }
+                  onUploaded={(uploaded) =>
+                    setEditDoc({
+                      ...editDoc,
+                      mediaAssetId: uploaded.id,
+                      uploadedFilename: uploaded.original_filename,
+                    })
+                  }
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setEditDoc(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="hero"
+              disabled={busy || !editDoc?.title.trim()}
+              onClick={() => {
+                if (!editDoc) return;
+                void run(
+                  () =>
+                    docFn({
+                      data: {
+                        businessId,
+                        id: editDoc.id,
+                        docKind: editDoc.docKind,
+                        title: editDoc.title.trim(),
+                        projectId: editDoc.projectId,
+                        customerId: editDoc.customerId,
+                        mediaAssetId: editDoc.mediaAssetId,
+                        expiresOn: editDoc.expiresOn.trim() || null,
+                        notes: editDoc.notes.trim(),
+                      },
+                    }).then(() => setEditDoc(null)),
+                  "Document updated",
+                );
+              }}
+            >
+              Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ---------- DELETE CONFIRMATION DIALOG ---------- */}
+      <ConfirmActionDialog
+        open={deleteTarget !== null}
+        onOpenChange={(o) => !o && !busy && setDeleteTarget(null)}
+        destructive
+        busy={busy}
+        title={
+          deleteTarget?.kind === "allocation"
+            ? `Remove allocation for ${deleteTarget.label}?`
+            : `Delete ${deleteTarget?.label ?? ""}?`
+        }
+        description={
+          deleteTarget?.kind === "asset"
+            ? "This permanently deletes the asset and its kit memberships. Deletion is blocked if it currently has reserved or checked-out allocations."
+            : deleteTarget?.kind === "kit"
+              ? "This deletes the equipment kit and unlinks it from past allocations without removing individual assets."
+              : deleteTarget?.kind === "allocation"
+                ? "This removes the allocation record and restores the asset to available if no active bookings remain."
+                : deleteTarget?.kind === "maintenance"
+                  ? "This permanently deletes this maintenance or inspection log entry."
+                  : "This permanently deletes this document record."
+        }
+        confirmLabel={deleteTarget?.kind === "allocation" ? "Remove" : "Delete"}
+        onConfirm={() => confirmDeleteItem()}
+      />
     </div>
   );
 }

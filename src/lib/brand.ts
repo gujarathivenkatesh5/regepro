@@ -9,7 +9,7 @@ export const BRAND = {
   logoSvg: "/reviewgeniepro-logo.svg",
   iconSvg: "/favicon.svg",
   ogImage: "/og-reviewgeniepro.png",
-  iconVersion: "4",
+  iconVersion: "5",
 } as const;
 
 export const ICON_QUERY = `?v=${BRAND.iconVersion}`;

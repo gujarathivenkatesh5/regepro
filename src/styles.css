@@ -72,6 +72,8 @@
   --color-surface-container: var(--surface-container);
   --color-surface-high: var(--surface-high);
   --color-brand-2: var(--brand-2);
+  --color-brand-genie: var(--brand-genie);
+  --color-brand-pro: var(--brand-pro);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -141,6 +143,8 @@
   --surface-container: oklch(0.938 calc(0.028 * var(--tint)) var(--neutral-h));
   --surface-high: oklch(0.916 calc(0.026 * var(--tint)) var(--neutral-h));
   --brand-2: oklch(0.50 calc(var(--brand-c) * 0.95) var(--brand-h));
+  --brand-genie: oklch(0.51 0.22 263);
+  --brand-pro: oklch(0.58 0.16 62);
   --border: oklch(0.830 calc(0.030 * var(--tint)) var(--neutral-h));
   --input: oklch(0.830 calc(0.030 * var(--tint)) var(--neutral-h));
   --ring: oklch(0.45 var(--brand-c) var(--brand-h));
@@ -218,6 +222,8 @@
   --surface-container: oklch(0.262 calc(0.026 * var(--tint)) var(--neutral-h));
   --surface-high: oklch(0.300 calc(0.026 * var(--tint)) var(--neutral-h));
   --brand-2: oklch(0.68 calc(var(--brand-c) * 0.72) var(--brand-h));
+  --brand-genie: oklch(0.71 0.15 254);
+  --brand-pro: oklch(0.84 0.16 82);
   --border: oklch(0.38 calc(0.032 * var(--tint)) var(--neutral-h));
   --input: oklch(0.40 calc(0.032 * var(--tint)) var(--neutral-h));
   --ring: oklch(0.81 calc(var(--brand-c) * 0.52) var(--brand-h));

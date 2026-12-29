@@ -21,6 +21,10 @@ describe("official ReviewGeniePro brand assets", () => {
       "public/android-chrome-maskable-192x192.png",
       "public/android-chrome-maskable-512x512.png",
       "public/reviewgeniepro-logo.svg",
+      "public/reviewgeniepro-logo-light.png",
+      "public/reviewgeniepro-logo-dark.png",
+      "public/reviewgeniepro-mark.png",
+      "public/reviewgeniepro-mark-dark.png",
       `public${BRAND.ogImage}`,
     ];
     for (const file of required) {
@@ -49,11 +53,11 @@ describe("official ReviewGeniePro brand assets", () => {
     expect(meta.some((m) => m.name === "twitter:image" && m.content === SITE_OG_IMAGE_URL)).toBe(true);
   });
 
-  it("uses the official ReviewGeniePro mark in BrandQr instead of the legacy sparkle icon", () => {
+  it("uses the official ReviewGeniePro genie-lamp mark in BrandQr instead of the legacy sparkle or bubble icons", () => {
     const decoded = decodeURIComponent(BRAND_LOGO_DATA_URL);
     expect(decoded).not.toContain("#0891b2");
-    expect(decoded).toContain("#1C2AC8");
-    expect(decoded).toContain("M143 88l14 28");
+    expect(decoded).not.toContain("M143 88l14 28");
+    expect(decoded).toContain("data:image/png;base64,");
   });
 
   it("strips Lovable badges and replaces injected Lovable favicon links, and brands the 500 error page", () => {
@@ -64,6 +68,7 @@ describe("official ReviewGeniePro brand assets", () => {
     expect(errHtml).toContain(`/favicon.ico${ICON_QUERY}`);
     expect(errHtml).toContain(`/favicon.svg${ICON_QUERY}`);
     expect(errHtml).toContain(`/apple-touch-icon-precomposed.png${ICON_QUERY}`);
-    expect(errHtml).toContain("M143 88l14 28");
+    expect(errHtml).toContain(`/android-chrome-192x192.png${ICON_QUERY}`);
+    expect(errHtml).not.toContain("M143 88l14 28");
   });
 });

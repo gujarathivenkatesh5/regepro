@@ -85,6 +85,7 @@ import {
 import { hasAnyAdminAccess } from "@/lib/platform-admin";
 import { ALL_COUNTRY_OPTIONS } from "@/lib/world-locale";
 import { InstallApp } from "@/components/system/InstallApp";
+import { BrowserPermissionsCard } from "@/components/shared/BrowserPermissionsCard";
 import { publicOrigin } from "@/lib/public-origin";
 import { cn } from "@/lib/utils";
 
@@ -823,6 +824,7 @@ function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined
       subtitle="All your stamp cards, visit packs, vouchers and rewards on any phone or computer"
     >
       <InstallApp />
+      <BrowserPermissionsCard compact />
       {add && (
         <p className="rounded-xl border border-border bg-card p-4 text-center text-sm">
           Sign in to save card <span className="code-text">{add}</span> to your wallet.
@@ -1356,6 +1358,7 @@ function WalletHome({
       </div>
 
       <InstallApp />
+      <BrowserPermissionsCard compact />
 
       {/* Stitch KPI Summary Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -1708,9 +1711,9 @@ function WalletHome({
 
   if (hasAppWorkspace) {
     return (
-      <div className="min-h-screen bg-background">
+      <div className="min-h-dvh bg-background">
         <AppHeader />
-        <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">{content}</main>
+        <main className="mx-auto max-w-4xl pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6">{content}</main>
       </div>
     );
   }

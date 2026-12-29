@@ -13,6 +13,8 @@ import { CUSTOM_LINK_TYPES } from "./custom-links";
 import { LOCATION_TYPES } from "./review-locations";
 import { cleanServiceEmoji } from "./service-emoji";
 import { normalizeServiceCategory, normalizeServiceType } from "./review-rules";
+import { hasValidCoords } from "./footfall-rules";
+import { loadBusinessSetupPremises, saveBusinessSetupPremisesMeta } from "./premises-geofence.server";
 
 export type { AiBusinessConfig, AiBusinessConfigCustomLink, AiBusinessConfigLocation } from "./business-config-draft";
 
@@ -141,6 +143,9 @@ const profileUpdateSchema = z.object({
   state: z.string().trim().max(100).optional(),
   postal_code: z.string().trim().max(20).optional(),
   country: z.string().trim().max(100).optional(),
+  latitude: z.number().finite().min(-90).max(90).nullable().optional(),
+  longitude: z.number().finite().min(-180).max(180).nullable().optional(),
+  premises_radius_meters: z.number().int().min(20).max(5000).optional(),
 });
 
 const newLocationSchema = z.object({
@@ -201,6 +206,8 @@ export const saveBusinessSetup = createServerFn({ method: "POST" })
         state?: string;
         postal_code?: string;
         country?: string;
+        latitude?: number | null;
+        longitude?: number | null;
       } = {};
       if (p.description !== undefined) patch.description = p.description;
       if (p.website !== undefined) patch.website = p.website;
@@ -210,12 +217,31 @@ export const saveBusinessSetup = createServerFn({ method: "POST" })
       if (p.state !== undefined) patch.state = p.state;
       if (p.postal_code !== undefined) patch.postal_code = p.postal_code;
       if (p.country !== undefined) patch.country = p.country;
+      const hasCoordPair = p.latitude !== undefined && p.longitude !== undefined;
+      if (hasCoordPair) {
+        const validPair = hasValidCoords(p.latitude, p.longitude);
+        patch.latitude = validPair ? Number(p.latitude) : null;
+        patch.longitude = validPair ? Number(p.longitude) : null;
+      }
       if (Object.keys(patch).length > 0) {
         const { error: profErr } = await context.supabase
           .from("businesses")
           .update(patch)
           .eq("id", data.businessId);
         if (profErr) throw new Error(`Couldn't save business profile details: ${profErr.message}`);
+      }
+      if (hasCoordPair || p.premises_radius_meters !== undefined) {
+        await saveBusinessSetupPremisesMeta(data.businessId, {
+          ...(hasCoordPair
+            ? {
+                latitude: patch.latitude ?? null,
+                longitude: patch.longitude ?? null,
+              }
+            : {}),
+          ...(p.premises_radius_meters !== undefined
+            ? { radiusMeters: p.premises_radius_meters }
+            : {}),
+        });
       }
     }
 
@@ -275,4 +301,53 @@ export const saveBusinessSetup = createServerFn({ method: "POST" })
     }
 
     return { ok: true, locationsAdded, locationsSkipped, locationWarning };
+  });
+
+/** Loads the Business Setup Location Premises coordinates & geofence radius for an owner or admin. */
+export const getBusinessPremisesMeta = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
+    if (!master) {
+      const { data: allowed, error: allowErr } = await context.supabase.rpc("can_manage_business", {
+        _business_id: data.businessId,
+      });
+      if (allowErr || allowed !== true) {
+        throw new Error("You can't access this business");
+      }
+    }
+    return loadBusinessSetupPremises(data.businessId);
+  });
+
+/** Saves the Business Setup Location Premises pin and/or geofence radius cleanly. */
+export const saveBusinessPremisesPin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        latitude: z.number().finite().min(-90).max(90).nullable().optional(),
+        longitude: z.number().finite().min(-180).max(180).nullable().optional(),
+        radiusMeters: z.number().int().min(20).max(5000).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const [master, canBiz, viewAs] = await Promise.all([
+      isMasterAdmin(context),
+      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
+      context.supabase.rpc("view_as_active_for", { _business_id: data.businessId }),
+    ]);
+    if (viewAs.data === true && !master) {
+      throw new Error("Exit View-As before making changes.");
+    }
+    if (!master && (canBiz.error || canBiz.data !== true)) {
+      throw new Error("You can't edit this business");
+    }
+    return saveBusinessSetupPremisesMeta(data.businessId, {
+      ...(data.latitude !== undefined ? { latitude: data.latitude } : {}),
+      ...(data.longitude !== undefined ? { longitude: data.longitude } : {}),
+      ...(data.radiusMeters !== undefined ? { radiusMeters: data.radiusMeters } : {}),
+    });
   });

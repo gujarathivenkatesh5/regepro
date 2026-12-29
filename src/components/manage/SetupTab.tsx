@@ -11,11 +11,13 @@ import {
   Image as ImageIcon,
   Layers,
   Loader2,
+  LocateFixed,
   MapPin,
   Palette,
   Phone,
   Plus,
   Save,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Users,
@@ -37,7 +39,12 @@ import {
 } from "@/components/ui/select";
 import type { Tables } from "@/integrations/supabase/types";
 import { BUSINESS_TYPES, GENDERS, getBusinessType } from "@/lib/business-types";
-import { generateBusinessConfig, saveBusinessSetup, type AiBusinessConfigLocation } from "@/lib/owner.functions";
+import {
+  generateBusinessConfig,
+  getBusinessPremisesMeta,
+  saveBusinessSetup,
+  type AiBusinessConfigLocation,
+} from "@/lib/owner.functions";
 import { cleanServiceEmoji, DEFAULT_SERVICE_EMOJI } from "@/lib/service-emoji";
 import { CategoryIcon, ServiceIcon } from "@/components/icons/CategoryIcon";
 import { SmartConfigHelper } from "@/components/shared/SmartConfigHelper";
@@ -51,8 +58,16 @@ import { parseWhatsAppNumber, whatsappFieldValue } from "@/lib/whatsapp";
 import { PublicReviewPageSettings } from "@/components/manage/PublicReviewPageSettings";
 import { BusinessThemeSettings } from "@/components/theme/BusinessThemeSettings";
 import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
+import { LocationPickerMap } from "@/components/shared/LocationPickerMap";
 import { findLocation } from "@/lib/location.functions";
 import { shortPlace } from "@/lib/business-location";
+import { captureDeviceGps } from "@/lib/device-location";
+import {
+  clampPremisesRadius,
+  DEFAULT_PREMISES_RADIUS_METERS,
+  PREMISES_RADIUS_PRESETS,
+} from "@/lib/premises-geofence";
+import { hasValidCoords } from "@/lib/footfall-rules";
 import { locationTypeLabel } from "@/lib/review-locations";
 import { LocationsTab } from "@/components/manage/LocationsTab";
 import { MediaUploader } from "@/components/media/MediaUploader";
@@ -108,7 +123,7 @@ function Section({
   return (
     <section
       id={id}
-      className={`glass scroll-mt-32 rounded-2xl p-5 sm:p-6 ${danger ? "border-destructive/30" : ""}`}
+      className={`glass scroll-mt-32 overflow-visible rounded-2xl p-5 sm:p-6 ${danger ? "border-destructive/30" : ""}`}
     >
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-3">
         <div className="flex min-w-0 items-start gap-3">
@@ -257,6 +272,7 @@ export function SetupTab({
   const qc = useQueryClient();
   const aiGenerate = useServerFn(generateBusinessConfig);
   const saveSetup = useServerFn(saveBusinessSetup);
+  const getPremisesMeta = useServerFn(getBusinessPremisesMeta);
   const lookup = useServerFn(findLocation);
   const searchPlace = useCallback(
     (query: string, signal: AbortSignal) => lookup({ data: { mode: "search", query }, signal }),
@@ -293,6 +309,20 @@ export function SetupTab({
   const [aiGuidance, setAiGuidance] = useState<AiGuidanceDraft>(EMPTY_AI_GUIDANCE);
   const [aiGuidanceBaseline, setAiGuidanceBaseline] = useState<string>(JSON.stringify(EMPTY_AI_GUIDANCE));
   const [aiGuidanceLoaded, setAiGuidanceLoaded] = useState(false);
+  const [premisesLat, setPremisesLat] = useState<string>(
+    business.latitude != null ? String(business.latitude) : "",
+  );
+  const [premisesLng, setPremisesLng] = useState<string>(
+    business.longitude != null ? String(business.longitude) : "",
+  );
+  const [premisesRadius, setPremisesRadius] = useState<number>(DEFAULT_PREMISES_RADIUS_METERS);
+  const [premisesBaseline, setPremisesBaseline] = useState(() => ({
+    lat: business.latitude != null ? String(business.latitude) : "",
+    lng: business.longitude != null ? String(business.longitude) : "",
+    radius: DEFAULT_PREMISES_RADIUS_METERS,
+  }));
+  const [premisesLoaded, setPremisesLoaded] = useState(false);
+  const [gpsBusy, setGpsBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiFilled, setAiFilled] = useState(false);
   const [aiSummary, setAiSummary] = useState<string[]>([]);
@@ -396,6 +426,40 @@ export function SetupTab({
 
   const aiGuidanceDirty = aiGuidanceLoaded && JSON.stringify(aiGuidance) !== aiGuidanceBaseline;
 
+  const premisesQuery = useQuery({
+    queryKey: ["business-premises", b.id],
+    queryFn: () => getPremisesMeta({ data: { businessId: b.id } }),
+  });
+
+  const premisesDirty =
+    premisesLat !== premisesBaseline.lat ||
+    premisesLng !== premisesBaseline.lng ||
+    premisesRadius !== premisesBaseline.radius;
+
+  useEffect(() => {
+    if (!premisesQuery.data) return;
+    const nextSnap = {
+      lat: premisesQuery.data.latitude != null ? String(premisesQuery.data.latitude) : "",
+      lng: premisesQuery.data.longitude != null ? String(premisesQuery.data.longitude) : "",
+      radius: clampPremisesRadius(premisesQuery.data.radiusMeters),
+    };
+    if (!premisesLoaded || !premisesDirty) {
+      setPremisesLat(nextSnap.lat);
+      setPremisesLng(nextSnap.lng);
+      setPremisesRadius(nextSnap.radius);
+      setPremisesBaseline(nextSnap);
+      setPremisesLoaded(true);
+    }
+  }, [premisesQuery.data, premisesLoaded, premisesDirty]);
+
+  const dirty =
+    JSON.stringify(b) !== baselines.b ||
+    JSON.stringify(team) !== baselines.team ||
+    JSON.stringify(services) !== baselines.services ||
+    ownerRole !== baselines.ownerRole ||
+    premisesDirty ||
+    aiGuidanceDirty;
+
   useEffect(() => {
     const nextB = { ...business, whatsapp: whatsappFieldValue(business.whatsapp) };
     const nextBSnap = JSON.stringify(nextB);
@@ -414,6 +478,13 @@ export function SetupTab({
       setAiGuidance(EMPTY_AI_GUIDANCE);
       setAiGuidanceBaseline(JSON.stringify(EMPTY_AI_GUIDANCE));
       setAiGuidanceLoaded(false);
+      const nextLat = business.latitude != null ? String(business.latitude) : "";
+      const nextLng = business.longitude != null ? String(business.longitude) : "";
+      setPremisesLat(nextLat);
+      setPremisesLng(nextLng);
+      setPremisesRadius(DEFAULT_PREMISES_RADIUS_METERS);
+      setPremisesBaseline({ lat: nextLat, lng: nextLng, radius: DEFAULT_PREMISES_RADIUS_METERS });
+      setPremisesLoaded(false);
       setBaselines({
         b: nextBSnap,
         team: nextTeamSnap,
@@ -710,6 +781,32 @@ export function SetupTab({
       toast.error(checkedLinks.error);
       return;
     }
+    const latTrim = premisesLat.trim();
+    const lngTrim = premisesLng.trim();
+    if ((latTrim && !lngTrim) || (!latTrim && lngTrim)) {
+      toast.error("Enter both latitude and longitude for Business Premises Pin, or clear both.");
+      return;
+    }
+    let parsedPremisesCoords: { lat: number; lng: number } | null = null;
+    if (latTrim && lngTrim) {
+      const latNum = Number(latTrim);
+      const lngNum = Number(lngTrim);
+      if (
+        !Number.isFinite(latNum) ||
+        latNum < -90 ||
+        latNum > 90 ||
+        !Number.isFinite(lngNum) ||
+        lngNum < -180 ||
+        lngNum > 180
+      ) {
+        toast.error("Premises coordinates must have valid Latitude (-90 to 90) and Longitude (-180 to 180).");
+        return;
+      }
+      parsedPremisesCoords = { lat: latNum, lng: lngNum };
+    }
+    const nextRadiusMeters = clampPremisesRadius(premisesRadius);
+    const shouldSyncPremises = premisesLoaded || premisesDirty;
+
     setSaving(true);
     try {
       const syncedTeam = team.map((member) => ({ ...member, name: member.name.trim() }));
@@ -758,6 +855,13 @@ export function SetupTab({
           profile: {
             ...(profileDraft ?? {}),
             description: (b.description ?? "").trim().slice(0, 1000),
+            ...(shouldSyncPremises
+              ? {
+                  latitude: parsedPremisesCoords ? parsedPremisesCoords.lat : null,
+                  longitude: parsedPremisesCoords ? parsedPremisesCoords.lng : null,
+                  premises_radius_meters: nextRadiusMeters,
+                }
+              : {}),
           },
           ...(draftLocations.length
             ? {
@@ -786,7 +890,11 @@ export function SetupTab({
         },
       });
       // Save succeeded in DB — invalidate setup caches even if secondary updates fail below.
-      await invalidateBusinessConfig(qc, b.id, ["setup"]);
+      await Promise.all([
+        invalidateBusinessConfig(qc, b.id, ["setup"]),
+        qc.invalidateQueries({ queryKey: ["business-premises", b.id] }),
+        qc.invalidateQueries({ queryKey: ["manage-business", b.id] }),
+      ]);
       const secondaryErrors: string[] = [];
       let linksOk = true;
       let guidanceOk = true;
@@ -905,12 +1013,29 @@ export function SetupTab({
         if (saveRes?.locationWarning) toast.warning(saveRes.locationWarning);
         return;
       }
+      const nextBState = shouldSyncPremises
+        ? {
+            ...b,
+            latitude: parsedPremisesCoords ? parsedPremisesCoords.lat : null,
+            longitude: parsedPremisesCoords ? parsedPremisesCoords.lng : null,
+          }
+        : b;
+      setB(nextBState);
       setBaselines({
-        b: JSON.stringify(b),
+        b: JSON.stringify(nextBState),
         team: JSON.stringify(team),
         services: JSON.stringify(services),
         ownerRole,
       });
+      if (shouldSyncPremises) {
+        const nextLatStr = parsedPremisesCoords ? String(parsedPremisesCoords.lat) : "";
+        const nextLngStr = parsedPremisesCoords ? String(parsedPremisesCoords.lng) : "";
+        setPremisesLat(nextLatStr);
+        setPremisesLng(nextLngStr);
+        setPremisesRadius(nextRadiusMeters);
+        setPremisesBaseline({ lat: nextLatStr, lng: nextLngStr, radius: nextRadiusMeters });
+        setPremisesLoaded(true);
+      }
       setAiFilled(false);
       setAiSummary([]);
       setProfileDraft(null);
@@ -985,8 +1110,29 @@ export function SetupTab({
     8,
   );
 
+  const parsedPremisesLat = premisesLat.trim() === "" ? null : Number(premisesLat);
+  const parsedPremisesLng = premisesLng.trim() === "" ? null : Number(premisesLng);
+  const hasPremisesPin = hasValidCoords(parsedPremisesLat, parsedPremisesLng);
+  const radiusOptions = [...new Set([...PREMISES_RADIUS_PRESETS, premisesRadius])].sort(
+    (a, c) => a - c,
+  );
+
+  async function capturePremisesGps() {
+    setGpsBusy(true);
+    try {
+      const gps = await captureDeviceGps({ enableHighAccuracy: true, timeoutMs: 12_000 });
+      setPremisesLat(String(gps.lat));
+      setPremisesLng(String(gps.lng));
+      toast.success(`GPS coordinates captured (±${gps.accuracy}m accuracy)`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not capture current GPS location.");
+    } finally {
+      setGpsBusy(false);
+    }
+  }
+
   return (
-    <div className="space-y-5 pb-8">
+    <div className="space-y-5 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
       {/* Top Setup Summary Card */}
       <div className="glass rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1243,16 +1389,135 @@ export function SetupTab({
       >
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
+            <div className="relative z-30 sm:col-span-2">
               <BusinessLocationSearch
                 search={searchPlace}
                 reverse={reversePlace}
-                onSelect={(l) => set("location", shortPlace(l))}
+                onSelect={(l) => {
+                  set("location", shortPlace(l));
+                  setPremisesLat(l.latitude.toFixed(6));
+                  setPremisesLng(l.longitude.toFixed(6));
+                }}
+                onClear={() => {
+                  setPremisesLat("");
+                  setPremisesLng("");
+                }}
               />
               <p className="mt-1 text-xs text-muted-foreground">
-                Fills “Location” below. Full address, map pin, and time zone are in Business
-                profile.
+                Fills “Location” and sets your Business Premises Pin below. Full street address and
+                time zone are in Business profile.
               </p>
+            </div>
+            <div className="sm:col-span-2 space-y-3 rounded-2xl border border-border bg-surface-alt/50 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden />
+                    <h4 className="text-sm font-semibold">
+                      Business Premises Pin &amp; Geofence Radius
+                    </h4>
+                    <Badge variant="secondary" className="text-[11px]">
+                      Single Source of Truth
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Table Orders, Staff Attendance, and Loyalty Check-ins strictly verify against
+                    these Business Setup coordinates only.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={gpsBusy}
+                    onClick={() => void capturePremisesGps()}
+                  >
+                    {gpsBusy ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <LocateFixed className="size-3.5" />
+                    )}
+                    Use current GPS location
+                  </Button>
+                  {(premisesLat.trim() || premisesLng.trim()) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setPremisesLat("");
+                        setPremisesLng("");
+                      }}
+                    >
+                      Clear pin
+                    </Button>
+                  )}
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Latitude">
+                  <Input
+                    inputMode="decimal"
+                    placeholder="e.g. 17.385044"
+                    value={premisesLat}
+                    onChange={(e) => setPremisesLat(e.target.value)}
+                  />
+                </Field>
+                <Field label="Longitude">
+                  <Input
+                    inputMode="decimal"
+                    placeholder="e.g. 78.486671"
+                    value={premisesLng}
+                    onChange={(e) => setPremisesLng(e.target.value)}
+                  />
+                </Field>
+                <Field label="Geofence radius">
+                  <Select
+                    value={String(premisesRadius)}
+                    onValueChange={(v) => setPremisesRadius(clampPremisesRadius(Number(v)))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {radiusOptions.map((r) => (
+                        <SelectItem key={r} value={String(r)}>
+                          {r} m
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </div>
+              {premisesQuery.isError && (
+                <p className="text-xs text-destructive">
+                  Could not load saved geofence radius right now.{" "}
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => void premisesQuery.refetch()}
+                  >
+                    Retry
+                  </button>
+                </p>
+              )}
+              {hasPremisesPin && parsedPremisesLat != null && parsedPremisesLng != null && (
+                <div className="space-y-1.5">
+                  <LocationPickerMap
+                    latitude={parsedPremisesLat}
+                    longitude={parsedPremisesLng}
+                    onMove={(lat, lng) => {
+                      setPremisesLat(lat.toFixed(6));
+                      setPremisesLng(lng.toFixed(6));
+                    }}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Drag or click the map to fine-tune the exact premises pin, then click Save
+                    setup.
+                  </p>
+                </div>
+              )}
             </div>
             <Field label="Business name *">
               <Input value={b.name} maxLength={120} onChange={(e) => set("name", e.target.value)} />
@@ -2229,17 +2494,18 @@ export function SetupTab({
       </Section>
 
       {/* Clean Sticky Save Bar */}
-      <div className="glass sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border px-4 py-3 shadow-lg">
+      <div className="glass sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border px-4 py-3 shadow-lg lg:bottom-0">
         <div className="min-w-0 text-xs sm:text-sm">
           {missingEssentials.length > 0 ? (
             <p className="font-medium text-destructive">Required: {missingEssentials.join(", ")}</p>
           ) : (
             <p className="text-muted-foreground">
-              {team.length} team · {services.length} services · Ready to save
+              {team.length} team · {services.length} services
+              {dirty ? " · Unsaved changes" : " · Ready to save"}
             </p>
           )}
         </div>
-        <Button variant="hero" size="lg" onClick={save} disabled={saving}>
+        <Button type="button" variant="hero" size="lg" onClick={save} disabled={saving}>
           {saving ? <Loader2 className="animate-spin" /> : <Save />} Save setup
         </Button>
       </div>

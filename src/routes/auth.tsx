@@ -351,7 +351,7 @@ function AuthPage() {
   const canResend = otpKind === "recovery" || otpKind === "signup" || otpKind === "email";
 
   return (
-    <div className="grid min-h-screen place-items-center px-4 pb-28 pt-12 md:pb-12">
+    <div className="grid min-h-dvh place-items-center pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(2rem,env(safe-area-inset-top))] pb-[max(7rem,env(safe-area-inset-bottom))] md:pb-12">
       <div className="w-full max-w-sm animate-rise">
         <div className="mb-8 flex justify-center">
           <Brand />

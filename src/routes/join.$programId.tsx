@@ -13,6 +13,9 @@ import { getStampProgram, joinStampCard, recordLoyaltyShareEvent } from "@/lib/l
 import { cleanRefCode, loyaltyErrorMessage, phoneKey } from "@/lib/loyalty-stamps";
 import { cleanSource } from "@/lib/growth-rules";
 import type { CardPalette, StampPassIconId, StampPassShape } from "@/lib/stamppass-themes";
+import { PremisesLocationGate } from "@/components/shared/PremisesLocationGate";
+import { captureDeviceGps, type CapturedGps } from "@/lib/device-location";
+import { playNotificationSound } from "@/lib/notification-sound";
 
 export const Route = createFileRoute("/join/$programId")({
   staticData: { sitemap: false },
@@ -39,6 +42,7 @@ function JoinPage() {
   const navigate = useNavigate();
   const [f, setF] = useState({ name: "", phone: "", email: "", birthday: "" });
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [coords, setCoords] = useState<CapturedGps | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -79,6 +83,11 @@ function JoinPage() {
     }
     setBusy(true);
     try {
+      let latestCoords = coords;
+      if (!latestCoords) {
+        latestCoords = await captureDeviceGps();
+        setCoords(latestCoords);
+      }
       const res = await join({
         data: {
           programId: p.id,
@@ -89,12 +98,23 @@ function JoinPage() {
           ...(f.email.trim() ? { email: f.email.trim() } : {}),
           ...(f.birthday.trim() ? { birthday: f.birthday.trim() } : {}),
           ...(Object.keys(answers).length > 0 ? { answers } : {}),
+          coords: latestCoords,
         },
       });
-      if ("code" in res) { await navigate({ to: "/stamp-card/$code", params: { code: res.code } }); return; }
-      setErr(res.error === "limited" ? "Too many tries from this device. Please wait a few minutes." : loyaltyErrorMessage(res.error));
-    } catch {
-      setErr("Something went wrong. Please try again.");
+      if ("code" in res) {
+        void playNotificationSound("loyalty");
+        await navigate({ to: "/stamp-card/$code", params: { code: res.code } });
+        return;
+      }
+      setErr(
+        res.error === "limited"
+          ? "Too many tries from this device. Please wait a few minutes."
+          : /^[a-z0-9_]+$/.test(res.error)
+            ? loyaltyErrorMessage(res.error)
+            : res.error,
+      );
+    } catch (err) {
+      setErr(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally { setBusy(false); }
   }
 
@@ -187,6 +207,13 @@ function JoinPage() {
             </div>
           );
         })}
+        <PremisesLocationGate
+          compact
+          title="Store premises verification required"
+          description="Confirm you are inside the business premises to join this loyalty card."
+          coords={coords}
+          onCaptured={setCoords}
+        />
         {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
         <Button type="submit" className="mt-1 h-12 rounded-lg font-semibold" disabled={busy}>
           {busy ? <Loader2 className="animate-spin" /> : <UserPlus />} Get my stamp card

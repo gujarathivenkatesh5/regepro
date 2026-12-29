@@ -89,11 +89,11 @@ function buildNotificationOptions(parsed) {
   if (typeof parsed.requireInteraction === "boolean") {
     options.requireInteraction = parsed.requireInteraction;
   }
-  if (typeof parsed.silent === "boolean") {
-    options.silent = parsed.silent;
-  }
+  options.silent = typeof parsed.silent === "boolean" ? parsed.silent : false;
   if (Array.isArray(parsed.vibrate) && parsed.vibrate.length > 0) {
     options.vibrate = parsed.vibrate.slice(0, 8).map((n) => Math.max(0, Math.min(2000, Number(n) || 0)));
+  } else if (!options.silent) {
+    options.vibrate = [140, 60, 140];
   }
   if (typeof parsed.timestamp === "number" && Number.isFinite(parsed.timestamp)) {
     options.timestamp = parsed.timestamp;
@@ -131,7 +131,17 @@ self.addEventListener("push", (event) => {
     updateBadge(payload.badgeCount);
   }
   const title = typeof payload.title === "string" && payload.title.trim() ? payload.title.trim() : "ReviewGeniePro";
-  event.waitUntil(self.registration.showNotification(title, buildNotificationOptions(payload)));
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(title, buildNotificationOptions(payload)),
+      broadcastToClients({
+        type: "RGP_PUSH_RECEIVED",
+        title,
+        tag: payload.tag || "reviewgeniepro-push",
+        at: Date.now(),
+      }),
+    ]),
+  );
 });
 
 self.addEventListener("notificationclick", (event) => {

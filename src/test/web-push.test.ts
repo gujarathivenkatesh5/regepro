@@ -159,6 +159,8 @@ describe("web-push server & service worker", () => {
       badge: "/favicon-48x48.png",
       tag: "reviewgeniepro-push",
       renotify: true,
+      silent: false,
+      vibrate: [140, 60, 140],
       data: { url: "/manage/V42?tab=loyalty", actionUrls: { open: "/wallet" } },
       actions: [
         { action: "open", title: "Open" },

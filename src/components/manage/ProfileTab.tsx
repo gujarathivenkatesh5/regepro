@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Loader2, Save, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -151,6 +152,8 @@ export function ProfileTab({ business }: { business: Business }) {
     setBaseline({ id: business.id, form: JSON.stringify(form), geo: JSON.stringify(geo) });
     toast.success("Profile saved");
     void invalidateBusinessConfig(qc, business.id, ["profile"]);
+    void qc.invalidateQueries({ queryKey: ["business-premises", business.id] });
+    void qc.invalidateQueries({ queryKey: ["manage-business", business.id] });
   }
 
   return (
@@ -214,6 +217,15 @@ export function ProfileTab({ business }: { business: Business }) {
         <Textarea id="pf-description" rows={3} maxLength={1000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
       </div>
       <div className="grid gap-3 rounded-xl border border-border p-4">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs">
+          <Badge variant="secondary" className="shrink-0">
+            Synced with Business Setup Premises
+          </Badge>
+          <span className="text-muted-foreground">
+            These coordinates are synchronized with Business Setup Premises and strictly verify
+            Table Orders, Staff Attendance, and Loyalty Check-ins.
+          </span>
+        </div>
         <BusinessLocationSearch search={search} reverse={reverse} onSelect={apply} onClear={() => setGeo((g) => ({ ...g, latitude: null, longitude: null }))} />
         <p className="text-xs text-muted-foreground">Pick your location once and the address fields below fill in. Nothing is saved until you press Save.</p>
         {geo.latitude != null && geo.longitude != null && <>

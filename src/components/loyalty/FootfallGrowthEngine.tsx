@@ -439,6 +439,7 @@ export function FootfallGrowthEngine({
 
   const d = q.data;
   const m = d?.metrics;
+  const premises = d?.premises;
   const branches = useMemo(() => d?.branches ?? [], [d?.branches]);
   const zones = useMemo(() => d?.zones ?? [], [d?.zones]);
   const customers = useMemo(() => d?.customers ?? [], [d?.customers]);
@@ -504,21 +505,20 @@ export function FootfallGrowthEngine({
 
   const hydrateGeoSimForBranch = useCallback(
     (branchId: string) => {
-      const branch = branches.find((b) => b.id === branchId);
       setGeoSim((prev) => ({
         ...prev,
         branchId,
         lat:
-          branch && hasValidCoords(branch.latitude, branch.longitude)
-            ? String(branch.latitude)
+          premises?.configured && hasValidCoords(premises.latitude, premises.longitude)
+            ? String(premises.latitude)
             : prev.lat,
         lng:
-          branch && hasValidCoords(branch.latitude, branch.longitude)
-            ? String(branch.longitude)
+          premises?.configured && hasValidCoords(premises.latitude, premises.longitude)
+            ? String(premises.longitude)
             : prev.lng,
       }));
     },
-    [branches],
+    [premises],
   );
 
   const captureBrowserGps = useCallback(
@@ -1482,6 +1482,37 @@ export function FootfallGrowthEngine({
             store visits, and customers without explicit location permission &amp; proximity consent
             are always suppressed.
           </div>
+          {premises && (
+            <div
+              className={
+                premises.configured
+                  ? "mb-4 rounded-xl border border-primary/35 bg-primary/5 p-3.5 text-xs"
+                  : "mb-4 rounded-xl border border-destructive/40 bg-destructive/5 p-3.5 text-xs"
+              }
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-foreground">
+                  Business Setup Location Premises (Hard Proximity Source)
+                </span>
+                <Badge variant={premises.configured ? "default" : "destructive"}>
+                  {premises.configured ? `Max radius ${premises.radiusMeters}m` : "Pin missing"}
+                </Badge>
+              </div>
+              <p className="mt-1 text-muted-foreground">
+                {premises.configured && premises.latitude != null && premises.longitude != null ? (
+                  <>
+                    All geofence &amp; proximity triggers measure strictly against the primary Business Setup pin (
+                    <span className="font-mono text-foreground tabular-nums">
+                      {premises.latitude.toFixed(6)}, {premises.longitude.toFixed(6)}
+                    </span>
+                    , max {premises.radiusMeters}m) — branch coordinates never override Business Setup premises.
+                  </>
+                ) : (
+                  "Business Setup location premises coordinates are not pinned yet. Pin your location in Business Setup before evaluating geofences."
+                )}
+              </p>
+            </div>
+          )}
           {!q.isLoading && !q.error && branches.length === 0 && (
             canWrite ? (
               <div className="mb-5 grid gap-3 rounded-xl border border-border bg-surface-alt/70 p-4">
@@ -1693,8 +1724,9 @@ export function FootfallGrowthEngine({
             <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {branches.map((b) => {
                 const z = zones.find((x) => x.branch_id === b.id);
-                const coordsOk = hasValidCoords(b.latitude, b.longitude);
-                const rad = Number(z?.radius_meters ?? b.geofence_m ?? 500);
+                const rawRad = Number(z?.radius_meters ?? b.geofence_m ?? 500);
+                const rad = premises ? Math.min(rawRad, premises.radiusMeters) : rawRad;
+                const coordsOk = premises?.configured ?? hasValidCoords(b.latitude, b.longitude);
                 return (
                   <div
                     key={b.id}
@@ -1707,8 +1739,8 @@ export function FootfallGrowthEngine({
                       </Badge>
                     </div>
                     <p className="text-muted-foreground tabular-nums">
-                      Radius: {rad >= 1000 ? `${rad / 1000} km` : `${rad} m`} ·{" "}
-                      {coordsOk ? "Pin saved" : "Needs coordinates"}
+                      Effective radius: {rad >= 1000 ? `${rad / 1000} km` : `${rad} m`} ·{" "}
+                      {coordsOk ? "Business Setup pin ready" : "Needs Business Setup pin"}
                     </p>
                     <p className="text-muted-foreground">
                       {z?.loyalty_scope === "branch_only" ? "Branch only" : "Shared loyalty"} · Max{" "}
@@ -1979,6 +2011,7 @@ export function FootfallGrowthEngine({
                 onChange={(e) => setGeoSim({ ...geoSim, lng: e.target.value })}
               />
               <Button
+                type="button"
                 size="sm"
                 variant="outline"
                 disabled={busy}
@@ -1987,7 +2020,7 @@ export function FootfallGrowthEngine({
                   const lngNum = parseCoord(geoSim.lng, -180, 180);
                   if (latNum === null || lngNum === null) {
                     toast.error(
-                      "Enter valid test coordinates (latitude -90 to 90, longitude -180 to 180), or click Use branch pin / Use my GPS.",
+                      "Enter valid test coordinates (latitude -90 to 90, longitude -180 to 180), or click Use Business Setup pin / Use my GPS.",
                     );
                     return;
                   }
@@ -2025,20 +2058,18 @@ export function FootfallGrowthEngine({
                     size="sm"
                     variant="ghost"
                     onClick={() => {
-                      const targetId = geoSim.branchId || branches[0]?.id || "";
-                      const branch = branches.find((b) => b.id === targetId);
-                      if (!branch || !hasValidCoords(branch.latitude, branch.longitude)) {
-                        toast.error("Save this branch's coordinates above first.");
+                      if (!premises?.configured || !hasValidCoords(premises.latitude, premises.longitude)) {
+                        toast.error("Pin your Business Setup location premises coordinates first.");
                         return;
                       }
                       setGeoSim((prev) => ({
                         ...prev,
-                        lat: String(branch.latitude),
-                        lng: String(branch.longitude),
+                        lat: String(premises.latitude),
+                        lng: String(premises.longitude),
                       }));
                     }}
                   >
-                    <MapPin className="size-3.5" /> Use branch pin
+                    <MapPin className="size-3.5" /> Use Business Setup pin
                   </Button>
                   <Button
                     type="button"

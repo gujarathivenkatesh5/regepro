@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   detectBrowserEnv,
   formatStorageBytes,
+  getPermissionLabel,
   getPermissionRecoveryGuide,
   normalizePermissionState,
   summarizePermissions,
@@ -73,5 +74,11 @@ describe("browser-permissions helpers", () => {
     expect(formatStorageBytes(2048)).toBe("2.0 KB");
     expect(formatStorageBytes(5 * 1024 * 1024)).toBe("5.0 MB");
     expect(formatStorageBytes(2 * 1024 * 1024 * 1024)).toBe("2.00 GB");
+  });
+
+  it("provides labels for audio sounds, bluetooth, and usb serial printer capabilities", () => {
+    expect(getPermissionLabel("audio_output")).toBe("Notification Sounds");
+    expect(getPermissionLabel("bluetooth")).toBe("Bluetooth Thermal Printer");
+    expect(getPermissionLabel("serial_usb")).toBe("USB / Serial Printer");
   });
 });

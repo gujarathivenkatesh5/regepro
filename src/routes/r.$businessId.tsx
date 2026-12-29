@@ -1070,7 +1070,7 @@ function Shell({
   const heading = custom.welcomeTitle.trim() || business.name || "Our Business";
   const subtitle = custom.welcomeSubtitle.trim() || business.description || "";
   return (
-    <div {...reviewMotionAttrs(custom)} style={shellStyle} className={`relative isolate min-h-dvh overflow-x-clip px-3.5 py-6 sm:px-4 sm:py-10 ${modeClass}`}>
+    <div {...reviewMotionAttrs(custom)} style={shellStyle} className={`relative isolate min-h-dvh overflow-x-clip pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-4 sm:pt-[max(2.5rem,env(safe-area-inset-top))] ${modeClass}`}>
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-80 bg-gradient-to-b from-primary/[0.08] via-primary/[0.02] to-transparent"

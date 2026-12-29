@@ -88,7 +88,7 @@ export function BrandAnnouncement() {
   const { settings, numbers } = useBrand();
   if (!settings.announcement_enabled || !settings.announcement.trim()) return null;
   return (
-    <div className="bg-brand text-primary-foreground">
+    <div className="bg-brand pt-[env(safe-area-inset-top,0px)] text-primary-foreground">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-2 text-center text-sm font-medium">
         <Megaphone className="size-4" />
         <span>{settings.announcement}</span>
@@ -100,7 +100,7 @@ export function BrandAnnouncement() {
 
 export function SiteHeader() {
   const { user } = useSession();
-  const { numbers } = useBrand();
+  const { settings, numbers } = useBrand();
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => {
     if (!mobileOpen) return;
@@ -122,7 +122,7 @@ export function SiteHeader() {
   return (
     <>
       <BrandAnnouncement />
-      <header className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4">
+      <header className={cn("mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4", (!settings.announcement_enabled || !settings.announcement.trim()) && "pt-[env(safe-area-inset-top,0px)]")}>
         <Brand small />
         <nav aria-label="Site navigation" className="flex min-w-0 shrink-0 items-center gap-1">
           <div className="hidden items-center gap-0.5 xl:flex">

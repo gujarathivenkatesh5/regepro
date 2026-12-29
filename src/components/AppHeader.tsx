@@ -65,10 +65,10 @@ export function AppHeader() {
   }, [mustChange, pathname, navigate]);
 
   return (
-    <div ref={headerRef} className="sticky top-0 z-30">
+    <div ref={headerRef} className="sticky top-0 z-30 pt-[env(safe-area-inset-top,0px)] bg-card">
       <ViewAsBanner />
       <AdminAccessBanner />
-      <header className="border-b border-border bg-card">
+      <header className="border-b border-border bg-card pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
         <div className="flex min-h-16 w-full flex-wrap items-center justify-between gap-2 px-2.5 py-2 sm:px-4 lg:h-16 lg:flex-nowrap lg:gap-2 lg:px-4 lg:py-0 xl:gap-3 xl:px-6">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3 lg:gap-3 xl:gap-4">
             <Brand small home={home} />

@@ -9,6 +9,7 @@ import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { ALL_MODULE_KEYS, canonicalPromotionCode, generatePromotionCodes, randomCodeSuffix } from "./promotion-engine";
 import { businessPromotionAccess, platformPromotionAccess, promotionStatusAllowed, requirePromotionWrite } from "./promotion-access";
 import { createPublicClient } from "./public-client.server";
+import { callerCoordsSchema } from "./premises-geofence";
 import { readAllPages } from "./complete-read";
 
 export const listPromotionsAdmin = createServerFn({ method: "GET" })
@@ -272,6 +273,7 @@ export const claimPublicOffer = createServerFn({ method: "POST" })
     claimantKey: z.string().trim().min(3).max(160),
     claimantName: z.string().trim().max(120).default(""),
     claimantContact: z.string().trim().max(120).default(""),
+    coords: callerCoordsSchema.nullable().optional(),
   }).parse(d))
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -285,6 +287,32 @@ export const claimPublicOffer = createServerFn({ method: "POST" })
     });
     if (gate.error) return { ok: false, error: "Offer claiming is temporarily unavailable. Please try again." };
     if (gate.data !== true) return { ok: false, error: "Too many claim attempts. Please wait a few minutes." };
+
+    const { data: offerRow, error: offerErr } = await supabaseAdmin
+      .from("promotion_offers")
+      .select("business_id")
+      .eq("code", data.code.trim().toUpperCase())
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (offerErr) {
+      return { ok: false, error: "Offer claiming is temporarily unavailable. Please try again." };
+    }
+    if (offerRow?.business_id) {
+      try {
+        const { requireCallerWithinBusinessPremises } = await import("./premises-geofence.server");
+        await requireCallerWithinBusinessPremises({
+          businessId: offerRow.business_id,
+          feature: "loyalty",
+          coords: data.coords,
+        });
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Location verification failed.",
+        };
+      }
+    }
+
     const pub = createPublicClient();
     const normalizedContact = normalizeClaimantIdentifier(data.claimantContact || data.claimantKey);
     const normalizedKey = normalizeClaimantIdentifier(data.claimantKey || data.claimantContact);

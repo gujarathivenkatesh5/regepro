@@ -210,6 +210,7 @@ import {
   type SegmentRules,
 } from "./footfall-rules";
 import { isQuietHour } from "./stamppass-rules";
+import { clampPremisesRadius } from "./premises-geofence";
 
 interface PushSubscriptionRow {
   id: string;
@@ -396,10 +397,13 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
   .handler(async ({ data, context }) => {
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.view", context.userId);
+    const { loadBusinessSetupPremises } = await import("./premises-geofence.server");
     const db = await dbAdmin();
     const now = Date.now();
     const d7 = new Date(now - 7 * 86_400_000).toISOString();
     const d14 = new Date(now - 14 * 86_400_000).toISOString();
+
+    const premisesPromise = loadBusinessSetupPremises(data.businessId);
 
     const [
       branchesRes,
@@ -691,7 +695,9 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
     const consentedPushCustomers = consents.filter(
       (c) => c.promo_push && !c.opted_out_at && activeWalletCustomerIds.has(c.customer_id),
     ).length;
+    const premises = await premisesPromise;
     return {
+      premises,
       branches,
       zones: zonesRes.data ?? [],
       campaigns,
@@ -1192,11 +1198,13 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const userId = await requireBusinessManager(context.supabase, data.businessId);
+    const { loadBusinessSetupPremises } = await import("./premises-geofence.server");
     const db = await dbAdmin();
-    const [branchRes, zoneRes, campRes, consentRes, autoRes] = await Promise.all([
+    const [premises, branchRes, zoneRes, campRes, consentRes, autoRes] = await Promise.all([
+      loadBusinessSetupPremises(data.businessId),
       db
         .from<FootfallBranchRow>("branches")
-        .select("id, name, latitude, longitude, geofence_m")
+        .select("id, name, geofence_m")
         .eq("id", data.branchId)
         .eq("business_id", data.businessId)
         .maybeSingle(),
@@ -1237,15 +1245,16 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
     if (autoRes.error) throw new Error(`Could not load automation settings: ${autoRes.error.message}`);
     const branch = branchRes.data;
     if (!branch) throw new Error("Branch not found.");
-    if (!hasValidCoords(branch.latitude, branch.longitude)) {
+    if (!premises.configured || !hasValidCoords(premises.latitude, premises.longitude)) {
       throw new Error(
-        "This branch has no saved location yet. Search an address, use GPS, or click the map and press Save zone first.",
+        "Business Setup location premises coordinates are not pinned yet. Set your premises pin in Business Setup before running geofence checks.",
       );
     }
-    const bLat = Number(branch.latitude);
-    const bLng = Number(branch.longitude);
+    const bLat = Number(premises.latitude);
+    const bLng = Number(premises.longitude);
     const distance = haversineMeters(bLat, bLng, data.lat, data.lng);
-    const radius = Number(zoneRes.data?.radius_meters ?? branch.geofence_m ?? 500);
+    const zoneRadius = Number(zoneRes.data?.radius_meters ?? premises.radiusMeters);
+    const radius = clampPremisesRadius(Math.min(zoneRadius, premises.radiusMeters));
     const bizTz = await getBusinessTimezone(db, data.businessId);
     const quiet = isQuietHour(
       localHourInTimezone(new Date(), consentRes.data?.timezone ?? bizTz),
@@ -1781,11 +1790,13 @@ export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.view", context.userId);
+    const { loadBusinessSetupPremises } = await import("./premises-geofence.server");
     const db = await dbAdmin();
-    const [branchRes, zoneRes, campRes, consentRes, autoRes] = await Promise.all([
+    const [premises, branchRes, zoneRes, campRes, consentRes, autoRes] = await Promise.all([
+      loadBusinessSetupPremises(data.businessId),
       db
         .from<FootfallBranchRow>("branches")
-        .select("id, name, latitude, longitude, geofence_m")
+        .select("id, name, geofence_m")
         .eq("id", data.branchId)
         .eq("business_id", data.businessId)
         .maybeSingle(),
@@ -1826,10 +1837,12 @@ export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
     if (autoRes.error) throw new Error(`Could not load automation settings: ${autoRes.error.message}`);
     const branch = branchRes.data;
     if (!branch) throw new Error("Branch not found.");
-    const branchHasCoords = hasValidCoords(branch.latitude, branch.longitude);
-    const radius = Number(zoneRes.data?.radius_meters ?? branch.geofence_m ?? 500);
-    const distance = branchHasCoords
-      ? haversineMeters(Number(branch.latitude), Number(branch.longitude), data.lat, data.lng)
+    const premisesHasCoords =
+      premises.configured && hasValidCoords(premises.latitude, premises.longitude);
+    const zoneRadius = Number(zoneRes.data?.radius_meters ?? premises.radiusMeters);
+    const radius = clampPremisesRadius(Math.min(zoneRadius, premises.radiusMeters));
+    const distance = premisesHasCoords
+      ? haversineMeters(Number(premises.latitude), Number(premises.longitude), data.lat, data.lng)
       : radius + 1;
     const bizTz = await getBusinessTimezone(db, data.businessId);
     const quiet = isQuietHour(
@@ -1865,7 +1878,7 @@ export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
 
     const accuracyOk = data.accuracyMeters <= Math.max(radius * 2, 1000);
     const decision =
-      !branchHasCoords || !accuracyOk
+      !premisesHasCoords || !accuracyOk
         ? ("suppressed_no_location" as const)
         : evaluateGeofenceEntry({
           proximityEnabled: Boolean(zoneRes.data?.proximity_enabled),

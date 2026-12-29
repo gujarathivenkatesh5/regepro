@@ -26,7 +26,11 @@ import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { StaffTab } from "@/components/people/StaffTab";
 import { AttendanceTab } from "@/components/people/AttendanceTab";
 import { LeaveTab } from "@/components/people/LeaveTab";
-import { ShiftsTab, getPosition } from "@/components/people/ShiftsTab";
+import { ShiftsTab } from "@/components/people/ShiftsTab";
+import { recordPremisesAttendance } from "@/lib/attendance-premises.functions";
+import { captureDeviceGps, type CapturedGps } from "@/lib/device-location";
+import { PremisesLocationGate } from "@/components/shared/PremisesLocationGate";
+import { BrowserPermissionsCard } from "@/components/shared/BrowserPermissionsCard";
 import { errorText } from "@/components/people/usePeopleRefs";
 import { PipelineTab } from "@/components/crm/PipelineTab";
 import { CustomersTab } from "@/components/crm/CustomersTab";
@@ -533,9 +537,9 @@ function Shell({ children }: { children: ReactNode }) {
   const { data: access } = usePlatformAccess(user?.id);
   const showAdmin = !!access && hasAnyAdminAccess(access);
   return (
-    <div className="min-h-screen">
+    <div className="min-h-dvh">
       <AppHeader />
-      <main className="mx-auto max-w-5xl px-4 py-6">
+      <main className="mx-auto max-w-5xl pt-6 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(3rem+env(safe-area-inset-bottom,0px))]">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <Button asChild variant="ghost" size="sm" className="-ml-2">
             <Link to="/work">
@@ -619,6 +623,8 @@ function MyDay({
     },
   });
   const [busy, setBusy] = useState(false);
+  const [verifiedGps, setVerifiedGps] = useState<CapturedGps | null>(null);
+  const recordAttendanceFn = useServerFn(recordPremisesAttendance);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [fixDate, setFixDate] = useState<string | null>(null);
   const refresh = () => {
@@ -628,30 +634,39 @@ function MyDay({
 
   async function punch(kind: "in" | "out") {
     setBusy(true);
-    let loc: { _lat?: number; _lng?: number; _accuracy?: number } = {};
     try {
-      const p = await getPosition();
-      loc = {
-        _lat: p.coords.latitude,
-        _lng: p.coords.longitude,
-        _accuracy: Math.round(p.coords.accuracy),
-      };
-    } catch {
-      toast.warning("Location not shared — your entry will be marked for your manager to review.");
+      let gps: CapturedGps;
+      try {
+        gps = await captureDeviceGps({ enableHighAccuracy: true, timeoutMs: 12_000, maximumAgeMs: 0 });
+        setVerifiedGps(gps);
+      } catch (gpsErr) {
+        toast.error(
+          gpsErr instanceof Error
+            ? gpsErr.message
+            : "Location (GPS) is required to check in or out. Enable GPS and try again.",
+        );
+        return;
+      }
+      const rec = await recordAttendanceFn({
+        data: {
+          staffId,
+          action: kind,
+          mode: "punch",
+          coords: gps,
+        },
+      });
+      const flags = rec.flags ?? [];
+      if (flags.length) toast.info(`Saved. Marked for review: ${flags.map(flagLabel).join(", ")}`);
+      else
+        toast.success(
+          `${kind === "in" ? "Checked in" : "Checked out"} (${rec.distanceMeters}m from premises)`,
+        );
+      refresh();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(false);
     }
-    const { data: rec, error } = await supabase.rpc(
-      kind === "in" ? "staff_check_in" : "staff_check_out",
-      { _staff_id: staffId, ...loc },
-    );
-    setBusy(false);
-    if (error) {
-      toast.error(errorText(error));
-      return;
-    }
-    const flags = (rec as { flags?: string[] } | null)?.flags ?? [];
-    if (flags.length) toast.info(`Saved. Marked for review: ${flags.map(flagLabel).join(", ")}`);
-    else toast.success(kind === "in" ? "Checked in" : "Checked out");
-    refresh();
   }
 
   const [scanFor, setScanFor] = useState<"in" | "out" | null>(null);
@@ -663,29 +678,50 @@ function MyDay({
       return;
     }
     setBusy(true);
-    const { data: res, error } = await supabase.rpc("attendance_qr_scan", {
-      _staff_id: staffId,
-      _token: code,
-      _action: kind,
-    });
-    setBusy(false);
-    if (error) {
-      toast.error(errorText(error));
-      return;
+    try {
+      let gps: CapturedGps;
+      try {
+        gps = await captureDeviceGps({ enableHighAccuracy: true, timeoutMs: 12_000, maximumAgeMs: 0 });
+        setVerifiedGps(gps);
+      } catch (gpsErr) {
+        toast.error(
+          gpsErr instanceof Error
+            ? gpsErr.message
+            : "Location (GPS) is required to scan attendance QR. Enable GPS and try again.",
+        );
+        return;
+      }
+      const r = await recordAttendanceFn({
+        data: {
+          staffId,
+          action: kind,
+          mode: "qr",
+          qrToken: code,
+          coords: gps,
+        },
+      });
+      if (!r.ok) {
+        const reason = "reason" in r ? (r.reason ?? "") : "";
+        toast.error(scanMessage(reason));
+        if (reason === "already_in" || reason === "already_out") refresh();
+        return;
+      }
+      const loc = "location" in r ? r.location : null;
+      const where = loc ? ` at ${loc}` : "";
+      if (r.flags?.length)
+        toast.info(
+          `${kind === "in" ? "Checked in" : "Checked out"}${where}. Marked for review: ${r.flags.map(flagLabel).join(", ")}`,
+        );
+      else
+        toast.success(
+          `${kind === "in" ? "Checked in" : "Checked out"}${where} (${r.distanceMeters}m from premises)`,
+        );
+      refresh();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(false);
     }
-    const r = res as { ok: boolean; reason?: string; flags?: string[]; location?: string | null };
-    if (!r.ok) {
-      toast.error(scanMessage(r.reason ?? ""));
-      if (r.reason === "already_in" || r.reason === "already_out") refresh();
-      return;
-    }
-    const where = r.location ? ` at ${r.location}` : "";
-    if (r.flags?.length)
-      toast.info(
-        `${kind === "in" ? "Checked in" : "Checked out"}${where}. Marked for review: ${r.flags.map(flagLabel).join(", ")}`,
-      );
-    else toast.success(`${kind === "in" ? "Checked in" : "Checked out"}${where}`);
-    refresh();
   }
 
   async function cancelLeave(id: string) {
@@ -785,6 +821,18 @@ function MyDay({
               onCode={(text) => void scanned(scanFor, text)}
             />
           )}
+        </div>
+        <div className="mt-4 space-y-3">
+          <PremisesLocationGate
+            title="Workplace location (required for check-in / out)"
+            coords={verifiedGps}
+            onCaptured={setVerifiedGps}
+          />
+          <BrowserPermissionsCard
+            compact
+            title="Device permissions (GPS, Camera, Notifications & Sound)"
+            onLocationCaptured={(lat, lng, accuracy) => setVerifiedGps({ lat, lng, accuracy })}
+          />
         </div>
       </SectionCard>
 

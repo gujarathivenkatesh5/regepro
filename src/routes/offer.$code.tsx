@@ -13,6 +13,9 @@ import { recordPromotionView } from "@/lib/promotion-sharing.functions";
 import { z } from "zod";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { PremisesLocationGate } from "@/components/shared/PremisesLocationGate";
+import { captureDeviceGps, type CapturedGps } from "@/lib/device-location";
+import { playNotificationSound } from "@/lib/notification-sound";
 
 export const Route = createFileRoute("/offer/$code")({
   staticData: { sitemap: false },
@@ -37,6 +40,7 @@ function PublicOfferPage() {
   useEffect(() => { void recordView({ data: { code, source: src ?? "" } }).catch(() => undefined); }, [code, src, recordView]);
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
+  const [coords, setCoords] = useState<CapturedGps | null>(null);
   const [claimedCode, setClaimedCode] = useState<string | null>(null);
 
   useEffect(() => { setClaimedCode(null); setName(""); setContact(""); }, [code]);
@@ -54,18 +58,32 @@ function PublicOfferPage() {
   const exhausted = offer ? promotionIsExhausted(offer) : false;
 
   const claimMut = useMutation({
-    mutationFn: () =>
-      claimPublicOffer({
+    mutationFn: async () => {
+      let latestCoords = coords;
+      if (offer?.business_id) {
+        try {
+          latestCoords = await captureDeviceGps({ enableHighAccuracy: true, maximumAgeMs: 5_000, timeoutMs: 10_000 });
+          setCoords(latestCoords);
+        } catch (gpsErr) {
+          if (!latestCoords || (gpsErr instanceof Error && gpsErr.message.toLowerCase().includes("blocked"))) {
+            throw gpsErr;
+          }
+        }
+      }
+      return claimPublicOffer({
         data: {
           code,
           claimantKey: contact.trim(),
           claimantName: name.trim(),
           claimantContact: contact.trim(),
+          coords: latestCoords ?? null,
         },
-      }),
+      });
+    },
     onSuccess: (res) => {
       if (res.ok) {
         setClaimedCode(res.code ?? code);
+        void playNotificationSound("loyalty");
         toast.success("Offer claimed successfully!");
       } else {
         toast.error(res.error ?? "Could not claim this offer.");
@@ -75,14 +93,14 @@ function PublicOfferPage() {
   });
 
   return (
-    <main className="min-h-screen bg-background px-4 py-12 flex flex-col items-center justify-center gap-6">
+    <main className="min-h-dvh bg-background pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] flex flex-col items-center justify-center gap-6">
       <Card className="w-full max-w-lg">
         <CardHeader>
           <p className="text-xs uppercase tracking-wider text-muted-foreground">{offer?.businessName ?? "Promotional Offer"}</p>
           <CardTitle className="text-2xl break-words">{isLoading ? "Loading offer…" : isError ? "Offer unavailable" : offer ? offer.title : "Offer not found"}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {isError && <div role="alert" className="space-y-2"><p className="text-sm text-destructive">The offer could not be loaded.</p><Button variant="outline" onClick={() => void refetch()}>Try again</Button></div>}
+          {isError && <div role="alert" className="space-y-2"><p className="text-sm text-destructive">The offer could not be loaded.</p><Button type="button" variant="outline" onClick={() => void refetch()}>Try again</Button></div>}
           {!isLoading && !isError && !offer && (
             <p className="text-sm text-muted-foreground">This voucher or coupon code is invalid, expired, or no longer available.</p>
           )}
@@ -112,12 +130,21 @@ function PublicOfferPage() {
               ) : claimedCode ? (
                 <div className="rounded-lg border border-primary/40 bg-primary/10 p-4 text-center space-y-2">
                   <p className="text-sm font-medium">Your voucher is ready to use!</p>
-                  <Button size="sm" className="max-w-full h-auto whitespace-normal break-all" onClick={async () => { try { await navigator.clipboard.writeText(claimedCode); toast.success("Code copied"); } catch { toast.error("Could not copy. Your code is shown above."); } }}>Copy Code: {claimedCode}</Button>
+                  <Button type="button" size="sm" className="max-w-full h-auto whitespace-normal break-all" onClick={async () => { try { await navigator.clipboard.writeText(claimedCode); toast.success("Code copied"); } catch { toast.error("Could not copy. Your code is shown above."); } }}>Copy Code: {claimedCode}</Button>
                 </div>
               ) : (
                 <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); claimMut.mutate(); }}>
                   <div><Label htmlFor="claim-name">Your name</Label><Input id="claim-name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Optional" /></div>
                   <div><Label htmlFor="claim-contact">Email or phone number</Label><Input id="claim-contact" required minLength={3} maxLength={120} value={contact} onChange={(e) => setContact(e.target.value)} placeholder="you@example.com or 9876543210" /></div>
+                  {offer.business_id && (
+                    <PremisesLocationGate
+                      compact
+                      title="Store premises verification required"
+                      description="Confirm you are inside the business premises to claim this offer."
+                      coords={coords}
+                      onCaptured={setCoords}
+                    />
+                  )}
                   <Button type="submit" className="w-full" disabled={claimMut.isPending}>{claimMut.isPending ? "Claiming…" : "Claim Voucher"}</Button>
                 </form>
               )}

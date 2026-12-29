@@ -145,7 +145,7 @@ function LoyaltyDisplayPage() {
   const online = state.status === "ok";
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-background p-4 text-foreground sm:p-8">
+    <main className="grid min-h-dvh place-items-center bg-background pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] text-foreground sm:p-8">
       <div className="grid w-full max-w-xl gap-6 text-center">
         {state.status === "loading" && (
           <p className="text-muted-foreground">Loading live loyalty counter QR…</p>

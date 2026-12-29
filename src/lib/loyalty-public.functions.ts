@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { BusinessThemeChoice } from "./theme";
+import { callerCoordsSchema, verifyCallerWithinBusinessPremises } from "./premises-geofence";
 import { countryLocale } from "./world-locale";
 
 async function loadThemeForProgram(programId: string): Promise<BusinessThemeChoice | null> {
@@ -148,6 +149,7 @@ export const joinStampCard = createServerFn({ method: "POST" })
     email: z.string().trim().max(255).refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "Invalid email").optional(),
     birthday: z.string().trim().max(20).refine((v) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v) || /^\d{2}-\d{2}$/.test(v), "Invalid birthday").optional(),
     answers: z.record(z.string(), z.string().max(300)).optional(),
+    coords: callerCoordsSchema.nullable().optional(),
   }).parse(d))
   .handler(async ({ data }): Promise<{ code: string } | { error: string }> => {
     const { getRequestIP } = await import("@tanstack/react-start/server");
@@ -172,6 +174,20 @@ export const joinStampCard = createServerFn({ method: "POST" })
 
     const { data: listed, error: listedErr } = await supabaseAdmin.rpc("business_publicly_listed", { _business_id: prog.business_id });
     if (listedErr || listed !== true) return { error: "program_unavailable" };
+
+    try {
+      const { loadBusinessSetupPremises } = await import("./premises-geofence.server");
+      const premises = await loadBusinessSetupPremises(prog.business_id);
+      const verdict = verifyCallerWithinBusinessPremises({
+        premises,
+        caller: data.coords,
+        feature: "loyalty",
+      });
+      if (!verdict.ok) return { error: verdict.message };
+    } catch (err) {
+      console.error("joinStampCard premises lookup failed", err instanceof Error ? err.message : err);
+      return { error: "unavailable" };
+    }
 
     const { data: enh, error: enhErr } = await udb
       .from<{

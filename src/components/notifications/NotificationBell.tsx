@@ -1,13 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, CheckCheck, Settings2, Trash2, RefreshCw } from "lucide-react";
+import { Bell, CheckCheck, RefreshCw, Settings2, Trash2, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { db } from "@/lib/db";
 import { toast } from "sonner";
 import { NOTIFICATION_KINDS, notificationHref, type NotificationRow } from "@/lib/notification-rules";
+import {
+  loadSoundPrefs,
+  playNotificationSound,
+  saveSoundPrefs,
+  unlockNotificationAudio,
+  type NotificationSoundPreset,
+} from "@/lib/notification-sound";
 
 // In-app notifications are written only by database triggers; each person sees and clears only their own.
 export function NotificationBell({ userId }: { userId: string }) {
@@ -16,6 +23,8 @@ export function NotificationBell({ userId }: { userId: string }) {
   const [open, setOpen] = useState(false);
   const [settings, setSettings] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [soundPrefs, setSoundPrefs] = useState(() => loadSoundPrefs());
+  const prevUnreadRef = useRef<number | null>(null);
   const key = ["notifications", userId];
   const { data = [], error, isLoading, refetch } = useQuery({
     queryKey: key,
@@ -25,6 +34,23 @@ export function NotificationBell({ userId }: { userId: string }) {
   const prefs = useQuery({ queryKey: ["notification-prefs", userId], enabled: settings, queryFn: async () => { const r = await db.from("notification_prefs").select("kind, enabled").eq("user_id", userId); if (r.error) throw new Error(r.error.message); return (r.data ?? []) as { kind: string; enabled: boolean }[]; } });
   const unreadQuery = useQuery({ queryKey: ["notification-unread", userId], queryFn: async () => { const r = await db.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", userId).is("read_at", null); if (r.error) throw new Error(r.error.message); return r.count ?? 0; }, refetchInterval: 30_000 });
   const unread = unreadQuery.data ?? 0;
+  useEffect(() => {
+    if (prevUnreadRef.current !== null && unread > prevUnreadRef.current) {
+      void playNotificationSound("notification");
+    }
+    prevUnreadRef.current = unread;
+  }, [unread]);
+  useEffect(() => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    const onSw = (event: MessageEvent) => {
+      if (event.data && typeof event.data === "object" && event.data.type === "RGP_PUSH_RECEIVED") {
+        void playNotificationSound("notification");
+        void Promise.all([qc.invalidateQueries({ queryKey: ["notifications", userId] }), qc.invalidateQueries({ queryKey: ["notification-unread", userId] })]);
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", onSw);
+    return () => navigator.serviceWorker.removeEventListener("message", onSw);
+  }, [qc, userId]);
   useEffect(() => {
     if (typeof window === "undefined") return;
     const nav = navigator as Navigator & {
@@ -86,10 +112,58 @@ export function NotificationBell({ userId }: { userId: string }) {
           </div>
         </div>
         {(settings ? prefs.error : error || unreadQuery.error) ? <div role="alert" className="space-y-2 p-4"><p className="text-sm text-destructive">Notifications could not be loaded.</p><Button variant="outline" size="sm" onClick={() => void (settings ? prefs.refetch() : Promise.all([refetch(), unreadQuery.refetch()]))}>Retry</Button></div> : (settings ? prefs.isLoading : isLoading) ? <p className="p-4 text-sm text-muted-foreground">Loading…</p> : settings ? (
-          <ul className="grid gap-2 p-3">{NOTIFICATION_KINDS.map((k) => {
-            const on = prefs.data?.find((p) => p.kind === k.kind)?.enabled ?? true;
-            return <li key={k.kind} className="flex items-center justify-between gap-2 text-sm"><span>{k.label}</span><Switch aria-label={k.label} className="shrink-0" checked={on} onCheckedChange={(c) => setPref(k.kind, c)} /></li>;
-          })}</ul>
+          <div className="grid gap-3 p-3">
+            <div className="space-y-2 rounded-lg border border-border bg-surface-alt/60 p-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 font-medium">
+                  {soundPrefs.enabled ? <Volume2 className="size-3.5 text-primary" /> : <VolumeX className="size-3.5 text-muted-foreground" />}
+                  Notification sounds
+                </span>
+                <Switch
+                  aria-label="Enable notification sounds"
+                  checked={soundPrefs.enabled}
+                  onCheckedChange={(on) => {
+                    const next = saveSoundPrefs({ enabled: on });
+                    setSoundPrefs(next);
+                    if (on) {
+                      void unlockNotificationAudio().then(() => playNotificationSound("notification", { force: true }));
+                    }
+                  }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <select
+                  aria-label="Notification sound style"
+                  className="h-7 rounded border border-border bg-card px-2 text-xs"
+                  value={soundPrefs.preset}
+                  onChange={(e) => {
+                    const preset = e.target.value as NotificationSoundPreset;
+                    const next = saveSoundPrefs({ preset });
+                    setSoundPrefs(next);
+                    void unlockNotificationAudio().then(() => playNotificationSound("notification", { force: true, presetOverride: preset }));
+                  }}
+                >
+                  <option value="chime">Chime (default)</option>
+                  <option value="bell">Bright Bell</option>
+                  <option value="soft">Soft Tone</option>
+                  <option value="urgent">Urgent Alert</option>
+                </select>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => void unlockNotificationAudio().then(() => playNotificationSound("notification", { force: true }))}
+                >
+                  <Volume2 className="size-3" /> Test chime
+                </Button>
+              </div>
+            </div>
+            <ul className="grid gap-2">{NOTIFICATION_KINDS.map((k) => {
+              const on = prefs.data?.find((p) => p.kind === k.kind)?.enabled ?? true;
+              return <li key={k.kind} className="flex items-center justify-between gap-2 text-sm"><span>{k.label}</span><Switch aria-label={k.label} className="shrink-0" checked={on} onCheckedChange={(c) => setPref(k.kind, c)} /></li>;
+            })}</ul>
+          </div>
         ) : data.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground">You're all caught up.</p> : (
           <ul className="max-h-[min(24rem,65dvh)] overflow-y-auto">{data.map((n) => {
             const href = notificationHref(n.link);

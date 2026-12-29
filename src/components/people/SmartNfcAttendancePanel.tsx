@@ -208,10 +208,41 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
   }
 
   const d = q.data;
+  const premises = d?.premises;
   const branches = d?.branches ?? [];
   const staff = d?.staff ?? [];
   const tags = d?.tags ?? [];
   const pendingRisks = (d?.risks ?? []).filter((r) => r.review_status === "pending");
+
+  const premisesEnforcementNotice = premises ? (
+    premises.configured && premises.latitude != null && premises.longitude != null ? (
+      <div className="alert-clear-info flex flex-wrap items-center gap-2 rounded-xl border p-3.5 text-xs">
+        <Badge variant="secondary" className="shrink-0">
+          Business Setup Premises Enforced
+        </Badge>
+        <span>
+          All attendance GPS checks strictly verify against{" "}
+          <strong>Business Setup Location Premises</strong> (
+          <span className="font-mono">
+            {premises.latitude.toFixed(6)}, {premises.longitude.toFixed(6)}
+          </span>
+          ) within <strong>{premises.radiusMeters}m</strong>. Divergent branch pins are ignored and
+          GPS is always required.
+        </span>
+      </div>
+    ) : (
+      <div className="alert-clear-warning flex flex-wrap items-center gap-2 rounded-xl border p-3.5 text-xs">
+        <Badge variant="destructive" className="shrink-0">
+          Business Setup Pin Missing
+        </Badge>
+        <span>
+          <strong>Business Setup Location Premises</strong> coordinates are not pinned yet (default
+          radius {premises.radiusMeters}m). Attendance verifications are rejected until coordinates
+          are configured in Business Setup.
+        </span>
+      </div>
+    )
+  ) : null;
 
   async function run(fn: () => Promise<void>, ok?: string) {
     setBusy(true);
@@ -278,112 +309,116 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
 
       {q.isLoading && <Loader2 className="my-4 size-5 animate-spin text-primary" />}
 
-      {tab === "rules" && branches.length > 0 && (
-        <div className="grid gap-3 rounded-xl border border-border bg-surface-alt/60 p-4 md:grid-cols-3">
-          <div className="grid gap-1">
-            <Label className="text-xs">Branch</Label>
-            <select
-              className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
-              value={ruleForm.branchId || branches[0]?.id || ""}
-              onChange={(e) => setRuleForm({ ...ruleForm, branchId: e.target.value })}
-            >
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid gap-1">
-            <Label className="text-xs">Geofence radius (metres)</Label>
-            <select
-              className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
-              value={ruleForm.radiusMeters}
-              onChange={(e) => setRuleForm({ ...ruleForm, radiusMeters: Number(e.target.value) })}
-            >
-              {ATTENDANCE_RADIUS_PRESETS.map((r) => (
-                <option key={r} value={r}>
-                  {r} m
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid gap-1">
-            <Label className="text-xs">Max GPS accuracy (m)</Label>
-            <Input
-              type="number"
-              min={5}
-              max={200}
-              value={ruleForm.maxGpsAccuracyM}
-              onChange={(e) =>
-                setRuleForm({ ...ruleForm, maxGpsAccuracyM: Number(e.target.value) || 30 })
-              }
-            />
-          </div>
-          <div className="grid gap-1">
-            <Label className="text-xs">Max GPS reading age (sec)</Label>
-            <Input
-              type="number"
-              min={10}
-              max={600}
-              value={ruleForm.maxReadingAgeSec}
-              onChange={(e) =>
-                setRuleForm({ ...ruleForm, maxReadingAgeSec: Number(e.target.value) || 120 })
-              }
-            />
-          </div>
-          <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
-            <span>Require NFC tag</span>
-            <Switch
-              className="shrink-0"
-              checked={ruleForm.requireNfc}
-              onCheckedChange={(c) => setRuleForm({ ...ruleForm, requireNfc: c })}
-            />
-          </label>
-          <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
-            <span>Require GPS geofence</span>
-            <Switch
-              className="shrink-0"
-              checked={ruleForm.requireGps}
-              onCheckedChange={(c) => setRuleForm({ ...ruleForm, requireGps: c })}
-            />
-          </label>
-          <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
-            <span>Approved field zone</span>
-            <Switch
-              className="shrink-0"
-              checked={ruleForm.isFieldZone}
-              onCheckedChange={(c) => setRuleForm({ ...ruleForm, isFieldZone: c })}
-            />
-          </label>
-          <Button
-            size="sm"
-            variant="hero"
-            className="w-fit"
-            disabled={busy}
-            onClick={() =>
-              void run(
-                () =>
-                  saveRuleFn({
-                    data: {
-                      businessId,
-                      ...ruleForm,
-                      branchId: ruleForm.branchId || branches[0]?.id || "",
-                    },
-                  }).then(() => undefined),
-                "Attendance geofence rules saved!",
-              )
-            }
-          >
-            Save rules
-          </Button>
+      {tab === "rules" && (
+        <div className="grid gap-3">
+          {premisesEnforcementNotice}
+          {branches.length > 0 ? (
+            <div className="grid gap-3 rounded-xl border border-border bg-surface-alt/60 p-4 md:grid-cols-3">
+              <div className="grid gap-1">
+                <Label className="text-xs">Branch</Label>
+                <select
+                  className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
+                  value={ruleForm.branchId || branches[0]?.id || ""}
+                  onChange={(e) => setRuleForm({ ...ruleForm, branchId: e.target.value })}
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-1">
+                <Label className="text-xs">Geofence radius (metres)</Label>
+                <select
+                  className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
+                  value={ruleForm.radiusMeters}
+                  onChange={(e) => setRuleForm({ ...ruleForm, radiusMeters: Number(e.target.value) })}
+                >
+                  {ATTENDANCE_RADIUS_PRESETS.map((r) => (
+                    <option key={r} value={r}>
+                      {r} m
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-1">
+                <Label className="text-xs">Max GPS accuracy (m)</Label>
+                <Input
+                  type="number"
+                  min={5}
+                  max={200}
+                  value={ruleForm.maxGpsAccuracyM}
+                  onChange={(e) =>
+                    setRuleForm({ ...ruleForm, maxGpsAccuracyM: Number(e.target.value) || 30 })
+                  }
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label className="text-xs">Max GPS reading age (sec)</Label>
+                <Input
+                  type="number"
+                  min={10}
+                  max={600}
+                  value={ruleForm.maxReadingAgeSec}
+                  onChange={(e) =>
+                    setRuleForm({ ...ruleForm, maxReadingAgeSec: Number(e.target.value) || 120 })
+                  }
+                />
+              </div>
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
+                <span>Require NFC tag</span>
+                <Switch
+                  className="shrink-0"
+                  checked={ruleForm.requireNfc}
+                  onCheckedChange={(c) => setRuleForm({ ...ruleForm, requireNfc: c })}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
+                <span>Require GPS geofence</span>
+                <Switch
+                  className="shrink-0"
+                  checked={ruleForm.requireGps}
+                  onCheckedChange={(c) => setRuleForm({ ...ruleForm, requireGps: c })}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
+                <span>Approved field zone</span>
+                <Switch
+                  className="shrink-0"
+                  checked={ruleForm.isFieldZone}
+                  onCheckedChange={(c) => setRuleForm({ ...ruleForm, isFieldZone: c })}
+                />
+              </label>
+              <Button
+                type="button"
+                size="sm"
+                variant="hero"
+                className="w-fit"
+                disabled={busy}
+                onClick={() =>
+                  void run(
+                    () =>
+                      saveRuleFn({
+                        data: {
+                          businessId,
+                          ...ruleForm,
+                          branchId: ruleForm.branchId || branches[0]?.id || "",
+                        },
+                      }).then(() => undefined),
+                    "Attendance geofence rules saved!",
+                  )
+                }
+              >
+                Save rules
+              </Button>
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+              Add a branch under Organisation → Locations to configure branch NFC tags &amp; assignments.
+            </p>
+          )}
         </div>
-      )}
-
-      {tab === "rules" && branches.length === 0 && (
-        <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
-          Add a branch under Organisation → Locations to configure geofenced attendance.
-        </p>
       )}
 
       {tab === "tags" && (
@@ -605,6 +640,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
 
       {tab === "verify" && (
         <div className="grid gap-4">
+          {premisesEnforcementNotice}
           {branches.length > 0 && staff.length > 0 && (
             <div className="grid gap-3 rounded-xl border border-border bg-surface-alt/60 p-4">
               <div className="grid gap-2 md:grid-cols-3">

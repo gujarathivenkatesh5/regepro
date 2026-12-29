@@ -34,6 +34,8 @@ import { foodOrderNoteTarget, usesFoodDietaryCategory } from "@/lib/feature-regi
 import { PHONE_RE } from "@/lib/review-rules";
 import { NotAvailable, PublicShell, formatMoney } from "@/components/operations/PublicShell";
 import { NextVisitLoopCard } from "@/components/public/NextVisitLoopCard";
+import { PremisesLocationGate } from "@/components/shared/PremisesLocationGate";
+import { captureDeviceGps, type CapturedGps } from "@/lib/device-location";
 
 const DIET: Record<string, string> = { veg: "Veg", non_veg: "Non-veg", egg: "Egg", vegan: "Vegan" };
 
@@ -92,6 +94,8 @@ function OrderPage() {
   const [mode, setMode] = useState<OrderMode>(defaultMode);
   const [form, setForm] = useState({ name: "", phone: "", address: "", note: "" });
   const [busy, setBusy] = useState(false);
+  const [tableBusy, setTableBusy] = useState<"waiter_assistance" | "request_bill" | null>(null);
+  const [coords, setCoords] = useState<CapturedGps | null>(null);
   const contextKey = `${businessId}:${table ?? ""}`;
   const prevContextRef = useRef(contextKey);
   useEffect(() => {
@@ -142,6 +146,43 @@ function OrderPage() {
     );
   const total = cartTotal(cart, menu);
   const count = cart.reduce((a, c) => a + c.qty, 0);
+  const activeTableToken = data.table && table ? table : "";
+  const isTableOrder = mode === "dine_in" || Boolean(table && data.table);
+
+  async function sendTableAction(action: "waiter_assistance" | "request_bill") {
+    if (!table || tableBusy) return;
+    setTableBusy(action);
+    try {
+      let latestCoords = coords;
+      if (!latestCoords) {
+        latestCoords = await captureDeviceGps();
+        setCoords(latestCoords);
+      }
+      await tableAction({
+        data: {
+          businessId: resolvedId,
+          tableToken: table,
+          action,
+          coords: latestCoords,
+        },
+      });
+      toast.success(
+        action === "waiter_assistance"
+          ? "Waiter notified — help is on the way!"
+          : "Bill requested for your table!",
+      );
+    } catch (e) {
+      toast.error(
+        e instanceof Error
+          ? e.message
+          : action === "waiter_assistance"
+            ? "Could not send request"
+            : "Could not request bill",
+      );
+    } finally {
+      setTableBusy(null);
+    }
+  }
 
   async function submit() {
     const trimmedName = form.name.trim();
@@ -166,16 +207,22 @@ function OrderPage() {
     }
     setBusy(true);
     try {
+      let latestCoords = coords;
+      if (isTableOrder && !latestCoords) {
+        latestCoords = await captureDeviceGps();
+        setCoords(latestCoords);
+      }
       const r = await place({
         data: {
           businessId: resolvedId,
-          table: table ?? "",
+          table: activeTableToken,
           mode,
           items: cart,
           name: trimmedName,
           phone: trimmedPhone,
           address: trimmedAddr,
           note: form.note.trim(),
+          coords: isTableOrder ? latestCoords : null,
         },
       });
       toast.success(`Order #${r.orderNo} placed`);
@@ -198,36 +245,41 @@ function OrderPage() {
           This table QR code isn't active. You can still order takeaway or pickup.
         </p>
       )}
+      {isTableOrder && (
+        <div className="mb-4 space-y-2">
+          <PremisesLocationGate
+            title="Table location verification required"
+            description="Please confirm you are inside the business premises to place a table order or call a waiter."
+            coords={coords}
+            onCaptured={setCoords}
+          />
+          {!data.premisesConfigured && (
+            <p className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-foreground">
+              This business has not pinned its Business Setup location premises yet, so table orders are unavailable until setup is completed.
+            </p>
+          )}
+        </div>
+      )}
       {data.table && table && (
         <div className="mb-4 flex flex-wrap gap-2">
           <Button
+            type="button"
             size="sm"
             variant="outline"
-            onClick={() =>
-              void tableAction({
-                data: { businessId: resolvedId, tableToken: table, action: "waiter_assistance" },
-              })
-                .then(() => toast.success("Waiter notified — help is on the way!"))
-                .catch((e) =>
-                  toast.error(e instanceof Error ? e.message : "Could not send request"),
-                )
-            }
+            disabled={tableBusy !== null}
+            onClick={() => void sendTableAction("waiter_assistance")}
           >
+            {tableBusy === "waiter_assistance" && <Loader2 className="animate-spin" />}
             Call waiter
           </Button>
           <Button
+            type="button"
             size="sm"
             variant="outline"
-            onClick={() =>
-              void tableAction({
-                data: { businessId: resolvedId, tableToken: table, action: "request_bill" },
-              })
-                .then(() => toast.success("Bill requested for your table!"))
-                .catch((e) =>
-                  toast.error(e instanceof Error ? e.message : "Could not request bill"),
-                )
-            }
+            disabled={tableBusy !== null}
+            onClick={() => void sendTableAction("request_bill")}
           >
+            {tableBusy === "request_bill" && <Loader2 className="animate-spin" />}
             Request bill
           </Button>
         </div>
@@ -235,7 +287,7 @@ function OrderPage() {
       {menu.length === 0 ? (
         <p className="text-muted-foreground">The {word.title.toLowerCase()} isn't ready yet.</p>
       ) : (
-        <div className="space-y-6 pb-40">
+        <div className="space-y-6 pb-[calc(11rem+env(safe-area-inset-bottom,0px))]">
           {groups.map(([cat, items]) => (
             <section key={cat}>
               <h2 className="mb-2 font-display text-lg font-semibold">{cat}</h2>
@@ -272,12 +324,13 @@ function OrderPage() {
                     {!i.is_available ? (
                       <span className="text-sm text-muted-foreground">Sold out</span>
                     ) : qty(i.id) === 0 ? (
-                      <Button size="sm" variant="glass" onClick={() => setQty(i.id, 1)}>
+                      <Button type="button" size="sm" variant="glass" onClick={() => setQty(i.id, 1)}>
                         <Plus /> Add
                       </Button>
                     ) : (
                       <div className="flex items-center gap-2">
                         <Button
+                          type="button"
                           size="icon"
                           variant="glass"
                           aria-label={`Remove one ${i.name}`}
@@ -287,6 +340,7 @@ function OrderPage() {
                         </Button>
                         <span className="w-6 text-center font-semibold tabular-nums">{qty(i.id)}</span>
                         <Button
+                          type="button"
                           size="icon"
                           variant="glass"
                           aria-label={`Add one ${i.name}`}
@@ -312,6 +366,7 @@ function OrderPage() {
                   .map((m) => (
                     <Button
                       key={m}
+                      type="button"
                       size="sm"
                       variant={mode === m ? "hero" : "glass"}
                       aria-pressed={mode === m}
@@ -374,12 +429,12 @@ function OrderPage() {
         </div>
       )}
       {count > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] px-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] backdrop-blur">
           <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
             <p className="font-semibold tabular-nums">
               {count} item{count > 1 ? "s" : ""} · {money(total)}
             </p>
-            <Button variant="hero" disabled={busy} onClick={submit}>
+            <Button type="button" variant="hero" disabled={busy} onClick={submit}>
               {busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} Place order
             </Button>
           </div>
@@ -418,7 +473,7 @@ function OrderStatusView({
           <p className="text-sm text-destructive">
             Couldn't load your order status right now. Please try again.
           </p>
-          <Button variant="outline" size="sm" onClick={() => void refetch()}>
+          <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
             Retry
           </Button>
         </div>
@@ -451,7 +506,7 @@ function OrderStatusView({
             <p className="text-xs text-muted-foreground">
               This page updates by itself. Pay at the counter unless the business tells you otherwise.
             </p>
-            <Button variant="glass" onClick={onNew}>
+            <Button type="button" variant="glass" onClick={onNew}>
               Order more
             </Button>
           </div>

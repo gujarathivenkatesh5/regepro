@@ -263,7 +263,7 @@ function RegisterPage() {
   }
 
   if (sentTo) return (
-    <main className="grid min-h-dvh place-items-center px-4 pb-28 pt-10 md:pb-12">
+    <main className="grid min-h-dvh place-items-center pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(2rem,env(safe-area-inset-top))] pb-[max(7rem,env(safe-area-inset-bottom))] md:pb-12">
       <div className="glass w-full max-w-md rounded-2xl p-8 text-center">
         <MailCheck className="mx-auto size-10 text-primary" />
         <h1 className="mt-4 font-display text-2xl font-bold">Confirm your email</h1>
@@ -311,7 +311,7 @@ function RegisterPage() {
   );
 
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-28 pt-10 md:pb-12">
+    <main className="mx-auto max-w-3xl pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(2rem,env(safe-area-inset-top))] pb-[max(7rem,env(safe-area-inset-bottom))] md:pb-12">
       <div className="mb-6">
         <Brand />
       </div>

@@ -81,7 +81,7 @@ function DisplayPage() {
   const online = state.status === "ok";
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-background p-4 text-foreground">
+    <main className="grid min-h-dvh place-items-center bg-background pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] text-foreground">
       <div className="grid w-full max-w-xl gap-5 text-center">
         {state.status === "loading" && <p className="text-muted-foreground">Loading the attendance QR…</p>}
         {state.status === "gone" && (

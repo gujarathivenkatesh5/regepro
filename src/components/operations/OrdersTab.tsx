@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Loader2, Printer } from "lucide-react";
+import { Loader2, Printer, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -17,6 +17,7 @@ import { errMsg } from "./ShareLink";
 import { useBusinessLocale } from "@/components/ops/common";
 import { ThermalPrinterSettingsDialog } from "@/components/ops/ThermalPrinterSettingsDialog";
 import { printThermalOrder } from "@/lib/thermal-printer-client";
+import { loadSoundPrefs, playNotificationSound, saveSoundPrefs, unlockNotificationAudio } from "@/lib/notification-sound";
 
 function orderTypeLabel(orderType: string | null | undefined, mode: string | null | undefined): string {
   const key = (orderType || mode || "dine_in").trim();
@@ -48,6 +49,8 @@ export function OrdersTab({ businessId }: { businessId: string }) {
   const fmt = bizLocale.format;
   const [view, setView] = useState<"live" | "today" | "all">("live");
   const [printerOpen, setPrinterOpen] = useState(false);
+  const [soundOn, setSoundOn] = useState(() => loadSoundPrefs().enabled);
+  const prevPlacedRef = useRef<number | null>(null);
   const listOrdersFn = useServerFn(listOrdersForBoard);
   const updateStatusFn = useServerFn(updateOrderDispatchStatus);
   const { data: orders = [], error, isLoading, refetch, dataUpdatedAt } = useQuery({
@@ -55,6 +58,13 @@ export function OrdersTab({ businessId }: { businessId: string }) {
     refetchInterval: view === "live" ? 10000 : false,
     queryFn: () => listOrdersFn({ data: { businessId, view } }),
   });
+  const liveOrderCount = orders.filter((o) => !["completed", "cancelled"].includes(o.status)).length;
+  useEffect(() => {
+    if (soundOn && prevPlacedRef.current !== null && liveOrderCount > prevPlacedRef.current) {
+      void playNotificationSound("order", { force: true });
+    }
+    prevPlacedRef.current = liveOrderCount;
+  }, [liveOrderCount, soundOn]);
   const kotFn = useServerFn(getKotStatusesForOrders);
   const orderIds = orders.map((o) => o.id);
   const kotQ = useQuery({
@@ -89,6 +99,20 @@ export function OrdersTab({ businessId }: { businessId: string }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={soundOn ? "secondary" : "outline"}
+            onClick={() => {
+              const next = !soundOn;
+              setSoundOn(next);
+              saveSoundPrefs({ enabled: next });
+              if (next) void unlockNotificationAudio().then(() => playNotificationSound("order", { force: true }));
+            }}
+            title="Toggle sound alerts for incoming orders"
+          >
+            {soundOn ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
+          </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => setPrinterOpen(true)}>
             <Printer className="size-3.5" /> 58mm / Setup
           </Button>

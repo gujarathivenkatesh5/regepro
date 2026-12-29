@@ -2,6 +2,7 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createPublicClient } from "./public-client.server";
+import { callerCoordsSchema } from "./premises-geofence";
 import { calculateGstBill } from "./ops-suite-rules";
 import { allowRateLimit, redisConfigured } from "./redis.server";
 import { visitorHash } from "./visitor.server";
@@ -127,9 +128,13 @@ export const getPublicMenu = createServerFn({ method: "GET" })
     const sb = createPublicClient();
     const business = await businessCard(data.businessId);
     if (!business) return null;
-    const { data: items, error } = await sb.rpc("public_catalog", {
-      _business_id: data.businessId,
-    });
+    const { loadBusinessSetupPremises } = await import("./premises-geofence.server");
+    const [{ data: items, error }, premises] = await Promise.all([
+      sb.rpc("public_catalog", {
+        _business_id: data.businessId,
+      }),
+      loadBusinessSetupPremises(data.businessId),
+    ]);
     if (error) fail(error);
     let table: { id: string; label: string } | null = null;
     if (data.table) {
@@ -144,6 +149,8 @@ export const getPublicMenu = createServerFn({ method: "GET" })
     }
     return {
       business,
+      premisesConfigured: premises.configured,
+      premisesRadiusMeters: premises.radiusMeters,
       items: (
         (items ?? []) as Array<{
           id: string;
@@ -179,11 +186,20 @@ export const placeOrder = createServerFn({ method: "POST" })
         phone: z.string().trim().max(20).default(""),
         address: z.string().trim().max(300).default(""),
         note: z.string().trim().max(300).default(""),
+        coords: callerCoordsSchema.nullable().optional(),
       })
       .parse(i),
   )
   .handler(async ({ data }) => {
     await enforcePublicActionRateLimit("place-order", data.businessId, data.table, 15, 20, 300);
+    if (data.mode === "dine_in" || data.table.trim().length > 0) {
+      const { requireCallerWithinBusinessPremises } = await import("./premises-geofence.server");
+      await requireCallerWithinBusinessPremises({
+        businessId: data.businessId,
+        feature: "table_order",
+        coords: data.coords,
+      });
+    }
     const sb = createPublicClient();
     const { data: rows, error } = await sb.rpc("place_customer_order", {
       _business_id: data.businessId,
@@ -391,6 +407,7 @@ export const requestTableAction = createServerFn({ method: "POST" })
         businessId,
         tableToken: z.string().min(8).max(40),
         action: z.enum(["waiter_assistance", "request_bill"]),
+        coords: callerCoordsSchema.nullable().optional(),
       })
       .parse(i),
   )
@@ -403,6 +420,12 @@ export const requestTableAction = createServerFn({ method: "POST" })
       12,
       120,
     );
+    const { requireCallerWithinBusinessPremises } = await import("./premises-geofence.server");
+    await requireCallerWithinBusinessPremises({
+      businessId: data.businessId,
+      feature: "table_order",
+      coords: data.coords,
+    });
     const sb = createPublicClient();
     const { data: tRows, error: tblErr } = await sb.rpc("public_table", {
       _business_id: data.businessId,

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -13,13 +12,17 @@ import {
   RefreshCw,
   Truck,
   UtensilsCrossed,
+  Volume2,
+  VolumeX,
   Wine,
 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/manage/shared";
 import { ThermalPrinterSettingsDialog } from "./ThermalPrinterSettingsDialog";
 import { printThermalKot, printThermalOrder } from "@/lib/thermal-printer-client";
+import { loadSoundPrefs, playNotificationSound, saveSoundPrefs, unlockNotificationAudio } from "@/lib/notification-sound";
 import {
   acknowledgeTableCall,
   advanceKotTicketStatus,
@@ -45,6 +48,8 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
   const bizLocale = useBusinessLocale(businessId);
   const [busy, setBusy] = useState<string | null>(null);
   const [printerOpen, setPrinterOpen] = useState(false);
+  const [soundOn, setSoundOn] = useState(() => loadSoundPrefs().enabled);
+  const prevAlertCountRef = useRef<number | null>(null);
 
   const loadFn = useServerFn(getOpsWorkspace);
   const advanceFn = useServerFn(advanceKotTicketStatus);
@@ -63,6 +68,13 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
   );
   const waiterCalls = q.data?.waiterCalls ?? [];
   const activeTables = (q.data?.tables ?? []).filter((t) => t.status !== "available");
+  const alertCount = readyTickets.length + waiterCalls.length;
+  useEffect(() => {
+    if (soundOn && prevAlertCountRef.current !== null && alertCount > prevAlertCountRef.current) {
+      void playNotificationSound(waiterCalls.length > 0 ? "waiter_call" : "kitchen", { force: true });
+    }
+    prevAlertCountRef.current = alertCount;
+  }, [alertCount, soundOn, waiterCalls.length]);
 
   async function act(key: string, fn: () => Promise<unknown>, okMsg: string) {
     setBusy(key);
@@ -163,6 +175,20 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
         description="Tickets marked Ready by Kitchen (KOT) or Bar (BOT). Tap Served after delivering to the table."
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={soundOn ? "secondary" : "outline"}
+              onClick={() => {
+                const next = !soundOn;
+                setSoundOn(next);
+                saveSoundPrefs({ enabled: next });
+                if (next) void unlockNotificationAudio().then(() => playNotificationSound("waiter_call", { force: true }));
+              }}
+              title="Toggle waiter call & ready ticket alert sound"
+            >
+              {soundOn ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
+            </Button>
             <Button type="button" size="sm" variant="outline" onClick={() => setPrinterOpen(true)}>
               <Printer className="size-3.5" /> 58mm / Setup
             </Button>

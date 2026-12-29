@@ -23,6 +23,7 @@ import { SectionCard } from "@/components/manage/shared";
 import { useBusinessLocale } from "./common";
 import { ThermalPrinterSettingsDialog } from "./ThermalPrinterSettingsDialog";
 import { printThermalKot } from "@/lib/thermal-printer-client";
+import { loadSoundPrefs, playNotificationSound, saveSoundPrefs, unlockNotificationAudio } from "@/lib/notification-sound";
 import {
   acknowledgeTableCall,
   advanceKotTicketStatus,
@@ -47,25 +48,7 @@ const BOARD_LANES: { id: TicketStatus; label: string }[] = [
 ];
 
 function playChime() {
-  try {
-    const AudioCtx =
-      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-    osc.frequency.setValueAtTime(1174, ctx.currentTime + 0.12);
-    gain.gain.setValueAtTime(0.08, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.36);
-  } catch {
-    // Browser blocked autoplay audio
-  }
+  void playNotificationSound("kitchen", { force: true });
 }
 
 export function KitchenBarDisplayPanel({
@@ -83,7 +66,7 @@ export function KitchenBarDisplayPanel({
   const [statusFilter, setStatusFilter] = useState<TicketStatus | "active">("active");
   const [viewMode, setViewMode] = useState<"board" | "grid">("board");
   const [showClosed, setShowClosed] = useState(false);
-  const [soundOn, setSoundOn] = useState(false);
+  const [soundOn, setSoundOn] = useState(() => loadSoundPrefs().enabled);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busy, setBusy] = useState<string | null>(null);
   const prevNewCountRef = useRef<number | null>(null);
@@ -471,7 +454,12 @@ export function KitchenBarDisplayPanel({
             type="button"
             size="sm"
             variant={soundOn ? "secondary" : "outline"}
-            onClick={() => setSoundOn((v) => !v)}
+            onClick={() => {
+              const next = !soundOn;
+              setSoundOn(next);
+              saveSoundPrefs({ enabled: next });
+              if (next) void unlockNotificationAudio().then(() => playNotificationSound("kitchen", { force: true }));
+            }}
             title="Chime when a new ticket arrives"
           >
             {soundOn ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}

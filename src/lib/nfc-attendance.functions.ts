@@ -9,6 +9,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { verifyAttendancePresence } from "./nfc-attendance-rules";
 import { localDateIn } from "./people-rules";
 import { asUntypedDb } from "./untyped-db";
+import { loadBusinessSetupPremises } from "./premises-geofence.server";
 
 export interface AttendanceBranchRow {
   id: string;
@@ -191,8 +192,9 @@ export const getSmartNfcWorkspace = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
-    const [branchesRes, rulesRes, tagsRes, staffRes, assignRes, eventsRes, risksRes] =
+    const [premises, branchesRes, rulesRes, tagsRes, staffRes, assignRes, eventsRes, risksRes] =
       await Promise.all([
+        loadBusinessSetupPremises(data.businessId),
         db
           .from<AttendanceBranchRow>("branches")
           .select("id, name, city, latitude, longitude, geofence_m")
@@ -248,6 +250,7 @@ export const getSmartNfcWorkspace = createServerFn({ method: "POST" })
       if (res.error) throw new Error(`Couldn't load ${label}: ${res.error.message}`);
     }
     return {
+      premises,
       branches: branchesRes.data ?? [],
       rules: rulesRes.data ?? [],
       tags: tagsRes.data ?? [],
@@ -489,7 +492,8 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
     const nowDate = new Date();
     const nowIso = nowDate.toISOString();
 
-    const [bizRes, branchRes, ruleRes, assignRes, tagRes, tokRes, prevRes] = await Promise.all([
+    const [premises, bizRes, branchRes, ruleRes, assignRes, tagRes, tokRes, prevRes] = await Promise.all([
+      loadBusinessSetupPremises(data.businessId),
       db
         .from<{ timezone: string | null }>("businesses")
         .select("timezone")
@@ -560,13 +564,14 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
     }
 
     const biz = bizRes.data;
-    const branch = branchRes.data;
+    const _branch = branchRes.data;
     const rule = ruleRes.data;
     const assign = assignRes.data;
     const tag = tagRes.data as AttendanceNfcTagDbRow | null;
     const tok = tokRes.data;
     const prev = (prevRes.data ?? [])[0] as
       { latitude: number | null; longitude: number | null; occurred_at: string } | undefined;
+    void _branch;
 
     const suppliedSecret = data.tagSecret?.trim() ?? "";
     if (tag?.token_secret_hash) {
@@ -619,6 +624,45 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
       }
     }
 
+    // HARD RULE: Attendance geofencing strictly uses Business Setup Location premises ONLY.
+    if (premises.latitude == null || premises.longitude == null) {
+      const rejectionReason =
+        "Attendance rejected: Business Setup location premises coordinates are not pinned yet. Set them in Business Setup first.";
+      const { error: verLogErr } = await db.from("attendance_verification_events").insert({
+        business_id: data.businessId,
+        branch_id: data.branchId,
+        staff_id: data.staffId,
+        nfc_tag_id: tag?.id ?? null,
+        token_id: null,
+        action_kind: data.actionKind,
+        verification_method: rule && !rule.require_nfc ? "gps_field_only" : "nfc_and_gps",
+        decision: "rejected",
+        rejection_reason: rejectionReason,
+        distance_meters: null,
+        gps_accuracy_m: data.gpsAccuracyM != null ? Math.round(data.gpsAccuracyM) : null,
+        nfc_verified: false,
+        gps_verified: false,
+        latitude: data.latitude,
+        longitude: data.longitude,
+        risk_flags: [],
+        idempotency_key: `att:${crypto.randomUUID()}`,
+      });
+      if (verLogErr) {
+        throw new Error(`Couldn't record attendance verification audit event: ${verLogErr.message}`);
+      }
+      return {
+        decision: "rejected" as const,
+        nfcVerified: false,
+        gpsVerified: false,
+        distanceMeters: null,
+        rejectionReason,
+        riskFlags: [] as string[],
+        attendanceSynced: false,
+        attendanceRecordId: null,
+        attendanceSyncNote: "Not written to attendance ledger (Business Setup premises coordinates not configured).",
+      };
+    }
+
     const workDate = safeLocalDate(biz?.timezone || "Asia/Kolkata", nowDate);
     const assignmentValidToday =
       !!assign &&
@@ -633,13 +677,13 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
           : "active";
 
     const result = verifyAttendancePresence({
-      branchLat: branch?.latitude != null ? Number(branch.latitude) : null,
-      branchLng: branch?.longitude != null ? Number(branch.longitude) : null,
-      radiusMeters: Number(rule?.radius_meters ?? branch?.geofence_m ?? 50),
+      branchLat: premises.latitude,
+      branchLng: premises.longitude,
+      radiusMeters: premises.radiusMeters,
       maxGpsAccuracyM: Number(rule?.max_gps_accuracy_m ?? 30),
       maxReadingAgeSec: Number(rule?.max_reading_age_sec ?? 120),
       requireNfc: rule ? Boolean(rule.require_nfc) : true,
-      requireGps: rule ? Boolean(rule.require_gps) : true,
+      requireGps: true,
       branchAssigned: !!assign,
       assignmentValidToday,
       gpsGranted: data.gpsGranted,

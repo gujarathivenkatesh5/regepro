@@ -538,13 +538,13 @@ function ManagePage() {
     ["suspended", "archived"].includes(data.business.account_status);
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-background">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-background">
       <AppHeader />
       <div className="flex min-h-[calc(100dvh-4rem)] w-full min-w-0 max-w-full flex-col lg:flex-row">
         {!isLoading && !paused && data?.business && data.allowed && (
           <aside
             aria-label="Business sections"
-            className="print:hidden w-full shrink-0 border-b border-sidebar-border bg-sidebar p-4 text-sidebar-foreground lg:sticky lg:top-[var(--app-header-h,4rem)] lg:h-[calc(100dvh-var(--app-header-h,4rem))] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r"
+            className="print:hidden w-full shrink-0 border-b border-sidebar-border bg-sidebar py-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] text-sidebar-foreground lg:sticky lg:top-[var(--app-header-h,4rem)] lg:h-[calc(100dvh-var(--app-header-h,4rem))] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:pb-[max(1rem,env(safe-area-inset-bottom))]"
           >
             <Link
               to="/dashboard"
@@ -755,7 +755,7 @@ function ManagePage() {
             )}
           </aside>
         )}
-        <main className="min-w-0 w-full max-w-full flex-1 overflow-x-clip p-5 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-8">
+        <main className="min-w-0 w-full max-w-full flex-1 overflow-x-clip pt-5 pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] sm:pt-6 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] lg:p-8 lg:pr-[max(2rem,env(safe-area-inset-right))] lg:pb-[max(2rem,env(safe-area-inset-bottom))]">
           <div className="mx-auto w-full min-w-0 max-w-[1360px]">
             {isLoading ? (
               <div className="h-40 animate-pulse rounded-xl border border-border bg-card" />
@@ -1254,7 +1254,7 @@ function ManagePage() {
       </div>
       <nav
         aria-label="Quick mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-alt px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 lg:hidden"
+        className="print:hidden fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-alt pt-2 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] lg:hidden"
       >
         <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
           {(
@@ -1276,7 +1276,7 @@ function ManagePage() {
                 onClick={() => go(id as Tab)}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors duration-150",
+                  "flex min-h-10 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors duration-150",
                   active
                     ? "bg-accent text-accent-foreground"
                     : "text-muted-foreground hover:text-foreground",

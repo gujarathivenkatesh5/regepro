@@ -18,6 +18,9 @@ import { businessThemeHeadScripts } from "@/lib/theme";
 import { getStampCard, recordLoyaltyShareEvent } from "@/lib/loyalty-public.functions";
 import { redeemPublicStampReward } from "@/lib/stamppass-public.functions";
 import type { CardPalette, StampPassIconId, StampPassShape, WalletPlatform } from "@/lib/stamppass-themes";
+import { PremisesLocationGate } from "@/components/shared/PremisesLocationGate";
+import { captureDeviceGps, type CapturedGps } from "@/lib/device-location";
+import { playNotificationSound } from "@/lib/notification-sound";
 
 function weekdayInTimeZone(now: Date, timeZone?: string | null): number {
   const tz = timeZone?.trim() || "Asia/Kolkata";
@@ -56,6 +59,7 @@ function CardPage() {
   const [card, setCard] = useState(initial);
   const [qr, setQr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [coords, setCoords] = useState<CapturedGps | null>(null);
   const [proof, setProof] = useState<string | null>(null);
   const [platform, setPlatform] = useState<WalletPlatform>("apple");
   const [showBack, setShowBack] = useState(false);
@@ -107,7 +111,18 @@ function CardPage() {
     if (!card || busy || !canPhoneRedeem) return;
     setBusy(true);
     try {
-      const r = await redeemFn({ data: { code: card.code } });
+      let latestCoords: CapturedGps;
+      try {
+        latestCoords = await captureDeviceGps({ enableHighAccuracy: true, maximumAgeMs: 5_000, timeoutMs: 10_000 });
+        setCoords(latestCoords);
+      } catch (gpsErr) {
+        if (coords && !(gpsErr instanceof Error && gpsErr.message.toLowerCase().includes("blocked"))) {
+          latestCoords = coords;
+        } else {
+          throw gpsErr;
+        }
+      }
+      const r = await redeemFn({ data: { code: card.code, coords: latestCoords } });
       setCard((prev) =>
         prev
           ? {
@@ -118,6 +133,7 @@ function CardPage() {
           : prev,
       );
       setProof(r.reward);
+      void playNotificationSound("loyalty");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not redeem reward.");
     } finally {
@@ -209,11 +225,20 @@ function CardPage() {
             </div>
           </div>
           {canPhoneRedeem && (
-            <SwipeToUse
-              label={`Swipe to use ${card.reward}`}
-              busy={busy}
-              onConfirm={onRedeemOnPhone}
-            />
+            <>
+              <PremisesLocationGate
+                compact
+                title="Verify store premises to redeem"
+                description="GPS confirms you are inside the business premises before redeeming."
+                coords={coords}
+                onCaptured={setCoords}
+              />
+              <SwipeToUse
+                label={`Swipe to use ${card.reward}`}
+                busy={busy}
+                onConfirm={onRedeemOnPhone}
+              />
+            </>
           )}
         </div>
       )}

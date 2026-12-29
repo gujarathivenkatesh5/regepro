@@ -22,6 +22,9 @@ import {
   redeemPublicChallengeReward,
 } from "@/lib/stamppass-public.functions";
 import { buildChallengeCells, type ChallengeCellKind } from "@/lib/stamppass-rules";
+import { PremisesLocationGate } from "@/components/shared/PremisesLocationGate";
+import { captureDeviceGps, type CapturedGps } from "@/lib/device-location";
+import { playNotificationSound } from "@/lib/notification-sound";
 
 export const Route = createFileRoute("/challenge/$code")({
   staticData: { sitemap: false },
@@ -56,6 +59,7 @@ function ChallengeCardPage() {
   const [card, setCard] = useState(initial);
   const [qr, setQr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [coords, setCoords] = useState<CapturedGps | null>(null);
   const [proof, setProof] = useState<string | null>(null);
   useBusinessPageTheme(card?.business_id ?? null);
 
@@ -91,7 +95,7 @@ function ChallengeCardPage() {
   const pct = Math.min(100, Math.round((card.balance / Math.max(1, card.days)) * 100));
   const checkedToday = card.progress.log?.[card.today_str] === "c";
   const accent = cardAccent(card.color);
-  const canPhoneRedeem = done && card.active && !card.frozen && card.allow_phone_redeem !== false;
+  const canPhoneRedeem = done && card.active && !card.frozen && card.allow_phone_redeem === true;
   const cells = buildChallengeCells({
     rules: {
       days: card.days,
@@ -111,7 +115,18 @@ function ChallengeCardPage() {
     if (!card || busy || !canPhoneRedeem) return;
     setBusy(true);
     try {
-      const r = await redeemFn({ data: { code: card.code } });
+      let latestCoords: CapturedGps;
+      try {
+        latestCoords = await captureDeviceGps({ enableHighAccuracy: true, maximumAgeMs: 5_000, timeoutMs: 10_000 });
+        setCoords(latestCoords);
+      } catch (gpsErr) {
+        if (coords && !(gpsErr instanceof Error && gpsErr.message.toLowerCase().includes("blocked"))) {
+          latestCoords = coords;
+        } else {
+          throw gpsErr;
+        }
+      }
+      const r = await redeemFn({ data: { code: card.code, coords: latestCoords } });
       setCard((prev) =>
         prev
           ? {
@@ -123,6 +138,7 @@ function ChallengeCardPage() {
           : prev,
       );
       setProof(r.reward);
+      void playNotificationSound("loyalty");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not claim challenge reward.");
     } finally {
@@ -296,11 +312,20 @@ function ChallengeCardPage() {
             )}
           </div>
           {canPhoneRedeem && (
-            <SwipeToUse
-              label={`Swipe to claim ${card.reward}`}
-              busy={busy}
-              onConfirm={onClaim}
-            />
+            <>
+              <PremisesLocationGate
+                compact
+                title="Verify store premises to claim"
+                description="GPS confirms you are inside the business premises before claiming your reward."
+                coords={coords}
+                onCaptured={setCoords}
+              />
+              <SwipeToUse
+                label={`Swipe to claim ${card.reward}`}
+                busy={busy}
+                onConfirm={onClaim}
+              />
+            </>
           )}
         </div>
       )}

@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import {
   Activity,
   Bell,
+  Bluetooth,
   Camera,
   CheckCircle2,
   ChevronDown,
@@ -20,6 +21,8 @@ import {
   ShieldCheck,
   Smartphone,
   Sun,
+  Usb,
+  Volume2,
   XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +39,19 @@ import {
   type PermissionStateValue,
 } from "@/lib/browser-permissions";
 import { detectMobileNfcSupport } from "@/lib/smart-connect";
+import {
+  loadSoundPrefs,
+  notificationAudioSupported,
+  playNotificationSound,
+  saveSoundPrefs,
+  unlockNotificationAudio,
+} from "@/lib/notification-sound";
+import {
+  connectBluetoothPrinter,
+  connectSerialPrinter,
+  supportsWebBluetooth,
+  supportsWebSerial,
+} from "@/lib/thermal-printer-client";
 import { cn } from "@/lib/utils";
 
 type SyncManagerLike = {
@@ -336,6 +352,17 @@ export function BrowserPermissionsCard({
       userAgent: nav.userAgent ?? "",
     });
     next.web_nfc = nfc.supported ? "granted" : "unsupported";
+
+    // Notification Sounds / Web Audio
+    next.audio_output = notificationAudioSupported()
+      ? loadSoundPrefs().enabled
+        ? "granted"
+        : "prompt"
+      : "unsupported";
+
+    // Bluetooth & USB Serial Printers
+    next.bluetooth = supportsWebBluetooth() ? "prompt" : "unsupported";
+    next.serial_usb = supportsWebSerial() ? "prompt" : "unsupported";
 
     setStates(next);
   }, []);
@@ -807,6 +834,12 @@ export function BrowserPermissionsCard({
         const ok = await requestPeriodicSync(true);
         results.push(`Periodic Sync: ${ok ? "Registered" : "PWA install required"}`);
       }
+      if (notificationAudioSupported()) {
+        saveSoundPrefs({ enabled: true });
+        const audioOk = await unlockNotificationAudio();
+        if (audioOk) void playNotificationSound("notification", { force: true });
+        results.push(`Sounds: ${audioOk ? "Active" : "Saved ON"}`);
+      }
       await refreshAll();
       toast.success(results.length > 0 ? results.join(" · ") : "All supported permissions are already configured.");
     } finally {
@@ -838,15 +871,53 @@ export function BrowserPermissionsCard({
       actions: (
         <div className="flex flex-wrap gap-1.5">
           {states.notifications !== "unsupported" && states.notifications !== "granted" && (
-            <Button size="sm" variant="hero" disabled={busyKey !== null || enableAllBusy} onClick={() => void requestNotifications()}>
+            <Button type="button" size="sm" variant="hero" disabled={busyKey !== null || enableAllBusy} onClick={() => void requestNotifications()}>
               {busyKey === "notifications" ? <Loader2 className="size-3.5 animate-spin" /> : null}
               Allow
             </Button>
           )}
-          <Button size="sm" variant="outline" disabled={busyKey !== null || states.notifications === "unsupported"} onClick={() => void sendLocalTestNotification()}>
+          <Button type="button" size="sm" variant="outline" disabled={busyKey !== null || states.notifications === "unsupported"} onClick={() => void sendLocalTestNotification()}>
             {busyKey === "test_notification" ? <Loader2 className="size-3.5 animate-spin" /> : null}
             Test alert
           </Button>
+        </div>
+      ),
+    },
+    {
+      key: "audio_output",
+      icon: <Volume2 className="size-4 text-primary" />,
+      detail: "Plays audible chimes for new orders, waiter/bill calls, kitchen tickets, loyalty wins, and unread alerts.",
+      actions: (
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant={states.audio_output === "granted" ? "outline" : "hero"}
+            disabled={busyKey !== null || states.audio_output === "unsupported"}
+            onClick={() => {
+              saveSoundPrefs({ enabled: true });
+              void unlockNotificationAudio().then(() => playNotificationSound("notification", { force: true })).then(() => {
+                setStates((prev) => ({ ...prev, audio_output: "granted" }));
+                toast.success("Notification sounds enabled & tested.");
+              });
+            }}
+          >
+            <Volume2 className="size-3.5" /> {states.audio_output === "granted" ? "Test Sound" : "Enable & Test Sound"}
+          </Button>
+          {states.audio_output === "granted" && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                saveSoundPrefs({ enabled: false });
+                setStates((prev) => ({ ...prev, audio_output: "prompt" }));
+                toast.info("Notification sounds muted.");
+              }}
+            >
+              Mute
+            </Button>
+          )}
         </div>
       ),
     },
@@ -988,6 +1059,60 @@ export function BrowserPermissionsCard({
         ? "Web NFC (NDEFReader) is supported on this Android Chrome device."
         : "Web NFC writing requires Android Chrome over HTTPS (iOS Safari restricts direct web NFC writing).",
       actions: null,
+    },
+    {
+      key: "bluetooth",
+      icon: <Bluetooth className="size-4 text-primary" />,
+      detail: states.bluetooth === "unsupported"
+        ? "Web Bluetooth is unavailable on this browser (use Chrome/Edge on Android, macOS, or Windows for direct BLE 58mm thermal printing)."
+        : "Connect pocket 58mm/80mm Bluetooth thermal receipt printers directly.",
+      actions: states.bluetooth !== "unsupported" ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busyKey !== null}
+          onClick={() => {
+            setBusyKey("bluetooth");
+            void connectBluetoothPrinter("default")
+              .then((name) => {
+                setStates((prev) => ({ ...prev, bluetooth: "granted" }));
+                toast.success(`Paired ${name}`);
+              })
+              .catch((e) => toast.error(e instanceof Error ? e.message : "Bluetooth pairing cancelled"))
+              .finally(() => setBusyKey(null));
+          }}
+        >
+          <Bluetooth className="size-3.5" /> Pair Bluetooth
+        </Button>
+      ) : null,
+    },
+    {
+      key: "serial_usb",
+      icon: <Usb className="size-4 text-primary" />,
+      detail: states.serial_usb === "unsupported"
+        ? "Web Serial USB is unavailable on this browser (available in Chrome/Edge desktop)."
+        : "Connect USB or serial ESC/POS thermal receipt printers directly.",
+      actions: states.serial_usb !== "unsupported" ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busyKey !== null}
+          onClick={() => {
+            setBusyKey("serial_usb");
+            void connectSerialPrinter("default")
+              .then((label) => {
+                setStates((prev) => ({ ...prev, serial_usb: "granted" }));
+                toast.success(`Connected ${label}`);
+              })
+              .catch((e) => toast.error(e instanceof Error ? e.message : "USB Serial cancelled"))
+              .finally(() => setBusyKey(null));
+          }}
+        >
+          <Usb className="size-3.5" /> Connect USB
+        </Button>
+      ) : null,
     },
   ];
 

@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { asUntypedDb } from "./untyped-db";
+import { callerCoordsSchema } from "./premises-geofence";
 import {
   isBlankPrize,
   reviewChallengeStreak,
@@ -213,7 +214,9 @@ export const getPublicSpinCard = createServerFn({ method: "GET" })
   });
 
 export const playPublicSpinWheel = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ code: codeSchema }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ code: codeSchema, coords: callerCoordsSchema.nullable().optional() }).parse(d),
+  )
   .handler(async ({ data }) => {
     const { getRequestIP } = await import("@tanstack/react-start/server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -279,6 +282,13 @@ export const playPublicSpinWheel = createServerFn({ method: "POST" })
     if (currentBalance < cost) {
       throw new Error(`Need ${cost - currentBalance} more visit(s) to spin.`);
     }
+
+    const { requireCallerWithinBusinessPremises } = await import("./premises-geofence.server");
+    await requireCallerWithinBusinessPremises({
+      businessId: card.business_id,
+      feature: "loyalty",
+      coords: data.coords,
+    });
 
     const prizes = (Array.isArray(prog.prizes) ? prog.prizes : []).filter(
       (p) => p.title.trim().length > 0 && Number(p.weight) > 0,
@@ -490,7 +500,15 @@ export const getPublicChallengeCard = createServerFn({ method: "GET" })
 
 /** StampPass 1.4.1: customer swipes to claim a won Spin-to-Win / bonus gift right in front of staff. */
 export const redeemPublicGift = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ code: codeSchema, giftId: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        code: codeSchema,
+        giftId: z.string().uuid(),
+        coords: callerCoordsSchema.nullable().optional(),
+      })
+      .parse(d),
+  )
   .handler(async ({ data }) => {
     const { getRequestIP } = await import("@tanstack/react-start/server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -526,6 +544,12 @@ export const redeemPublicGift = createServerFn({ method: "POST" })
     if ((prog as { allow_phone_spin?: boolean }).allow_phone_spin !== true) {
       throw new Error("Please ask counter staff to hand over this gift.");
     }
+    const { requireCallerWithinBusinessPremises } = await import("./premises-geofence.server");
+    await requireCallerWithinBusinessPremises({
+      businessId: card.business_id,
+      feature: "loyalty",
+      coords: data.coords,
+    });
     const nowIso = new Date().toISOString();
     const { data: gift, error } = await db
       .from("loyalty_gifts")
@@ -557,7 +581,9 @@ export const redeemPublicGift = createServerFn({ method: "POST" })
 
 /** StampPass 1.4.1: customer swipes to claim a completed Challenge reward in front of staff. */
 export const redeemPublicChallengeReward = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ code: codeSchema }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ code: codeSchema, coords: callerCoordsSchema.nullable().optional() }).parse(d),
+  )
   .handler(async ({ data }) => {
     const { getRequestIP } = await import("@tanstack/react-start/server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -596,6 +622,12 @@ export const redeemPublicChallengeReward = createServerFn({ method: "POST" })
     }
     const targetDays = Math.max(1, Number(prog.days ?? 14));
     if (Number(card.balance ?? 0) < targetDays) throw new Error("Challenge is not complete yet.");
+    const { requireCallerWithinBusinessPremises } = await import("./premises-geofence.server");
+    await requireCallerWithinBusinessPremises({
+      businessId: card.business_id,
+      feature: "loyalty",
+      coords: data.coords,
+    });
     const nowIso = new Date().toISOString();
     const { data: updated, error } = await db
       .from("loyalty_challenge_cards")
@@ -629,7 +661,9 @@ export const redeemPublicChallengeReward = createServerFn({ method: "POST" })
 
 /** StampPass 1.4.1: customer swipes to use a ready Stamp Card reward in front of staff (only when allow_phone_redeem is enabled). */
 export const redeemPublicStampReward = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ code: codeSchema }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ code: codeSchema, coords: callerCoordsSchema.nullable().optional() }).parse(d),
+  )
   .handler(async ({ data }) => {
     const { getRequestIP } = await import("@tanstack/react-start/server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -668,6 +702,12 @@ export const redeemPublicStampReward = createServerFn({ method: "POST" })
     }
     const avail = Number(card.rewards_available ?? 0);
     if (avail < 1) throw new Error("No reward ready to redeem yet.");
+    const { requireCallerWithinBusinessPremises } = await import("./premises-geofence.server");
+    await requireCallerWithinBusinessPremises({
+      businessId: card.business_id,
+      feature: "loyalty",
+      coords: data.coords,
+    });
     const { data: updated, error } = await db
       .from("loyalty_cards")
       .update({

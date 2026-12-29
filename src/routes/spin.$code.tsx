@@ -23,6 +23,9 @@ import {
   redeemPublicGift,
 } from "@/lib/stamppass-public.functions";
 import { prizeOddsPercent } from "@/lib/stamppass-rules";
+import { PremisesLocationGate } from "@/components/shared/PremisesLocationGate";
+import { captureDeviceGps, type CapturedGps } from "@/lib/device-location";
+import { playNotificationSound, unlockNotificationAudio } from "@/lib/notification-sound";
 
 export const Route = createFileRoute("/spin/$code")({
   staticData: { sitemap: false },
@@ -58,6 +61,7 @@ function SpinCardPage() {
   } | null>(null);
   const [result, setResult] = useState<{ title: string; blank: boolean } | null>(null);
   const [claimingId, setClaimingId] = useState<string | null>(null);
+  const [coords, setCoords] = useState<CapturedGps | null>(null);
   const [proof, setProof] = useState<string | null>(null);
   useBusinessPageTheme(card?.business_id ?? null);
 
@@ -124,7 +128,10 @@ function SpinCardPage() {
         : prev,
     );
     if (o.blank) toast(o.title);
-    else toast.success(`You won: ${o.title}`);
+    else {
+      void playNotificationSound("loyalty");
+      toast.success(`You won: ${o.title}`);
+    }
   }, [pendingOutcome]);
 
   if (!card) return <Unavailable what="This spin card" />;
@@ -135,14 +142,31 @@ function SpinCardPage() {
   const needed = Math.max(0, cost - card.visits_balance);
   const odds = prizeOddsPercent(card.prizes);
   const pendingGifts = card.gifts.filter((g) => !g.redeemed_at);
+  const canPhoneAction =
+    card.active && !card.frozen && card.allow_phone_spin && (ready || pendingGifts.length > 0);
   const isDoubleToday = Array.isArray(card.double_days) && card.double_days.includes(new Date().getDay());
+
+  async function captureFreshCoords(): Promise<CapturedGps> {
+    try {
+      const fresh = await captureDeviceGps({ enableHighAccuracy: true, maximumAgeMs: 5_000, timeoutMs: 10_000 });
+      setCoords(fresh);
+      return fresh;
+    } catch (gpsErr) {
+      if (coords && !(gpsErr instanceof Error && gpsErr.message.toLowerCase().includes("blocked"))) {
+        return coords;
+      }
+      throw gpsErr;
+    }
+  }
 
   async function onSpin() {
     if (!card || spinning || !canSpinNow) return;
+    void unlockNotificationAudio();
     setSpinning(true);
     setResult(null);
     try {
-      const r = await playFn({ data: { code: card.code } });
+      const latestCoords = await captureFreshCoords();
+      const r = await playFn({ data: { code: card.code, coords: latestCoords } });
       setPendingOutcome({
         title: r.prize.title,
         blank: r.blank,
@@ -162,7 +186,8 @@ function SpinCardPage() {
     if (!card || claimingId) return;
     setClaimingId(giftId);
     try {
-      const r = await claimGiftFn({ data: { code: card.code, giftId } });
+      const latestCoords = await captureFreshCoords();
+      const r = await claimGiftFn({ data: { code: card.code, giftId, coords: latestCoords } });
       setCard((prev) =>
         prev
           ? {
@@ -174,6 +199,7 @@ function SpinCardPage() {
           : prev,
       );
       setProof(r.title);
+      void playNotificationSound("loyalty");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not claim gift.");
     } finally {
@@ -190,6 +216,15 @@ function SpinCardPage() {
         <div className="flex items-center justify-center gap-2 rounded-xl border border-warning/35 bg-warning-container px-3 py-2 text-xs font-semibold text-warning">
           <Sparkles className="size-4" aria-hidden /> Today is a 2× Double Visits day!
         </div>
+      )}
+      {canPhoneAction && (
+        <PremisesLocationGate
+          compact
+          title="Verify store premises to spin or claim"
+          description="GPS confirms you are inside the business premises before spinning or claiming a prize."
+          coords={coords}
+          onCaptured={setCoords}
+        />
       )}
       <CardFace
         label="Spin-to-Win card"

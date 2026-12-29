@@ -19,6 +19,7 @@ import {
 } from "@/lib/loyalty-counter-qr";
 import { reviewChallengeStreak, type ChallengeProgress } from "@/lib/stamppass-rules";
 import { decryptSecret, encryptSecret } from "@/lib/ai-crypto";
+import { callerCoordsSchema } from "@/lib/premises-geofence";
 
 const ENCRYPTED_KEY_PREFIX = "enc:v1:";
 
@@ -635,6 +636,7 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
         code: z.string().min(10).max(160),
         phone: z.string().trim().min(6).max(30),
         name: z.string().trim().max(80).default(""),
+        coords: callerCoordsSchema.nullable().optional(),
       })
       .parse(d),
   )
@@ -796,6 +798,18 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
     if (!prog.id) {
       await logScan("rejected", "no_active_program");
       throw new Error("No active loyalty program is linked to this counter yet.");
+    }
+
+    try {
+      const { requireCallerWithinBusinessPremises } = await import("@/lib/premises-geofence.server");
+      await requireCallerWithinBusinessPremises({
+        businessId: t.business_id,
+        feature: "loyalty",
+        coords: data.coords,
+      });
+    } catch (err) {
+      await logScan("rejected", "outside_business_premises", prog.id);
+      throw err;
     }
 
     const customerName = data.name.trim() || `Guest ${phoneKey.slice(-4)}`;

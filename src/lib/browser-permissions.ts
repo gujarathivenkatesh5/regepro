@@ -5,6 +5,7 @@ export type PermissionStateValue = "granted" | "prompt" | "denied" | "unsupporte
 
 export type BrowserCapabilityKey =
   | "notifications"
+  | "audio_output"
   | "geolocation"
   | "camera"
   | "microphone"
@@ -14,6 +15,8 @@ export type BrowserCapabilityKey =
   | "clipboard_write"
   | "clipboard_read"
   | "wake_lock"
+  | "bluetooth"
+  | "serial_usb"
   | "app_badge"
   | "device_motion"
   | "web_nfc";
@@ -103,6 +106,8 @@ export function getPermissionLabel(key: BrowserCapabilityKey): string {
   switch (key) {
     case "notifications":
       return "Notifications";
+    case "audio_output":
+      return "Notification Sounds";
     case "geolocation":
       return "Location (GPS)";
     case "camera":
@@ -121,6 +126,10 @@ export function getPermissionLabel(key: BrowserCapabilityKey): string {
       return "Clipboard Paste";
     case "wake_lock":
       return "Screen Wake Lock";
+    case "bluetooth":
+      return "Bluetooth Thermal Printer";
+    case "serial_usb":
+      return "USB / Serial Printer";
     case "app_badge":
       return "App Icon Badge";
     case "device_motion":

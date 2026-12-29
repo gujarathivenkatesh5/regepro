@@ -10,6 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { parseCounterScanCode } from "@/lib/loyalty-counter-qr";
 import { claimLoyaltyCounterQr } from "@/lib/loyalty-counter-qr.functions";
+import { PremisesLocationGate } from "@/components/shared/PremisesLocationGate";
+import { captureDeviceGps, type CapturedGps } from "@/lib/device-location";
+import { playNotificationSound } from "@/lib/notification-sound";
 
 export const Route = createFileRoute("/loyalty-checkin")({
   staticData: { sitemap: false },
@@ -36,6 +39,7 @@ function LoyaltyCheckInPage() {
 
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
+  const [coords, setCoords] = useState<CapturedGps | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{
@@ -51,7 +55,12 @@ function LoyaltyCheckInPage() {
     setBusy(true);
     setError(null);
     try {
-      const r = await claim({ data: { code: c, phone, name } });
+      let latestCoords = coords;
+      if (!latestCoords) {
+        latestCoords = await captureDeviceGps();
+        setCoords(latestCoords);
+      }
+      const r = await claim({ data: { code: c, phone, name, coords: latestCoords } });
       if (!r.ok) {
         setError(
           r.reason === "already_claimed"
@@ -60,6 +69,7 @@ function LoyaltyCheckInPage() {
         );
         return;
       }
+      void playNotificationSound("loyalty");
       setDone({
         message: r.message,
         programLabel: r.programLabel,
@@ -74,7 +84,7 @@ function LoyaltyCheckInPage() {
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-background p-4 text-foreground">
+    <main className="grid min-h-dvh place-items-center bg-background pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] text-foreground">
       <Card className="w-full max-w-md border-border shadow-sm">
         {!validCode ? (
           <CardContent className="space-y-3 p-6 text-center">
@@ -143,6 +153,13 @@ function LoyaltyCheckInPage() {
                     onChange={(e) => setName(e.target.value)}
                   />
                 </div>
+                <PremisesLocationGate
+                  compact
+                  title="Store premises verification required"
+                  description="Confirm your GPS location is inside the store premises before claiming."
+                  coords={coords}
+                  onCaptured={setCoords}
+                />
                 {error && (
                   <p
                     role="alert"

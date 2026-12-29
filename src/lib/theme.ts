@@ -254,6 +254,7 @@ export function customColorVars(
       "--primary": p,
       "--primary-foreground": fg,
       "--brand-2": brand2,
+      "--brand-genie": p,
       "--ring": p,
       "--sidebar-primary": p,
       "--sidebar-primary-foreground": fg,
@@ -321,6 +322,13 @@ export function customColorVars(
     setOklch("--surface-high", surfaceHighHex);
     setOklch("--muted", mutedHex);
     setOklch("--muted-foreground", mutedFgHex);
+    if (custom.primary) {
+      vars["--brand-genie"] =
+        hexToOklch(ensureReadableHex(custom.primary, baseCard, 4.5)) ?? vars["--primary"]!;
+      vars["--brand-pro"] = isDark
+        ? "var(--star)"
+        : "color-mix(in oklch, var(--star) 68%, var(--foreground))";
+    }
 
     if (!custom.border) {
       const derivedBorder = mixHex(baseCard, baseFg, isDark ? 0.18 : 0.16);

@@ -57,6 +57,7 @@ describe("appearance rules", () => {
     // Primary-only overrides must not clobber host page surfaces.
     expect(customColorVars({ primary: "#1e3a8a" })["--surface-alt"]).toBeUndefined();
     expect(customColorVars({ primary: "#1e3a8a" })["--muted-foreground"]).toBeUndefined();
+    expect(customColorVars({ primary: "#1e3a8a" })["--brand-genie"]).toContain("oklch(");
   });
 
   it("derives coherent surface, muted, sidebar, and status tokens for full palettes and adapts light/dark cleanly", () => {
@@ -76,6 +77,8 @@ describe("appearance rules", () => {
     expect(darkFromLight["--surface-alt"]).toContain("oklch(");
     expect(darkFromLight["--muted-foreground"]).toContain("oklch(");
     expect(darkFromLight["--brand-2"]).toContain("oklch(");
+    expect(darkFromLight["--brand-genie"]).toContain("oklch(");
+    expect(darkFromLight["--brand-pro"]).toBe("var(--star)");
     expect(darkFromLight["--sidebar"]).toContain("oklch(");
     expect(darkFromLight["--sidebar-foreground"]).toContain("oklch(");
     expect(darkFromLight["--destructive"]).toContain("oklch(");

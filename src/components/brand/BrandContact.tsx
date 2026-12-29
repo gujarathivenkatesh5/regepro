@@ -1,6 +1,6 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { Mail, Megaphone, Menu, MessageCircle, Phone, X } from "lucide-react";
-import { forwardRef, useState, type AnchorHTMLAttributes } from "react";
+import { forwardRef, useEffect, useState, type AnchorHTMLAttributes } from "react";
 import { Button, buttonVariants, type ButtonProps } from "@/components/ui/button";
 import { Brand } from "@/components/Brand";
 import { trackBrand, useBrand } from "@/hooks/use-brand";
@@ -102,6 +102,14 @@ export function SiteHeader() {
   const { user } = useSession();
   const { numbers } = useBrand();
   const [mobileOpen, setMobileOpen] = useState(false);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileOpen]);
   const mobileLinks = [
     { to: "/products", label: "Products" }, { to: "/features", label: "Features" },
     { to: "/industries", label: "Industries" }, { to: "/pricing", label: "Pricing" },
@@ -109,48 +117,65 @@ export function SiteHeader() {
     { to: "/marketing-guide", label: "Marketing Guide" },
     { to: "/blog", label: "Blog" }, { to: "/faq", label: "FAQ" },
     { to: "/about", label: "About" }, { to: "/contact", label: "Contact" },
+    { to: "/register", label: "Start Free" },
   ] as const;
   return (
     <>
       <BrandAnnouncement />
-      <header className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4">
+      <header className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4">
         <Brand small />
-        <nav className="flex shrink-0 items-center gap-1">
-          <Button asChild variant="ghost" size="sm" className="hidden px-2 lg:inline-flex"><Link to="/products" activeProps={{ className: "bg-accent" }}>Products</Link></Button>
-          <Button asChild variant="ghost" size="sm" className="hidden px-2 xl:inline-flex"><Link to="/features" activeProps={{ className: "bg-accent" }}>Features</Link></Button>
-          <Button asChild variant="ghost" size="sm" className="hidden px-2 lg:inline-flex"><Link to="/industries" activeProps={{ className: "bg-accent" }}>Industries</Link></Button>
-          <Button asChild variant="ghost" size="sm" className="hidden px-2 md:inline-flex"><Link to="/pricing" activeProps={{ className: "bg-accent" }}>Pricing</Link></Button>
-          <Button asChild variant="ghost" size="sm" className="hidden px-2 xl:inline-flex"><Link to="/audit" activeProps={{ className: "bg-accent" }}>Free Audit</Link></Button>
-          <Button asChild variant="ghost" size="sm" className="hidden px-2 lg:inline-flex"><Link to="/partners" activeProps={{ className: "bg-accent" }}>Partners</Link></Button>
-          <Button asChild variant="ghost" size="sm" className="hidden px-2 xl:inline-flex"><Link to="/marketing-guide" activeProps={{ className: "bg-accent" }}>Guide</Link></Button>
-          <Button asChild variant="ghost" size="sm" className="hidden px-2 xl:inline-flex"><Link to="/blog" activeProps={{ className: "bg-accent" }}>Blog</Link></Button>
-          <Button asChild variant="ghost" size="sm" className="hidden px-2 sm:inline-flex"><Link to="/about" activeProps={{ className: "bg-accent" }}>About</Link></Button>
-          <Button asChild variant="ghost" size="sm" className="hidden px-2 sm:inline-flex"><Link to="/contact" activeProps={{ className: "bg-accent" }}>Contact</Link></Button>
-          {numbers.call && (
-            <Button asChild variant="ghost" size="sm" className="hidden px-2 md:inline-flex">
-              <CallLink><Phone /> <span className="tabular-nums">{displayPhone(numbers.call)}</span></CallLink>
-            </Button>
-          )}
+        <nav aria-label="Site navigation" className="flex min-w-0 shrink-0 items-center gap-1">
+          <div className="hidden items-center gap-0.5 xl:flex">
+            <Button asChild variant="ghost" size="sm" className="whitespace-nowrap px-2 text-xs"><Link to="/products" activeProps={{ className: "bg-accent" }}>Products</Link></Button>
+            <Button asChild variant="ghost" size="sm" className="whitespace-nowrap px-2 text-xs"><Link to="/features" activeProps={{ className: "bg-accent" }}>Features</Link></Button>
+            <Button asChild variant="ghost" size="sm" className="whitespace-nowrap px-2 text-xs"><Link to="/industries" activeProps={{ className: "bg-accent" }}>Industries</Link></Button>
+            <Button asChild variant="ghost" size="sm" className="whitespace-nowrap px-2 text-xs"><Link to="/pricing" activeProps={{ className: "bg-accent" }}>Pricing</Link></Button>
+            <Button asChild variant="ghost" size="sm" className="whitespace-nowrap px-2 text-xs"><Link to="/audit" activeProps={{ className: "bg-accent" }}>Free Audit</Link></Button>
+            <Button asChild variant="ghost" size="sm" className="whitespace-nowrap px-2 text-xs"><Link to="/partners" activeProps={{ className: "bg-accent" }}>Partners</Link></Button>
+            <Button asChild variant="ghost" size="sm" className="whitespace-nowrap px-2 text-xs"><Link to="/marketing-guide" activeProps={{ className: "bg-accent" }}>Guide</Link></Button>
+            <Button asChild variant="ghost" size="sm" className="whitespace-nowrap px-2 text-xs"><Link to="/blog" activeProps={{ className: "bg-accent" }}>Blog</Link></Button>
+            <Button asChild variant="ghost" size="sm" className="whitespace-nowrap px-2 text-xs"><Link to="/about" activeProps={{ className: "bg-accent" }}>About</Link></Button>
+            <Button asChild variant="ghost" size="sm" className="whitespace-nowrap px-2 text-xs"><Link to="/contact" activeProps={{ className: "bg-accent" }}>Contact</Link></Button>
+            {numbers.call && (
+              <Button asChild variant="ghost" size="sm" className="hidden whitespace-nowrap px-2 text-xs 2xl:inline-flex">
+                <CallLink><Phone /> <span className="tabular-nums">{displayPhone(numbers.call)}</span></CallLink>
+              </Button>
+            )}
+          </div>
           <ThemeToggle size="icon" />
-          <InstallApp compact />
+          <div className="hidden sm:flex">
+            <InstallApp compact />
+          </div>
           <Button type="button" variant="ghost" size="icon" className="xl:hidden" aria-label={mobileOpen ? "Close menu" : "Open menu"} aria-expanded={mobileOpen} aria-controls="site-mobile-navigation" onClick={() => setMobileOpen(!mobileOpen)}>
             {mobileOpen ? <X /> : <Menu />}
           </Button>
           {!user && (
-            <Button asChild variant="hero" size="sm" className="hidden sm:inline-flex">
+            <Button asChild variant="hero" size="sm" className="hidden whitespace-nowrap sm:inline-flex">
               <Link to="/register" onClick={() => setMobileOpen(false)}>Start Free</Link>
             </Button>
           )}
-          <Button asChild variant="outline" size="sm" className="px-2.5 sm:px-3">
+          <Button asChild variant="outline" size="sm" className="whitespace-nowrap px-2.5 sm:px-3">
             <Link to={user ? "/dashboard" : "/auth"} onClick={() => setMobileOpen(false)}>{user ? <><span className="sm:hidden">Dashboard</span><span className="hidden sm:inline">Open dashboard</span></> : "Sign in"}</Link>
           </Button>
         </nav>
       </header>
-      {mobileOpen && <nav id="site-mobile-navigation" aria-label="Main navigation" className="mx-auto grid max-w-6xl gap-1 px-4 pb-3 xl:hidden">
-        {mobileLinks.map(({ to, label }) => (
-          <Button key={to} asChild variant="ghost" className="justify-start" onClick={() => setMobileOpen(false)}><Link to={to}>{label}</Link></Button>
-        ))}
-      </nav>}
+      {mobileOpen && (
+        <nav id="site-mobile-navigation" aria-label="Main navigation" className="max-h-[calc(100dvh-4rem)] overflow-y-auto border-t border-border bg-card shadow-lg xl:hidden">
+          <div className="mx-auto grid max-w-7xl gap-1 px-4 py-3 sm:grid-cols-2 md:grid-cols-3">
+            {mobileLinks.map(({ to, label }) => (
+              <Button key={to} asChild variant={to === "/register" && !user ? "hero" : "ghost"} className="justify-start" onClick={() => setMobileOpen(false)}><Link to={to}>{label}</Link></Button>
+            ))}
+            {numbers.call && (
+              <Button asChild variant="outline" className="justify-start sm:col-span-2 md:col-span-3" onClick={() => setMobileOpen(false)}>
+                <CallLink><Phone /> <span className="tabular-nums">{displayPhone(numbers.call)}</span></CallLink>
+              </Button>
+            )}
+            <div className="border-t border-border pt-2 sm:hidden">
+              <InstallApp />
+            </div>
+          </div>
+        </nav>
+      )}
     </>
   );
 }
@@ -192,7 +217,7 @@ export function SiteFooter() {
           <Link to="/register" className="block text-muted-foreground hover:text-foreground">Start Free</Link>
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-border py-4 text-center text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-border px-4 py-4 text-center text-xs text-muted-foreground">
         <span>© {new Date().getFullYear()} {settings.brand_name} · {COMPANY.proprietor}, {COMPANY.city}, {COMPANY.country}</span>
         <Link to="/privacy" className="hover:text-foreground">Privacy Policy</Link>
         <Link to="/terms" className="hover:text-foreground">Terms</Link>

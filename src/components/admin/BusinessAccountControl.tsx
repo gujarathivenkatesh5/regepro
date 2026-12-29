@@ -703,7 +703,7 @@ export function BusinessControlDialog({
 }) {
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="glass max-h-[92vh] max-w-4xl overflow-y-auto">
+      <DialogContent className="glass max-h-[90dvh] max-w-4xl overflow-y-auto">
         <DialogHeader className="flex flex-row flex-wrap items-start justify-between gap-2 pr-6">
           <div>
             <DialogTitle>{businessName || `Business #${businessId}`}</DialogTitle>

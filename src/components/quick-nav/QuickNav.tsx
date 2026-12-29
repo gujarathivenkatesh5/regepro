@@ -118,9 +118,11 @@ export function QuickNav({ isAdmin }: { isAdmin: boolean }) {
           <div className="truncate font-medium">{h.label || entityLabel(h.entity_type)}</div>
           <div className="truncate text-xs text-muted-foreground">{entityLabel(h.entity_type)} · <span className="font-mono">{formatPublicId(h.public_id)}</span>{h.sublabel ? ` · ${h.sublabel}` : ""}</div>
         </div>
-        <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label="Copy ID" onClick={(e) => { e.stopPropagation(); void copyText(h.public_id, "ID copied"); }}><Copy className="h-3.5 w-3.5" /></Button>
-        <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label="Copy link" onClick={(e) => { e.stopPropagation(); void copyText(absoluteUrl(invitationOrigin(), path), "Link copied"); }}><Link2 className="h-3.5 w-3.5" /></Button>
-        <Button asChild variant="ghost" size="icon" className="h-7 w-7"><a href={path} target="_blank" rel="noopener" aria-label="Open in new tab" onClick={(e) => { e.stopPropagation(); remember(h); }}><ExternalLink className="h-3.5 w-3.5" /></a></Button>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Copy ID" onClick={(e) => { e.stopPropagation(); void copyText(h.public_id, "ID copied"); }}><Copy className="h-3.5 w-3.5" /></Button>
+          <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Copy link" onClick={(e) => { e.stopPropagation(); void copyText(absoluteUrl(invitationOrigin(), path), "Link copied"); }}><Link2 className="h-3.5 w-3.5" /></Button>
+          <Button asChild variant="ghost" size="icon" className="h-8 w-8"><a href={path} target="_blank" rel="noopener" aria-label="Open in new tab" onClick={(e) => { e.stopPropagation(); remember(h); }}><ExternalLink className="h-3.5 w-3.5" /></a></Button>
+        </div>
       </CommandPrimitive.Item>
     );
   };
@@ -152,12 +154,12 @@ export function QuickNav({ isAdmin }: { isAdmin: boolean }) {
         >
           <DialogTitle className="sr-only">Quick navigation</DialogTitle>
           <CommandPrimitive shouldFilter={false} className="flex flex-col">
-            <div className="flex items-center gap-2 border-b border-border px-3">
-              <Search className="h-4 w-4 text-muted-foreground" />
-              <CommandPrimitive.Input value={q} onValueChange={setQ} placeholder="Search records, settings, permissions — or ask a question…" className="h-12 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm" />
-              {isFetching && <span className="text-xs text-muted-foreground">Searching…</span>}
+            <div className="flex items-center gap-2 border-b border-border px-3 pr-12">
+              <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <CommandPrimitive.Input value={q} onValueChange={setQ} placeholder="Search records, settings, permissions — or ask a question…" className="h-12 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm" />
+              {isFetching && <span className="shrink-0 text-xs text-muted-foreground">Searching…</span>}
             </div>
-            <CommandPrimitive.List className="max-h-[60vh] overflow-y-auto p-2">
+            <CommandPrimitive.List className="max-h-[60dvh] overflow-y-auto p-2">
               {error && <div className="px-2 py-3 text-sm text-destructive">Search failed. Try again.</div>}
               {debounced.length >= 2 && !isFetching && hits.length === 0 && !error && (
                 <div className="px-2 py-3 text-sm text-muted-foreground">No records you can access match “{debounced}”.</div>

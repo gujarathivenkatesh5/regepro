@@ -500,20 +500,20 @@ export function BulkQrAdmin({
                 End-to-end progression from batch generation to activated businesses.
               </CardDescription>
             </CardHeader>
-            <CardContent className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <CardContent className="grid grid-cols-2 gap-3 lg:grid-cols-5">
               {[
                 { label: "Generated", val: d.inventory.length },
                 { label: "Manual handoffs", val: handoffCount },
                 { label: "Recorded link opens", val: opensCount },
                 { label: "Registration saved", val: regCount },
                 { label: "Trials started", val: trialCount },
-              ].map((step) => {
+              ].map((step, i) => {
                 const pct =
                   d.inventory.length > 0 ? Math.round((step.val / d.inventory.length) * 100) : 0;
                 return (
                   <div
                     key={step.label}
-                    className="rounded-xl border border-border/70 bg-muted/30 p-3.5"
+                    className={`rounded-xl border border-border/70 bg-muted/30 p-3.5 ${i === 0 ? "col-span-2 lg:col-span-1" : ""}`}
                   >
                     <p className="text-xs text-muted-foreground">{step.label}</p>
                     <p className="mt-1 font-display text-2xl font-bold tabular-nums">{step.val}</p>
@@ -784,7 +784,7 @@ export function BulkQrAdmin({
                             <Button
                               variant="outline"
                               size="icon"
-                              className="size-8"
+                              className="size-9"
                               aria-label={`Copy activation ${r.qr_id}`}
                               onClick={() => void share(r.id, "copy")}
                             >
@@ -793,7 +793,7 @@ export function BulkQrAdmin({
                             <Button
                               variant="outline"
                               size="icon"
-                              className="size-8"
+                              className="size-9"
                               aria-label={`WhatsApp activation ${r.qr_id}`}
                               onClick={() => void share(r.id, "whatsapp")}
                             >
@@ -802,7 +802,7 @@ export function BulkQrAdmin({
                             <Button
                               variant="outline"
                               size="icon"
-                              className="size-8"
+                              className="size-9"
                               aria-label={`Download activation ${r.qr_id}`}
                               disabled={busy}
                               onClick={() => void download("png", [r.id])}
@@ -814,7 +814,7 @@ export function BulkQrAdmin({
                                 <Button
                                   variant="outline"
                                   size="icon"
-                                  className="size-8"
+                                  className="size-9"
                                   aria-label={`Issue management link ${r.qr_id}`}
                                   title="Issue a new private management link (recovery)"
                                   onClick={() => void issueLink(r.id, r.qr_id)}
@@ -824,7 +824,7 @@ export function BulkQrAdmin({
                                 <Button
                                   variant="outline"
                                   size="icon"
-                                  className="size-8"
+                                  className="size-9"
                                   aria-label={`Switch off management links ${r.qr_id}`}
                                   title={`Active management links: ${d.manageLinks.filter((l) => l.inventory_id === r.id && !l.revoked_at && Date.parse(l.expires_at) > Date.now()).length}`}
                                   onClick={() => {
@@ -844,7 +844,7 @@ export function BulkQrAdmin({
                               <Button
                                 variant="outline"
                                 size="icon"
-                                className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                className="size-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
                                 aria-label={`Revoke ${r.qr_id}`}
                                 onClick={() => {
                                   const reason = window.prompt(

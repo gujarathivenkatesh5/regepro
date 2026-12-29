@@ -62,7 +62,7 @@ export function DidYouSendItBanner({
           size="sm"
           variant="hero"
           disabled={busy}
-          className="h-7 px-2.5 text-xs"
+          className="min-h-8 px-2.5 text-xs"
           onClick={onYes}
         >
           {busy ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
@@ -73,7 +73,7 @@ export function DidYouSendItBanner({
           size="sm"
           variant="outline"
           disabled={busy}
-          className="h-7 px-2.5 text-xs"
+          className="min-h-8 px-2.5 text-xs"
           onClick={onNo}
         >
           No
@@ -191,7 +191,7 @@ export function LeadTypeInputsSection({
             size="sm"
             variant="outline"
             disabled={savingConfirm}
-            className="h-7 gap-1 px-2.5 text-[11px]"
+            className="min-h-8 gap-1 px-2.5 text-[11px]"
             onClick={onSaveToCrm}
           >
             {savingConfirm ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />}
@@ -226,7 +226,7 @@ export function LeadTypeInputsSection({
                   aria-pressed={active}
                   onClick={() => onSelectPhone(p.number)}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors",
+                    "inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-background text-foreground hover:border-primary/45",
@@ -260,7 +260,7 @@ export function LeadTypeInputsSection({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-6 px-2 text-[10px]"
+                    className="min-h-8 px-2.5 text-[10px]"
                     onClick={() => onResolveAmbiguous(flag.field)}
                   >
                     Mark corrected
@@ -291,7 +291,7 @@ export function LeadTypeInputsSection({
               </Label>
               <Input
                 id={`ai-b2c-${k}`}
-                className="h-8 text-xs"
+                className="h-9 text-base sm:text-xs"
                 disabled={!canEdit}
                 value={b2c[k] ?? ""}
                 onChange={(e) => onChangeB2c({ [k]: e.target.value })}
@@ -329,7 +329,7 @@ export function LeadTypeInputsSection({
               </Label>
               <Input
                 id={`ai-b2b-${k}`}
-                className="h-8 text-xs"
+                className="h-9 text-base sm:text-xs"
                 disabled={!canEdit}
                 value={b2b[k] ?? ""}
                 onChange={(e) => onChangeB2b({ [k]: e.target.value })}
@@ -362,7 +362,7 @@ export function LeadTypeInputsSection({
                   aria-pressed={!excluded}
                   onClick={() => onToggleCustomKey(k)}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+                    "inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     excluded
                       ? "border-border bg-background text-muted-foreground line-through"
                       : "border-primary/35 bg-primary/10 text-primary",
@@ -427,7 +427,7 @@ export function SavedMixesAndCustomActions({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Input
-            className="h-8 max-w-[220px] text-xs"
+            className="h-9 max-w-[220px] text-base sm:text-xs"
             placeholder="Name for current selection…"
             value={mixName}
             onChange={(e) => setMixName(e.target.value)}
@@ -438,7 +438,7 @@ export function SavedMixesAndCustomActions({
             size="sm"
             variant="outline"
             disabled={busy || !mixName.trim() || selectedTasks.length === 0}
-            className="h-8 text-xs"
+            className="h-9 text-xs"
             onClick={async () => {
               setBusy(true);
               try {
@@ -464,7 +464,7 @@ export function SavedMixesAndCustomActions({
                 {renamingId === mix.id ? (
                   <div className="flex flex-1 flex-wrap items-center gap-1.5">
                     <Input
-                      className="h-7 max-w-[200px] text-xs"
+                      className="h-9 max-w-[200px] text-base sm:text-xs"
                       value={renameText}
                       onChange={(e) => setRenameText(e.target.value)}
                       maxLength={60}
@@ -474,7 +474,7 @@ export function SavedMixesAndCustomActions({
                       size="sm"
                       variant="secondary"
                       disabled={busy || !renameText.trim()}
-                      className="h-7 text-[11px]"
+                      className="h-9 text-[11px]"
                       onClick={async () => {
                         setBusy(true);
                         try {
@@ -493,7 +493,7 @@ export function SavedMixesAndCustomActions({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-7 text-[11px]"
+                      className="h-9 text-[11px]"
                       onClick={() => setRenamingId(null)}
                     >
                       Cancel
@@ -503,7 +503,7 @@ export function SavedMixesAndCustomActions({
                   <>
                     <button
                       type="button"
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left hover:text-primary"
+                      className="flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => onApplyMix(mix)}
                     >
                       <span className="truncate font-medium">{mix.name}</span>
@@ -516,7 +516,7 @@ export function SavedMixesAndCustomActions({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-6 px-2 text-[10px]"
+                        className="min-h-8 min-w-8 px-2 text-[10px]"
                         onClick={() => {
                           setRenamingId(mix.id);
                           setRenameText(mix.name);
@@ -528,7 +528,8 @@ export function SavedMixesAndCustomActions({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-6 px-2 text-[10px] text-destructive"
+                        aria-label={`Delete mix ${mix.name}`}
+                        className="min-h-8 min-w-8 px-2 text-[10px] text-destructive"
                         disabled={busy}
                         onClick={async () => {
                           setBusy(true);
@@ -560,7 +561,7 @@ export function SavedMixesAndCustomActions({
           </p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_140px]">
             <Input
-              className="h-8 text-xs"
+              className="h-9 text-base sm:text-xs"
               placeholder="Action name (e.g. Festival greeting)"
               value={actName}
               onChange={(e) => setActName(e.target.value)}
@@ -580,7 +581,7 @@ export function SavedMixesAndCustomActions({
           </div>
           <Textarea
             rows={2}
-            className="text-xs"
+            className="text-base sm:text-xs"
             placeholder="Instruction for this custom action (DNC, honesty & safety rules always override it)…"
             maxLength={MAX_CUSTOM_ACTION_INSTRUCTION_LEN}
             value={actInstruction}
@@ -635,7 +636,8 @@ export function SavedMixesAndCustomActions({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-7 px-2 text-destructive"
+                    aria-label={`Delete custom action ${act.name}`}
+                    className="min-h-8 min-w-8 px-2 text-destructive"
                     disabled={busy}
                     onClick={async () => {
                       setBusy(true);
@@ -724,7 +726,7 @@ export function DraftHistorySection({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-6 px-2 text-[10px]"
+                className="min-h-8 px-2.5 text-[10px]"
                 onClick={() => onLoadDraft(d)}
               >
                 Load draft
@@ -737,10 +739,10 @@ export function DraftHistorySection({
                   aria-label="Thumbs up"
                   aria-pressed={d.thumb === "up"}
                   disabled={!canEdit}
-                  className="h-6 w-6 p-0"
+                  className="min-h-8 min-w-8 p-0"
                   onClick={() => onRateDraft(d.id, d.thumb === "up" ? null : "up")}
                 >
-                  <ThumbsUp className="size-3" />
+                  <ThumbsUp className="size-3.5" />
                 </Button>
                 <Button
                   type="button"
@@ -749,10 +751,10 @@ export function DraftHistorySection({
                   aria-label="Thumbs down"
                   aria-pressed={d.thumb === "down"}
                   disabled={!canEdit}
-                  className="h-6 w-6 p-0"
+                  className="min-h-8 min-w-8 p-0"
                   onClick={() => onRateDraft(d.id, d.thumb === "down" ? null : "down")}
                 >
-                  <ThumbsDown className="size-3" />
+                  <ThumbsDown className="size-3.5" />
                 </Button>
               </div>
             </div>

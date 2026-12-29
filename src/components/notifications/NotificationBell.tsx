@@ -65,24 +65,24 @@ export function NotificationBell({ userId }: { userId: string }) {
   return (
     <Popover open={open} onOpenChange={(value) => { setOpen(value); setConfirmClear(false); if (value) void reload(); }}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="icon" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} className="relative h-8 w-8 rounded-lg">
+        <Button variant="outline" size="icon" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} className="relative h-9 w-9 rounded-lg">
           <Bell className="size-4" />
           {unread > 0 && <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold text-primary-foreground tabular-nums">{unread > 99 ? "99+" : unread}</span>}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="z-50 w-[22rem] max-w-[calc(100vw-2rem)] border border-border bg-card p-0 text-card-foreground shadow-xl">
-        <div className="flex items-center justify-between border-b border-border px-3 py-2">
+      <PopoverContent align="end" className="z-50 w-[22rem] max-w-[calc(100vw-1rem)] border border-border bg-card p-0 text-card-foreground shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border px-3 py-2">
           <p className="text-sm font-medium">{settings ? "Notification settings" : "Notifications"}</p>
-          <div className="flex items-center gap-1">
-            {!settings && <Button size="icon" variant="ghost" title="Refresh" aria-label="Refresh notifications" onClick={() => void reload()}><RefreshCw /></Button>}
-            {!settings && <Button size="icon" variant="ghost" title="Mark all read" aria-label="Mark all as read" disabled={!unread} onClick={markAll}><CheckCheck /></Button>}
-            {!settings && <Button size="icon" variant="ghost" title="Clear read notifications" aria-label="Clear read notifications" disabled={!data.some((n) => !!n.read_at)} onClick={clearRead}><Trash2 /></Button>}
+          <div className="flex flex-wrap items-center gap-1">
+            {!settings && <Button size="icon" variant="ghost" className="size-8" title="Refresh" aria-label="Refresh notifications" onClick={() => void reload()}><RefreshCw /></Button>}
+            {!settings && <Button size="icon" variant="ghost" className="size-8" title="Mark all read" aria-label="Mark all as read" disabled={!unread} onClick={markAll}><CheckCheck /></Button>}
+            {!settings && <Button size="icon" variant="ghost" className="size-8" title="Clear read notifications" aria-label="Clear read notifications" disabled={!data.some((n) => !!n.read_at)} onClick={clearRead}><Trash2 /></Button>}
             {!settings && data.length > 0 && (
               <Button size="sm" variant={confirmClear ? "destructive" : "ghost"} className="h-8 px-2 text-xs" onClick={clearAll}>
                 {confirmClear ? "Confirm?" : "Clear all"}
               </Button>
             )}
-            <Button size="icon" variant="ghost" title="Notification settings" aria-label="Notification settings" onClick={() => setSettings(!settings)}><Settings2 /></Button>
+            <Button size="icon" variant="ghost" className="size-8" title="Notification settings" aria-label="Notification settings" onClick={() => setSettings(!settings)}><Settings2 /></Button>
           </div>
         </div>
         {(settings ? prefs.error : error || unreadQuery.error) ? <div role="alert" className="space-y-2 p-4"><p className="text-sm text-destructive">Notifications could not be loaded.</p><Button variant="outline" size="sm" onClick={() => void (settings ? prefs.refetch() : Promise.all([refetch(), unreadQuery.refetch()]))}>Retry</Button></div> : (settings ? prefs.isLoading : isLoading) ? <p className="p-4 text-sm text-muted-foreground">Loading…</p> : settings ? (
@@ -91,7 +91,7 @@ export function NotificationBell({ userId }: { userId: string }) {
             return <li key={k.kind} className="flex items-center justify-between gap-2 text-sm"><span>{k.label}</span><Switch aria-label={k.label} className="shrink-0" checked={on} onCheckedChange={(c) => setPref(k.kind, c)} /></li>;
           })}</ul>
         ) : data.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground">You're all caught up.</p> : (
-          <ul className="max-h-96 overflow-y-auto">{data.map((n) => {
+          <ul className="max-h-[min(24rem,65dvh)] overflow-y-auto">{data.map((n) => {
             const href = notificationHref(n.link);
             const body = <><p className={`text-sm ${n.read_at ? "" : "font-medium"}`}>{n.title}</p>{n.body ? <p className="line-clamp-2 text-xs text-muted-foreground">{n.body}</p> : null}<p className="text-[11px] text-muted-foreground">{new Date(n.created_at).toLocaleString()}</p></>;
             return <li key={n.id} className={`border-b border-border/60 px-3 py-2 ${n.read_at ? "" : "bg-primary/5"}`}>

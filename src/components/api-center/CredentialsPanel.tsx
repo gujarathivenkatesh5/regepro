@@ -626,7 +626,7 @@ export function CredentialsPanel({
       </Card>
 
       <Dialog open={!!form} onOpenChange={(o) => !o && setForm(null)}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
           {(() => {
             const isGbp = form?.provider === GBP_PROVIDER_ID;
             const activeProvider = form

@@ -186,7 +186,7 @@ function Overview({ rows, data }: { rows: DistRow[]; data: DistributionData }) {
             </Button>
           )}
         </div>
-        <div className="grid grid-cols-2 gap-2.5 md:grid-cols-5">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           <NativeSelect id="ov-campaign" label="Campaign" value={campaign} onChange={setCampaign}><option value="">All</option>{data.campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</NativeSelect>
           <NativeSelect id="ov-batch" label="Batch" value={batch} onChange={setBatch}><option value="">All</option>{data.batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</NativeSelect>
           <div><Label htmlFor="ov-qr" className="text-xs">QR ID</Label><Input id="ov-qr" className="h-9" value={qr} onChange={(e) => setQr(e.target.value)} /></div>

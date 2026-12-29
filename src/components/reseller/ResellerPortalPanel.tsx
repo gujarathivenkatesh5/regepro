@@ -351,7 +351,7 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
                 <input
                   type="color"
                   aria-label="Color picker"
-                  className="h-10 w-12 rounded-md border border-border bg-card p-1"
+                  className="h-9 w-12 rounded-md border border-border bg-card p-1"
                   value={/^#[0-9a-fA-F]{6}$/.test(brand.brandColor) ? brand.brandColor : "#26D9E8"}
                   onChange={(e) => setBrand({ ...brand, brandColor: e.target.value })}
                   disabled={!isAdmin}
@@ -500,7 +500,7 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
                     <div className="min-w-0">
                       <span className="mr-2 font-mono font-semibold text-primary">{rec.type}</span>
                       <span className="font-mono">{rec.host}</span> →{" "}
-                      <span className="font-mono text-muted-foreground">{rec.value}</span>
+                      <span className="break-all font-mono text-muted-foreground">{rec.value}</span>
                     </div>
                     <Button
                       size="icon"
@@ -540,7 +540,7 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
           {isAdmin && (
             <div className="mb-5 grid gap-3 rounded-xl border border-border bg-secondary/20 p-4">
               <h3 className="text-sm font-semibold">Create a Reseller Plan</h3>
-              <div className="grid gap-3 md:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <Input
                   placeholder="Plan name (e.g. Growth)"
                   value={newPlan.name}
@@ -623,7 +623,7 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
               No custom plans created yet. Add your first white-label package above!
             </p>
           ) : (
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
               {plans.map((p) => {
                 const margin =
                   p.monthly_price_paise > 0
@@ -696,7 +696,7 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
           {isAdmin && (
             <div className="mb-5 grid gap-3 rounded-xl border border-border bg-secondary/20 p-4">
               <h3 className="text-sm font-semibold">Add Prospect</h3>
-              <div className="grid gap-2 md:grid-cols-4">
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                 <Input
                   placeholder="Business name *"
                   value={newLead.businessName}

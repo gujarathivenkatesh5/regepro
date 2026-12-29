@@ -51,7 +51,7 @@ export function StarPicker({ value, onChange }: { value: number; onChange: (v: n
                 style={lit && value >= n ? { animationDelay: `${(n - 1) * 45}ms` } : undefined}
                 className={cn(
                   "size-9 transition-[color,fill,transform,filter] duration-150 motion-reduce:transition-none sm:size-11",
-                  lit ? "fill-star text-star drop-shadow-[0_2px_10px_color-mix(in_oklch,var(--star)_45%,transparent)]" : "text-muted-foreground/35",
+                  lit ? "fill-star text-star drop-shadow-[0_2px_10px_color-mix(in_oklch,var(--star)_45%,transparent)]" : "text-muted-foreground/70",
                   lit && value >= n && "animate-star-pop motion-reduce:animate-none",
                   active && "scale-110 motion-reduce:scale-100",
                 )}

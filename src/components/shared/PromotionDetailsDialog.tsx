@@ -73,7 +73,7 @@ export function PromotionDetailsDialog({ offer, canEdit, currency = "INR", onClo
   const noValue = NO_VALUE_TYPES.includes(draft.discountType);
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>{offer.title} · {offer.code}</DialogTitle></DialogHeader>
         <div className="flex gap-2">
           <Button variant={tab === "settings" ? "default" : "outline"} onClick={() => setTab("settings")}>Settings</Button>

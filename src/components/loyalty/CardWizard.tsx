@@ -426,7 +426,7 @@ function CardWizardDialog({
         }
       }}
     >
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
             {published
@@ -640,7 +640,7 @@ function CardWizardDialog({
                       </p>
                     )}
                     {d.referral_enabled && (
-                      <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="grid items-end gap-3 sm:grid-cols-3">
                         <div className="grid gap-1.5">
                           <Label htmlFor="wz-rb">
                             Bonus for sharer{" "}
@@ -814,7 +814,9 @@ function CardPreview({ d }: { d: CardDraft }) {
         color={d.color}
       />
       <p className="mt-2 text-center text-[11px] text-muted-foreground">
-        Example with {filled} stamps collected
+        {total > 20
+          ? `20 slots shown · ${total} total · Example with ${filled} stamps collected`
+          : `Example with ${filled} stamps collected`}
       </p>
     </div>
   );

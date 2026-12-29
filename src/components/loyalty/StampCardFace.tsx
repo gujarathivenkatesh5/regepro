@@ -352,7 +352,7 @@ export function StampCardFace({
                       </div>
                       {!compact && (
                         <span
-                          className="mt-[6%] max-w-full truncate text-[5px] font-bold uppercase tracking-wider leading-none"
+                          className="mt-[6%] max-w-full truncate text-[8px] font-bold uppercase tracking-wider leading-none"
                           style={{ color: pal.stamp_color }}
                         >
                           {monogram}

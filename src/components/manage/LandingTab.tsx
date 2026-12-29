@@ -98,7 +98,7 @@ export function LandingTab({ business, services, initialTemplate }: { business: 
               const url = `${origin}/p/${business.id}/${p.slug}`;
               return (
                 <li key={p.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-secondary/30 p-3">
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-[180px] flex-1">
                     <div className="flex items-center gap-2">
                       <p className="truncate font-medium">{p.title}</p>
                       <Badge variant={p.status === "published" ? "default" : "secondary"} className="capitalize">{p.status}</Badge>
@@ -175,7 +175,7 @@ function CreateDialog({ open, onOpenChange, business, services, existing, initia
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="glass max-h-[92vh] max-w-2xl overflow-y-auto">
+      <DialogContent className="glass max-h-[90dvh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>New landing page</DialogTitle>
           <DialogDescription>Templates for your type of business are shown first.</DialogDescription>

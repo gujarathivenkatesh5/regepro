@@ -166,7 +166,7 @@ export function BillingScreen({ businessId }: ModuleProps) {
   const due = (data?.records ?? []).filter((r) => r["status"] === "due").reduce((a, r) => a + Number(r["amount"]) + Number(r["tax"]), 0);
   return (
     <div className="grid gap-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3"><Stat label="Current plan" value={String(u?.["plan_name"] ?? "—")} /><Stat label="Staff limit" value={u?.["max_staff"] == null ? "Unlimited" : String(u["max_staff"])} /><Stat label="Amount due" value={formatMoney(due, "INR")} /></div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3"><Stat label="Current plan" value={String(u?.["plan_name"] ?? "—")} /><Stat label="Staff limit" value={u?.["max_staff"] == null ? "Unlimited" : String(u["max_staff"])} /><Stat label="Amount due" value={formatMoney(due, "INR")} /></div>
       <SectionCard title="Usage" description="Limits are enforced by the server. Ask us to change your plan when you need more.">
         <div className="grid gap-3">{meters.map((m) => <div key={m.label} className="grid gap-1 text-sm"><div className="flex justify-between"><span>{m.label}</span><span className="text-muted-foreground">{m.s.label}</span></div><Progress value={m.s.percent} /></div>)}</div>
       </SectionCard>

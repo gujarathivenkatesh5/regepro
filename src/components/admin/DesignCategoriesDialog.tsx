@@ -88,7 +88,7 @@ export function DesignCategoriesDialog({ categories, onClose }: { categories: De
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Design types & sizes</DialogTitle>
           <DialogDescription>Design types appear in every business's Design Studio. Hidden types stay on designs already made but can't be picked for new ones. A type in use can be hidden, not removed.</DialogDescription>

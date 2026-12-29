@@ -32,8 +32,8 @@ export function AccessControlPanel({ initial }: { initial?: Target | undefined }
         {results.isFetching && <Loader2 className="mt-3 animate-spin" />}
         {results.data && (results.data.businesses.length + results.data.organizations.length > 0 ? (
           <ul className="mt-3 grid gap-1 text-sm">
-            {results.data.businesses.map((b) => <li key={b.id}><button type="button" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted" onClick={() => { setTarget({ type: "business", id: b.id, label: `${b.name} · ${b.bid}` }); setQ(""); }}><Building2 className="size-4 text-primary" /><span className="font-medium">{b.name || "Unnamed"}</span><span className="font-mono text-xs text-muted-foreground">Business ID {b.bid}</span><span className="text-xs text-muted-foreground">{b.city}</span><StatusBadge value={b.account_status === "active" ? "active" : "pending"} label={b.account_status} /></button></li>)}
-            {results.data.organizations.map((o) => <li key={o.id}><button type="button" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted" onClick={() => { setTarget({ type: "organization", id: o.id, label: `${o.name} · ${o.public_id}` }); setQ(""); }}><Users className="size-4 text-primary" /><span className="font-medium">{o.name}</span><span className="font-mono text-xs text-muted-foreground">{o.public_id}</span><span className="text-xs capitalize text-muted-foreground">{o.kind}</span><StatusBadge value={o.status === "active" ? "active" : "inactive"} label={o.status} /></button></li>)}
+            {results.data.businesses.map((b) => <li key={b.id}><button type="button" className="flex w-full min-w-0 flex-wrap items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted" onClick={() => { setTarget({ type: "business", id: b.id, label: `${b.name} · ${b.bid}` }); setQ(""); }}><Building2 className="size-4 shrink-0 text-primary" /><span className="min-w-0 truncate font-medium">{b.name || "Unnamed"}</span><span className="font-mono text-xs text-muted-foreground">Business ID {b.bid}</span><span className="text-xs text-muted-foreground">{b.city}</span><StatusBadge value={b.account_status === "active" ? "active" : "pending"} label={b.account_status} /></button></li>)}
+            {results.data.organizations.map((o) => <li key={o.id}><button type="button" className="flex w-full min-w-0 flex-wrap items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted" onClick={() => { setTarget({ type: "organization", id: o.id, label: `${o.name} · ${o.public_id}` }); setQ(""); }}><Users className="size-4 shrink-0 text-primary" /><span className="min-w-0 truncate font-medium">{o.name}</span><span className="font-mono text-xs text-muted-foreground">{o.public_id}</span><span className="text-xs capitalize text-muted-foreground">{o.kind}</span><StatusBadge value={o.status === "active" ? "active" : "inactive"} label={o.status} /></button></li>)}
           </ul>) : <p className="mt-3 text-sm text-muted-foreground">Nothing found.</p>)}
       </SectionCard>
       {target && <TargetEditor key={target.type + target.id} target={target} />}
@@ -124,10 +124,10 @@ function TargetEditor({ target }: { target: Target }) {
 
       {isBiz && (
         <SectionCard title="Restrict for one person" description="Block one permission for one person in this business without touching anyone else. The main admin is never restricted.">
-          <div className="grid gap-2 sm:grid-cols-4 sm:items-end">
-            <select aria-label="Person" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm sm:w-auto" value={person} onChange={(e) => setPerson(e.target.value)}>
+          <div className="grid gap-2 sm:grid-cols-3 sm:items-end">
+            <select aria-label="Person" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-base sm:text-sm" value={person} onChange={(e) => setPerson(e.target.value)}>
               <option value="">Choose a person…</option>{data.people.map((p) => <option key={p.user_id} value={p.user_id}>{p.name} ({p.role})</option>)}</select>
-            <select aria-label="Permission" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm sm:w-auto" value={selectedUserKey} onChange={(e) => setUserKey(e.target.value)}>{catalogue.map((e) => <option key={e.key} value={e.key}>{e.label}</option>)}</select>
+            <select aria-label="Permission" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-base sm:text-sm" value={selectedUserKey} onChange={(e) => setUserKey(e.target.value)}>{catalogue.map((e) => <option key={e.key} value={e.key}>{e.label}</option>)}</select>
             <Button variant="glass" disabled={!person || !selectedUserKey || busy} onClick={() => {
               void saveUser({ data: { businessId: data.business.id, userId: person, key: selectedUserKey, restricted: true, reason, expiresAt } }).then(() => { toast.success("Restricted"); return refresh(); }).catch((e) => toast.error(errorMessage(e)));
             }}><UserX /> Restrict</Button>
@@ -142,8 +142,8 @@ function TargetEditor({ target }: { target: Target }) {
       {!isBiz && (
         <SectionCard title="Client businesses & members">
           <div className="grid gap-4 lg:grid-cols-2">
-            <ul className="grid gap-1 text-sm">{data.clients.map((c) => <li key={c.business_id} className="flex justify-between gap-2 border-t border-border py-1"><span>{c.name} <span className="font-mono text-xs text-muted-foreground">{c.bid}</span></span><span className="text-xs text-muted-foreground">{c.access_level} · {c.status}</span></li>)}{!data.clients.length && <li className="text-muted-foreground">No client businesses yet.</li>}</ul>
-            <ul className="grid gap-1 text-sm">{data.members.map((m) => <li key={m.id} className="flex justify-between gap-2 border-t border-border py-1"><span>{m.email}</span><span className="text-xs capitalize text-muted-foreground">{m.role} · {m.status}</span></li>)}</ul>
+            <ul className="grid gap-1 text-sm">{data.clients.map((c) => <li key={c.business_id} className="flex flex-wrap justify-between gap-2 border-t border-border py-1"><span className="min-w-0 break-words">{c.name} <span className="font-mono text-xs text-muted-foreground">{c.bid}</span></span><span className="shrink-0 text-xs text-muted-foreground">{c.access_level} · {c.status}</span></li>)}{!data.clients.length && <li className="text-muted-foreground">No client businesses yet.</li>}</ul>
+            <ul className="grid gap-1 text-sm">{data.members.map((m) => <li key={m.id} className="flex flex-wrap justify-between gap-2 border-t border-border py-1"><span className="min-w-0 break-all">{m.email}</span><span className="shrink-0 text-xs capitalize text-muted-foreground">{m.role} · {m.status}</span></li>)}</ul>
           </div>
         </SectionCard>
       )}

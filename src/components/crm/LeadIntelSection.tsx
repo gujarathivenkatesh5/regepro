@@ -211,19 +211,19 @@ export function LeadIntelSection({
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     {!effectiveDnc && isEmail && (
-                      <Button asChild size="icon" variant="ghost" className="size-6" aria-label={`Email ${c.value}`}>
-                        <a href={`mailto:${c.value}`}><Mail className="size-3" /></a>
+                      <Button asChild size="icon" variant="ghost" className="size-8" aria-label={`Email ${c.value}`}>
+                        <a href={`mailto:${c.value}`}><Mail className="size-3.5" /></a>
                       </Button>
                     )}
                     {!effectiveDnc && !isEmail && dial && (
-                      <Button asChild size="icon" variant="ghost" className="size-6" aria-label={`Call ${c.value}`}>
-                        <a href={`tel:+${dial}`}><Phone className="size-3" /></a>
+                      <Button asChild size="icon" variant="ghost" className="size-8" aria-label={`Call ${c.value}`}>
+                        <a href={`tel:+${dial}`}><Phone className="size-3.5" /></a>
                       </Button>
                     )}
                     {!effectiveDnc && isWa && dial && (
-                      <Button asChild size="icon" variant="ghost" className="size-6" aria-label={`WhatsApp ${c.value}`}>
+                      <Button asChild size="icon" variant="ghost" className="size-8" aria-label={`WhatsApp ${c.value}`}>
                         <a href={`https://wa.me/${dial}`} target="_blank" rel="noopener noreferrer">
-                          <MessageCircle className="size-3 text-success" />
+                          <MessageCircle className="size-3.5 text-success" />
                         </a>
                       </Button>
                     )}
@@ -231,11 +231,11 @@ export function LeadIntelSection({
                       type="button"
                       size="icon"
                       variant="ghost"
-                      className="size-6"
+                      className="size-8"
                       aria-label={`Copy ${c.value}`}
                       onClick={() => copyVal(c.value)}
                     >
-                      <Copy className="size-3" />
+                      <Copy className="size-3.5" />
                     </Button>
                   </div>
                 </li>

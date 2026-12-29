@@ -703,7 +703,7 @@ function ReviewPage() {
           {gender && departmentServices.length > visibleServices.length && (
             <button
               type="button"
-              className="text-xs font-medium text-primary hover:underline"
+              className="inline-flex min-h-8 items-center px-1 text-xs font-medium text-primary hover:underline"
               onClick={() => {
                 setShowAllGenderStaff(false);
                 setFocusStaffSignal(0);
@@ -716,7 +716,7 @@ function ReviewPage() {
           {gender && hiddenGenderStaffCount > 0 && (
             <button
               type="button"
-              className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              className="inline-flex min-h-8 items-center px-1 text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
               onClick={() => {
                 if (showAllGenderStaff) {
                   setShowAllGenderStaff(false);
@@ -872,7 +872,7 @@ function ReviewPage() {
               </Button>
             )}
             {!needsLocationChoice(locations, place) && platforms.map((p, i) => (
-              <Button key={p.id} variant={active === "google" && i === 0 ? "hero" : "glass"} size={active === "google" && i === 0 ? "lg" : "default"} className="min-h-11" asChild>
+              <Button key={p.id} variant={active === "google" && i === 0 ? "hero" : "glass"} size={active === "google" && i === 0 ? "lg" : "default"} className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-center" asChild>
                 <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={() => trackShare(p)}>
                   <ExternalLink /> {sharePlatformLabel(p, journey.googleLabel)}
                 </a>
@@ -1051,7 +1051,7 @@ function Shell({
   const heading = custom.welcomeTitle.trim() || business.name || "Our Business";
   const subtitle = custom.welcomeSubtitle.trim() || business.description || "";
   return (
-    <div {...reviewMotionAttrs(custom)} style={shellStyle} className={`relative min-h-screen overflow-x-clip px-3.5 py-6 sm:px-4 sm:py-10 ${modeClass}`}>
+    <div {...reviewMotionAttrs(custom)} style={shellStyle} className={`relative isolate min-h-dvh overflow-x-clip px-3.5 py-6 sm:px-4 sm:py-10 ${modeClass}`}>
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-80 bg-gradient-to-b from-primary/[0.08] via-primary/[0.02] to-transparent"

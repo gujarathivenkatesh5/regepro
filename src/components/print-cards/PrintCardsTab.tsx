@@ -340,7 +340,7 @@ function NewDesignDialog({ categories, presets, businessId, onClose, onStart }: 
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>New design</DialogTitle>
           <DialogDescription>Pick what you're making and its size. Any width and height works — the suggested size is only a starting point.</DialogDescription>

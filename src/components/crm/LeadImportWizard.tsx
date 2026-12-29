@@ -860,7 +860,7 @@ export function LeadImportWizard({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-5xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileSpreadsheet className="size-5 text-primary" />
@@ -932,7 +932,7 @@ export function LeadImportWizard({
                         type="button"
                         size="icon"
                         variant="ghost"
-                        className="size-6 text-destructive"
+                        className="size-8 text-destructive"
                         aria-label={`Delete template ${t.name}`}
                         onClick={() => handleDeleteTemplate(t.id)}
                       >
@@ -991,7 +991,7 @@ export function LeadImportWizard({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 gap-1 px-2.5 text-xs"
+                  className="min-h-8 gap-1 px-2.5 text-xs"
                   onClick={toggleHeaderRowMode}
                 >
                   <ArrowLeftRight className="size-3" />
@@ -1002,7 +1002,7 @@ export function LeadImportWizard({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-7 gap-1 px-2.5 text-xs"
+                className="min-h-8 gap-1 px-2.5 text-xs"
                 title="Uses 1 AI call with up to 2 sample values per column, then applies the mapping to all rows locally."
                 disabled={aiAligning}
                 onClick={() => void handleAiAlign()}
@@ -1021,7 +1021,7 @@ export function LeadImportWizard({
 
             <div className="max-h-[48vh] overflow-auto rounded-xl border border-border">
               <table className="w-full min-w-[760px] text-left text-xs">
-                <thead className="sticky top-0 bg-muted text-muted-foreground">
+                <thead className="sticky top-0 z-10 bg-muted text-muted-foreground">
                   <tr>
                     <th className="p-2.5">Source column</th>
                     <th className="p-2.5">Samples</th>
@@ -1052,7 +1052,7 @@ export function LeadImportWizard({
                         <td className="p-2.5 align-top">
                           <select
                             aria-label={`Map ${col.header}`}
-                            className="h-8 w-52 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                            className="h-9 w-52 rounded-md border border-input bg-background px-2 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-xs"
                             value={current}
                             onChange={(e) => {
                               const val = e.target.value as ImportTargetField;
@@ -1081,7 +1081,7 @@ export function LeadImportWizard({
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                className="mt-0.5 h-6 w-fit gap-1 px-2 text-[10px]"
+                                className="mt-0.5 min-h-8 w-fit gap-1 px-2 text-[10px]"
                                 onClick={() => {
                                   const nextTarget = col.suggestedTarget!;
                                   setMappings((prev) => prev.map((x, i) => (i === idx ? nextTarget : x)));
@@ -1096,7 +1096,7 @@ export function LeadImportWizard({
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                className="mt-0.5 h-6 w-fit gap-1 px-2 text-[10px]"
+                                className="mt-0.5 min-h-8 w-fit gap-1 px-2 text-[10px]"
                                 onClick={() => swapColumns(idx, col.swapWithIndex!)}
                               >
                                 <ArrowLeftRight className="size-3" /> Swap back
@@ -1114,12 +1114,12 @@ export function LeadImportWizard({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/20 p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Input
-                  className="h-8 w-52 text-xs"
+                  className="h-9 w-full max-w-[220px] text-base sm:w-52 sm:text-xs"
                   placeholder="Template name (e.g. JD Hyderabad)"
                   value={templateName}
                   onChange={(e) => setTemplateName(e.target.value)}
                 />
-                <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={handleSaveTemplate}>
+                <Button type="button" size="sm" variant="outline" className="h-9 text-xs" onClick={handleSaveTemplate}>
                   <Bookmark className="size-3.5" /> Save mapping
                 </Button>
               </div>
@@ -1136,7 +1136,7 @@ export function LeadImportWizard({
         {/* STEP 3: PREVIEW & DEDUPE */}
         {step === "preview" && table && (
           <div className="grid gap-3">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
               <div className="rounded-lg border border-border bg-card p-2.5 text-center">
                 <p className="text-lg font-bold tabular-nums text-foreground">{previewStats.valid}</p>
                 <p className="text-[11px] text-muted-foreground">Leads to import</p>
@@ -1231,7 +1231,7 @@ export function LeadImportWizard({
                     type="button"
                     size="sm"
                     variant={previewFilter === fid ? "secondary" : "outline"}
-                    className="h-7 px-2.5 text-[11px]"
+                    className="min-h-8 px-2.5 text-[11px]"
                     onClick={() => {
                       setPreviewFilter(fid);
                       setPreviewPage(0);
@@ -1254,7 +1254,7 @@ export function LeadImportWizard({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2 text-[11px]"
+                  className="min-h-8 px-2.5 text-[11px]"
                   disabled={clampedPreviewPage <= 0}
                   onClick={() => setPreviewPage((p) => Math.max(0, p - 1))}
                 >
@@ -1264,7 +1264,7 @@ export function LeadImportWizard({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2 text-[11px]"
+                  className="min-h-8 px-2.5 text-[11px]"
                   disabled={clampedPreviewPage >= previewTotalPages - 1}
                   onClick={() => setPreviewPage((p) => Math.min(previewTotalPages - 1, p + 1))}
                 >
@@ -1275,7 +1275,7 @@ export function LeadImportWizard({
 
             <div className="max-h-[42vh] overflow-auto rounded-xl border border-border">
               <table className="w-full min-w-[740px] text-left text-xs">
-                <thead className="sticky top-0 bg-muted text-muted-foreground">
+                <thead className="sticky top-0 z-10 bg-muted text-muted-foreground">
                   <tr>
                     <th className="p-2.5">#</th>
                     <th className="p-2.5">Lead / Business</th>
@@ -1404,8 +1404,8 @@ export function LeadImportWizard({
 
             {result.issues.length > 0 && (
               <div className="max-h-56 overflow-auto rounded-xl border border-border">
-                <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 bg-muted text-muted-foreground">
+                <table className="w-full min-w-[480px] text-left text-xs">
+                  <thead className="sticky top-0 z-10 bg-muted text-muted-foreground">
                     <tr>
                       <th className="p-2">Row</th>
                       <th className="p-2">Lead</th>

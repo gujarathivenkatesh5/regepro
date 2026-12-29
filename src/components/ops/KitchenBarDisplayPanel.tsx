@@ -255,7 +255,7 @@ export function KitchenBarDisplayPanel({
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-7 px-2 text-[11px] capitalize"
+                        className="h-9 px-2.5 text-xs capitalize"
                         disabled={busy === it.id}
                         onClick={() =>
                           void act(
@@ -280,7 +280,7 @@ export function KitchenBarDisplayPanel({
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="h-7 px-1.5 text-xs text-destructive"
+                        className="size-9 text-destructive"
                         title="Reject item"
                         onClick={() => {
                           const reason = window.prompt(`Reason for rejecting ${it.item_name}?`);
@@ -496,7 +496,7 @@ export function KitchenBarDisplayPanel({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <div className="rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">New</p>
           <p className="text-2xl font-bold text-primary tabular-nums">{counts.new}</p>
@@ -524,7 +524,7 @@ export function KitchenBarDisplayPanel({
           <Button
             size="sm"
             variant={stationFilter === "all" ? "secondary" : "ghost"}
-            className="h-7 text-xs"
+            className="h-9 text-xs"
             onClick={() => setStationFilter("all")}
           >
             All stations
@@ -534,7 +534,7 @@ export function KitchenBarDisplayPanel({
               key={s}
               size="sm"
               variant={stationFilter === s ? "secondary" : "ghost"}
-              className="h-7 text-xs"
+              className="h-9 text-xs"
               onClick={() => setStationFilter(s)}
             >
               {s}
@@ -564,7 +564,7 @@ export function KitchenBarDisplayPanel({
                 key={st}
                 size="sm"
                 variant={statusFilter === st ? "secondary" : "ghost"}
-                className="h-7 text-xs capitalize"
+                className="h-9 text-xs capitalize"
                 onClick={() => setStatusFilter(st)}
               >
                 {st === "active" ? "All active" : TICKET_STATUS_META[st].label}

@@ -89,14 +89,14 @@ function CtaButton({
           ? MapPin
           : Send;
   return (
-    <Button asChild variant={variant} size="lg">
+    <Button asChild variant={variant} size="lg" className="h-auto min-h-10 max-w-full whitespace-normal py-2 text-center">
       <a
         href={preview && cta.kind !== "form" ? undefined : href}
         target={external ? "_blank" : undefined}
         rel={external ? "noopener noreferrer" : undefined}
         onClick={() => !preview && onTrack?.(ctaEvent(cta.kind))}
       >
-        <Icon /> {cta.label || "Contact us"}
+        <Icon className="shrink-0" /> {cta.label || "Contact us"}
       </a>
     </Button>
   );
@@ -144,9 +144,9 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
         const tone = s.settings["tone"] ?? "brand";
         const toneClass =
           tone === "success"
-            ? "bg-success text-primary-foreground"
+            ? "bg-success text-success-foreground"
             : tone === "warning"
-              ? "bg-warning text-foreground"
+              ? "bg-warning text-warning-foreground"
               : tone === "muted"
                 ? "bg-muted text-foreground border border-border"
                 : "bg-brand text-primary-foreground";
@@ -256,7 +256,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
           <div>
             {heading}
             {sub}
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
               {s.items.map((it, i) => (
                 <div
                   key={i}
@@ -319,7 +319,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {s.items.map((it, i) => (
                   <div key={i} className="glass rounded-2xl p-4">
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
                       <h3 className="flex min-w-0 items-center gap-2 font-semibold">
                         {s.type !== "pricing" && (
                           <ItemIcon name={it.title} className="size-4 text-primary" />
@@ -356,7 +356,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
             {sub}
             {body}
             {s.settings["code"] && (
-              <p className="mt-4 inline-block rounded-xl bg-primary/15 px-4 py-2 font-mono text-lg font-bold tracking-wider">
+              <p className="mt-4 inline-block max-w-full break-all rounded-xl bg-primary/15 px-4 py-2 font-mono text-lg font-bold tracking-wider">
                 {s.settings["code"]}
               </p>
             )}
@@ -648,7 +648,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
           <PlatformSupportCta />
         </div>
       )}
-      <footer className="border-t border-border py-6 text-center text-xs text-muted-foreground">
+      <footer className="border-t border-border px-4 py-6 text-center text-xs text-muted-foreground">
         © {new Date().getFullYear()} {business.name} · Page by{" "}
         <a href="/" className="text-primary hover:underline">
           ReviewGeniePro

@@ -75,7 +75,7 @@ function PublicOfferPage() {
   });
 
   return (
-    <main className="min-h-screen bg-background px-4 py-12 flex items-center justify-center">
+    <main className="min-h-screen bg-background px-4 py-12 flex flex-col items-center justify-center gap-6">
       <Card className="w-full max-w-lg">
         <CardHeader>
           <p className="text-xs uppercase tracking-wider text-muted-foreground">{offer?.businessName ?? "Promotional Offer"}</p>

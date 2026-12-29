@@ -367,13 +367,14 @@ export function WalletManagementPanel({
 
       <div className="glass rounded-2xl p-5">
         <form
-          className={`grid grid-cols-1 gap-3 ${businessId ? "md:grid-cols-[minmax(0,2fr)_11rem_11rem_auto]" : "md:grid-cols-[minmax(0,1.6fr)_minmax(11rem,1fr)_10.5rem_10.5rem_auto]"}`}
+          className={`grid grid-cols-1 gap-3 ${businessId ? "md:grid-cols-[minmax(0,2fr)_11rem_11rem_auto]" : "md:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_minmax(11rem,1fr)_10.5rem_10.5rem_auto]"}`}
           onSubmit={(e) => {
             e.preventDefault();
             run();
           }}
         >
           <Input
+            className={businessId ? undefined : "md:col-span-2 lg:col-span-1"}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Name, mobile, code or programme"
@@ -610,7 +611,7 @@ export function WalletManagementPanel({
           if (!o) setOpenItem(null);
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           {openItem && (
             <WalletDetailDialogBody
               kind={openItem.kind}
@@ -736,7 +737,7 @@ function AddWalletItemDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && !m.isPending && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Add wallet item</DialogTitle>
           <DialogDescription>
@@ -1531,7 +1532,7 @@ function WalletDetailDialogBody({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7 px-2 text-xs"
+                    className="h-8 px-2 text-xs"
                     onClick={() => onSelectItem({ kind: hc.kind, id: hc.id })}
                   >
                     Open
@@ -1541,7 +1542,7 @@ function WalletDetailDialogBody({
                       href={hc.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex h-7 items-center rounded-md px-1.5 text-primary hover:bg-muted"
+                      className="inline-flex h-8 min-w-8 items-center justify-center rounded-md px-1.5 text-primary hover:bg-muted"
                       aria-label={`Open public card ${hc.code}`}
                     >
                       <ExternalLink className="size-3.5" />

@@ -224,7 +224,7 @@ export function PlaybookPreview({
                 isComplianceHold ? "border-destructive/30" : "border-border/60",
               )}
             >
-              <div className="flex min-w-0 flex-1 items-center gap-2">
+              <div className="flex min-w-[160px] flex-1 items-center gap-2">
                 <Icon
                   className={cn("size-4 shrink-0", isComplianceHold ? "text-destructive" : "text-primary")}
                   aria-hidden
@@ -249,7 +249,7 @@ export function PlaybookPreview({
                   {meta.tag}
                 </Badge>
               </div>
-              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   type="button"
                   size="sm"

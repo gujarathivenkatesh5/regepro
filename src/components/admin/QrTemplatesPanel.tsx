@@ -281,7 +281,7 @@ function CreateDialog({ categories, onClose, onCreated }: { categories: DesignCa
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>New official template</DialogTitle>
           <DialogDescription>Starts as a private draft. Nothing reaches businesses until you publish it. Any design type and any size work.</DialogDescription>
@@ -329,7 +329,7 @@ function SettingsDialog({ row, onClose, onSaved }: { row: Row; onClose: () => vo
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Template settings</DialogTitle>
           <DialogDescription>Who can use this template and where it appears in business libraries.</DialogDescription>
@@ -419,7 +419,7 @@ function PreviewDialog({ row, sources, business, platformLine, versions, onClose
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Preview & publish — {row.name}</DialogTitle>
           <DialogDescription>Check the card with sample business data before businesses can use it.</DialogDescription>

@@ -248,7 +248,7 @@ function InboxPanel({ businessId }: { businessId: string }) {
             onChange={(e) => setNewForm({ ...newForm, customer_contact: e.target.value })}
           />
           <select
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
             value={newForm.channel}
             onChange={(e) => setNewForm({ ...newForm, channel: e.target.value as OmniChannel })}
           >
@@ -302,8 +302,8 @@ function InboxPanel({ businessId }: { businessId: string }) {
         ))}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
-        <div className="max-h-[420px] space-y-2 overflow-y-auto rounded-xl border border-border p-2">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[300px_1fr]">
+        <div className="max-h-[420px] min-w-0 space-y-2 overflow-y-auto rounded-xl border border-border p-2">
           {convsQ.isLoading ? (
             <Loader2 className="m-4 size-5 animate-spin text-primary" />
           ) : convs.length === 0 ? (
@@ -340,7 +340,7 @@ function InboxPanel({ businessId }: { businessId: string }) {
           )}
         </div>
 
-        <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-surface-alt/30 p-3">
+        <div className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-border bg-surface-alt/30 p-3">
           {!active ? (
             <p className="py-12 text-center text-sm text-muted-foreground">
               Select a conversation to reply or add an internal note.
@@ -403,15 +403,15 @@ function InboxPanel({ businessId }: { businessId: string }) {
                       key={c.label}
                       type="button"
                       onClick={() => setReply(c.text)}
-                      className="rounded-md border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent"
+                      className="min-h-7 rounded-md border border-border px-2 py-1.5 text-[11px] text-muted-foreground hover:bg-accent"
                     >
                       {c.label}
                     </button>
                   ))}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <select
-                    className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+                    className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs sm:w-auto"
                     value={direction}
                     onChange={(e) => setDirection(e.target.value as "outbound" | "note")}
                   >
@@ -419,6 +419,7 @@ function InboxPanel({ businessId }: { businessId: string }) {
                     <option value="note">Internal note</option>
                   </select>
                   <Input
+                    className="min-w-[160px] flex-1"
                     placeholder="Type an internal note or logged reply…"
                     value={reply}
                     onChange={(e) => setReply(e.target.value)}
@@ -500,7 +501,7 @@ function PortalPanel({ businessId }: { businessId: string }) {
       >
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-3">
           <select
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
             value={f.doc_type}
             onChange={(e) => setF({ ...f, doc_type: e.target.value as typeof f.doc_type })}
           >
@@ -579,21 +580,21 @@ function PortalPanel({ businessId }: { businessId: string }) {
                   key={d.id}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-alt/40 p-3 text-sm"
                 >
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold">
-                      {d.title}{" "}
-                      <Badge variant="outline" className="ml-1 text-[10px] capitalize">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate font-semibold">{d.title}</span>
+                      <Badge variant="outline" className="shrink-0 text-[10px] capitalize">
                         {d.doc_type.replace("_", " ")}
-                      </Badge>{" "}
+                      </Badge>
                       <Badge
                         variant={
                           d.status === "signed" || d.status === "paid" ? "default" : "secondary"
                         }
-                        className="text-[10px] capitalize"
+                        className="shrink-0 text-[10px] capitalize"
                       >
                         {d.status}
                       </Badge>
-                    </p>
+                    </div>
                     <p className="text-xs text-muted-foreground">
                       {d.customer_name}
                       {d.amount > 0 ? ` · ${formatGlobalMoney(d.amount, d.currency)}` : ""}
@@ -702,7 +703,7 @@ function RecurringPanel({ businessId }: { businessId: string }) {
             <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
           </div>
         )}
-        <form onSubmit={submit} className="grid gap-3 sm:grid-cols-4">
+        <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Input
             required
             placeholder="Customer name *"
@@ -723,7 +724,7 @@ function RecurringPanel({ businessId }: { businessId: string }) {
             onChange={(e) => setF({ ...f, amount: e.target.value })}
           />
           <select
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
             value={f.cadence}
             onChange={(e) => setF({ ...f, cadence: e.target.value as BillingCadence })}
           >
@@ -908,7 +909,7 @@ function AutomationsAndWidgetsPanel({ businessId }: { businessId: string }) {
           {widgets.map((w) => (
             <div
               key={w.id}
-              className="grid gap-2 rounded-xl border border-border bg-surface-alt/40 p-3.5 text-sm"
+              className="grid min-w-0 gap-2 rounded-xl border border-border bg-surface-alt/40 p-3.5 text-sm"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -928,7 +929,7 @@ function AutomationsAndWidgetsPanel({ businessId }: { businessId: string }) {
                   <Copy className="size-3.5" /> Copy embed code
                 </Button>
               </div>
-              <pre className="overflow-x-auto rounded-lg border border-border bg-card p-2 font-mono text-[11px] text-muted-foreground">
+              <pre className="min-w-0 max-w-full overflow-x-auto rounded-lg border border-border bg-card p-2 font-mono text-[11px] text-muted-foreground">
                 {w.snippet}
               </pre>
             </div>
@@ -1042,7 +1043,7 @@ function GlobalTaxAndAccountingPanel({ businessId }: { businessId: string }) {
             <Label htmlFor="gs-country">Country preset</Label>
             <select
               id="gs-country"
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
               value={cur.country_iso}
               onChange={(e) => {
                 const p = getTaxPreset(e.target.value);

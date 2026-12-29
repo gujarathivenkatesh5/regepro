@@ -106,7 +106,7 @@ function PayDetailsDialog({ businessId, staff, profile, onClose }: {
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Pay details — {staff.full_name}</DialogTitle>
           <DialogDescription>Used each month to prepare this person's payslip. Only payroll managers can see this.</DialogDescription>

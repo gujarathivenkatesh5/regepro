@@ -156,7 +156,7 @@ function OverrideDialog({ settings, initial, onClose }: { settings: LoyaltySetti
   });
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader><DialogTitle>{initial ? `Override for ${initial.name}` : "New business override"}</DialogTitle><DialogDescription>Leave a limit empty to use the platform limit.</DialogDescription></DialogHeader>
         <div className="grid gap-3">
           {initial ? null : <div className="grid gap-1"><Label htmlFor="lo-biz">Business ID</Label><BusinessIdInput id="lo-biz" value={businessId} onResolve={setBusinessId} /></div>}

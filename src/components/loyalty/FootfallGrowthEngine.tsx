@@ -825,7 +825,7 @@ export function FootfallGrowthEngine({
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-card p-5">
         <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-primary/15 text-primary">
+          <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
             <Radio className="size-5" aria-hidden />
           </div>
           <div>
@@ -958,26 +958,26 @@ export function FootfallGrowthEngine({
                 <table className="w-full min-w-[560px] text-left text-sm">
                   <thead className="border-b border-border text-xs text-muted-foreground">
                     <tr>
-                      <th className="py-2">Branch</th>
-                      <th className="text-right">Verified visits</th>
-                      <th className="text-right">Attributed</th>
-                      <th className="text-right">Unique visitors</th>
-                      <th className="text-right">Verified revenue</th>
+                      <th className="px-3 py-2">Branch</th>
+                      <th className="px-3 py-2 text-right">Verified visits</th>
+                      <th className="px-3 py-2 text-right">Attributed</th>
+                      <th className="px-3 py-2 text-right">Unique visitors</th>
+                      <th className="px-3 py-2 text-right">Verified revenue</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {d!.branchStats.map((b) => (
                       <tr key={b.branchId}>
-                        <td className="py-2 font-medium">
+                        <td className="px-3 py-2 font-medium">
                           {b.name}{" "}
                           {b.city && (
                             <span className="text-xs text-muted-foreground">· {b.city}</span>
                           )}
                         </td>
-                        <td className="text-right tabular-nums">{b.verifiedVisits}</td>
-                        <td className="text-right tabular-nums">{b.attributedVisits}</td>
-                        <td className="text-right tabular-nums">{b.uniqueCustomers}</td>
-                        <td className="text-right tabular-nums">{bizLocale.format(b.verifiedRevenue)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{b.verifiedVisits}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{b.attributedVisits}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{b.uniqueCustomers}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{bizLocale.format(b.verifiedRevenue)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1275,7 +1275,7 @@ export function FootfallGrowthEngine({
                     }}
                   />
                 )}
-                <div className="min-w-0 flex-1">
+                <div className="min-w-[180px] flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="truncate font-medium">{c.name}</p>
                     <Badge
@@ -1588,7 +1588,7 @@ export function FootfallGrowthEngine({
                   </div>
                 </div>
                 <div className="flex flex-wrap items-end justify-between gap-2">
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-[180px] flex-1">
                     <BusinessLocationSearch
                       search={(query) => locateFn({ data: { mode: "search", query } })}
                       reverse={(latitude, longitude) =>
@@ -1824,7 +1824,7 @@ export function FootfallGrowthEngine({
 
               <div className="grid gap-1.5">
                 <div className="flex flex-wrap items-end justify-between gap-2">
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-[180px] flex-1">
                     <BusinessLocationSearch
                       search={(query) => locateFn({ data: { mode: "search", query } })}
                       reverse={(latitude, longitude) =>
@@ -1939,10 +1939,10 @@ export function FootfallGrowthEngine({
           )}
 
           {branches.length > 0 && (
-            <div className="mb-4 grid gap-2 rounded-xl border border-border bg-card p-4 md:grid-cols-5">
-              {walletFilterBar && <div className="md:col-span-5">{walletFilterBar}</div>}
+            <div className="mb-4 grid grid-cols-1 gap-2 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {walletFilterBar && <div className="sm:col-span-2 lg:col-span-3 xl:col-span-4">{walletFilterBar}</div>}
               <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
                 value={geoSim.branchId || branches[0]?.id || ""}
                 onChange={(e) => hydrateGeoSimForBranch(e.target.value)}
               >
@@ -1953,7 +1953,7 @@ export function FootfallGrowthEngine({
                 ))}
               </select>
               <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
                 value={geoSim.customerId}
                 onChange={(e) => setGeoSim({ ...geoSim, customerId: e.target.value })}
               >
@@ -2226,7 +2226,7 @@ export function FootfallGrowthEngine({
           description="Build reusable multi-condition targeting audiences for retention and footfall campaigns."
         >
           {canWrite && (
-            <div className="mb-4 grid gap-2 rounded-xl border border-border bg-surface-alt/70 p-4 md:grid-cols-5">
+            <div className="mb-4 grid grid-cols-1 gap-2 rounded-xl border border-border bg-surface-alt/70 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               <Input
                 placeholder="Segment name"
                 value={segForm.name}
@@ -2340,10 +2340,10 @@ export function FootfallGrowthEngine({
           description="Every check-in records verification method, branch, staff member, and optional campaign/purchase attribution."
         >
           {canWrite && (
-            <div className="mb-4 grid gap-2 rounded-xl border border-border bg-surface-alt/70 p-4 md:grid-cols-7">
-              {walletFilterBar && <div className="md:col-span-7">{walletFilterBar}</div>}
+            <div className="mb-4 grid grid-cols-1 gap-2 rounded-xl border border-border bg-surface-alt/70 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {walletFilterBar && <div className="sm:col-span-2 lg:col-span-3 xl:col-span-4">{walletFilterBar}</div>}
               <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
                 value={visitForm.customerId}
                 onChange={(e) => setVisitForm({ ...visitForm, customerId: e.target.value })}
               >
@@ -2360,7 +2360,7 @@ export function FootfallGrowthEngine({
                 onChange={(e) => setVisitForm({ ...visitForm, customerName: e.target.value })}
               />
               <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
                 value={visitForm.branchId}
                 onChange={(e) => setVisitForm({ ...visitForm, branchId: e.target.value })}
               >
@@ -2670,8 +2670,8 @@ export function FootfallGrowthEngine({
             description="Deliver instant alerts even when the browser tab is closed using the service worker push handler."
           >
             <div className="grid gap-3">
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <div className="flex items-center justify-between rounded-xl border border-border bg-surface-alt/60 p-3 text-xs">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-alt/60 p-3 text-xs">
                   <span className="font-medium">Server VAPID keys</span>
                   <Badge variant={d.webPush?.configured ? "default" : "outline"}>
                     {d.webPush?.configured ? "Ready" : "Missing keys"}
@@ -2683,13 +2683,13 @@ export function FootfallGrowthEngine({
                     {d.webPush?.activeSubscriptions ?? 0} device(s) ({d.webPush?.linkedCustomerSubs ?? 0} linked · {d.webPush?.ownerDeviceSubs ?? 0} owner)
                   </Badge>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-alt/60 p-3 text-xs sm:col-span-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-alt/60 p-3 text-xs">
                   <span className="font-medium">Customers opted in to Promo Web Push</span>
                   <Badge variant={d.webPush?.consentedPushCustomers ? "default" : "outline"} className="tabular-nums">
                     {d.webPush?.consentedPushCustomers ?? 0} customer(s)
                   </Badge>
                 </div>
-                <div className="flex items-center justify-between rounded-xl border border-border bg-surface-alt/60 p-3 text-xs">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-alt/60 p-3 text-xs">
                   <span className="font-medium">This browser</span>
                   <Badge variant={pushSubscribed ? "default" : "outline"}>
                     {pushSubscribed ? "Subscribed" : "Not enabled"}

@@ -141,7 +141,7 @@ function ProgramDialog({ businessId, limits, value, onClose, onSaved }: { busine
           <div className="grid gap-3 rounded-xl border border-border p-3">
             <label className="flex items-center justify-between text-sm font-medium">Share with a friend<Switch checked={f.referral_enabled} onCheckedChange={(c) => setF({ ...f, referral_enabled: c })} /></label>
             {f.referral_enabled && (
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid items-end gap-3 sm:grid-cols-3">
                 <div className="grid gap-1.5"><Label htmlFor="sp-rb">Bonus stamps for sharer <span className="text-xs text-muted-foreground">(max {maxRb})</span></Label><Input id="sp-rb" inputMode="numeric" value={f.referrer_bonus_stamps} onChange={(e) => setF({ ...f, referrer_bonus_stamps: Number(e.target.value) || 0 })} /></div>
                 <div className="grid gap-1.5"><Label htmlFor="sp-fb">Bonus stamps for friend <span className="text-xs text-muted-foreground">(max {maxFb})</span></Label><Input id="sp-fb" inputMode="numeric" value={f.friend_bonus_stamps} onChange={(e) => setF({ ...f, friend_bonus_stamps: Number(e.target.value) || 0 })} /></div>
                 <div className="grid gap-1.5"><Label htmlFor="sp-rl">Friends per customer / 30 days <span className="text-xs text-muted-foreground">(max {maxRl})</span></Label><Input id="sp-rl" inputMode="numeric" value={f.referral_monthly_limit} onChange={(e) => setF({ ...f, referral_monthly_limit: Number(e.target.value) || 0 })} /></div>
@@ -294,9 +294,9 @@ function Referrals({ businessId, programs, canWrite }: { businessId: string; pro
       <div className="mb-3 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3"><Stat label="Joined, waiting" value={count("pending")} /><Stat label="Rewarded" value={count("rewarded")} /><Stat label="Not counted" value={count("rejected") + count("expired")} /></div>
       {data.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No friend invites yet. Customers see "Share with a friend" on their card.</p> : (
         <ul className="divide-y divide-border text-sm">{data.map((r) => (
-          <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-2">
-            <span className="min-w-0 truncate">{r.referrer?.name ?? "Customer"} → {r.referred?.name ?? "Friend"} <span className="text-xs text-muted-foreground">· {programs.get(r.program_id)?.name ?? "Programme"} · {new Date(r.created_at).toLocaleDateString()}</span></span>
-            <span className="text-xs font-medium">{REFERRAL_STATUS_LABEL[r.status] ?? r.status}{r.reject_reason ? ` (${REFERRAL_REJECT_LABEL[r.reject_reason] ?? r.reject_reason})` : ""}{r.status === "rewarded" ? ` · +${r.referrer_bonus}/+${r.friend_bonus}` : ""}{canWrite && referralActions(r.status, r.reject_reason).map((a) => <Button key={a} size="sm" variant="ghost" className="ml-1" aria-label={`${REFERRAL_ACTION_LABEL[a]}: ${r.referrer?.name ?? "Customer"} to ${r.referred?.name ?? "Friend"}`} onClick={() => setAct({ id: r.id, action: a })}>{REFERRAL_ACTION_LABEL[a]}</Button>)}</span>
+          <li key={r.id} className="flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+            <span className="min-w-0 break-words">{r.referrer?.name ?? "Customer"} → {r.referred?.name ?? "Friend"} <span className="text-xs text-muted-foreground">· {programs.get(r.program_id)?.name ?? "Programme"} · {new Date(r.created_at).toLocaleDateString()}</span></span>
+            <span className="flex flex-wrap items-center gap-1 text-xs font-medium">{REFERRAL_STATUS_LABEL[r.status] ?? r.status}{r.reject_reason ? ` (${REFERRAL_REJECT_LABEL[r.reject_reason] ?? r.reject_reason})` : ""}{r.status === "rewarded" ? ` · +${r.referrer_bonus}/+${r.friend_bonus}` : ""}{canWrite && referralActions(r.status, r.reject_reason).map((a) => <Button key={a} size="sm" variant="ghost" aria-label={`${REFERRAL_ACTION_LABEL[a]}: ${r.referrer?.name ?? "Customer"} to ${r.referred?.name ?? "Friend"}`} onClick={() => setAct({ id: r.id, action: a })}>{REFERRAL_ACTION_LABEL[a]}</Button>)}</span>
           </li>
         ))}</ul>
       )}

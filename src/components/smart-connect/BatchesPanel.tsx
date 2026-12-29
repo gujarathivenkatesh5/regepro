@@ -292,7 +292,7 @@ export function BatchesPanel() {
       )}
       {activityFor && (
         <Dialog open onOpenChange={(o) => { if (!o) setActivityFor(null); }}>
-          <DialogContent className="max-h-[85vh] overflow-y-auto">
+          <DialogContent className="max-h-[85dvh] overflow-y-auto">
             <DialogHeader><DialogTitle>Activity — {activityFor.name}</DialogTitle><DialogDescription>Every batch-level change, newest first.</DialogDescription></DialogHeader>
             {activityQuery.isLoading ? <p className="text-sm text-muted-foreground"><Loader2 className="inline animate-spin" /> Loading activity</p>
               : activityQuery.error ? <p className="text-sm text-destructive">Could not load activity: {errText(activityQuery.error)}</p>

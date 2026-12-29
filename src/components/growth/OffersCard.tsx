@@ -65,12 +65,12 @@ export function OffersCard({ businessId, onCheckoutCode }: { businessId: string;
         <p className="text-xs text-muted-foreground">Credit you can use towards your next plan payment. Not cash.</p>
         {s.tier && <p className="mt-2 text-sm">Loyalty tier: <Badge variant="secondary">{s.tier.name}</Badge>{s.tier.discount_percent > 0 ? ` · ${s.tier.discount_percent}% loyalty benefit` : ""}</p>}
       </div>
-      <div>
+      <div className="min-w-0">
         <h2 className="flex items-center gap-2 text-lg font-semibold"><Share2 className="size-5 text-primary" /> Refer & earn</h2>
         {s.referral_enabled && data.code ? <>
           <p className="mt-1 text-sm text-muted-foreground">Share your link. When a new business pays for a plan, you get {formatInr(s.referrer_reward_paise)} wallet credit{s.referee_discount_paise ? ` and they get ${formatInr(s.referee_discount_paise)} off` : ""}.</p>
-          <div className="mt-2 flex gap-2">
-            <Input readOnly aria-label="Your referral link" value={link} className="text-xs" />
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Input readOnly aria-label="Your referral link" value={link} className="min-w-[140px] flex-1 text-xs" />
             <Button size="icon" variant="glass" aria-label="Copy link" onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Link copied"), () => toast.error("Could not copy link"))}><Copy /></Button>
             {waShare && (
               <Button size="icon" variant="hero" aria-label="Share on WhatsApp" asChild>
@@ -91,10 +91,10 @@ export function OffersCard({ businessId, onCheckoutCode }: { businessId: string;
           {s.referrals && <p className="mt-2 text-xs text-muted-foreground">{s.referrals.total} signed up · {s.referrals.rewarded} rewarded · {s.referrals.pending} waiting for payment</p>}
         </> : <p className="mt-1 text-sm text-muted-foreground">Refer & earn isn't available for this business right now.</p>}
       </div>
-      <div>
+      <div className="min-w-0">
         <h2 className="flex items-center gap-2 text-lg font-semibold"><Gift className="size-5 text-primary" /> Have a gift or voucher code?</h2>
         <p className="mt-1 text-xs text-muted-foreground">Trial days, free months, wallet credit and AI requests redeem right away. Discount vouchers apply straight to your checkout total below.</p>
-        <div className="mt-2 flex gap-2"><Input aria-label="Gift or voucher code" placeholder="CODE" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} /><Button variant="glass" disabled={busy || code.trim().length < 4} onClick={() => void submit()}>Redeem</Button></div>
+        <div className="mt-2 flex flex-wrap gap-2"><Input aria-label="Gift or voucher code" placeholder="CODE" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="min-w-[140px] flex-1" /><Button variant="glass" disabled={busy || code.trim().length < 4} onClick={() => void submit()}>Redeem</Button></div>
       </div>
     </section>
   );

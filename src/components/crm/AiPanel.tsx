@@ -1537,7 +1537,7 @@ export function AiPanel({
 
       {/* E.2: Four clean tabs with cross-tab Custom mix (no duplicates with Recommended above) */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as AiTabId)} className="min-w-0">
-        <TabsList className="grid w-full grid-cols-4 sm:w-auto sm:inline-flex">
+        <TabsList className="inline-flex h-auto w-full max-w-full justify-start overflow-x-auto sm:w-auto">
           {AI_TABS.map((tab) => {
             const countInTab = activeCustomAction
               ? activeCustomAction.kind === tab.id ? 1 : 0
@@ -1578,7 +1578,7 @@ export function AiPanel({
                       title={t.hint}
                       onClick={() => handlePillClick(taskId)}
                       className={cn(
-                        "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors disabled:opacity-50",
+                        "inline-flex min-h-9 h-auto items-center gap-1.5 rounded-xl border px-3 py-1.5 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
                         isSelected
                           ? "border-primary bg-primary text-primary-foreground shadow-sm"
                           : "border-border bg-background text-foreground hover:border-primary/45 hover:bg-primary/5",
@@ -1610,7 +1610,7 @@ export function AiPanel({
                         setActiveCustomAction(act);
                       }}
                       className={cn(
-                        "inline-flex h-9 items-center gap-1.5 rounded-xl border border-dashed px-3 text-xs font-medium transition-colors disabled:opacity-50",
+                        "inline-flex min-h-9 h-auto items-center gap-1.5 rounded-xl border border-dashed px-3 py-1.5 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
                         isSelected
                           ? "border-primary bg-primary text-primary-foreground shadow-sm"
                           : "border-primary/45 bg-background text-foreground hover:bg-primary/5",
@@ -1639,7 +1639,7 @@ export function AiPanel({
                         aria-pressed={active}
                         onClick={() => setMarketingIntroFormat(fmt.id)}
                         className={cn(
-                          "inline-flex h-7 items-center rounded-lg border px-2.5 text-[11px] font-medium transition-colors disabled:opacity-50",
+                          "inline-flex min-h-8 items-center rounded-lg border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
                           active
                             ? "border-primary bg-primary/15 text-primary"
                             : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground",
@@ -1715,13 +1715,13 @@ export function AiPanel({
           value={customRequestOnce}
           onChange={(e) => setCustomRequestOnce(e.target.value)}
           placeholder="e.g. Mention weekend slots, under 60 words…"
-          className="h-8 bg-background text-xs"
+          className="h-9 bg-background text-base sm:text-xs"
         />
       </div>
 
       {/* Single Generate Bar + Non-blocking missing info hint (E.5) */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2.5">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[180px] flex-1">
           <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-foreground sm:text-[13px]">
             <span>{activeTitle}</span>
             <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
@@ -1771,7 +1771,7 @@ export function AiPanel({
             </p>
           )}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Button
             type="button"
             size="sm"
@@ -1915,7 +1915,7 @@ export function AiPanel({
                       </div>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-1.5 min-[420px]:grid-cols-2 sm:grid-cols-3">
                     {visibleDecorItems.map((item) => {
                       const checked = effectiveDecorative.includes(item.id);
                       const cid = `${uid}-dec-${item.id}`;
@@ -2641,7 +2641,7 @@ export function AiPanel({
               size="sm"
               variant="ghost"
               disabled={busy}
-              className="ml-auto h-9 text-xs text-muted-foreground hover:text-destructive"
+              className="h-9 text-xs text-muted-foreground hover:text-destructive sm:ml-auto"
               onClick={() => {
                 setOut("");
                 setIsManuallyEdited(false);

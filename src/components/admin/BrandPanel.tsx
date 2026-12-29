@@ -194,7 +194,7 @@ export function BrandPanel() {
       </Card>
 
       <Card title="Campaign QR codes" desc="One QR per poster, ad or event — scans and enquiries are counted per campaign.">
-        <div className="grid gap-3 md:grid-cols-[1fr_1fr_1fr_1fr_auto] md:items-end">
+        <div className="grid gap-3 md:grid-cols-2 md:items-end xl:grid-cols-[1fr_1fr_1fr_1fr_auto]">
           <div className="grid gap-1.5"><Label htmlFor="c-label">Campaign name</Label><Input id="c-label" placeholder="Seasonal launch campaign" value={nc.label} maxLength={80} onChange={(e) => setNc({ ...nc, label: e.target.value })} /></div>
           <div className="grid gap-1.5"><Label htmlFor="c-code">Short code</Label><Input id="c-code" placeholder={cleanCampaignCode(nc.label) || "seasonal-launch"} value={nc.code} maxLength={40} onChange={(e) => setNc({ ...nc, code: cleanCampaignCode(e.target.value) })} /></div>
           <div className="grid gap-1.5"><Label>Opens</Label><Select value={nc.destination} onValueChange={(v) => setNc({ ...nc, destination: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{DESTS.map((d) => <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>)}</SelectContent></Select></div>

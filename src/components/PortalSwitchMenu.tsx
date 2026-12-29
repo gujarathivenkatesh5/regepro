@@ -181,7 +181,7 @@ export function PortalSwitchMenu({ compact = false }: { compact?: boolean }) {
         }}
       >
         <DialogContent
-          className="max-h-[88dvh] max-w-3xl overflow-hidden p-0"
+          className="flex max-h-[88dvh] max-w-3xl flex-col gap-0 overflow-hidden p-0"
           onOpenAutoFocus={(e) => {
             if (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches) {
               e.preventDefault();
@@ -221,7 +221,7 @@ export function PortalSwitchMenu({ compact = false }: { compact?: boolean }) {
             </div>
           </DialogHeader>
 
-          <div className="max-h-[65dvh] min-w-0 space-y-5 overflow-y-auto p-5">
+          <div className="min-h-0 flex-1 min-w-0 space-y-5 overflow-y-auto p-5">
             {walletLinks.length > 0 && (
               <section className="space-y-2">
                 <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">

@@ -63,7 +63,7 @@ export function RecordDialog({ row, data, onClose }: { row: DistRow | null; data
   const allowed = (action: keyof typeof ACTION_INFO) => can(data, action === "delete_qr" ? "bulk.delete" : distActionPerm(action));
   const r = row.record;
   return <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-    <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
       <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2"><span className="font-mono">{row.qr_id}</span><StateBadge state={row.state} /></DialogTitle>
         <DialogDescription>Batch {row.batch?.name ?? "—"} · Campaign {row.campaign?.name ?? "—"} · Created {fmt(row.created_at)}{row.business_id ? " · Linked to an activated business (ownership and destination are never changed here)" : ""}</DialogDescription></DialogHeader>
       <section className="grid gap-3 sm:grid-cols-2" aria-label="Edit distribution details">

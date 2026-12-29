@@ -268,7 +268,7 @@ function CodeDialog({ code, bulkIds, onClose }: { code?: Code; bulkIds?: string[
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{code ? <>Manage code <span className="font-mono">{code.code}</span></> : `Assign ${bulkIds?.length ?? 0} codes`}</DialogTitle>
           <DialogDescription>The printed image never changes — only where the code sends people.</DialogDescription>
@@ -347,7 +347,7 @@ function HistoryDialog({ code, onClose }: { code: Code; onClose: () => void }) {
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader><DialogTitle>History of <span className="font-mono">{code.code}</span></DialogTitle>
           <DialogDescription>Every activation, assignment and destination change, plus recorded visits.</DialogDescription></DialogHeader>
         {!readsReady([historyQuery]) || !historyQuery.data ? <ReadState reads={[historyQuery]} /> : (

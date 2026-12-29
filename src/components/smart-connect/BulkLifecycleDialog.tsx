@@ -81,7 +81,7 @@ export function BulkLifecycleDialog({ ids, action, onClose }: { ids: string[]; a
 
   return (
     <Dialog open onOpenChange={(o) => !o && !running && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{meta.label}: {ids.length} code{ids.length === 1 ? "" : "s"}</DialogTitle>
           <DialogDescription>{meta.explain}</DialogDescription>

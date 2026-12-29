@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { dashboardHome } from "@/lib/dashboard-home";
@@ -40,18 +40,37 @@ export function AppHeader() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
+  const headerRef = useRef<HTMLDivElement>(null);
+
+  // Keep --app-header-h synced to the rendered header (including banners and wrapped rows).
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el || typeof document === "undefined") return;
+    const update = () => {
+      document.documentElement.style.setProperty("--app-header-h", `${el.getBoundingClientRect().height}px`);
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      document.documentElement.style.removeProperty("--app-header-h");
+    };
+  }, []);
+
   // Owners with an admin-issued temporary password must set their own before using anything else.
   useEffect(() => {
     if (mustChange && pathname !== "/account") navigate({ to: "/account", replace: true });
   }, [mustChange, pathname, navigate]);
 
   return (
-    <div className="sticky top-0 z-30">
+    <div ref={headerRef} className="sticky top-0 z-30">
       <ViewAsBanner />
       <AdminAccessBanner />
       <header className="border-b border-border bg-card">
-        <div className="flex min-h-16 w-full flex-wrap items-center justify-between gap-2 px-4 py-2 lg:h-16 lg:flex-nowrap lg:gap-3 lg:px-5 lg:py-0 xl:gap-4 xl:px-6">
-          <div className="flex min-w-0 items-center gap-3 sm:gap-4 lg:gap-5">
+        <div className="flex min-h-16 w-full flex-wrap items-center justify-between gap-2 px-2.5 py-2 sm:px-4 lg:h-16 lg:flex-nowrap lg:gap-2 lg:px-4 lg:py-0 xl:gap-3 xl:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3 lg:gap-3 xl:gap-4">
             <Brand small home={home} />
             {user && (
               <div className="flex shrink-0 items-center">
@@ -61,11 +80,13 @@ export function AppHeader() {
           </div>
           <nav
             aria-label="Workspace switcher"
-            className="order-3 flex w-full flex-wrap items-center justify-center gap-1 rounded-pill border border-border bg-surface-alt p-1 lg:order-none lg:w-auto lg:flex-nowrap"
+            className="order-3 flex w-full flex-nowrap items-center justify-between gap-0.5 overflow-x-auto rounded-pill border border-border bg-surface-alt p-1 sm:justify-center sm:gap-1 lg:order-none lg:w-auto lg:overflow-visible"
           >
             <Link
               to="/dashboard"
-              className="inline-flex h-7 items-center gap-1.5 rounded-pill border border-transparent px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3 xl:px-3.5"
+              aria-label="Businesses"
+              title="Businesses"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-pill border border-transparent px-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:px-2.5 lg:px-2 xl:px-3"
               activeProps={{
                 className:
                   "border-border bg-card text-primary hover:text-primary",
@@ -77,7 +98,9 @@ export function AppHeader() {
             {workplaces.length > 0 && (
               <Link
                 to="/work"
-                className="inline-flex h-7 items-center gap-1.5 rounded-pill border border-transparent px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3 xl:px-3.5"
+                aria-label="My work"
+                title="My work"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-pill border border-transparent px-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:px-2.5 lg:px-2 xl:px-3"
                 activeProps={{
                   className:
                     "border-border bg-card text-primary hover:text-primary",
@@ -89,7 +112,9 @@ export function AppHeader() {
             )}
             <Link
               to="/wallet"
-              className="inline-flex h-7 items-center gap-1.5 rounded-pill border border-transparent px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3 xl:px-3.5"
+              aria-label="Wallet"
+              title="Wallet"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-pill border border-transparent px-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:px-2.5 lg:px-2 xl:px-3"
               activeProps={{
                 className:
                   "border-border bg-card text-primary hover:text-primary",
@@ -102,7 +127,7 @@ export function AppHeader() {
               to="/api-center"
               aria-label="API & Integrations"
               title="API & Integrations"
-              className="inline-flex h-7 items-center gap-1.5 rounded-pill border border-transparent px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3 xl:px-3.5"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-pill border border-transparent px-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:px-2.5 lg:px-2 xl:px-3"
               activeProps={{
                 className:
                   "border-border bg-card text-primary hover:text-primary",
@@ -114,7 +139,9 @@ export function AppHeader() {
             {showAdmin && (
               <Link
                 to="/admin"
-                className="inline-flex h-7 items-center gap-1.5 rounded-pill border border-transparent px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3 xl:px-3.5"
+                aria-label="Admin"
+                title="Admin"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-pill border border-transparent px-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:px-2.5 lg:px-2 xl:px-3"
                 activeProps={{
                   className:
                     "border-border bg-card text-primary hover:text-primary",
@@ -126,7 +153,9 @@ export function AppHeader() {
             )}
             <Link
               to="/account"
-              className="inline-flex h-7 items-center gap-1.5 rounded-pill border border-transparent px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3 xl:px-3.5"
+              aria-label="Account"
+              title="Account"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-pill border border-transparent px-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:px-2.5 lg:px-2 xl:px-3"
               activeProps={{
                 className:
                   "border-border bg-card text-primary hover:text-primary",
@@ -137,15 +166,17 @@ export function AppHeader() {
             </Link>
             {user && <PortalSwitchMenu />}
           </nav>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {user && <NotificationBell userId={user.id} />}
-            <ThemeToggle showAppearanceLink />
-            <InstallApp compact />
-            <span className="hidden items-center gap-2 rounded-pill border border-border bg-surface-alt py-1 pl-1.5 pr-3 text-xs text-muted-foreground xl:inline-flex">
+            <ThemeToggle showAppearanceLink size="icon" />
+            <div className="hidden sm:flex">
+              <InstallApp compact />
+            </div>
+            <span className="hidden items-center gap-2 rounded-pill border border-border bg-surface-alt py-1 pl-1.5 pr-3 text-xs text-muted-foreground 2xl:inline-flex">
               <span className="grid size-6 place-items-center rounded-full bg-primary text-[11px] font-semibold uppercase text-primary-foreground">
                 {(user?.email ?? "U").slice(0, 1)}
               </span>
-              <span className="max-w-40 truncate font-normal text-foreground">
+              <span className="max-w-36 truncate font-normal text-foreground">
                 {account?.mobile && account.login_email.endsWith(".invalid")
                   ? `+${account.mobile}`
                   : isMobileLoginEmail(user?.email ?? "")
@@ -156,7 +187,9 @@ export function AppHeader() {
             <Button
               variant="outline"
               size="sm"
-              className="h-9 rounded-lg px-3 text-xs font-medium"
+              aria-label="Sign out"
+              title="Sign out"
+              className="h-9 min-h-9 w-9 rounded-lg px-0 text-xs font-medium sm:w-auto sm:px-3"
               onClick={signOut}
             >
               <LogOut className="size-4" />

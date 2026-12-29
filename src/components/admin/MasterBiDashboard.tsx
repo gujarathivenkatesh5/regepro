@@ -226,7 +226,7 @@ export function MasterBiDashboard({
                 type="button"
                 aria-label={`Dismiss ${a.title}`}
                 onClick={() => setDismissedAlerts((prev) => [...prev, a.id])}
-                className="absolute right-2 top-2 grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-surface-alt hover:text-foreground"
+                className="absolute right-2 top-2 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-surface-alt hover:text-foreground"
               >
                 <X className="size-3.5" />
               </button>
@@ -245,7 +245,7 @@ export function MasterBiDashboard({
                 <p className="text-xs font-medium text-muted-foreground">{c.label}</p>
                 {canJump && <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary" aria-hidden />}
               </div>
-              <div className="mt-2 flex items-baseline gap-2.5">
+              <div className="mt-2 flex flex-wrap items-baseline gap-2.5">
                 <p className="font-display text-3xl font-normal leading-9 tabular-nums text-foreground">{c.value}</p>
                 {c.delta && c.delta.pct !== null && (
                   <span className={`inline-flex items-center gap-0.5 rounded-pill px-2 py-0.5 text-[11px] font-medium tabular-nums ${c.delta.direction === "down" ? "bg-destructive-container text-destructive" : "bg-success-container text-success"}`}>
@@ -336,7 +336,7 @@ export function MasterBiDashboard({
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-2.5 text-xs tabular-nums sm:grid-cols-6">
+            <div className="grid grid-cols-2 gap-2.5 text-xs tabular-nums sm:grid-cols-3 lg:grid-cols-6">
               <div className="rounded-lg border border-border/70 bg-surface-alt p-3"><p className="text-muted-foreground">Gross</p><p className="mt-1 font-mono text-[13px] font-medium text-foreground">{inr(data.finance.grossPaise)}</p></div>
               <div className="rounded-lg border border-border/70 bg-surface-alt p-3"><p className="text-muted-foreground">Net</p><p className="mt-1 font-mono text-[13px] font-medium text-foreground">{inr(data.finance.netPaise)}</p></div>
               <div className="rounded-lg border border-border/70 bg-surface-alt p-3"><p className="text-muted-foreground">Refunds</p><p className="mt-1 font-mono text-[13px] font-medium text-foreground">{inr(data.finance.refundsPaise)}</p></div>
@@ -411,12 +411,12 @@ export function MasterBiDashboard({
               key={c.label}
               type="button"
               onClick={() => onJumpTab?.(c.tab)}
-              className="cursor-pointer rounded-xl border border-border bg-surface-alt p-3 text-left transition-colors hover:border-primary hover:bg-card"
+              className="min-w-0 cursor-pointer rounded-xl border border-border bg-surface-alt p-3 text-left transition-colors hover:border-primary hover:bg-card"
             >
               {inner}
             </button>
           ) : (
-            <div key={c.label} className="rounded-xl border border-border bg-surface-alt p-3 text-left">
+            <div key={c.label} className="min-w-0 rounded-xl border border-border bg-surface-alt p-3 text-left">
               {inner}
             </div>
           );
@@ -470,7 +470,7 @@ export function MasterBiDashboard({
                 <BarChart data={data.featureAdoption} layout="vertical" margin={{ left: 4, right: 12, top: 4, bottom: 4 }}>
                   <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" opacity={0.6} />
                   <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: "var(--foreground)" }} axisLine={CHART_AXIS_LINE} tickLine={CHART_AXIS_LINE} />
-                  <YAxis type="category" dataKey="feature" width={116} tick={{ fontSize: 11, fill: "var(--foreground)" }} axisLine={CHART_AXIS_LINE} tickLine={CHART_AXIS_LINE} />
+                  <YAxis type="category" dataKey="feature" width={84} tick={{ fontSize: 11, fill: "var(--foreground)" }} axisLine={CHART_AXIS_LINE} tickLine={CHART_AXIS_LINE} />
                   <Tooltip
                     cursor={{ fill: "var(--muted)", opacity: 0.45 }}
                     contentStyle={CHART_TOOLTIP_CONTENT}
@@ -495,7 +495,7 @@ export function MasterBiDashboard({
               <p className="py-6 text-center text-muted-foreground">No AI requests recorded in the last 30 days.</p>
             ) : (
               data.ai.byProvider.map((p) => (
-                <div key={p.provider} className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-secondary/40 px-3 py-2">
+                <div key={p.provider} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary/40 px-3 py-2">
                   <span className="min-w-0 flex-1 truncate font-medium capitalize">{p.provider}</span>
                   <span className="shrink-0 font-mono tabular-nums">{p.total} calls · {p.failed} failed</span>
                 </div>
@@ -513,7 +513,7 @@ export function MasterBiDashboard({
               <p className="py-6 text-center text-muted-foreground">No recent platform activity.</p>
             ) : (
               data.activity.slice(0, 20).map((a) => (
-                <div key={a.id} className="flex min-w-0 items-center justify-between gap-2 border-b border-border/60 py-1.5 last:border-0">
+                <div key={a.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 py-1.5 last:border-0">
                   <span className="min-w-0 flex-1 truncate font-mono text-foreground">{a.action}</span>
                   <span className="shrink-0 text-muted-foreground">{new Date(a.createdAt).toLocaleString("en-IN")}</span>
                 </div>

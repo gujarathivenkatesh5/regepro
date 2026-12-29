@@ -347,7 +347,7 @@ function MovementDialog({
             <Label htmlFor="mv-wh">{f.transfer ? "From" : "Warehouse"}</Label>
             <select
               id="mv-wh"
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-base sm:text-sm"
               value={f.warehouse}
               onChange={(e) => setF({ ...f, warehouse: e.target.value })}
             >
@@ -363,7 +363,7 @@ function MovementDialog({
               <Label htmlFor="mv-to">To</Label>
               <select
                 id="mv-to"
-                className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-base sm:text-sm"
                 value={f.to}
                 onChange={(e) => setF({ ...f, to: e.target.value })}
               >
@@ -492,9 +492,9 @@ export function StockScreen({ businessId }: ModuleProps) {
         <SectionCard title="Reorder now">
           <ul className="grid gap-1 text-sm">
             {low.map((p) => (
-              <li key={p.id} className="flex justify-between">
-                <span>{String(p["name"])}</span>
-                <span className="text-destructive">
+              <li key={p.id} className="flex flex-wrap justify-between gap-2">
+                <span className="min-w-0 break-words">{String(p["name"])}</span>
+                <span className="shrink-0 text-destructive">
                   {String(p["stock_qty"])} left (reorder at {String(p["reorder_level"])})
                 </span>
               </li>
@@ -505,7 +505,7 @@ export function StockScreen({ businessId }: ModuleProps) {
       {data.wh.length > 0 && (
         <SectionCard title="Stock by warehouse">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[480px] text-sm">
               <thead className="text-left text-xs text-muted-foreground">
                 <tr>
                   <th className="p-2">Product</th>

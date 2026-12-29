@@ -43,7 +43,7 @@ export function CloudStatusBanner() {
   const offline = health.status === "offline";
   const Icon = offline ? WifiOff : CloudOff;
   return (
-    <div role="status" aria-live="polite" className="alert-clear-error sticky top-0 z-50 border-b backdrop-blur">
+    <div role="status" aria-live="polite" className="alert-clear-error relative z-40 border-b backdrop-blur">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
         <p className="min-w-0 flex-1">
           <Icon className="mr-2 inline size-4 shrink-0 align-text-bottom text-destructive" aria-hidden />

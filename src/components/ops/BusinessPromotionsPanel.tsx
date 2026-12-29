@@ -175,7 +175,7 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
             <div className="space-y-2">
               {(data?.offers ?? []).map((o) => (
                 <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-sm">
-                  <div>
+                  <div className="min-w-0 flex-1 break-words">
                     <span className="font-mono font-semibold">{o.code}</span> · {o.title} ({formatDiscountLabel(o.discount_type as DiscountType, o.discount_value)})
                     <div className="text-xs text-muted-foreground">{o.used_count}{o.max_uses ? `/${o.max_uses}` : ""} redeemed · {o.claimed_count} claimed · {o.status}</div>
                   </div>
@@ -208,7 +208,7 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
         <h3 className="text-base font-semibold">Redemption history ({data.redemptions.length})</h3>
         {(() => {
           const codeByOffer = new Map(data.offers.map((o) => [o.id, o.code]));
-          return data.redemptions.length === 0 ? <p className="text-sm text-muted-foreground">No redemptions recorded.</p> : <div className="max-h-96 overflow-auto divide-y divide-border">{data.redemptions.map((redemption) => <div key={redemption.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><div><p className="font-medium">{codeByOffer.get(redemption.offer_id) ? <span className="font-mono mr-2">{codeByOffer.get(redemption.offer_id)}</span> : null}{redemption.reference} · {fmtPaise(redemption.discount_paise)} off</p><p className="text-muted-foreground">{redemption.customer_key} · {redemption.status}</p></div>{data.canManage && redemption.status === "applied" && <Button variant="outline" size="sm" disabled={reverseMut.isPending} onClick={() => reverseMut.mutate(redemption.id)}>Reverse</Button>}</div>)}</div>;
+          return data.redemptions.length === 0 ? <p className="text-sm text-muted-foreground">No redemptions recorded.</p> : <div className="max-h-96 overflow-auto divide-y divide-border">{data.redemptions.map((redemption) => <div key={redemption.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><div className="min-w-0 flex-1 break-all"><p className="font-medium">{codeByOffer.get(redemption.offer_id) ? <span className="font-mono mr-2">{codeByOffer.get(redemption.offer_id)}</span> : null}{redemption.reference} · {fmtPaise(redemption.discount_paise)} off</p><p className="text-muted-foreground">{redemption.customer_key} · {redemption.status}</p></div>{data.canManage && redemption.status === "applied" && <Button variant="outline" size="sm" disabled={reverseMut.isPending} onClick={() => reverseMut.mutate(redemption.id)}>Reverse</Button>}</div>)}</div>;
         })()}
       </section>
     </div>

@@ -62,7 +62,7 @@ export function PaymentsMonitorPanel() {
         </div>
         {data.byDay.length > 0 && (() => { const max = Math.max(1, ...data.byDay.map((d) => Math.abs(d.net))); return (
           <div className="mt-4"><p className="mb-1 text-sm font-semibold">Net by day</p>
-            <div className="flex h-24 items-end gap-0.5" role="img" aria-label="Net collected per day">{data.byDay.map((d) => <div key={d.key} title={`${d.key}: ${formatInr(d.net)}`} className={`flex-1 rounded-t ${d.net >= 0 ? "bg-primary/70" : "bg-destructive/70"}`} style={{ height: `${Math.max(4, (Math.abs(d.net) / max) * 100)}%` }} />)}</div></div>); })()}
+            <div className="overflow-x-auto pb-1"><div className="flex h-24 min-w-[540px] items-end gap-0.5" role="img" aria-label="Net collected per day">{data.byDay.map((d) => <div key={d.key} title={`${d.key}: ${formatInr(d.net)}`} className={`flex-1 rounded-t ${d.net >= 0 ? "bg-primary/70" : "bg-destructive/70"}`} style={{ height: `${Math.max(4, (Math.abs(d.net) / max) * 100)}%` }} />)}</div></div></div>); })()}
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <div className="min-w-0"><p className="mb-1 text-sm font-semibold">By payment method</p><ul className="grid min-w-0 gap-1 text-sm tabular-nums">{data.byMethod.map((g) => <li key={g.key} className="flex min-w-0 items-baseline justify-between gap-2"><span className="min-w-0 flex-1 truncate capitalize">{g.key}</span><span className="shrink-0">{formatInr(g.net)}</span></li>)}{!data.byMethod.length && <li className="text-muted-foreground">Nothing yet.</li>}</ul></div>
           <div className="min-w-0"><p className="mb-1 text-sm font-semibold">By business</p><ul className="grid min-w-0 gap-1 text-sm tabular-nums">{data.byBusiness.map((g) => <li key={g.key} className="flex min-w-0 items-baseline justify-between gap-2"><span className="min-w-0 flex-1 truncate">#{g.key}</span><span className="shrink-0">{formatInr(g.net)}</span></li>)}{!data.byBusiness.length && <li className="text-muted-foreground">Nothing yet.</li>}</ul></div>
@@ -70,7 +70,7 @@ export function PaymentsMonitorPanel() {
       </SectionCard>
       <SectionCard title="Transactions">
         {r && (
-          <div className="mb-3 grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-[8rem_1fr_auto_auto] sm:items-end">
+          <div className="mb-3 grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-2 lg:grid-cols-[8rem_1fr_auto_auto] lg:items-end">
             <Input aria-label="Refund amount in rupees" type="number" min={1} step="0.01" value={r.amount} onChange={(e) => setR({ ...r, amount: e.target.value })} />
             <Input aria-label="Refund reason" placeholder="Reason (required)" value={r.reason} onChange={(e) => setR({ ...r, reason: e.target.value })} />
             <Button variant="destructive" disabled={r.reason.trim().length < 3} onClick={() => void doRefund()}>Refund</Button><Button variant="ghost" onClick={() => setR(null)}>Cancel</Button>

@@ -90,14 +90,14 @@ export function AiPlayground({
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="grid gap-1">
           <Label htmlFor="pg-provider">Provider</Label>
-          <select id="pg-provider" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={activeProviderId} onChange={(e) => { setProviderId(e.target.value); setModelId(""); }}>
+          <select id="pg-provider" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-base sm:text-sm" value={activeProviderId} onChange={(e) => { setProviderId(e.target.value); setModelId(""); }}>
             {providers.length === 0 && <option value="">No providers configured</option>}
             {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </div>
         <div className="grid gap-1">
           <Label htmlFor="pg-key">Saved API key</Label>
-          <select id="pg-key" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={activeKeyId} onChange={(e) => setKeyId(e.target.value)}>
+          <select id="pg-key" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-base sm:text-sm" value={activeKeyId} onChange={(e) => setKeyId(e.target.value)}>
             {providerKeys.length === 0 && <option value="">No saved key for this provider</option>}
             {providerKeys.map((k) => <option key={k.id} value={k.id}>{k.label}{k.active ? "" : " (paused)"}</option>)}
           </select>

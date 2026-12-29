@@ -201,8 +201,8 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
               {rows.slice(0, visibleLimit).map((c) => (
                 <li key={c.id} className="min-w-0">
                   <button type="button" onClick={() => setOpenId(c.id)} className="block w-full min-w-0 overflow-hidden rounded-xl border border-border bg-secondary/30 p-3 text-left transition-colors hover:border-primary/50">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="min-w-[140px] flex-1 truncate font-medium">{c.name}</span>
                       {entityBadgeLabel(readLeadEntityInfo(c.custom).entityType) && (
                         <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">
                           {entityBadgeLabel(readLeadEntityInfo(c.custom).entityType)}
@@ -533,7 +533,7 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && !deleting && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle className="break-words">{customer ? `${customer.name} · ${customer.code}` : "Add customer"}</DialogTitle>
           <DialogDescription>{customer ? `Customer since ${new Date(customer.created_at).toLocaleDateString()} · ${teamName(team, customer.assigned_staff_id)} · won ${formatAmount(wonTotal)}` : "Add someone who already buys from you."}</DialogDescription>
@@ -606,7 +606,7 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
           </Tabs>
         ) : details}
         <DialogFooter className="gap-2">
-          {customer && acc.manage && <Button variant="ghost" className="mr-auto text-destructive" disabled={busy || deleting} onClick={() => setDeleting(true)}><Trash2 /> Delete</Button>}
+          {customer && acc.manage && <Button variant="ghost" className="text-destructive sm:mr-auto" disabled={busy || deleting} onClick={() => setDeleting(true)}><Trash2 /> Delete</Button>}
           <Button variant="ghost" disabled={busy || deleting} onClick={onClose}>Close</Button>
           {canEdit && <Button type="submit" form="cust-form" variant="hero" disabled={busy || deleting}>{busy && <Loader2 className="animate-spin" />} {customer ? "Save details" : "Add customer"}</Button>}
         </DialogFooter>

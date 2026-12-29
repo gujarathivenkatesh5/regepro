@@ -214,7 +214,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
       )}
       {plans.length > 0 && <section ref={couponBoxRef} className="glass flex flex-wrap items-end gap-3 rounded-2xl p-4 text-sm">
         <div className="grid gap-1"><label htmlFor="bt-coupon" className="font-medium">Offer, coupon or voucher code</label>
-          <div className="flex flex-wrap gap-2"><Input id="bt-coupon" className="w-48" placeholder="WELCOME20 or GIFT-XXXX" value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase())} />
+          <div className="flex flex-wrap gap-2"><Input id="bt-coupon" className="w-full sm:w-48" placeholder="WELCOME20 or GIFT-XXXX" value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase())} />
             <Button variant="glass" disabled={couponInput.trim().length < 4} onClick={() => { setRejectedCode(null); setCoupon(couponInput.trim().toUpperCase()); }}>Apply</Button>
             {coupon && <Button variant="ghost" onClick={() => { setRejectedCode(null); setCoupon(""); setCouponInput(""); try { clearPromoCode(window.localStorage); } catch { /* ignore */ } }}>Remove</Button>}</div></div>
         {(prices.data?.[0]?.walletAvailablePaise ?? 0) > 0 && <label className="flex cursor-pointer items-center gap-2"><Checkbox checked={useWallet} onCheckedChange={(v) => setUseWallet(v === true)} /><span>Use wallet credit (<span className="tabular-nums">{formatInr(prices.data?.[0]?.walletAvailablePaise ?? 0)}</span> available)</span></label>}
@@ -224,7 +224,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
         <p className="basis-full text-xs text-muted-foreground">Active offers, vouchers, referral discounts and wallet credit are deducted before opening Razorpay. You only pay the final net amount.</p>
       </section>}
       {plansLoading && plans.length === 0 ? (
-        <section className="grid gap-4 md:grid-cols-3">
+        <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((i) => <div key={i} className="glass h-56 animate-pulse rounded-2xl p-5" />)}
         </section>
       ) : plans.length === 0 && !plansError ? (
@@ -232,7 +232,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
           No online self-serve plans are available right now. Contact the ReviewGeniePro team to renew or activate your plan.
         </section>
       ) : null}
-      <section className="grid gap-4 md:grid-cols-3">
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {plans.map((p) => {
           const { tagline } = parsePlanDescription(p.description);
           const features = buildPlanBullets(p);
@@ -280,7 +280,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
                         {q?.minChargeApplied && <p className="text-[11px] text-muted-foreground">Minimum ₹1 required online by Razorpay after discount.</p>}
                       </div>
                     )}
-                    <Button variant={p.id === storedSelectedPlan && m === selectedMonths ? "hero" : m === 1 ? "default" : "outline"} className="tabular-nums" disabled={!!busy || !connected} onClick={() => void pay(p.id, m)}>
+                    <Button variant={p.id === storedSelectedPlan && m === selectedMonths ? "hero" : m === 1 ? "default" : "outline"} className="h-auto min-h-9 whitespace-normal py-2 text-center tabular-nums" disabled={!!busy || !connected} onClick={() => void pay(p.id, m)}>
                       {busy === `${p.id}-${m}` ? <Loader2 className="animate-spin" /> : <CreditCard />}
                       Pay {formatInr(net)}{net < amount && <s className="ml-1 text-xs opacity-70">{formatInr(amount)}</s>} · {m === 1 ? "1 month" : "12 months"}
                     </Button>
@@ -294,7 +294,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
       </section>
 
       <section className="glass rounded-2xl p-5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">Payment history</h2>
           {pending.length > 0 && <Button size="sm" variant="outline" onClick={() => pending.forEach((p) => void check(p.id))}>Check pending payments</Button>}
         </div>

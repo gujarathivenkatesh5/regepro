@@ -40,7 +40,7 @@ function NotFoundComponent() {
         <p className="mt-2 text-sm text-muted-foreground">
           The page you're looking for doesn't exist or has been moved.
         </p>
-        <div className="mt-6">
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
           <Link
             to={user ? "/dashboard" : "/"}
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
@@ -49,7 +49,7 @@ function NotFoundComponent() {
           </Link>
           <Link
             to="/contact"
-            className="ml-2 inline-flex items-center justify-center rounded-md border border-input px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
+            className="inline-flex items-center justify-center rounded-md border border-input px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
           >
             Contact Our Team
           </Link>
@@ -119,7 +119,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     // twitter:image here: every page without its own would inherit the root's preview image.
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "theme-color", content: "#1C2AC8" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
@@ -264,5 +264,13 @@ function RootComponent() {
 
 function ThemedToaster() {
   const { resolved } = useTheme();
-  return <Toaster position="bottom-right" closeButton theme={resolved} />;
+  return (
+    <Toaster
+      position="bottom-right"
+      closeButton
+      theme={resolved}
+      offset={{ bottom: "5.5rem", right: "1.5rem" }}
+      mobileOffset={{ bottom: "5.5rem", left: "0.75rem", right: "0.75rem" }}
+    />
+  );
 }

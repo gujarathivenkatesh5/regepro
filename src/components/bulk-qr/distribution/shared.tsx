@@ -69,7 +69,7 @@ export function NativeSelect({ id, label, value, onChange, children, className =
 export function OutcomeDialog({ outcome, onClose, title }: { outcome: BulkOutcome | null; onClose: () => void; title: string }) {
   const problems = outcome?.results.filter((r) => r.outcome !== "processed") ?? [];
   return <Dialog open={!!outcome} onOpenChange={(o) => { if (!o) onClose(); }}>
-    <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+    <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
       <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>Result for {outcome?.results.length ?? 0} selected record(s).</DialogDescription></DialogHeader>
       {outcome && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><Stat label="Successfully processed" value={outcome.processed} /><Stat label="Failed" value={outcome.failed} /><Stat label="Skipped" value={outcome.skipped} /><Stat label="Protected" value={outcome.protected} /></div>}
       {problems.length > 0 && <ul aria-label="Records not processed" className="max-h-64 space-y-1 overflow-y-auto text-sm">{problems.map((p) => <li key={p.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-b border-border py-1"><span className="min-w-0"><span className="font-mono text-xs">{p.qrId ?? p.id}</span> — {p.reason}</span><span className="shrink-0 text-xs text-muted-foreground">{p.outcome}</span></li>)}</ul>}

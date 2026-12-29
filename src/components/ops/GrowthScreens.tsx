@@ -87,7 +87,7 @@ export function SeoAuditScreen({ businessId, perms }: ModuleProps) {
       >
         {write ? (
           <div className="flex flex-wrap items-end gap-2">
-            <div className="grid flex-1 gap-1.5">
+            <div className="grid min-w-[180px] flex-1 gap-1.5">
               <Label htmlFor="sa-url">Website</Label>
               <Input
                 id="sa-url"
@@ -854,11 +854,11 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
           <div className="grid gap-4 md:grid-cols-2">
             <ul className="grid gap-1 text-sm">
               {Object.entries(t).map(([k, v]) => (
-                <li key={k} className="flex justify-between">
-                  <span className="text-muted-foreground">
+                <li key={k} className="flex flex-wrap justify-between gap-2">
+                  <span className="min-w-0 break-words text-muted-foreground">
                     {k.replace(/_/g, " ").toLowerCase()}
                   </span>
-                  <span>{v.toLocaleString("en-IN")}</span>
+                  <span className="shrink-0 tabular-nums">{v.toLocaleString("en-IN")}</span>
                 </li>
               ))}
             </ul>
@@ -871,9 +871,9 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
               ) : (
                 <ul className="grid gap-1 text-sm">
                   {perf.data!.keywords.slice(0, 20).map((k) => (
-                    <li key={k.keyword} className="flex justify-between">
-                      <span>{k.keyword}</span>
-                      <span className="text-muted-foreground">{k.value}</span>
+                    <li key={k.keyword} className="flex flex-wrap justify-between gap-2">
+                      <span className="min-w-0 break-words">{k.keyword}</span>
+                      <span className="shrink-0 text-muted-foreground tabular-nums">{k.value}</span>
                     </li>
                   ))}
                 </ul>
@@ -1243,7 +1243,7 @@ export function ContentCalendarScreen({ businessId, perms }: ModuleProps) {
           description="Only true, general statements — no invented offers or prices."
         >
           <div className="flex flex-wrap items-end gap-2">
-            <div className="grid flex-1 gap-1.5">
+            <div className="grid min-w-[180px] flex-1 gap-1.5">
               <Label htmlFor="cc-topic">Topic</Label>
               <Input
                 id="cc-topic"

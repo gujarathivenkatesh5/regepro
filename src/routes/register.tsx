@@ -263,7 +263,7 @@ function RegisterPage() {
   }
 
   if (sentTo) return (
-    <main className="grid min-h-screen place-items-center px-4">
+    <main className="grid min-h-dvh place-items-center px-4 pb-28 pt-10 md:pb-12">
       <div className="glass w-full max-w-md rounded-2xl p-8 text-center">
         <MailCheck className="mx-auto size-10 text-primary" />
         <h1 className="mt-4 font-display text-2xl font-bold">Confirm your email</h1>
@@ -311,7 +311,7 @@ function RegisterPage() {
   );
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10">
+    <main className="mx-auto max-w-3xl px-4 pb-28 pt-10 md:pb-12">
       <div className="mb-6">
         <Brand />
       </div>
@@ -364,9 +364,10 @@ function RegisterPage() {
             </Select></div>
           <div className="grid gap-1.5 sm:max-w-md">
             <Label htmlFor="rg-promo" className="flex items-center gap-1.5"><Tag className="size-3.5 text-primary" /> Offer, coupon or voucher code (optional)</Label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Input
                 id="rg-promo"
+                className="min-w-[160px] flex-1"
                 placeholder="e.g. WELCOME20 or GIFT-XXXX"
                 maxLength={40}
                 value={promoInput}

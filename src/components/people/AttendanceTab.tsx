@@ -170,7 +170,7 @@ function AttendanceRecords({
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
           label="Checked in today"
           value={todays.length}
@@ -268,10 +268,10 @@ function AttendanceRecords({
                 return (
                   <li
                     key={s.id}
-                    className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm"
                   >
-                    <span className="truncate">{s.full_name}</span>
-                    <span className="text-muted-foreground">
+                    <span className="min-w-0 truncate">{s.full_name}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground sm:text-sm">
                       {r
                         ? `In ${clockIn(timezone, r.check_in_at)}${r.check_out_at ? ` · Out ${clockIn(timezone, r.check_out_at)}` : ""}`
                         : onLeaveToday.has(s.id)

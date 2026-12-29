@@ -133,7 +133,7 @@ export function GlobalTaxCalculatorPanel({
                       key={r}
                       type="button"
                       onClick={() => setRate(String(r))}
-                      className={`rounded-md border px-1.5 py-0.5 text-[11px] transition-colors ${
+                      className={`inline-flex min-h-7 items-center rounded-md border px-2 py-1 text-[11px] transition-colors ${
                         Number(rate) === r
                           ? "border-primary bg-primary/15 font-medium text-primary"
                           : "border-border text-muted-foreground hover:bg-accent"
@@ -160,10 +160,10 @@ export function GlobalTaxCalculatorPanel({
             )}
             <div className="grid gap-1.5 sm:col-span-2">
               <Label htmlFor="gt-fx">Convert total to</Label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   id="gt-fx"
-                  className="h-9 flex-1 rounded-md border border-input bg-background px-2 text-sm"
+                  className="h-9 min-w-[120px] flex-1 rounded-md border border-input bg-card px-2 text-base sm:text-sm"
                   value={targetCurrency}
                   onChange={(e) => setTargetCurrency(e.target.value)}
                 >

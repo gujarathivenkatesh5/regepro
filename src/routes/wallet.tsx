@@ -469,7 +469,7 @@ function WalletAuthPanel({
       )}
 
       <div
-        className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-surface-alt p-1"
+        className="flex w-full gap-1 rounded-xl border border-border bg-surface-alt p-1"
         role="tablist"
         aria-label="Sign in method"
       >
@@ -478,7 +478,7 @@ function WalletAuthPanel({
           role="tab"
           aria-selected={method === "mobile"}
           variant={method === "mobile" ? "default" : "ghost"}
-          className="h-9 whitespace-nowrap px-2.5 text-sm"
+          className="h-auto min-h-9 min-w-0 flex-1 whitespace-normal px-2.5 py-1.5 text-center text-sm leading-tight"
           onClick={() => {
             setMethod("mobile");
             setSent(false);
@@ -491,7 +491,7 @@ function WalletAuthPanel({
           role="tab"
           aria-selected={method === "email"}
           variant={method === "email" ? "default" : "ghost"}
-          className="h-9 whitespace-nowrap px-2.5 text-sm"
+          className="h-auto min-h-9 min-w-0 flex-1 whitespace-normal px-2.5 py-1.5 text-center text-sm leading-tight"
           onClick={() => setMethod("email")}
         >
           <Mail className="size-4 shrink-0" /> Email link
@@ -563,7 +563,7 @@ function WalletAuthPanel({
           )}
           <div className="grid gap-1.5">
             <Label htmlFor="w-mobile">Mobile number</Label>
-            <div className="grid grid-cols-[minmax(0,7.25rem)_minmax(0,1fr)] items-center gap-2">
+            <div className="grid grid-cols-1 items-center gap-2 min-[400px]:grid-cols-[minmax(0,8.25rem)_minmax(0,1fr)]">
               <div className="relative">
                 <select
                   aria-label="Country dial code"
@@ -749,7 +749,7 @@ function WalletAuthPanel({
             <>
               <div className="grid gap-1.5">
                 <Label htmlFor="w-email-mobile">Mobile number (optional)</Label>
-                <div className="grid grid-cols-[minmax(0,7.25rem)_minmax(0,1fr)] items-center gap-2">
+                <div className="grid grid-cols-1 items-center gap-2 min-[400px]:grid-cols-[minmax(0,8.25rem)_minmax(0,1fr)]">
                   <div className="relative">
                     <select
                       aria-label="Country dial code"
@@ -1308,20 +1308,21 @@ function WalletHome({
   const sum = (k: "stamps" | "rewards_available" | "rewards_redeemed") =>
     cards.reduce((a, c) => a + c[k], 0);
   const walletLabel = formatMobileFromLoginEmail(email) ?? email;
+  const Heading = hasAppWorkspace ? "h1" : "h2";
 
   const content = (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border bg-card p-5">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="grid size-9 place-items-center rounded-lg bg-surface-alt text-primary">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-alt text-primary">
               <Wallet className="size-4.5" />
             </span>
-            <div>
-              <h1 className="font-display text-2xl font-normal tracking-tight text-foreground">
+            <div className="min-w-0">
+              <Heading className="font-display text-2xl font-normal tracking-tight text-foreground">
                 My loyalty wallet
-              </h1>
-              <p className="text-xs text-muted-foreground">
+              </Heading>
+              <p className="min-w-0 break-all text-xs text-muted-foreground">
                 Signed in as <span className="font-medium text-foreground">{walletLabel}</span>
               </p>
             </div>
@@ -1550,7 +1551,7 @@ function WalletHome({
           </Label>
           <select
             aria-label="Pass kind"
-            className="h-8 rounded-lg border border-input bg-surface-alt px-2.5 text-xs font-medium"
+            className="h-9 rounded-lg border border-input bg-surface-alt px-2.5 text-xs font-medium"
             value={addKind}
             onChange={(e) => setAddKind(e.target.value as PassKind)}
           >
@@ -1620,7 +1621,7 @@ function WalletHome({
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="wp-mobile">Mobile number (optional)</Label>
-                <div className="grid grid-cols-[minmax(0,7.25rem)_minmax(0,1fr)] items-center gap-2">
+                <div className="grid grid-cols-1 items-center gap-2 min-[400px]:grid-cols-[minmax(0,8.25rem)_minmax(0,1fr)]">
                   <div className="relative">
                     <select
                       aria-label="Country dial code"
@@ -1817,7 +1818,7 @@ function WalletCardView({ card, onRemoved }: { card: WalletCard; onRemoved: () =
             size="size-44"
             note={`Total stamps: ${card.total_stamps} · Rewards used: ${card.rewards_redeemed}`}
           >
-            <div className="grid gap-2">
+            <div className="grid w-full justify-self-stretch gap-2">
               <AddToWallet code={card.code} />
               <div className="flex flex-wrap justify-center gap-2">
                 <Button size="sm" variant="ghost" asChild>

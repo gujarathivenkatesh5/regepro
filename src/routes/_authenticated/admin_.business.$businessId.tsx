@@ -139,9 +139,9 @@ function BusinessControlPage() {
           <div>
             <h1 className="text-3xl font-bold">{b.name || "Unnamed business"}</h1>
             <BusinessIdentifiers id={b.id} bid={b.bid} compact />
-            <p className="font-mono text-sm text-muted-foreground">
+            <p className="break-words font-mono text-sm text-muted-foreground">
               {[b.city, b.state].filter(Boolean).join(", ") || "—"} · {b.phone || "no phone"} ·{" "}
-              {b.business_email || "no email"}
+              <span className="break-all">{b.business_email || "no email"}</span>
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -248,10 +248,10 @@ function BusinessControlPage() {
             </Button>
           }
         >
-          <div className="grid gap-2 sm:grid-cols-6 sm:items-end">
+          <div className="grid gap-2 sm:grid-cols-2 sm:items-end lg:grid-cols-3">
             <select
               aria-label="Override type"
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
               value={ov.kind}
               onChange={(e) =>
                 setOv({
@@ -266,7 +266,7 @@ function BusinessControlPage() {
             </select>
             <select
               aria-label="Which"
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
               value={ov.key}
               onChange={(e) => setOv({ ...ov, key: e.target.value })}
             >
@@ -297,7 +297,7 @@ function BusinessControlPage() {
             ) : (
               <select
                 aria-label="On or off"
-                className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
                 value={ov.enabled ? "on" : "off"}
                 onChange={(e) => setOv({ ...ov, enabled: e.target.value === "on" })}
               >
@@ -347,7 +347,7 @@ function BusinessControlPage() {
           </div>
           {data.overrides.length > 0 && (
             <div className="mt-3 overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[520px] text-sm">
               <tbody>
                 {data.overrides.map((o) => {
                   const expired = o.expires_at && Date.parse(o.expires_at) <= Date.now();
@@ -411,12 +411,12 @@ function BusinessControlPage() {
             {data.history.length ? (
               <ul className="grid gap-1 text-sm">
                 {data.history.map((h) => (
-                  <li key={h.id} className="flex justify-between gap-2">
-                    <span>
+                  <li key={h.id} className="flex min-w-0 flex-wrap justify-between gap-2">
+                    <span className="min-w-0 break-words">
                       {h.action}
                       {h.plan_id ? ` · ${h.plan_id}` : ""}
                     </span>
-                    <span className="text-muted-foreground">
+                    <span className="shrink-0 text-muted-foreground">
                       {new Date(h.created_at).toLocaleString("en-IN")}
                     </span>
                   </li>
@@ -430,12 +430,12 @@ function BusinessControlPage() {
             {data.payments.length ? (
               <ul className="grid gap-1 text-sm">
                 {data.payments.map((p) => (
-                  <li key={p.id} className="flex justify-between gap-2">
-                    <span>
+                  <li key={p.id} className="flex min-w-0 flex-wrap justify-between gap-2">
+                    <span className="min-w-0 break-words">
                       {new Date(p.created_at).toLocaleDateString("en-IN")} · {p.plan_id} ·{" "}
                       {p.months}m
                     </span>
-                    <span>
+                    <span className="shrink-0">
                       {formatInr(p.amount_paise)}{" "}
                       <Badge variant={paymentBadgeVariant(p.status)}>{p.status}</Badge>
                     </span>
@@ -453,8 +453,8 @@ function BusinessControlPage() {
             {data.staff.length ? (
               <ul className="grid gap-1 text-sm">
                 {data.staff.map((s) => (
-                  <li key={s.id} className="flex justify-between">
-                    <span>{s.full_name}</span>
+                  <li key={s.id} className="flex min-w-0 flex-wrap justify-between gap-2">
+                    <span className="min-w-0 break-words">{s.full_name}</span>
                     <StatusBadge
                       value={s.status === "active" ? "active" : "inactive"}
                       label={s.status}
@@ -470,9 +470,9 @@ function BusinessControlPage() {
             {data.activity.length ? (
               <ul className="grid gap-1 text-sm">
                 {data.activity.map((x) => (
-                  <li key={x.id} className="flex justify-between gap-2">
-                    <span>{x.action}</span>
-                    <span className="text-muted-foreground">
+                  <li key={x.id} className="flex min-w-0 flex-wrap justify-between gap-2">
+                    <span className="min-w-0 break-words">{x.action}</span>
+                    <span className="shrink-0 text-muted-foreground">
                       {new Date(x.created_at).toLocaleString("en-IN")}
                     </span>
                   </li>

@@ -284,7 +284,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card className="border-border shadow-sm">
           <CardContent className="flex items-start justify-between gap-2 p-4">
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-medium text-muted-foreground">Points outstanding</p>
               <p className="mt-1 font-display text-2xl font-bold tabular-nums">{outstanding}</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
@@ -298,7 +298,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
         </Card>
         <Card className="border-border shadow-sm">
           <CardContent className="flex items-start justify-between gap-2 p-4">
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-medium text-muted-foreground">Active members</p>
               <p className="mt-1 font-display text-2xl font-bold tabular-nums">{activeMembers}</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
@@ -312,7 +312,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
         </Card>
         <Card className="border-border shadow-sm">
           <CardContent className="flex items-start justify-between gap-2 p-4">
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-medium text-muted-foreground">Earn rate</p>
               <p className="mt-1 font-display text-2xl font-bold tabular-nums">
                 {s.points_per_100} pts
@@ -321,14 +321,14 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
                 per {formatMoney(100, currency)} spent
               </p>
             </div>
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-secondary/25 bg-secondary/10 text-secondary">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-info/25 bg-info/10 text-info">
               <TrendingUp className="size-4" />
             </span>
           </CardContent>
         </Card>
         <Card className="border-border shadow-sm">
           <CardContent className="flex items-start justify-between gap-2 p-4">
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-medium text-muted-foreground">Referral reward</p>
               <p className="mt-1 font-display text-2xl font-bold tabular-nums">
                 {s.referral_points} pts
@@ -346,7 +346,8 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
 
       {/* Tabbed Workspace */}
       <Tabs value={tab} onValueChange={setTab} className="space-y-4">
-        <TabsList className="flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1.5">
+        <div className="relative">
+          <TabsList className="flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1.5 pr-8 md:flex-wrap md:pr-1.5">
             <TabsTrigger
               value="overview"
               className="gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
@@ -395,7 +396,12 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
             >
               <Settings2 className="size-3.5" /> Points &amp; Tiers
             </TabsTrigger>
-        </TabsList>
+          </TabsList>
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-y-px right-px w-8 rounded-r-[11px] bg-gradient-to-l from-card to-transparent md:hidden"
+          />
+        </div>
 
         {/* OVERVIEW & ACCESS */}
         <TabsContent value="overview" className="mt-0 space-y-4">
@@ -695,7 +701,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
                 </div>
                 <p className="text-sm font-medium">Tiers (by lifetime points)</p>
                 {s.tiers.map((t, i) => (
-                  <div key={i} className="grid grid-cols-[1fr_120px_40px] gap-2">
+                  <div key={i} className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-[1fr_120px_40px]">
                     <Input
                       aria-label="Tier name"
                       disabled={!write}

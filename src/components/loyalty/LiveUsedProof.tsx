@@ -29,7 +29,7 @@ export function LiveUsedProof({
       role="dialog"
       aria-modal="true"
       aria-label="Reward used live confirmation"
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-success p-6 text-center text-success-foreground"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-y-auto bg-success px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] text-center text-success-foreground"
     >
       <div className="relative mb-6 grid size-28 place-items-center">
         <span

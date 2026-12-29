@@ -347,7 +347,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
         <div className="flex flex-wrap items-center gap-2">
           <Popover>
             <PopoverTrigger asChild>
-              <Button variant="outline" size="sm">
+              <Button variant="outline" className="h-9">
                 <SlidersHorizontal className="size-3.5" /> Customize
               </Button>
             </PopoverTrigger>
@@ -368,12 +368,12 @@ export function GrowthTab({ businessId }: { businessId: string }) {
               ))}
             </PopoverContent>
           </Popover>
-          <Button variant="outline" size="sm" onClick={exportReport}>
+          <Button variant="outline" className="h-9" onClick={exportReport}>
             <Download className="size-3.5" /> Export CSV
           </Button>
           <Button
             variant="outline"
-            size="sm"
+            className="h-9"
             disabled={isFetching}
             onClick={() => void refetch()}
           >
@@ -394,25 +394,23 @@ export function GrowthTab({ businessId }: { businessId: string }) {
       )}
 
       <Tabs defaultValue="overview" className="grid min-w-0 grid-cols-1 gap-4">
-        <div className="overflow-x-auto pb-1">
-          <TabsList className="min-w-full sm:min-w-0">
-            <TabsTrigger value="overview">
-              <BarChart3 className="size-3.5" /> Overview
-            </TabsTrigger>
-            <TabsTrigger value="reviews">
-              <Star className="size-3.5" /> Reviews &amp; Reputation
-            </TabsTrigger>
-            <TabsTrigger value="pages">
-              <LayoutTemplate className="size-3.5" /> Landing Pages ({perPage.length})
-            </TabsTrigger>
-            <TabsTrigger value="sources">
-              <QrCode className="size-3.5" /> Campaigns &amp; QR ({sourceRows.length})
-            </TabsTrigger>
-            <TabsTrigger value="followups">
-              <MessageCircle className="size-3.5" /> Ready Follow-Ups
-            </TabsTrigger>
-          </TabsList>
-        </div>
+        <TabsList className="w-full justify-start sm:w-auto">
+          <TabsTrigger value="overview">
+            <BarChart3 className="size-3.5" /> Overview
+          </TabsTrigger>
+          <TabsTrigger value="reviews">
+            <Star className="size-3.5" /> Reviews &amp; Reputation
+          </TabsTrigger>
+          <TabsTrigger value="pages">
+            <LayoutTemplate className="size-3.5" /> Landing Pages ({perPage.length})
+          </TabsTrigger>
+          <TabsTrigger value="sources">
+            <QrCode className="size-3.5" /> Campaigns &amp; QR ({sourceRows.length})
+          </TabsTrigger>
+          <TabsTrigger value="followups">
+            <MessageCircle className="size-3.5" /> Ready Follow-Ups
+          </TabsTrigger>
+        </TabsList>
 
         <TabsContent value="overview" className="mt-0 grid gap-4">
           {widgets.kpis && (
@@ -522,7 +520,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
         </TabsContent>
 
         <TabsContent value="pages" className="mt-0 grid gap-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             <Stat label="Landing visits" value={v(m.landingViews)} />
             <Stat label="Landing leads" value={v(m.bookings)} />
             <Stat
@@ -542,23 +540,23 @@ export function GrowthTab({ businessId }: { businessId: string }) {
                   <table className="w-full min-w-[520px] text-sm tabular-nums">
                     <thead className="text-left text-xs text-muted-foreground">
                       <tr>
-                        <th className="py-1.5">Page</th>
-                        <th>Status</th>
-                        <th>Visits</th>
-                        <th>Leads</th>
-                        <th>Conversion</th>
-                        <th className="text-right">Open</th>
+                        <th className="px-2 py-1.5">Page</th>
+                        <th className="px-2 py-1.5">Status</th>
+                        <th className="px-2 py-1.5">Visits</th>
+                        <th className="px-2 py-1.5">Leads</th>
+                        <th className="px-2 py-1.5">Conversion</th>
+                        <th className="px-2 py-1.5 text-right">Open</th>
                       </tr>
                     </thead>
                     <tbody>
                       {perPage.map((p) => (
                         <tr key={p.id} className="border-t border-border">
-                          <td className="py-2 font-medium">{p.title}</td>
-                          <td className="capitalize text-muted-foreground">{p.status}</td>
-                          <td>{p.views}</td>
-                          <td>{p.leads}</td>
-                          <td>{p.rate === null ? "–" : `${p.rate}%`}</td>
-                          <td className="text-right">
+                          <td className="px-2 py-2 font-medium">{p.title}</td>
+                          <td className="px-2 py-2 capitalize text-muted-foreground">{p.status}</td>
+                          <td className="px-2 py-2">{p.views}</td>
+                          <td className="px-2 py-2">{p.leads}</td>
+                          <td className="px-2 py-2">{p.rate === null ? "–" : `${p.rate}%`}</td>
+                          <td className="px-2 py-2 text-right">
                             {p.status === "published" ? (
                               <a
                                 href={`/p/${businessId}/${p.slug}`}

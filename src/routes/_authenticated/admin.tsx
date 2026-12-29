@@ -502,7 +502,7 @@ function AdminPage() {
       >
         <aside
           aria-label="Admin sections"
-          className="w-full shrink-0 border-b border-sidebar-border bg-sidebar p-4 text-sidebar-foreground lg:sticky lg:top-16 lg:h-[calc(100dvh-4rem)] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r"
+          className="w-full shrink-0 border-b border-sidebar-border bg-sidebar p-4 text-sidebar-foreground lg:sticky lg:top-[var(--app-header-h,4rem)] lg:h-[calc(100dvh-var(--app-header-h,4rem))] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r"
         >
           <div className="relative mb-4">
             <Search
@@ -602,7 +602,7 @@ function AdminPage() {
                             className={cn(
                               "size-4 shrink-0 transition-colors",
                               active
-                                ? "text-primary"
+                                ? "text-sidebar-accent-foreground"
                                 : "text-sidebar-foreground/55 group-hover/nav:text-sidebar-foreground/90",
                             )}
                           />
@@ -616,7 +616,7 @@ function AdminPage() {
             })}
           </nav>
           {tabs.includes("growth") && (
-            <details open={activeTab === "growth"} className="group mt-4 border-t border-sidebar-border pt-3">
+            <details open={activeTab === "growth"} className="group mt-4 hidden border-t border-sidebar-border pt-3 lg:block">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-1.5 rounded-md px-2 py-1 text-left text-xs font-semibold text-sidebar-foreground/70 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
                 <span className="flex min-w-0 items-center gap-1.5">
                   <TrendingUp className="size-3.5 shrink-0 opacity-75" aria-hidden />
@@ -668,7 +668,7 @@ function AdminPage() {
             </details>
           )}
           {tabs.includes("ai") && access.permissions.includes("ai.manage") && (
-            <details open={activeTab === "ai"} className="group mt-3 border-t border-sidebar-border pt-3">
+            <details open={activeTab === "ai"} className="group mt-3 hidden border-t border-sidebar-border pt-3 lg:block">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-1.5 rounded-md px-2 py-1 text-left text-xs font-semibold text-sidebar-foreground/70 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
                 <span className="flex min-w-0 items-center gap-1.5">
                   <BrainCircuit className="size-3.5 shrink-0 opacity-75" aria-hidden />
@@ -719,7 +719,7 @@ function AdminPage() {
             </details>
           )}
           {access.master && (
-            <details className="group mt-3 border-t border-sidebar-border pt-3">
+            <details className="group mt-3 hidden border-t border-sidebar-border pt-3 lg:block">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-1.5 rounded-md px-2 py-1 text-left text-xs font-semibold text-sidebar-foreground/70 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
                 <span className="flex min-w-0 items-center gap-1.5">
                   <Plug className="size-3.5 shrink-0 opacity-75" aria-hidden />
@@ -1050,7 +1050,7 @@ function AdminPage() {
                   />
                 </div>
                 <Select value={filter} onValueChange={setFilter}>
-                  <SelectTrigger className="h-9 w-48 bg-surface-alt">
+                  <SelectTrigger className="h-9 w-full bg-surface-alt sm:w-48">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1061,7 +1061,7 @@ function AdminPage() {
                   </SelectContent>
                 </Select>
                 <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="h-9 w-44 bg-surface-alt" aria-label="Account status filter">
+                  <SelectTrigger className="h-9 w-full bg-surface-alt sm:w-44" aria-label="Account status filter">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1172,6 +1172,7 @@ function AdminPage() {
                           {new Date(r.created_at).toLocaleDateString("en-IN")}
                         </td>
                         <td className="whitespace-nowrap p-3 text-right">
+                          <div className="inline-flex items-center justify-end gap-1">
                           <Button asChild variant="ghost" size="icon" className="size-8 text-muted-foreground hover:text-foreground" aria-label="Open review page">
                             <a href={`/r/${r.id}`} target="_blank" rel="noreferrer">
                               <ExternalLink className="size-4" />
@@ -1226,6 +1227,7 @@ function AdminPage() {
                           >
                             <Trash2 className="size-4" />
                           </Button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1385,7 +1387,7 @@ function CreateBusinessDialog({
         if (!o) reset();
       }}
     >
-      <DialogContent className="glass max-h-[90vh] max-w-3xl overflow-y-auto">
+      <DialogContent className="glass max-h-[90dvh] max-w-3xl overflow-y-auto">
         {created ? (
           <>
             <DialogHeader>

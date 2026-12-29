@@ -217,13 +217,13 @@ function ResetPasswordPage() {
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <button
                   type="button"
-                  className="text-primary hover:underline disabled:opacity-50 tabular-nums"
+                  className="inline-flex min-h-8 items-center px-1 text-primary hover:underline disabled:opacity-50 tabular-nums"
                   disabled={busy || cooldown > 0}
                   onClick={() => void resendReset()}
                 >
                   {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend reset email"}
                 </button>
-                <Link to="/auth" className="hover:text-foreground hover:underline">
+                <Link to="/auth" className="inline-flex min-h-8 items-center px-1 hover:text-foreground hover:underline">
                   Back to sign in
                 </Link>
               </div>

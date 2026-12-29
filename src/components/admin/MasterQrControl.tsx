@@ -65,7 +65,7 @@ export function MasterQrControl({ source, ids, linkedCount = 0, label = "Master 
     <>
       <Button size={size} variant="outline" onClick={() => setOpen(true)}><ShieldAlert /> {label}</Button>
       <Dialog open={open} onOpenChange={(v) => { if (!v) close(); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{label}</DialogTitle>
             <DialogDescription>{isBatch ? `${ids.length} batch${ids.length === 1 ? "" : "es"} — applies to every QR code inside.` : `${ids.length} QR record${ids.length === 1 ? "" : "s"} selected.`}</DialogDescription>

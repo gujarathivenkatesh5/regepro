@@ -1062,7 +1062,7 @@ export function RedirectManagerPanel(props: Props) {
 
       {/* CREATE / EDIT DIALOG */}
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{form.id ? "Edit redirect" : "Create URL redirect"}</DialogTitle>
             <DialogDescription>
@@ -1238,7 +1238,7 @@ export function RedirectManagerPanel(props: Props) {
 
       {/* BULK CSV IMPORT DIALOG */}
       <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Bulk Import Redirects (CSV)</DialogTitle>
             <DialogDescription>

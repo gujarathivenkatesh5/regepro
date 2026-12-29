@@ -662,7 +662,7 @@ export function NfcPanel() {
                             <Button
                               size="icon"
                               variant="ghost"
-                              className="size-8"
+                              className="size-9"
                               title="Copy link"
                               aria-label="Copy link"
                               onClick={() =>
@@ -676,7 +676,7 @@ export function NfcPanel() {
                             <Button
                               size="icon"
                               variant="ghost"
-                              className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              className="size-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
                               title="Delete chip"
                               aria-label="Delete chip"
                               onClick={() => setDeleteTarget(c)}
@@ -1339,7 +1339,7 @@ function RegisterDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onOpenChange={(o) => !o && !save.isPending && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Register NFC chips</DialogTitle>
           <DialogDescription>Cards, stickers, keychains, tabletop tags and more.</DialogDescription>
@@ -1652,7 +1652,7 @@ function EncodeDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Encode “{current.label || "chip"}”</DialogTitle>
           <DialogDescription>
@@ -1670,7 +1670,7 @@ function EncodeDialog({
             <div className="rounded-xl border border-border/60 p-3">
               <p className="text-xs text-muted-foreground">Link to write (NDEF URL record)</p>
               <div className="flex items-center gap-2">
-                <p className="break-all font-mono">{current.target_url}</p>
+                <p className="min-w-0 flex-1 break-all font-mono">{current.target_url}</p>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -1979,7 +1979,7 @@ function TagToolsDialog({
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) { abortRef.current?.abort(); onClose(); } }}>
-      <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Shield className="size-5 text-primary" /> NFC Tag Tools (Erase / Clone / Payloads / Lock)
@@ -1996,7 +1996,7 @@ function TagToolsDialog({
         )}
 
         <Tabs value={tool} onValueChange={(v) => { setTool(v as typeof tool); setStatus(""); }}>
-          <TabsList className="grid w-full grid-cols-4">
+          <TabsList className="flex w-full justify-start overflow-x-auto sm:grid sm:grid-cols-4">
             <TabsTrigger value="payload">Payloads</TabsTrigger>
             <TabsTrigger value="erase">Erase</TabsTrigger>
             <TabsTrigger value="clone">Clone</TabsTrigger>
@@ -2059,7 +2059,7 @@ function TagToolsDialog({
             <p className="text-xs text-muted-foreground">
               Overwrites any unlocked NFC tag with an empty NDEF record so tapping it does nothing and it can be cleanly rewritten. (Permanently hardware-locked tags cannot be erased.)
             </p>
-            <Button variant="destructive" disabled={!mobile.supported || busy} onClick={() => void eraseAny()}>
+            <Button variant="destructive" className="h-auto min-h-9 whitespace-normal py-1.5" disabled={!mobile.supported || busy} onClick={() => void eraseAny()}>
               {busy ? <Loader2 className="animate-spin" /> : <Trash2 />} Tap &amp; erase any unlocked tag
             </Button>
           </TabsContent>

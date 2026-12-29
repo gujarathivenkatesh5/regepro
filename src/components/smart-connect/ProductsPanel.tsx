@@ -131,7 +131,7 @@ function StockDialog({ product, onClose }: { product: Product; onClose: () => vo
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader><DialogTitle>Stock — {product.name}</DialogTitle></DialogHeader>
         {!readsReady([movesQuery, productsQuery]) ? <ReadState reads={[movesQuery, productsQuery]} /> : <div className="grid gap-3 text-sm">
           <p>In stock: <b>{current.stock_on_hand}</b></p>

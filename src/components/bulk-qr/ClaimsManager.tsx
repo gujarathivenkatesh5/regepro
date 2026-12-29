@@ -760,7 +760,7 @@ export function ClaimsManager({
                             <Button
                               variant="outline"
                               size="icon"
-                              className="size-8"
+                              className="size-9"
                               title="Copy activation link & record share"
                               aria-label={`Copy link for ${row.qr_id}`}
                               disabled={busy}
@@ -771,7 +771,7 @@ export function ClaimsManager({
                             <Button
                               variant="outline"
                               size="icon"
-                              className="size-8"
+                              className="size-9"
                               title="Share on WhatsApp & record share"
                               aria-label={`WhatsApp ${row.qr_id}`}
                               disabled={busy}
@@ -782,7 +782,7 @@ export function ClaimsManager({
                             <Button
                               variant="outline"
                               size="sm"
-                              className="h-8 gap-1.5"
+                              className="h-9 gap-1.5"
                               onClick={() => setManageRow(row)}
                             >
                               <Settings2 className="size-3.5" /> Manage
@@ -817,7 +817,7 @@ export function ClaimsManager({
           if (!open && !busy) setAddOpen(false);
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Plus className="size-4 text-primary" /> Add &amp; assign recipient

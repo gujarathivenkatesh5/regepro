@@ -76,7 +76,7 @@ export function ShootsTab({ businessId }: { businessId: string }) {
         </div>
         <TabsContent value="shoots" className="mt-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {(["open", "due", "all"] as const).map((f) => <Button key={f} size="sm" variant={filter === f ? "hero" : "glass"} onClick={() => setFilter(f)}>{f === "open" ? "In progress" : f === "due" ? "Payment due" : "All"}</Button>)}
             </div>
             <Button variant="hero" onClick={() => setEdit("new")}><Plus /> New shoot</Button>
@@ -199,7 +199,7 @@ function ShootDialog({ businessId, shoot, packages, payments, onClose, onChange 
   const galleryLink = shoot ? `${invitationOrigin()}/gallery/${shoot.gallery_token}` : "";
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>{shoot ? shoot.title : "New shoot"}</DialogTitle></DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2"><Label htmlFor="sh-title">Shoot</Label><Input id="sh-title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="e.g. Brand launch or wedding coverage" maxLength={120} /></div>
@@ -214,7 +214,7 @@ function ShootDialog({ businessId, shoot, packages, payments, onClose, onChange 
           <div><Label>Status</Label><Select value={f.status} onValueChange={(v) => setF({ ...f, status: v as ShootStatus })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{(Object.keys(SHOOT_LABELS) as ShootStatus[]).map((s) => <SelectItem key={s} value={s}>{SHOOT_LABELS[s]}</SelectItem>)}</SelectContent></Select></div>
           <div><Label htmlFor="sh-gal">Gallery link (Google Drive, Pixieset…)</Label><Input id="sh-gal" value={f.gallery_url} onChange={(e) => setF({ ...f, gallery_url: e.target.value })} placeholder="https://" />{badUrl && <p className="text-xs text-destructive">Use a full https:// link</p>}</div>
           <label className="flex items-center gap-2 text-sm sm:col-span-2"><Switch checked={f.gallery_shared} disabled={!f.gallery_url} onCheckedChange={(v) => setF({ ...f, gallery_shared: v })} /> Share gallery with the client through a private link</label>
-          {shoot && f.gallery_shared && shoot.gallery_shared && <p className="flex items-center gap-2 text-xs sm:col-span-2"><code className="truncate">{galleryLink}</code><Button size="sm" variant="ghost" aria-label="Copy gallery link" onClick={() => {
+          {shoot && f.gallery_shared && shoot.gallery_shared && <p className="flex items-center gap-2 text-xs sm:col-span-2"><code className="min-w-0 flex-1 truncate">{galleryLink}</code><Button size="sm" variant="ghost" aria-label="Copy gallery link" onClick={() => {
             if (!navigator.clipboard?.writeText) { toast.error("Could not copy"); return; }
             void navigator.clipboard.writeText(galleryLink).then(
               () => toast.success("Copied"),
@@ -226,11 +226,11 @@ function ShootDialog({ businessId, shoot, packages, payments, onClose, onChange 
         {shoot && (
           <div className="space-y-2 rounded-xl border border-border/60 p-3 text-sm">
             <p className="font-medium">Payments · {due > 0 ? <span className="text-destructive">Due {fmt(due)}</span> : "Fully paid"}</p>
-            <ul>{payments.map((p) => <li key={p.id} className="flex justify-between gap-2"><span>{p.paid_on} · {p.method.toUpperCase()}{p.note ? ` · ${p.note}` : ""}</span><span>{fmt(Number(p.amount))} <Button size="sm" variant="ghost" aria-label="Delete payment" onClick={() => confirm("Delete this payment?") && delPay.mutate(p.id)}><Trash2 /></Button></span></li>)}</ul>
+            <ul>{payments.map((p) => <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-1"><span className="min-w-0 break-words">{p.paid_on} · {p.method.toUpperCase()}{p.note ? ` · ${p.note}` : ""}</span><span className="inline-flex shrink-0 items-center gap-1">{fmt(Number(p.amount))} <Button size="sm" variant="ghost" aria-label="Delete payment" onClick={() => confirm("Delete this payment?") && delPay.mutate(p.id)}><Trash2 /></Button></span></li>)}</ul>
             <div className="flex flex-wrap gap-2">
               <Input className="w-28" type="number" min={1} placeholder="Amount" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} aria-label="Payment amount" />
               <Select value={pay.method} onValueChange={(v) => setPay({ ...pay, method: v })}><SelectTrigger className="w-28"><SelectValue /></SelectTrigger><SelectContent>{["upi", "cash", "card", "bank", "other"].map((m) => <SelectItem key={m} value={m}>{m.toUpperCase()}</SelectItem>)}</SelectContent></Select>
-              <Input className="flex-1" placeholder="Note (e.g. advance)" value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} maxLength={200} aria-label="Payment note" />
+              <Input className="min-w-[140px] flex-1" placeholder="Note (e.g. advance)" value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} maxLength={200} aria-label="Payment note" />
               <Button variant="glass" disabled={!(Number(pay.amount) > 0) || addPay.isPending} onClick={() => addPay.mutate()}>Record payment</Button>
             </div>
             <p className="text-xs text-muted-foreground">Payments you record here are for your books — no money is collected online.</p>

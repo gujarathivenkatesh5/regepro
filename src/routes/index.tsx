@@ -126,7 +126,7 @@ function Landing() {
           <Link to="/faq" className="mt-3 inline-block text-sm text-primary hover:underline">More answers →</Link>
         </section>
 
-        <section className="mt-12 flex flex-col items-start justify-between gap-6 rounded-2xl border border-border bg-surface-alt p-8 md:flex-row md:items-center">
+        <section className="mt-12 flex flex-col items-start justify-between gap-6 rounded-2xl border border-border bg-surface-alt p-6 sm:p-8 md:flex-row md:items-center">
           <div>
             <h2 className="text-2xl font-bold sm:text-3xl">Grow Your Business With Us</h2>
             <p className="mt-2 text-muted-foreground">
@@ -136,7 +136,7 @@ function Landing() {
           <div className="flex flex-wrap gap-3">
             {numbers.call && <Button asChild variant="hero" size="lg"><CallLink><Phone /> {displayPhone(numbers.call)}</CallLink></Button>}
             {numbers.whatsapp && <Button asChild variant="glass" size="lg"><WhatsAppLink><MessageCircle /> Chat on WhatsApp</WhatsAppLink></Button>}
-            <Button asChild variant="outline" size="lg"><Link to="/contact">Request a Free Consultation</Link></Button>
+            <Button asChild variant="outline" size="lg" className="h-auto min-h-10 max-w-full whitespace-normal py-2 text-center"><Link to="/contact">Request a Free Consultation</Link></Button>
           </div>
         </section>
       </main>

@@ -158,9 +158,9 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
         title="Recipes & Automatic Stock Deduction"
         description="Link menu items to inventory products. Completed POS orders deduct ingredient quantities once (idempotency-protected)."
       >
-        <div className="grid gap-2 md:grid-cols-6">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           <select
-            className="h-9 rounded-md border border-border bg-background px-2 text-xs md:col-span-2"
+            className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
             value={recipeForm.catalogItemId}
             onChange={(e) => setRecipeForm({ ...recipeForm, catalogItemId: e.target.value })}
           >
@@ -172,7 +172,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
             ))}
           </select>
           <select
-            className="h-9 rounded-md border border-border bg-background px-2 text-xs md:col-span-2"
+            className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
             value={recipeForm.productId}
             onChange={(e) => setRecipeForm({ ...recipeForm, productId: e.target.value })}
           >
@@ -241,8 +241,8 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
           title="GST & Tax Configuration"
           description="Configurable tax slabs — never hardcoded. Ordinary PDF invoices are not government e-invoicing until a GST ASP/GSP is connected."
         >
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className="col-span-2">
+          <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+            <div className="sm:col-span-2">
               <Label className="text-[11px]">Legal business name</Label>
               <Input
                 value={taxForm.legalName}
@@ -336,15 +336,15 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
           title="Hardware Printers & Test Print"
           description="Browser printing works immediately on all devices. Direct USB/Bluetooth ESC/POS requires a local print bridge."
         >
-          <div className="grid grid-cols-2 gap-2 text-xs">
+          <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
             <Input
-              className="col-span-2"
+              className="sm:col-span-2"
               placeholder="Printer name (e.g. Counter 80mm)"
               value={printerForm.name}
               onChange={(e) => setPrinterForm({ ...printerForm, name: e.target.value })}
             />
             <select
-              className="h-9 rounded-md border border-border bg-background px-2"
+              className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
               value={printerForm.role}
               onChange={(e) =>
                 setPrinterForm({ ...printerForm, role: e.target.value as typeof printerForm.role })
@@ -357,7 +357,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
               <option value="label">Barcode Label</option>
             </select>
             <select
-              className="h-9 rounded-md border border-border bg-background px-2"
+              className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
               value={printerForm.paperWidth}
               onChange={(e) =>
                 setPrinterForm({
@@ -371,7 +371,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
               <option value="A4">A4 sheet</option>
             </select>
             <select
-              className="col-span-2 h-9 rounded-md border border-border bg-background px-2"
+              className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:col-span-2 sm:text-xs"
               value={printerForm.connectionMode}
               onChange={(e) =>
                 setPrinterForm({
@@ -405,9 +405,9 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
             {(d?.printers ?? []).map((p) => (
               <div
                 key={p.id}
-                className="flex items-center justify-between rounded-xl border border-border bg-card p-2.5"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-2.5"
               >
-                <div>
+                <div className="min-w-0 flex-1">
                   <p className="font-semibold">
                     {p.name} ({p.paper_width})
                   </p>
@@ -418,7 +418,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-7 text-[11px]"
+                  className="h-8 text-[11px]"
                   onClick={() =>
                     void run(
                       () =>

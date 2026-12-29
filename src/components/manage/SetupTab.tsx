@@ -1053,7 +1053,7 @@ export function SetupTab({
                   type="button"
                   onClick={() => onOpenTab(mod.key)}
                   title={mod.reason}
-                  className="rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                  className="inline-flex min-h-8 items-center rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {mod.label}
                 </button>
@@ -1070,13 +1070,13 @@ export function SetupTab({
       {/* Sticky Section Jump Navigation */}
       <nav
         aria-label="Setup sections"
-        className="glass sticky top-16 z-20 flex gap-1.5 overflow-x-auto rounded-xl p-2"
+        className="glass sticky top-[var(--app-header-h,4rem)] z-20 flex gap-1.5 overflow-x-auto rounded-xl p-2"
       >
         {SETUP_NAV.map((item) => (
           <a
             key={item.id}
             href={`#${item.id}`}
-            className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="inline-flex min-h-8 shrink-0 items-center rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {item.label}
           </a>
@@ -1692,22 +1692,25 @@ export function SetupTab({
                   <div
                     className={`grid min-w-0 gap-2 lg:items-center ${
                       showFoodCategory
-                        ? "lg:grid-cols-[2.5rem_minmax(0,1fr)_8.5rem_8.5rem_auto]"
-                        : "lg:grid-cols-[2.5rem_minmax(0,1fr)_8.5rem_auto]"
+                        ? "lg:grid-cols-[minmax(0,1fr)_8.5rem_8.5rem_auto]"
+                        : "lg:grid-cols-[minmax(0,1fr)_8.5rem_auto]"
                     }`}
                   >
-                    <span
-                      className="grid h-9 w-10 place-items-center rounded-lg border border-border bg-card text-primary"
-                      title="Icon chosen from the service name"
-                    >
-                      <ServiceIcon name={s.name} className="size-4" />
-                    </span>
-                    <Input
-                      value={s.name}
-                      placeholder="Service name"
-                      aria-label="Service name"
-                      onChange={(e) => upd({ name: e.target.value })}
-                    />
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        className="grid h-9 w-10 shrink-0 place-items-center rounded-lg border border-border bg-card text-primary"
+                        title="Icon chosen from the service name"
+                      >
+                        <ServiceIcon name={s.name} className="size-4" />
+                      </span>
+                      <Input
+                        value={s.name}
+                        placeholder="Service name"
+                        aria-label="Service name"
+                        className="min-w-0 flex-1"
+                        onChange={(e) => upd({ name: e.target.value })}
+                      />
+                    </div>
                     <Select value={s.service_type} onValueChange={(v) => upd({ service_type: v })}>
                       <SelectTrigger>
                         <SelectValue />
@@ -1792,7 +1795,7 @@ export function SetupTab({
                             type="button"
                             aria-pressed={gTag === val}
                             onClick={() => applyTag(val)}
-                            className={`rounded-full border px-2.5 py-0.5 font-medium transition-colors ${
+                            className={`inline-flex min-h-8 items-center rounded-full border px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               gTag === val
                                 ? "border-primary bg-primary/15 text-foreground"
                                 : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground"
@@ -1829,23 +1832,26 @@ export function SetupTab({
           <div
             className={`grid gap-2 ${
               foodDietaryEnabled
-                ? "lg:grid-cols-[2.5rem_minmax(0,1fr)_8.5rem_8.5rem]"
-                : "lg:grid-cols-[2.5rem_minmax(0,1fr)_8.5rem]"
+                ? "lg:grid-cols-[minmax(0,1fr)_8.5rem_8.5rem]"
+                : "lg:grid-cols-[minmax(0,1fr)_8.5rem]"
             }`}
           >
-            <span
-              className="grid h-9 w-10 place-items-center rounded-lg border border-border bg-card text-primary"
-              title="Icon chosen from the service name"
-            >
-              <ServiceIcon name={newService.name} className="size-4" />
-            </span>
-            <Input
-              placeholder="Service name"
-              maxLength={120}
-              value={newService.name}
-              onChange={(e) => setNewService({ ...newService, name: e.target.value })}
-              onKeyDown={(e) => e.key === "Enter" && addService()}
-            />
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className="grid h-9 w-10 shrink-0 place-items-center rounded-lg border border-border bg-card text-primary"
+                title="Icon chosen from the service name"
+              >
+                <ServiceIcon name={newService.name} className="size-4" />
+              </span>
+              <Input
+                placeholder="Service name"
+                maxLength={120}
+                className="min-w-0 flex-1"
+                value={newService.name}
+                onChange={(e) => setNewService({ ...newService, name: e.target.value })}
+                onKeyDown={(e) => e.key === "Enter" && addService()}
+              />
+            </div>
             <Select
               value={newService.service_type}
               onValueChange={(v) => setNewService({ ...newService, service_type: v })}
@@ -1973,7 +1979,7 @@ export function SetupTab({
                         return { ...x, custom_instructions: next };
                       })
                     }
-                    className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                    className={`rounded-xl border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       active
                         ? "border-primary/50 bg-primary/15 text-primary hover:bg-primary/20"
                         : "border-border bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground"
@@ -2223,7 +2229,7 @@ export function SetupTab({
       </Section>
 
       {/* Clean Sticky Save Bar */}
-      <div className="glass sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border px-4 py-3 shadow-lg">
+      <div className="glass sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border px-4 py-3 shadow-lg">
         <div className="min-w-0 text-xs sm:text-sm">
           {missingEssentials.length > 0 ? (
             <p className="font-medium text-destructive">Required: {missingEssentials.join(", ")}</p>

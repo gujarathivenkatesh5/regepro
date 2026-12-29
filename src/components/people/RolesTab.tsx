@@ -127,7 +127,7 @@ export function RolesTab({ businessId }: { businessId: string }) {
       </SectionCard>
 
       <Dialog open={!!form} onOpenChange={(o) => !o && setForm(null)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? `Edit ${editing.name}` : "New role"}</DialogTitle>
             <DialogDescription>Tick what people with this role may do. The server checks these on every action.</DialogDescription>
@@ -161,7 +161,7 @@ export function RolesTab({ businessId }: { businessId: string }) {
       </Dialog>
 
       <Dialog open={presetsOpen} onOpenChange={setPresetsOpen}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Ready-made operational role presets</DialogTitle>
             <DialogDescription>

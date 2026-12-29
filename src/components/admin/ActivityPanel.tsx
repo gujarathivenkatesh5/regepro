@@ -97,7 +97,7 @@ export function ActivityPanel() {
           {isMaster && (
             <select
               aria-label="Clear activity logs"
-              className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+              className="h-8 rounded-md border border-input bg-card px-2 text-xs"
               value=""
               onChange={(e) => {
                 if (e.target.value) setClearMode(e.target.value as "older_than_30d" | "older_than_90d");

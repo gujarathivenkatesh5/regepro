@@ -459,7 +459,7 @@ function AuthPage() {
                 {canResend ? (
                   <button
                     type="button"
-                    className="text-primary hover:underline disabled:opacity-50 tabular-nums"
+                    className="inline-flex min-h-8 items-center px-1 text-primary hover:underline disabled:opacity-50 tabular-nums"
                     disabled={busy || cooldown > 0}
                     onClick={() => void resendOtp()}
                   >
@@ -471,7 +471,7 @@ function AuthPage() {
                 {otpSentEmail && (
                   <button
                     type="button"
-                    className="hover:text-foreground hover:underline"
+                    className="inline-flex min-h-8 items-center px-1 hover:text-foreground hover:underline"
                     onClick={() => {
                       setOtpSentEmail(null);
                       setOtp("");
@@ -484,7 +484,7 @@ function AuthPage() {
               <p className="mt-4 text-center text-sm text-muted-foreground">
                 <button
                   type="button"
-                  className="text-primary hover:underline"
+                  className="inline-flex min-h-8 items-center px-2 text-primary hover:underline"
                   onClick={() => {
                     setOtpSentEmail(null);
                     setOtp("");
@@ -519,7 +519,6 @@ function AuthPage() {
                   <Input
                     id="email"
                     type={mode === "signin" ? "text" : "email"}
-                    inputMode={mode === "signin" ? "email" : undefined}
                     autoComplete="username"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -539,21 +538,21 @@ function AuthPage() {
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <button
                           type="button"
-                          className="font-medium text-primary hover:underline"
+                          className="inline-flex min-h-8 items-center px-1 font-medium text-primary hover:underline"
                           onClick={() => setMode("otp")}
                         >
                           Sign in with OTP
                         </button>
                         <button
                           type="button"
-                          className="text-muted-foreground hover:text-primary hover:underline"
+                          className="inline-flex min-h-8 items-center px-1 text-muted-foreground hover:text-primary hover:underline"
                           onClick={() => openVerify("recovery", isEmailIdentifier(email) ? email.trim() : "")}
                         >
                           Have a code?
                         </button>
                         <button
                           type="button"
-                          className="text-primary hover:underline"
+                          className="inline-flex min-h-8 items-center px-1 text-primary hover:underline"
                           onClick={() => setMode("forgot")}
                         >
                           Forgot password?

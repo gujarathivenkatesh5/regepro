@@ -147,7 +147,7 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
 
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Stat label="Total reviews" value={isLoading ? "…" : rows.length} />
         <Stat label="Unanswered" value={rows.filter((r) => r.reply_status === "unanswered" || r.reply_status === "draft").length} />
         <Stat label="Answered" value={answered} />
@@ -177,17 +177,17 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
           </>
         }
       >
-        <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="relative md:col-span-2">
+        <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
+          <div className="relative sm:col-span-2 lg:col-span-3">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input className="pl-9" placeholder="Search reviews, replies, notes" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search reviews" />
           </div>
           <SimpleSelect id="f-status" value={fStatus} onChange={setFStatus} options={[{ value: "all", label: "Any reply status" }, ...Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))]} />
           <SimpleSelect id="f-sent" value={fSent} onChange={setFSent} options={[{ value: "all", label: "Any sentiment" }, { value: "positive", label: "Positive" }, { value: "neutral", label: "Neutral" }, { value: "negative", label: "Negative" }]} />
           <SimpleSelect id="f-rating" value={fRating} onChange={setFRating} options={[{ value: "all", label: "Any rating" }, ...[5, 4, 3, 2, 1].map((n) => ({ value: String(n), label: `${n} stars` }))]} />
-          <SimpleSelect id="f-source" value={fSource} onChange={setFSource} options={[{ value: "all", label: "Any source" }, ...sources]} />
-          <SimpleSelect id="f-staff" value={fStaff} onChange={setFStaff} options={[{ value: "all", label: "Any staff" }, ...team.filter((t) => t.name).map((t) => ({ value: t.name, label: t.name }))]} />
-          <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+          <SimpleSelect id="f-source" value={fSource} onChange={setFSource} className="lg:col-span-2" options={[{ value: "all", label: "Any source" }, ...sources]} />
+          <SimpleSelect id="f-staff" value={fStaff} onChange={setFStaff} className="lg:col-span-2" options={[{ value: "all", label: "Any staff" }, ...team.filter((t) => t.name).map((t) => ({ value: t.name, label: t.name }))]} />
+          <div className="grid min-w-0 grid-cols-1 gap-2 sm:col-span-2 sm:grid-cols-2 lg:col-span-2">
             <Input type="date" className="w-full min-w-0" aria-label="From date" value={from} onChange={(e) => setFrom(e.target.value)} />
             <Input type="date" className="w-full min-w-0" aria-label="To date" value={to} onChange={(e) => setTo(e.target.value)} />
           </div>
@@ -209,7 +209,7 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
                     <Stars n={r.rating} />
                     <span className="font-medium">{r.reviewer_name || "Customer"}</span>
                     <span className="text-xs text-muted-foreground">{r.review_date} · {platformLabel(r.source, platformRows)}</span>
-                    <Badge variant={r.reply_status === "unanswered" ? "destructive" : "secondary"} className="ml-auto">{statusLabel(r)}</Badge>
+                    <Badge variant={r.reply_status === "unanswered" ? "destructive" : "secondary"} className="sm:ml-auto">{statusLabel(r)}</Badge>
                     {(r.escalated || needsEscalation(r.rating, r.review_text)) && <Badge variant="destructive"><AlertTriangle className="mr-1 size-3" />Needs attention</Badge>}
                   </div>
                   <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{r.review_text || "(rating only)"}</p>
@@ -303,7 +303,7 @@ function AddReviewDialog({ open, onOpenChange, businessId, team, services, onSav
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="glass max-h-[92vh] max-w-lg overflow-y-auto">
+      <DialogContent className="glass max-h-[90dvh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Add a review</DialogTitle>
           <DialogDescription>Copy a real review exactly as the customer wrote it.</DialogDescription>
@@ -324,7 +324,7 @@ function AddReviewDialog({ open, onOpenChange, businessId, team, services, onSav
             <span className="text-sm font-medium">Rating</span>
             <div className="flex gap-1">
               {[1, 2, 3, 4, 5].map((n) => (
-                <button key={n} type="button" aria-label={`${n} stars`} aria-pressed={f.rating === n} onClick={() => setF({ ...f, rating: n })}>
+                <button key={n} type="button" className="rounded-md p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${n} stars`} aria-pressed={f.rating === n} onClick={() => setF({ ...f, rating: n })}>
                   <Star className={n <= f.rating ? "size-7 fill-star text-star" : "size-7 text-muted-foreground/40"} />
                 </button>
               ))}
@@ -487,15 +487,15 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="glass max-h-[94vh] max-w-3xl overflow-y-auto">
+      <DialogContent className="glass max-h-[90dvh] max-w-3xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><MessageSquareReply className="size-5" /> Reply to {review.reviewer_name || "customer"}</DialogTitle>
+          <DialogTitle className="flex flex-wrap items-center gap-2 break-words"><MessageSquareReply className="size-5 shrink-0" /> Reply to {review.reviewer_name || "customer"}</DialogTitle>
           <DialogDescription>AI suggests; you edit and approve. Nothing is posted without your click.</DialogDescription>
         </DialogHeader>
 
-        <div className="rounded-xl border border-border bg-secondary/30 p-3 text-sm">
-          <div className="flex items-center gap-2"><Stars n={review.rating} /><span className="text-xs text-muted-foreground">{review.review_date} · {platformLabel(review.source)}{review.staff_mentioned ? ` · staff: ${review.staff_mentioned}` : ""}{review.service_mentioned ? ` · ${review.service_mentioned}` : ""}</span></div>
-          <p className="mt-2 whitespace-pre-wrap">{review.review_text || "(rating only)"}</p>
+        <div className="min-w-0 rounded-xl border border-border bg-secondary/30 p-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2"><Stars n={review.rating} /><span className="min-w-0 break-words text-xs text-muted-foreground">{review.review_date} · {platformLabel(review.source)}{review.staff_mentioned ? ` · staff: ${review.staff_mentioned}` : ""}{review.service_mentioned ? ` · ${review.service_mentioned}` : ""}</span></div>
+          <p className="mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{review.review_text || "(rating only)"}</p>
         </div>
         {sensitive && (
           <p className="flex items-start gap-2 rounded-xl bg-destructive/15 p-3 text-sm text-destructive">
@@ -557,7 +557,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
             <Label htmlFor="rp-notes">Private notes</Label>
             <Input id="rp-notes" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Called the customer on 12 Nov" />
           </div>
-          <label className="flex items-center gap-2 self-end rounded-xl border border-border p-2.5 text-sm">Escalate <Switch className="shrink-0" checked={escalated} onCheckedChange={setEscalated} /></label>
+          <label className="flex h-9 min-h-9 items-center gap-2 self-end rounded-xl border border-border px-3 text-sm">Escalate <Switch className="shrink-0" checked={escalated} onCheckedChange={setEscalated} /></label>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -568,7 +568,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
           {canPublishOnGoogle && <Button variant="hero" disabled={publishing || removingGoogle || Boolean(busy)} onClick={publishNow}>{publishing ? <Loader2 className="animate-spin" /> : <ExternalLink />} {review.published_via === "google" && review.reply_status === "posted" ? "Update on Google" : "Publish on Google"}</Button>}
           {canDeleteOnGoogle && <Button variant="outline" disabled={publishing || removingGoogle || Boolean(busy)} onClick={() => void deleteReplyOnGoogle()}>{removingGoogle ? <Loader2 className="animate-spin" /> : <Trash2 />} Remove on Google</Button>}
           <Button variant={canPublishOnGoogle ? "glass" : "hero"} disabled={Boolean(busy) || publishing || removingGoogle} onClick={() => update("posted")}><Check /> I posted it</Button>
-          <Button variant="ghost" className="ml-auto text-destructive" onClick={remove}><Trash2 /> Delete</Button>
+          <Button variant="ghost" className="text-destructive sm:ml-auto" onClick={remove}><Trash2 /> Delete</Button>
         </div>
         {fromGoogle && googleStatusQ.data?.configured && !googleLinked && !googleStatusQ.data?.isAdmin && (
           <p className="text-xs text-muted-foreground">
@@ -594,7 +594,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
               {(history.data ?? []).map((h) => (
                 <li key={h.id} className="rounded-lg bg-secondary/30 p-2">
                   <p className="text-xs text-muted-foreground">{new Date(h.created_at).toLocaleString()} · {h.kind} · {h.tone} · {h.language === "match" ? "Same as the review" : languageLabel(h.language)}</p>
-                  <p className="mt-1 whitespace-pre-wrap" dir="auto">{h.response_text}</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]" dir="auto">{h.response_text}</p>
                 </li>
               ))}
             </ul>

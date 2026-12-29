@@ -154,16 +154,16 @@ export function FeedbackTab({ businessId }: { businessId: string }) {
             <SelectItem value="ai_review">AI reviews (older)</SelectItem>
           </SelectContent>
         </Select>
-        <Button variant="glass" size="sm" onClick={() => { void refetch(); void summary.refetch(); }} disabled={isFetching}>
+        <Button variant="glass" className="h-9" onClick={() => { void refetch(); void summary.refetch(); }} disabled={isFetching}>
           <RefreshCw className={cn(isFetching && "animate-spin")} /> Refresh
         </Button>
         {someSelected && (
-          <Button variant="destructive" size="sm" onClick={() => setConfirm({ ids: [...selected], label: `Delete ${selected.size} selected item(s)?` })}>
+          <Button variant="destructive" className="h-9" onClick={() => setConfirm({ ids: [...selected], label: `Delete ${selected.size} selected item(s)?` })}>
             <Trash2 /> Delete selected ({selected.size})
           </Button>
         )}
         {stats.total > 0 && (
-          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setConfirm({ ids: "all", label: `Delete ALL ${stats.total} active feedback record(s) for this business across all pages?` })}>
+          <Button variant="ghost" className="h-9 text-destructive" onClick={() => setConfirm({ ids: "all", label: `Delete ALL ${stats.total} active feedback record(s) for this business across all pages?` })}>
             Clear all ({stats.total})
           </Button>
         )}
@@ -231,13 +231,13 @@ export function FeedbackTab({ businessId }: { businessId: string }) {
         </table>
       </div>
 
-      <div className="flex items-center justify-between gap-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <Button variant="outline" disabled={page === 0 || isFetching} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-        <span>Page {page + 1} · {result?.count ?? 0} matching records</span>
+        <span className="min-w-0 flex-1 text-center">Page {page + 1} · {result?.count ?? 0} matching records</span>
         <Button variant="outline" disabled={(page + 1) * 50 >= (result?.count ?? 0) || isFetching} onClick={() => setPage((p) => p + 1)}>Next</Button>
       </div>
       <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
-        <DialogContent className="glass max-w-lg">
+        <DialogContent className="glass max-h-[90dvh] max-w-lg overflow-y-auto">
           <DialogHeader><DialogTitle>Feedback details</DialogTitle></DialogHeader>
           {detail && (
             <div className="space-y-3 text-sm">
@@ -259,7 +259,7 @@ export function FeedbackTab({ businessId }: { businessId: string }) {
                 ].map(([k, v]) => (
                   <div key={k} className="contents">
                     <dt className="text-muted-foreground">{k}</dt>
-                    <dd className="break-words">{v}</dd>
+                    <dd className="min-w-0 [overflow-wrap:anywhere]">{v}</dd>
                   </div>
                 ))}
               </dl>

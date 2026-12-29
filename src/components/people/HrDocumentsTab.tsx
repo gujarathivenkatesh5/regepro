@@ -61,8 +61,8 @@ export function MyDocumentsTab({ staffId }: { staffId: string }) {
         <ul className="grid gap-2">
           {docs.map((d) => (
             <li key={d.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-border/60 p-3">
-              <FileText className="size-5 text-primary" />
-              <div className="min-w-0 flex-1">
+              <FileText className="size-5 shrink-0 text-primary" />
+              <div className="min-w-[160px] flex-1">
                 <p className="truncate font-medium">{d.title}</p>
                 <p className="truncate text-xs text-muted-foreground">{categoryLabel(d.category)} · {formatBytes(d.size_bytes)} · added {d.created_at.slice(0, 10)}</p>
               </div>
@@ -152,8 +152,8 @@ export function HrDocumentsTab({ businessId }: { businessId: string }) {
           <ul className="grid gap-2">
             {shown.map((d) => (
               <li key={d.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-border/60 p-3">
-                <FileText className="size-5 text-primary" />
-                <div className="min-w-0 flex-1">
+                <FileText className="size-5 shrink-0 text-primary" />
+                <div className="min-w-[160px] flex-1">
                   <p className="truncate font-medium">{d.title}</p>
                   <p className="truncate text-xs text-muted-foreground">{nameOf(d.staff_id)} · {categoryLabel(d.category)} · {formatBytes(d.size_bytes)} · {d.created_at.slice(0, 10)}</p>
                 </div>

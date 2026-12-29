@@ -228,7 +228,7 @@ function PresetManager({ presets, onClose }: { presets: SizePresetRow[]; onClose
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Size presets</DialogTitle>
           <DialogDescription>Presets are shortcuts. You can always type any other size.</DialogDescription>

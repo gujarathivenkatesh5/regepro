@@ -125,7 +125,7 @@ function IssueDialog({ businessId, templates, money, onClose, onIssued }: { busi
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader><DialogTitle>Issue a personal voucher</DialogTitle><DialogDescription>The voucher belongs only to this customer. They get a private link with a QR code and can add it to Google Wallet.</DialogDescription></DialogHeader>
         <div className="grid gap-3">
           <div className="grid gap-1.5 sm:grid-cols-2 sm:gap-3">
@@ -196,7 +196,7 @@ function VoucherDialog({ businessId, code, canWrite, canCorrect, canUse, money, 
   const reversed = new Set((data?.events ?? []).map((e) => e.reverses_event_id).filter((x): x is string => !!x));
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader><DialogTitle>Voucher {code}</DialogTitle><DialogDescription>{v ? `${v.title} · ${offerText(v, money)}` : "Personal voucher"}</DialogDescription></DialogHeader>
         {error && <p className="text-sm text-destructive">Couldn't load the voucher: {errorMessage(error)}</p>}
         {data === null && <p className="text-sm text-muted-foreground">No voucher with that code for this business.</p>}
@@ -234,8 +234,11 @@ function VoucherDialog({ businessId, code, canWrite, canCorrect, canUse, money, 
             <div className="grid gap-1">
               <p className="text-sm font-medium">History</p>
               <ul className="divide-y divide-border text-sm">{data.events.map((e) => (
-                <li key={e.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-1.5">
-                  <span className="min-w-0 truncate">{VOUCHER_EVENT_LABEL[e.kind] ?? e.kind}{e.kind === "redeem" && Number(e.amount) > 0 ? ` · bill ${money(Number(e.amount))}` : ""}{e.note ? ` · ${e.note}` : ""} <span className="text-xs text-muted-foreground">· {new Date(e.created_at).toLocaleString()}</span></span>
+                <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                  <div className="min-w-0 flex-1 break-words">
+                    <span>{VOUCHER_EVENT_LABEL[e.kind] ?? e.kind}{e.kind === "redeem" && Number(e.amount) > 0 ? ` · bill ${money(Number(e.amount))}` : ""}{e.note ? ` · ${e.note}` : ""}</span>
+                    <span className="block text-xs text-muted-foreground sm:ml-1 sm:inline">· {new Date(e.created_at).toLocaleString()}</span>
+                  </div>
                   {canCorrect && e.kind === "redeem" && !reversed.has(e.id) && <Button size="sm" variant="ghost" onClick={() => setReasonFor({ kind: "undo", eventId: e.id })}><Undo2 /> Undo</Button>}
                 </li>
               ))}</ul>

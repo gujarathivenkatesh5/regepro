@@ -233,7 +233,7 @@ export function LandingEditor({
 
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4">
-      <div className="glass sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-2xl p-3">
+      <div className="glass sticky top-[var(--app-header-h,4rem)] z-20 flex flex-wrap items-center gap-2 rounded-2xl p-3">
         <Button
           variant="ghost"
           size="sm"
@@ -243,7 +243,7 @@ export function LandingEditor({
         >
           <ArrowLeft /> Pages
         </Button>
-        <p className="min-w-0 flex-1 truncate font-semibold">{title}</p>
+        <p className="min-w-[160px] flex-1 truncate font-semibold">{title}</p>
         <Badge variant={status === "published" ? "default" : "secondary"} className="capitalize">
           {status}
           {dirty ? " · unsaved" : ""}
@@ -271,22 +271,20 @@ export function LandingEditor({
 
       <div className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Tabs defaultValue="sections" className="grid min-w-0 grid-cols-1 content-start gap-4">
-          <div className="overflow-x-auto pb-1">
-            <TabsList className="min-w-full sm:min-w-0">
-              <TabsTrigger value="sections">
-                <LayoutGrid className="size-3.5" /> Sections ({sections.length})
-              </TabsTrigger>
-              <TabsTrigger value="form">
-                <FileText className="size-3.5" /> Form Builder
-              </TabsTrigger>
-              <TabsTrigger value="style">
-                <Palette className="size-3.5" /> Header &amp; Style
-              </TabsTrigger>
-              <TabsTrigger value="seo">
-                <Search className="size-3.5" /> SEO &amp; Share
-              </TabsTrigger>
-            </TabsList>
-          </div>
+          <TabsList className="inline-flex h-auto w-full max-w-full justify-start overflow-x-auto sm:w-auto">
+            <TabsTrigger value="sections">
+              <LayoutGrid className="size-3.5" /> Sections ({sections.length})
+            </TabsTrigger>
+            <TabsTrigger value="form">
+              <FileText className="size-3.5" /> Form Builder
+            </TabsTrigger>
+            <TabsTrigger value="style">
+              <Palette className="size-3.5" /> Header &amp; Style
+            </TabsTrigger>
+            <TabsTrigger value="seo">
+              <Search className="size-3.5" /> SEO &amp; Share
+            </TabsTrigger>
+          </TabsList>
 
           <TabsContent value="sections" className="mt-0 grid min-w-0 gap-4">
             <AiAssistant businessId={business.id} language={language} onApply={applyAi} />
@@ -332,7 +330,7 @@ export function LandingEditor({
                       openId === s.id ? "border-primary/60" : "border-border",
                     )}
                   >
-                    <div className="flex items-center gap-1 p-2">
+                    <div className="flex flex-wrap items-center gap-1 p-2">
                       <Button
                         type="button"
                         variant="ghost"
@@ -351,14 +349,16 @@ export function LandingEditor({
                       <Button
                         type="button"
                         variant="ghost"
-                        className="min-w-0 flex-1 justify-start truncate px-1 text-left text-sm"
+                        className="min-w-[140px] flex-1 justify-start overflow-hidden px-1 text-left text-sm"
                         onClick={() => setOpenId(openId === s.id ? null : s.id)}
                         aria-expanded={openId === s.id}
                       >
-                        <span className="text-xs text-muted-foreground">
-                          {SECTION_META[s.type].label} ·{" "}
+                        <span className="min-w-0 truncate">
+                          <span className="text-xs text-muted-foreground">
+                            {SECTION_META[s.type].label} ·{" "}
+                          </span>
+                          {s.title || "(no title)"}
                         </span>
-                        {s.title || "(no title)"}
                       </Button>
                       <Button
                         variant="ghost"
@@ -596,7 +596,6 @@ export function LandingEditor({
                   onChange={touch(setLanguage)}
                   options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))}
                 />
-                <div />
                 <CtaEditor
                   id="le-cta1"
                   label="Main button"
@@ -871,15 +870,15 @@ function FormFieldsBuilder({
         </div>
       </div>
 
-      <div className="mb-3 flex gap-2">
+      <div className="mb-3 flex flex-wrap gap-2">
         <SimpleSelect
           id="fb-add-type"
           value={newType}
           onChange={(v) => setNewType(v as EnquiryFieldType)}
           options={ENQUIRY_FIELD_TYPES.map((t) => ({ value: t, label: ENQUIRY_FIELD_TYPE_LABELS[t] }))}
-          className="flex-1"
+          className="min-w-[160px] flex-1"
         />
-        <Button type="button" variant="hero" size="sm" disabled={fields.length >= 40} onClick={addField}>
+        <Button type="button" variant="hero" className="h-9" disabled={fields.length >= 40} onClick={addField}>
           <Plus className="size-4" /> Add field
         </Button>
       </div>
@@ -895,10 +894,10 @@ function FormFieldsBuilder({
                 isOpen ? "border-primary/60 bg-card" : "border-border",
               )}
             >
-              <div className="flex items-center gap-1 p-2">
+              <div className="flex flex-wrap items-center gap-1 p-2">
                 <button
                   type="button"
-                  className="min-w-0 flex-1 truncate px-2 text-left text-sm font-medium"
+                  className="min-w-[140px] flex-1 truncate px-2 text-left text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => setOpenFieldId(isOpen ? null : field.id)}
                 >
                   <span>{field.label}</span>
@@ -997,7 +996,7 @@ function FormFieldsBuilder({
                       label: ENQUIRY_MAP_LABELS[m],
                     }))}
                   />
-                  <label className="flex items-center justify-between gap-2 self-end rounded-xl border border-border px-3 py-2 text-sm">
+                  <label className="flex h-9 items-center justify-between gap-2 self-end rounded-lg border border-border px-3 text-sm">
                     Required
                     <Switch
                       className="shrink-0"

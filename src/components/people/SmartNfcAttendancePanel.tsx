@@ -283,7 +283,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
           <div className="grid gap-1">
             <Label className="text-xs">Branch</Label>
             <select
-              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+              className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
               value={ruleForm.branchId || branches[0]?.id || ""}
               onChange={(e) => setRuleForm({ ...ruleForm, branchId: e.target.value })}
             >
@@ -297,7 +297,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
           <div className="grid gap-1">
             <Label className="text-xs">Geofence radius (metres)</Label>
             <select
-              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+              className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
               value={ruleForm.radiusMeters}
               onChange={(e) => setRuleForm({ ...ruleForm, radiusMeters: Number(e.target.value) })}
             >
@@ -389,9 +389,9 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
       {tab === "tags" && (
         <div className="grid gap-3">
           {branches.length > 0 && (
-            <div className="grid gap-2 rounded-xl border border-border bg-surface-alt/60 p-4 md:grid-cols-6">
+            <div className="grid gap-2 rounded-xl border border-border bg-surface-alt/60 p-4 sm:grid-cols-2 lg:grid-cols-3">
               <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
                 value={tagForm.branchId || branches[0]?.id || ""}
                 onChange={(e) => setTagForm({ ...tagForm, branchId: e.target.value })}
               >
@@ -412,7 +412,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                 onChange={(e) => setTagForm({ ...tagForm, tagUid: e.target.value })}
               />
               <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
                 value={tagForm.tagKind}
                 onChange={(e) =>
                   setTagForm({
@@ -437,7 +437,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                   setTagForm({ ...tagForm, rotationDays: Number(e.target.value) || 90 })
                 }
               />
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 <Button
                   type="button"
                   size="sm"
@@ -520,9 +520,9 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
 
       {tab === "assign" && branches.length > 0 && staff.length > 0 && (
         <div className="grid gap-3">
-          <div className="grid gap-2 rounded-xl border border-border bg-surface-alt/60 p-4 md:grid-cols-5">
+          <div className="grid gap-2 rounded-xl border border-border bg-surface-alt/60 p-4 sm:grid-cols-2 lg:grid-cols-3">
             <select
-              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+              className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
               value={assignForm.staffId || staff[0]?.id || ""}
               onChange={(e) => setAssignForm({ ...assignForm, staffId: e.target.value })}
             >
@@ -533,7 +533,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
               ))}
             </select>
             <select
-              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+              className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
               value={assignForm.branchId || branches[0]?.id || ""}
               onChange={(e) => setAssignForm({ ...assignForm, branchId: e.target.value })}
             >
@@ -544,7 +544,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
               ))}
             </select>
             <select
-              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+              className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
               value={assignForm.assignmentKind}
               onChange={(e) =>
                 setAssignForm({
@@ -611,7 +611,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                 <div className="grid gap-1">
                   <Label className="text-xs">Branch</Label>
                   <select
-                    className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                    className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
                     value={verifyForm.branchId || branches[0]?.id || ""}
                     onChange={(e) => setVerifyForm({ ...verifyForm, branchId: e.target.value })}
                   >
@@ -625,7 +625,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                 <div className="grid gap-1">
                   <Label className="text-xs">Employee</Label>
                   <select
-                    className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                    className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
                     value={verifyForm.staffId || staff[0]?.id || ""}
                     onChange={(e) => setVerifyForm({ ...verifyForm, staffId: e.target.value })}
                   >
@@ -639,7 +639,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                 <div className="grid gap-1">
                   <Label className="text-xs">Action</Label>
                   <select
-                    className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                    className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
                     value={verifyForm.actionKind}
                     onChange={(e) =>
                       setVerifyForm({
@@ -830,7 +830,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
               </p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full min-w-[640px] text-left text-xs">
                   <thead className="border-b border-border bg-surface-alt/60 text-muted-foreground">
                     <tr>
                       <th className="px-3 py-2 font-medium">Timestamp</th>

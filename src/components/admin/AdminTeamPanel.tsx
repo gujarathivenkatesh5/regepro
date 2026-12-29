@@ -403,7 +403,7 @@ export function AdminTeamPanel() {
             ? "As Master Admin, you can also invite another Master Admin with full platform control."
             : "Only a Master Admin can invite Master Admins or Super Admins."}
         </p>
-        <div className="mt-3 grid gap-3 md:grid-cols-[1fr_16rem_1fr_auto]">
+        <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-[1fr_16rem_1fr_auto]">
           <Input
             type="email"
             placeholder="Their email"

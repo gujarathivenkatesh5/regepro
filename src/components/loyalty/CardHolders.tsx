@@ -98,7 +98,7 @@ export function CardHolders({ businessId, canWrite, canAdd, canCorrect, programs
         <Button size="sm" variant="outline" disabled={exporting} onClick={exportAll}>{exporting ? <Loader2 className="animate-spin" /> : <Download />} Export</Button>
         {canAdd && <Button size="sm" variant="hero" disabled={!programs.some((p) => p.active)} onClick={() => setAdding(true)}><Plus /> Add card holder</Button>}
       </span>}>
-      <form className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]" onSubmit={(e) => { e.preventDefault(); change({ q: draft }); }}>
+      <form className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]" onSubmit={(e) => { e.preventDefault(); change({ q: draft }); }}>
         <Input aria-label="Search card holders" placeholder="Name, mobile or card code" value={draft} onChange={(e) => setDraft(e.target.value)} />
         <select aria-label="Status" className={SEL} value={filter.status} onChange={(e) => change({ status: e.target.value as Filter["status"] })}>
           <option value="all">All cards</option><option value="active">Active</option><option value="hold">On hold</option><option value="reward">Reward ready</option>
@@ -213,7 +213,7 @@ function HolderDialog({ businessId, cardId, canWrite, canCorrect, programs, onCl
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader><DialogTitle>{card?.name ?? "Card holder"}</DialogTitle><DialogDescription>{card ? `${program?.name ?? "Stamp card"} · ${card.phone} · code ${card.code}` : "Loading the card…"}</DialogDescription></DialogHeader>
         {error ? <p className="text-sm text-destructive">Couldn't load this card: {errorMessage(error)}</p>
           : !data ? <div className="h-24 animate-pulse rounded-xl bg-muted" />
@@ -242,9 +242,9 @@ function HolderDialog({ businessId, cardId, canWrite, canCorrect, programs, onCl
                 <h3 className="mb-1 text-sm font-medium">{data.events.length >= 100 ? "History (latest 100)" : "History"}</h3>
                 {data.events.length === 0 ? <p className="text-sm text-muted-foreground">Nothing recorded yet.</p> : (
                   <ul className="divide-y divide-border text-sm">{data.events.map((e) => (
-                    <li key={e.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-1.5">
-                      <span className="min-w-0"><span className="block truncate">{CARD_EVENT_LABEL[e.kind] ?? e.kind}{e.amount ? ` (${e.amount > 0 ? "+" : ""}${e.amount})` : ""}</span>{e.note && <span className="block truncate text-xs text-muted-foreground">{e.note}</span>}</span>
-                      <span className="text-xs text-muted-foreground">{new Date(e.created_at).toLocaleString()}</span>
+                    <li key={e.id} className="grid grid-cols-1 gap-0.5 py-1.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-2">
+                      <span className="min-w-0"><span className="block truncate">{CARD_EVENT_LABEL[e.kind] ?? e.kind}{e.amount ? ` (${e.amount > 0 ? "+" : ""}${e.amount})` : ""}</span>{e.note && <span className="block break-words text-xs text-muted-foreground">{e.note}</span>}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{new Date(e.created_at).toLocaleString()}</span>
                     </li>
                   ))}</ul>
                 )}

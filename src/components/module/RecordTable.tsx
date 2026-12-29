@@ -816,7 +816,7 @@ function RecordDialog(
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && p.onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             {p.row ? `Edit — ${p.title}` : `${p.addLabel ?? "Add"} — ${p.title}`}

@@ -132,14 +132,14 @@ export function PlaceIdManager({ businessId }: { businessId: string }) {
             <CardContent className="space-y-3">
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Select value={mode} onValueChange={(v) => setMode(v as typeof mode)}>
-                  <SelectTrigger className="sm:w-48" aria-label="Search by"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="w-full sm:w-44" aria-label="Search by"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="text">Name or address</SelectItem>
                     <SelectItem value="maps_url">Google Maps link</SelectItem>
                     <SelectItem value="coordinates">Coordinates</SelectItem>
                   </SelectContent>
                 </Select>
-                <Input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && query.trim().length >= 2 && void runSearch()}
+                <Input className="min-w-[140px] flex-1" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && query.trim().length >= 2 && void runSearch()}
                   placeholder={mode === "coordinates" ? "17.385, 78.4867" : mode === "maps_url" ? "https://www.google.com/maps/place/…" : "Business name, full address"} aria-label="Search text" />
                 <Button onClick={runSearch} disabled={searching || query.trim().length < 2}>{searching ? "Searching…" : "Search"}</Button>
               </div>
@@ -148,7 +148,7 @@ export function PlaceIdManager({ businessId }: { businessId: string }) {
                 <ul className="divide-y divide-border rounded-md border border-border">
                   {results.map((g) => (
                     <li key={g.placeId} className="flex items-start gap-2 p-2 text-sm">
-                      <MapPin className="mt-0.5 h-4 w-4 text-muted-foreground" />
+                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                       <div className="min-w-0 flex-1">
                         <div className="font-medium">{g.name || "Unnamed place"}</div>
                         <div className="text-xs text-muted-foreground">{g.address}</div>
@@ -214,7 +214,7 @@ export function PlaceIdManager({ businessId }: { businessId: string }) {
                     <TableRow key={r.id}>
                       <TableCell className="max-w-56"><div className="flex items-center gap-1 font-medium">{r.is_primary && <Star className="h-3.5 w-3.5 fill-current" aria-label="Primary" />}{r.label || "—"}</div><div className="truncate text-xs text-muted-foreground">{r.address}</div></TableCell>
                       <TableCell>{r.public_id ? <RecordIdBadge publicId={r.public_id} showOpen={false} /> : "—"}</TableCell>
-                      <TableCell><button type="button" className="inline-flex max-w-44 items-center gap-1 truncate font-mono text-xs hover:underline" title="Copy Place ID" onClick={() => void copyText(r.place_id, "Place ID copied")}><span className="truncate">{r.place_id}</span><Copy className="h-3 w-3 shrink-0" /></button></TableCell>
+                      <TableCell><button type="button" className="inline-flex min-h-7 max-w-44 items-center gap-1 truncate py-1 font-mono text-xs hover:underline" title="Copy Place ID" onClick={() => void copyText(r.place_id, "Place ID copied")}><span className="truncate">{r.place_id}</span><Copy className="h-3 w-3 shrink-0" /></button></TableCell>
                       <TableCell className="text-sm">{r.branch_name ?? "Whole business"}</TableCell>
                       <TableCell className="text-xs">{r.latitude != null && r.longitude != null ? `${r.latitude.toFixed(5)}, ${r.longitude.toFixed(5)}` : "—"}</TableCell>
                       <TableCell><VerificationBadge status={r.verification_status} /><div className="text-[11px] text-muted-foreground">{r.last_verified_at ? fmtDate(r.last_verified_at) : "never checked"}</div></TableCell>

@@ -80,10 +80,10 @@ export function VisitPacks({ businessId, canWrite, access, currency }: { busines
       {(access.sell || access.redeem || access.correct) && <PackCounter canSell={access.sell} programs={data.programs} onFound={setOpenCode} onSell={() => setSell({ programId: data.programs.find((p) => p.active)?.id ?? "", name: "", phone: "" })} />}
       <SectionCard title="Visit pack programmes" description="Pausing stops new sales. Packs already sold can still be used until they expire.">
         <ul className="grid gap-2">{data.programs.map((p) => (
-          <li key={p.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border p-3">
+          <li key={p.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border p-3">
             <span className="h-8 w-8 shrink-0 rounded-lg" style={{ background: p.color }} aria-hidden />
-            <div className="min-w-0"><p className="truncate font-medium">{p.name} {p.status === "archived" ? <span className="text-xs text-muted-foreground">(archived)</span> : !p.active && <span className="text-xs text-muted-foreground">(paused)</span>}</p><p className="truncate text-xs text-muted-foreground">{p.pack_visits} × {p.reward} · {money(Number(p.pack_price))} · {p.pack_valid_days ? `${p.pack_valid_days} days` : "no expiry"} · {data.packs.filter((k) => k.program_id === p.id).length} sold</p></div>
-            {canWrite && <span className="flex items-center gap-1">{p.status !== "archived" && <label className="flex items-center gap-2 text-xs">On sale<Switch checked={p.active} onCheckedChange={(c) => void toggle(p, c)} aria-label={`${p.name} on sale`} /></label>}<ProgramLifecycle program={p} onChanged={() => void refresh()} /></span>}
+            <div className="min-w-[160px] flex-1"><p className="truncate font-medium">{p.name} {p.status === "archived" ? <span className="text-xs text-muted-foreground">(archived)</span> : !p.active && <span className="text-xs text-muted-foreground">(paused)</span>}</p><p className="truncate text-xs text-muted-foreground">{p.pack_visits} × {p.reward} · {money(Number(p.pack_price))} · {p.pack_valid_days ? `${p.pack_valid_days} days` : "no expiry"} · {data.packs.filter((k) => k.program_id === p.id).length} sold</p></div>
+            {canWrite && <span className="flex flex-wrap items-center gap-2">{p.status !== "archived" && <label className="flex items-center gap-2 text-xs">On sale<Switch checked={p.active} onCheckedChange={(c) => void toggle(p, c)} aria-label={`${p.name} on sale`} /></label>}<ProgramLifecycle program={p} onChanged={() => void refresh()} /></span>}
           </li>
         ))}</ul>
       </SectionCard>
@@ -207,7 +207,7 @@ function PackDialog({ businessId, code, programs, canWrite, access, money, onClo
   const reversed = new Set((data?.events ?? []).map((e) => e.reverses_event_id).filter((x): x is string => !!x));
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader><DialogTitle>Visit pack {code}</DialogTitle><DialogDescription>{prog ? `${prog.name} · ${prog.reward}` : "Visit pack"}</DialogDescription></DialogHeader>
         {error && <p className="text-sm text-destructive">Couldn't load the pack: {errorMessage(error)}</p>}
         {data === null && <p className="text-sm text-muted-foreground">No visit pack with that code for this business.</p>}
@@ -237,8 +237,11 @@ function PackDialog({ businessId, code, programs, canWrite, access, money, onClo
             <div className="grid gap-1">
               <p className="text-sm font-medium">History</p>
               <ul className="divide-y divide-border text-sm">{data.events.map((e) => (
-                <li key={e.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-1.5">
-                  <span className="min-w-0 truncate">{PACK_EVENT_LABEL[e.kind] ?? e.kind}{e.visits ? ` · ${e.visits} visit${e.visits > 1 ? "s" : ""}` : ""}{e.kind === "sell" || e.kind === "refund" ? ` · ${money(Number(e.amount))}` : ""}{e.note ? ` · ${e.note}` : ""} <span className="text-xs text-muted-foreground">· {new Date(e.created_at).toLocaleString()}</span></span>
+                <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                  <div className="min-w-0 flex-1 break-words">
+                    <span>{PACK_EVENT_LABEL[e.kind] ?? e.kind}{e.visits ? ` · ${e.visits} visit${e.visits > 1 ? "s" : ""}` : ""}{e.kind === "sell" || e.kind === "refund" ? ` · ${money(Number(e.amount))}` : ""}{e.note ? ` · ${e.note}` : ""}</span>
+                    <span className="block text-xs text-muted-foreground sm:ml-1 sm:inline">· {new Date(e.created_at).toLocaleString()}</span>
+                  </div>
                   {access.correct && e.kind === "redeem" && pack.status === "active" && !reversed.has(e.id) && <Button size="sm" variant="ghost" onClick={() => setReasonFor({ kind: "undo", eventId: e.id })}><Undo2 /> Undo</Button>}
                 </li>
               ))}</ul>

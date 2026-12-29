@@ -129,26 +129,26 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
           <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        <div className="rounded-xl border border-border bg-card p-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Customers</p>
-          <p className="text-2xl font-bold tabular-nums">{m?.totalCustomers ?? 0}</p>
+          <p className="truncate text-xl font-bold tabular-nums sm:text-2xl">{m?.totalCustomers ?? 0}</p>
         </div>
-        <div className="rounded-xl border border-border bg-card p-3">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Total Sales</p>
-          <p className="text-2xl font-bold tabular-nums">{bizLocale.format(m?.totalSales ?? 0)}</p>
+          <p className="truncate text-xl font-bold tabular-nums sm:text-2xl">{bizLocale.format(m?.totalSales ?? 0)}</p>
         </div>
-        <div className="rounded-xl border border-border bg-card p-3">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Avg Order</p>
-          <p className="text-2xl font-bold tabular-nums">{bizLocale.format(m?.avgOrderValue ?? 0)}</p>
+          <p className="truncate text-xl font-bold tabular-nums sm:text-2xl">{bizLocale.format(m?.avgOrderValue ?? 0)}</p>
         </div>
-        <div className="rounded-xl border border-border bg-card p-3">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Reviews</p>
-          <p className="text-2xl font-bold tabular-nums">{m?.reviewCount ?? 0}</p>
+          <p className="truncate text-xl font-bold tabular-nums sm:text-2xl">{m?.reviewCount ?? 0}</p>
         </div>
-        <div className="rounded-xl border border-border bg-card p-3">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Avg Rating</p>
-          <p className="flex items-center gap-1.5 text-2xl font-bold tabular-nums">{m?.avgRating ?? 0} <Star className="size-4 fill-primary text-primary" aria-hidden="true" /></p>
+          <p className="flex items-center gap-1.5 text-xl font-bold tabular-nums sm:text-2xl">{m?.avgRating ?? 0} <Star className="size-4 shrink-0 fill-primary text-primary" aria-hidden="true" /></p>
         </div>
       </div>
 
@@ -172,7 +172,7 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
           ).map(({ id, label, icon: Icon }) => (
             <Button
               key={id}
-              size="sm"
+              className="h-9"
               variant={tab === id ? "hero" : "outline"}
               onClick={() => setTab(id)}
             >
@@ -183,7 +183,8 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
 
         {tab !== "profile" && (
           <select
-            className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+            aria-label="Icon style"
+            className="h-9 rounded-md border border-border bg-card px-2 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
             value={iconStyle}
             onChange={(e) => setIconStyle(e.target.value as BrandIconStyle)}
           >
@@ -233,7 +234,8 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
               <div>
                 <Label className="text-xs">Icon style for customer pages</Label>
                 <select
-                  className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
+                  aria-label="Icon style for customer pages"
+                  className="h-9 w-full rounded-md border border-border bg-card px-2 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
                   value={form.iconStylePref}
                   onChange={(e) =>
                     setForm({ ...form, iconStylePref: e.target.value as typeof form.iconStylePref })
@@ -327,7 +329,8 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
               onChange={(e) => setSearch(e.target.value)}
             />
             <select
-              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+              aria-label="Filter industry group"
+              className="h-9 rounded-md border border-border bg-card px-2 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
               value={groupFilter}
               onChange={(e) => setGroupFilter(e.target.value)}
             >

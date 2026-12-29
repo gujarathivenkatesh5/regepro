@@ -362,7 +362,7 @@ export function StaffTab({
                   type="button"
                   size="sm"
                   variant={statusFilter === id ? "secondary" : "ghost"}
-                  className="h-7 rounded-full px-2.5 text-xs"
+                  className="h-8 rounded-full px-3 text-xs"
                   onClick={() => setStatusFilter(id)}
                 >
                   {lbl} ({cnt})
@@ -699,7 +699,7 @@ export function StaffTab({
                   {secret.emailError}
                 </p>
               ) : null}
-              <div className="grid gap-2 rounded-xl border border-border p-4 font-mono text-sm">
+              <div className="grid min-w-0 gap-2 rounded-xl border border-border p-4 font-mono text-sm break-all">
                 <p>Login: {secret.login}</p>
                 <p>Temporary password: {secret.password}</p>
                 <Button

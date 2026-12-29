@@ -52,8 +52,8 @@ export function LeadsSection({ view, data, focus, onFocusDone }: { view: LeadVie
   }
   const sources = [...new Set(data.leads.map((l) => l.source))];
   return <div className="space-y-3">
-    <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
-      <div className="col-span-2"><Label htmlFor="lead-search" className="text-xs">Search business, mobile or Lead ID</Label><Input id="lead-search" className="h-9" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="sm:col-span-2"><Label htmlFor="lead-search" className="text-xs">Search business, mobile or Lead ID</Label><Input id="lead-search" className="h-9" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
       <NativeSelect id="lead-product" label="Product" value={product} onChange={setProduct}><option value="">All</option><option value="basic">Free Basic</option><option value="smart">Smart AI</option></NativeSelect>
       <NativeSelect id="lead-stage" label="Status" value={stage} onChange={setStage}><option value="">All</option>{Object.entries(STAGE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</NativeSelect>
       <NativeSelect id="lead-source" label="Source" value={source} onChange={setSource}><option value="">All</option>{sources.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}</NativeSelect>
@@ -130,7 +130,7 @@ function LeadDialog({ lead, data, onClose }: { lead: Lead; data: DistributionDat
     } catch (e) { toast.error(e instanceof Error ? e.message : "Update failed"); } finally { setBusy(false); }
   }
   const qr = data.inventory.find((q) => q.id === lead.inventory_id);
-  return <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+  return <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
     <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2"><span className="font-mono">{lead.lead_code}</span><span>{lead.name}</span></DialogTitle>
       <DialogDescription>{STAGE_LABEL[lead.stage]} · {lead.product === "smart" ? "Smart AI Review QR" : lead.product === "basic" ? "Free Basic QR" : "No product yet"} · QR {qr?.qr_id ?? "—"} · Source {lead.source.replace(/_/g, " ")}{lead.channel ? ` via ${lead.channel}` : ""} · Consent {lead.consent ? "given" : "not recorded"}</DialogDescription></DialogHeader>
     <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4"><div><dt className="text-muted-foreground">Created</dt><dd>{fmt(lead.created_at)}</dd></div><div><dt className="text-muted-foreground">Registered</dt><dd>{fmt(lead.registered_at)}</dd></div><div><dt className="text-muted-foreground">Activated</dt><dd>{fmt(lead.activated_at)}</dd></div><div><dt className="text-muted-foreground">Paid</dt><dd>{fmt(lead.paid_at)}</dd></div>

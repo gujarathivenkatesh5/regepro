@@ -245,7 +245,7 @@ export function RestaurantFloorPosPanel({
             >
               <div className="flex flex-wrap gap-2">
                 <Input
-                  className="flex-1"
+                  className="min-w-[160px] flex-1"
                   placeholder="e.g. Rooftop Lounge"
                   value={floorName}
                   onChange={(e) => setFloorName(e.target.value)}
@@ -293,7 +293,7 @@ export function RestaurantFloorPosPanel({
               title="Add Table"
               description="Every table receives a unique tamper-proof QR ordering token."
             >
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <Input
                   placeholder="Label (T1)"
                   value={tblForm.label}
@@ -421,7 +421,7 @@ export function RestaurantFloorPosPanel({
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-7 text-xs"
+                            className="h-9 text-xs"
                             onClick={() =>
                               void run(
                                 () =>
@@ -442,7 +442,7 @@ export function RestaurantFloorPosPanel({
                         <Button
                           size="sm"
                           variant="hero"
-                          className="h-7 text-xs"
+                          className="h-9 text-xs"
                           onClick={() => {
                             setPosTableId(t.id);
                             setOrderType("dine_in");
@@ -454,7 +454,7 @@ export function RestaurantFloorPosPanel({
                         <Button
                           size="sm"
                           variant="outline"
-                          className="h-7 text-xs"
+                          className="h-9 text-xs"
                           onClick={() => {
                             const full = `${publicOrigin()}${qrUrl}`;
                             void navigator.clipboard.writeText(full).then(
@@ -477,7 +477,7 @@ export function RestaurantFloorPosPanel({
 
       {/* ---------- POS TERMINAL ---------- */}
       {tab === "pos" && (
-        <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+        <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
           <div className="space-y-4">
             <SectionCard
               title="POS Terminal"
@@ -605,7 +605,7 @@ export function RestaurantFloorPosPanel({
                       {o.payment_status !== "paid" && (
                         <>
                           <select
-                            className="h-7 rounded border border-border bg-background px-1.5 text-[11px]"
+                            className="h-9 rounded border border-border bg-background px-2 text-xs"
                             value={payMethod}
                             onChange={(e) => setPayMethod(e.target.value as typeof payMethod)}
                           >
@@ -619,7 +619,7 @@ export function RestaurantFloorPosPanel({
                           <Button
                             size="sm"
                             variant="hero"
-                            className="h-7 text-[11px]"
+                            className="h-9 text-xs"
                             disabled={busy}
                             onClick={() =>
                               void run(
@@ -643,17 +643,17 @@ export function RestaurantFloorPosPanel({
                               )
                             }
                           >
-                            <CreditCard className="size-3" /> Collect
+                            <CreditCard className="size-3.5" /> Collect
                           </Button>
                         </>
                       )}
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-7 text-[11px]"
+                        className="h-9 min-w-9 text-xs"
                         onClick={() => window.print()}
                       >
-                        <Printer className="size-3" />
+                        <Printer className="size-3.5" />
                       </Button>
                     </div>
                   </div>
@@ -710,7 +710,7 @@ export function RestaurantFloorPosPanel({
                         <Button
                           size="icon"
                           variant="outline"
-                          className="size-8 sm:size-7"
+                          className="size-9"
                           aria-label={`Decrease quantity for ${c.name}`}
                           onClick={() =>
                             setCart((p) =>
@@ -720,13 +720,13 @@ export function RestaurantFloorPosPanel({
                             )
                           }
                         >
-                          <Minus className="size-3" />
+                          <Minus className="size-3.5" />
                         </Button>
                         <span className="w-5 text-center tabular-nums">{c.qty}</span>
                         <Button
                           size="icon"
                           variant="outline"
-                          className="size-8 sm:size-7"
+                          className="size-9"
                           aria-label={`Increase quantity for ${c.name}`}
                           onClick={() =>
                             setCart((p) =>
@@ -734,16 +734,16 @@ export function RestaurantFloorPosPanel({
                             )
                           }
                         >
-                          <Plus className="size-3" />
+                          <Plus className="size-3.5" />
                         </Button>
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="size-8 text-destructive sm:size-7"
+                          className="size-9 text-destructive"
                           aria-label={`Remove ${c.name}`}
                           onClick={() => setCart((p) => p.filter((x) => x.id !== c.id))}
                         >
-                          <Trash2 className="size-3" />
+                          <Trash2 className="size-3.5" />
                         </Button>
                       </div>
                     </li>
@@ -840,7 +840,7 @@ export function RestaurantFloorPosPanel({
           >
             <div className="flex flex-wrap gap-2">
               <Input
-                className="flex-1"
+                className="min-w-[160px] flex-1"
                 placeholder="Station name (e.g. Tandoor)"
                 value={stForm.name}
                 onChange={(e) => setStForm({ ...stForm, name: e.target.value })}
@@ -1019,7 +1019,7 @@ export function RestaurantFloorPosPanel({
                     </p>
                   </div>
                   <select
-                    className="h-7 rounded border border-border bg-background px-1.5 text-[11px]"
+                    className="h-9 rounded border border-border bg-background px-2 text-xs"
                     value={r.status}
                     onChange={(e) =>
                       void run(
@@ -1109,7 +1109,7 @@ export function RestaurantFloorPosPanel({
                     <p className="text-muted-foreground">Est. wait ~{w.estimated_wait_min} min</p>
                   </div>
                   <select
-                    className="h-7 rounded border border-border bg-background px-1.5 text-[11px]"
+                    className="h-9 rounded border border-border bg-background px-2 text-xs"
                     value={w.status}
                     onChange={(e) =>
                       void run(

@@ -34,7 +34,7 @@ export function OrgLinksCard({ businessId }: { businessId: string }) {
         <li key={o.group_id} className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
           <span className="font-medium">{o.name}</span><span className="font-mono text-xs text-muted-foreground">{o.public_id}</span><span className="text-xs capitalize text-muted-foreground">{o.kind} · {o.access_level === "manage" ? "wants to manage" : "wants to view reports"}</span>
           <StatusBadge value={o.status === "active" ? "active" : o.status === "pending" ? "pending" : "inactive"} label={o.status} />
-          <span className="ml-auto flex gap-1">
+          <span className="flex flex-wrap gap-1 sm:ml-auto">
             {o.status === "pending" && <><Button size="sm" variant="hero" onClick={() => void act(supabase.rpc("org_decide_client", { _group_id: o.group_id, _business_id: businessId, _approve: true }), "Approved")}>Approve</Button>
               <Button size="sm" variant="ghost" onClick={() => void act(supabase.rpc("org_decide_client", { _group_id: o.group_id, _business_id: businessId, _approve: false }), "Declined")}>Decline</Button></>}
             {o.status === "active" && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => { if (confirm(`Remove ${o.name}'s access to this business?`)) void act(supabase.rpc("org_revoke_client", { _group_id: o.group_id, _business_id: businessId }), "Access removed"); }}>Remove access</Button>}

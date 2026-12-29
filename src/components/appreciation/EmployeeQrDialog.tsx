@@ -83,7 +83,7 @@ export function EmployeeQrDialog({ staff, business, onClose, colors: shared, onC
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{staff.name}'s appreciation QR</DialogTitle>
           <DialogDescription>Customers scan it to thank {staff.name.split(" ")[0]} personally. Reviews are linked to them automatically.</DialogDescription>

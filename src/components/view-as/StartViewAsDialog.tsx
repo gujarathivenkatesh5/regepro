@@ -46,7 +46,7 @@ export function StartViewAsDialog({ target, access, onClose }: { target: ViewAsT
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>View this business as its owner</DialogTitle>
           <DialogDescription>You stay signed in as yourself. The owner's password and sessions are never used.</DialogDescription>

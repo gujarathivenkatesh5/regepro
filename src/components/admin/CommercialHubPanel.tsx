@@ -384,7 +384,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
               <CardTitle className="text-base">{vEditId ? "Edit Voucher / Gift Card" : "Generate Vouchers & Gift Cards (Single or Bulk)"}</CardTitle>
               <CardDescription>Owners can apply generated codes at signup (works with free trial) or on Plan &amp; billing — deducted before Razorpay opens and debited only after verified payment. Click Share on any row to send a Gift Card PNG, QR, WhatsApp or Email.</CardDescription>
             </CardHeader>
-            <CardContent className="grid sm:grid-cols-6 gap-3 items-end">
+            <CardContent className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
               <div><Label>Name</Label><Input value={vName} onChange={(e) => setVName(e.target.value)} placeholder="Holiday Gift Card" /></div>
               <div>
                 <Label>Category</Label>
@@ -411,7 +411,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
               {!vEditId && (Number(vCount) || 1) === 1 && <div><Label>Custom code (opt.)</Label><Input value={vCustomCode} onChange={(e) => setVCustomCode(e.target.value.toUpperCase())} placeholder="GIFT500" /></div>}
               <div><Label>Expiry date (opt.)</Label><Input type="date" value={vExpiresAt} onChange={(e) => setVExpiresAt(e.target.value)} /></div>
               <div className="sm:col-span-2"><Label>Business ID (optional)</Label><BusinessIdInput value={vBiz} onResolve={setVBiz} /></div>
-              <div className="sm:col-span-6 flex flex-wrap gap-2">
+              <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
                 <Button disabled={!vName.trim() || createVoucherMut.isPending} onClick={() => createVoucherMut.mutate()}>
                   <Plus className="h-4 w-4 mr-1.5" />{vEditId ? "Save Changes" : vKind === "gift" ? "Generate Gift Card(s)" : "Generate Voucher(s)"}
                 </Button>
@@ -422,12 +422,12 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
 
           <Card>
             <CardHeader><CardTitle className="text-base">Redeem Gift Voucher (Admin)</CardTitle></CardHeader>
-            <CardContent className="grid sm:grid-cols-4 gap-3 items-end">
+            <CardContent className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
               <div><Label>Voucher Code</Label><Input value={rvCode} onChange={(e) => setRvCode(e.target.value.toUpperCase())} placeholder="GIFT-XXXX" /></div>
               <div><Label>Order Amount (₹)</Label><Input type="number" min={1} value={rvOrder} onChange={(e) => setRvOrder(e.target.value)} /></div>
               <div><Label>Business ID (optional)</Label><BusinessIdInput value={rvBiz} onResolve={setRvBiz} /></div>
               <div><Label>Reference</Label><Input value={rvRef} onChange={(e) => setRvRef(e.target.value)} placeholder="INV-101" /></div>
-              <div className="sm:col-span-4">
+              <div className="sm:col-span-2 lg:col-span-4">
                 <Button variant="outline" disabled={!rvCode.trim() || !(Number(rvOrder) > 0) || redeemVoucherMut.isPending} onClick={() => redeemVoucherMut.mutate()}>Apply Voucher</Button>
               </div>
             </CardContent>
@@ -479,7 +479,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
               <CardTitle className="text-base">{dEditId ? "Edit Discount Rule" : "Create Unified Discount Rule"}</CardTitle>
               <CardDescription>Auto-apply rules deduct directly before Razorpay checkout. Use &ldquo;New Users Only&rdquo; or &ldquo;Early Bird&rdquo; to reward unpaid/trial accounts on their first plan payment.</CardDescription>
             </CardHeader>
-            <CardContent className="grid sm:grid-cols-4 gap-3 items-end">
+            <CardContent className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
               <div><Label>Discount Name</Label><Input value={dName} onChange={(e) => setDName(e.target.value)} placeholder="New User Launch 20%" /></div>
               <div>
                 <Label>Category</Label>
@@ -511,7 +511,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
                 <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={dAuto} onCheckedChange={(c) => setDAuto(c === true)} />Auto-apply at checkout</label>
                 <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={dStackable} onCheckedChange={(c) => setDStackable(c === true)} />Stackable</label>
               </div>
-              <div className="sm:col-span-4 flex flex-wrap gap-2">
+              <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap gap-2">
                 <Button disabled={!dName.trim() || saveDiscountMut.isPending} onClick={() => saveDiscountMut.mutate()}>
                   <Plus className="h-4 w-4 mr-1.5" />{dEditId ? "Save Changes" : "Save Discount"}
                 </Button>
@@ -630,7 +630,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
         <TabsContent value="deals" className="space-y-4 mt-4">
           <Card>
             <CardHeader><CardTitle className="text-base">{dealEditId ? "Edit Custom Deal" : "Create Account-Specific Custom Deal"}</CardTitle></CardHeader>
-            <CardContent className="grid sm:grid-cols-4 gap-3 items-end">
+            <CardContent className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
               <div><Label>Deal Title</Label><Input value={dealTitle} onChange={(e) => setDealTitle(e.target.value)} placeholder="Enterprise Annual Contract" /></div>
               <div><Label>Business ID (optional)</Label><BusinessIdInput value={dealBiz} onResolve={setDealBiz} /></div>
               <div>
@@ -644,7 +644,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
                 </select>
               </div>
               <div><Label>Custom Price (₹)</Label><Input type="number" min={0} value={dealPrice} onChange={(e) => setDealPrice(e.target.value)} /></div>
-              <div className="sm:col-span-4 flex flex-wrap gap-2">
+              <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap gap-2">
                 <Button disabled={!dealTitle.trim() || saveDealMut.isPending} onClick={() => saveDealMut.mutate()}>
                   <Plus className="h-4 w-4 mr-1.5" />{dealEditId ? "Save Changes" : "Create Custom Deal"}
                 </Button>

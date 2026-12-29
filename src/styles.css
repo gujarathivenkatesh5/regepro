@@ -107,6 +107,7 @@
   --tint: 1;
   --radius: 0.5rem;
   --pill-radius: 9999px;
+  --app-header-h: 4rem;
 }
 
 :root,
@@ -170,7 +171,8 @@
 }
 
 /* Exact ReviewGeniePro light palette (#FBF8FF / #F4F2FF / #1C2AC8 / #3B49DF / #E0E0FF / #242A67). */
-:root:where([data-palette="default"], :not([data-palette])):not(.dark) {
+:root:where([data-palette="default"], :not([data-palette])):not(.dark),
+:root:where([data-palette="default"], :not([data-palette])) .light {
   --background: oklch(0.983 0.010 305.4); /* #FBF8FF */
   --surface-alt: oklch(0.966 0.017 293.1); /* #F4F2FF */
   --surface-container: oklch(0.949 0.018 296.6); /* #EFECF9 */
@@ -254,7 +256,8 @@
  * ReviewGeniePro default dark theme (aligned with Editorial SaaS Dark tokens: #12131B / #1A1B24 / #1E1F28 / #BDC2FF).
  * :where() keeps this at the same weight as .dark, so side-menu styles, other palettes, and custom colours override it cleanly.
  */
-.dark:where([data-palette="default"], :not([data-palette])) {
+:root.dark:where([data-palette="default"], :not([data-palette])),
+:root:where([data-palette="default"], :not([data-palette])) .dark {
   --background: oklch(0.190 0.016 279.2); /* #12131B */
   --foreground: oklch(0.915 0.018 293.1); /* #E3E1EE */
   --card: oklch(0.242 0.017 280.0); /* #1E1F28 */
@@ -397,6 +400,79 @@
   font-size: 91%;
   --spacing: 0.205rem;
 }
+/* Keep interactive controls, icons, checkboxes, and rating stars at comfortable sizes under compact density. */
+:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]).h-11 {
+  min-height: 44px;
+}
+:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]).h-10 {
+  min-height: 40px;
+}
+:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]).h-9,
+:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]).size-9 {
+  min-height: 36px;
+}
+:root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).w-9,
+:root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).size-9 {
+  min-width: 36px;
+}
+:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]).h-8,
+:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]).size-8 {
+  min-height: 32px;
+}
+:root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).w-8,
+:root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).size-8 {
+  min-width: 32px;
+}
+:root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).h-7,
+:root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).size-7 {
+  min-height: 28px;
+}
+:root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).w-7,
+:root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).size-7 {
+  min-width: 28px;
+}
+:root[data-density="compact"] [role="checkbox"],
+:root[data-density="compact"] input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+}
+:root[data-density="compact"] [role="checkbox"] svg {
+  width: 14px;
+  height: 14px;
+}
+:root[data-density="compact"] svg.size-4,
+:root[data-density="compact"] svg.h-4.w-4 {
+  width: 16px;
+  height: 16px;
+}
+:root[data-density="compact"] svg.size-3\.5 {
+  width: 14px;
+  height: 14px;
+}
+:root[data-density="compact"] svg.size-3 {
+  width: 12px;
+  height: 12px;
+}
+:root[data-density="compact"] [role="radiogroup"][aria-label="Your rating"] [role="radio"] {
+  min-width: 48px;
+  min-height: 48px;
+}
+:root[data-density="compact"] [role="radiogroup"][aria-label="Your rating"] [role="radio"] svg {
+  width: 36px;
+  height: 36px;
+}
+@media (min-width: 640px) {
+  :root[data-density="compact"] [role="radiogroup"][aria-label="Your rating"] [role="radio"] {
+    min-width: 56px;
+    min-height: 56px;
+  }
+  :root[data-density="compact"] [role="radiogroup"][aria-label="Your rating"] [role="radio"] svg {
+    width: 44px;
+    height: 44px;
+  }
+}
 :root[data-sidebar="tinted"] {
   --sidebar: var(--surface-alt);
   --sidebar-foreground: var(--foreground);
@@ -516,7 +592,7 @@
     max-width: 100%;
     min-width: 0;
     overscroll-behavior-x: contain;
-    contain: layout paint;
+    contain: layout;
   }
 
   body {
@@ -778,9 +854,11 @@
   transition-timing-function: var(--rgp-ease);
   transition-duration: calc(0.2s * var(--rgp-speed));
 }
-[data-rgp-motion]:not([data-rgp-motion="none"]) button:not(:disabled):not([role="switch"]):hover,
-[data-rgp-motion]:not([data-rgp-motion="none"]) .rgp-interactive-card:hover {
-  transform: translateY(var(--rgp-hover-y)) scale(var(--rgp-hover-scale));
+@media (hover: hover) and (pointer: fine) {
+  [data-rgp-motion]:not([data-rgp-motion="none"]) button:not(:disabled):not([role="switch"]):hover,
+  [data-rgp-motion]:not([data-rgp-motion="none"]) .rgp-interactive-card:hover {
+    transform: translateY(var(--rgp-hover-y)) scale(var(--rgp-hover-scale));
+  }
 }
 [data-rgp-motion]:not([data-rgp-motion="none"]) button:not(:disabled):not([role="switch"]):active {
   transform: translateY(0) scale(0.96);

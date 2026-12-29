@@ -55,7 +55,7 @@ export function CampaignManager({ rows, data }: { rows: DistRow[]; data: Distrib
 function CampaignEdit({ campaign, data, onClose, save }: { campaign: Campaign; data: DistributionData; onClose: () => void; save: (p: GroupPayload) => Promise<void> }) {
   const [f, setF] = useState({ name: campaign.name, title: campaign.title, description: campaign.description, notes: campaign.notes, source: campaign.source, expires: localInput(campaign.expires_at), assignedTo: campaign.assigned_to ?? "" });
   const [busy, setBusy] = useState(false);
-  return <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl"><DialogHeader><DialogTitle>Edit campaign</DialogTitle></DialogHeader>
+  return <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl"><DialogHeader><DialogTitle>Edit campaign</DialogTitle></DialogHeader>
     <div className="grid gap-3 sm:grid-cols-2">
       <div><Label htmlFor="cmp-name">Campaign name</Label><Input id="cmp-name" value={f.name} maxLength={100} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
       <div><Label htmlFor="cmp-title">Distribution title</Label><Input id="cmp-title" value={f.title} maxLength={200} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>

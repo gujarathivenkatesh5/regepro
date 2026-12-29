@@ -167,7 +167,7 @@ export function BusinessWalletPassesPanel({
         <div className="flex flex-wrap gap-2">
           <select
             aria-label="Filter by pass type"
-            className="h-9 rounded-md border border-input bg-background px-3 text-xs"
+            className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-3 text-base sm:w-auto sm:text-xs"
             value={kindFilter}
             onChange={(e) => setKindFilter(e.target.value)}
           >
@@ -179,7 +179,7 @@ export function BusinessWalletPassesPanel({
           </select>
           <select
             aria-label="Filter by sync status"
-            className="h-9 rounded-md border border-input bg-background px-3 text-xs"
+            className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-3 text-base sm:w-auto sm:text-xs"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
           >

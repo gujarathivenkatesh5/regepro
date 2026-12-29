@@ -663,7 +663,7 @@ function QuoteEditor({
   return (
     <>
       <Dialog open onOpenChange={(o) => { if (!o && !anyBusy) onClose(); }}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle className="break-words">{quote ? `Quotation ${quote.number}` : "New quotation"}</DialogTitle>
             <DialogDescription>Totals shown here are a preview; the saved amounts are calculated by the server. Currency: {docCurrency}.</DialogDescription>
@@ -796,7 +796,7 @@ function QuoteEditor({
           </form>
           <DialogFooter className="flex-wrap gap-2">
             {quote && canDelete && !readOnly && (
-              <Button type="button" variant="ghost" className="mr-auto text-destructive" disabled={anyBusy} onClick={() => setConfirmDeleteOpen(true)}>
+              <Button type="button" variant="ghost" className="text-destructive sm:mr-auto" disabled={anyBusy} onClick={() => setConfirmDeleteOpen(true)}>
                 {actionBusy === "remove" ? <Loader2 className="animate-spin" /> : <Trash2 />} Delete
               </Button>
             )}

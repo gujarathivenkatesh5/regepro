@@ -632,7 +632,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
               type="button"
               size="sm"
               variant={stageFilter === "all" ? "secondary" : "ghost"}
-              className="h-7 rounded-pill px-2.5 text-xs"
+              className="h-8 min-h-8 rounded-pill px-2.5 text-xs"
               onClick={() => { setStageFilter("all"); setListLimit(100); }}
             >
               All stages
@@ -646,7 +646,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                   type="button"
                   size="sm"
                   variant={stageFilter === st.value ? "secondary" : "ghost"}
-                  className="h-7 rounded-pill px-2.5 text-xs"
+                  className="h-8 min-h-8 rounded-pill px-2.5 text-xs"
                   onClick={() => { setStageFilter(st.value); setListLimit(100); }}
                 >
                   {st.label}
@@ -687,7 +687,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                         size="sm"
                         variant="outline"
                         disabled={bulkBusy || permBusy}
-                        className="h-7 text-xs"
+                        className="h-8 text-xs"
                         onClick={() => void handleRestoreIds([...pickedDeleted])}
                       >
                         <RotateCcw className="size-3" /> Restore selected ({pickedDeleted.size})
@@ -697,7 +697,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                         size="sm"
                         variant="destructive"
                         disabled={bulkBusy || permBusy}
-                        className="h-7 text-xs"
+                        className="h-8 text-xs"
                         onClick={() => {
                           setPermDeleteIds([...pickedDeleted]);
                           setPermConfirmText("");
@@ -712,7 +712,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                     size="sm"
                     variant="outline"
                     disabled={bulkBusy || permBusy}
-                    className="h-7 text-xs"
+                    className="h-8 text-xs"
                     onClick={() => void handleRestoreIds(deletedLeads.map((l) => l.id))}
                   >
                     <RotateCcw className="size-3" /> Restore all
@@ -722,7 +722,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                     size="sm"
                     variant="destructive"
                     disabled={bulkBusy || permBusy}
-                    className="h-7 text-xs"
+                    className="h-8 text-xs"
                     onClick={() => {
                       setPermDeleteIds(deletedLeads.map((l) => l.id));
                       setPermConfirmText("");
@@ -782,7 +782,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                           size="sm"
                           variant="outline"
                           disabled={bulkBusy}
-                          className="h-7 text-xs"
+                          className="h-8 text-xs"
                           onClick={() => void handleRestoreIds([l.id])}
                         >
                           <RotateCcw className="size-3" /> Restore
@@ -792,7 +792,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                           size="sm"
                           variant="destructive"
                           disabled={bulkBusy}
-                          className="h-7 text-xs"
+                          className="h-8 text-xs"
                           onClick={() => {
                             setPermDeleteIds([l.id]);
                             setPermConfirmText("");
@@ -871,7 +871,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                           type="button"
                           size="sm"
                           variant="outline"
-                          className="h-7 flex-1 text-xs"
+                          className="h-8 flex-1 text-xs"
                           onClick={() =>
                             setColLimits((prev) => ({
                               ...prev,
@@ -885,7 +885,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-7 text-xs"
+                          className="h-8 text-xs"
                           onClick={() =>
                             setColLimits((prev) => ({
                               ...prev,
@@ -948,7 +948,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                       size="sm"
                       variant="destructive"
                       disabled={bulkBusy}
-                      className="h-8 text-xs"
+                      className="h-9 text-xs"
                       onClick={() => setConfirmBulkDelete(true)}
                     >
                       <Trash2 className="size-3.5" /> Delete ({picked.size})
@@ -958,7 +958,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                       size="sm"
                       variant="ghost"
                       disabled={bulkBusy}
-                      className="h-8 text-xs"
+                      className="h-9 text-xs"
                       onClick={() => setPicked(new Set())}
                     >
                       Clear
@@ -1030,7 +1030,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                             size="sm"
                             variant="outline"
                             disabled={isBusy}
-                            className="h-7 text-xs"
+                            className="h-8 text-xs"
                             onClick={() => void setStage(l, "contacted")}
                           >
                             {isBusy ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
@@ -1044,7 +1044,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                             variant="ghost"
                             disabled={bulkBusy}
                             aria-label={`Delete ${l.name}`}
-                            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                            className="h-8 min-w-8 p-0 text-muted-foreground hover:text-destructive"
                             onClick={() => setConfirmDeleteLead(l)}
                           >
                             <Trash2 className="size-3.5" />
@@ -1336,7 +1336,7 @@ function LeadCard({
                 variant="outline"
                 disabled={busy}
                 onClick={onMarkContacted}
-                className="h-7 flex-1 text-xs"
+                className="h-8 flex-1 text-xs"
               >
                 {busy ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
                 Mark contacted
@@ -1350,7 +1350,7 @@ function LeadCard({
                 disabled={busy}
                 aria-label={`Delete ${l.name}`}
                 onClick={onDelete}
-                className="ml-auto h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                className="ml-auto h-8 min-w-8 p-0 text-muted-foreground hover:text-destructive"
               >
                 <Trash2 className="size-3.5" />
               </Button>
@@ -1809,7 +1809,7 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
             type="button"
             size="sm"
             variant="outline"
-            className="h-6 px-2 text-xs"
+            className="h-8 px-2.5 text-xs"
             onClick={() => void refetchDupCustomers()}
           >
             Retry
@@ -1838,7 +1838,7 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
 
   return (
     <Dialog open onOpenChange={(o) => !o && requestClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle className="break-words [overflow-wrap:anywhere]">{lead ? lead.name : "New lead"}</DialogTitle>
           <DialogDescription>{lead ? `${sourceLabel(lead.source)} · added ${new Date(lead.created_at).toLocaleString()} · ${teamName(team, lead.assigned_staff_id)}` : "Add an enquiry from a call, walk-in, WhatsApp or referral."}</DialogDescription>
@@ -1856,7 +1856,7 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
               size="sm"
               variant="destructive"
               disabled={retryingDncSync}
-              className="h-7 shrink-0 text-xs"
+              className="h-8 shrink-0 text-xs"
               onClick={() => void retryDncSync()}
             >
               {retryingDncSync && <Loader2 className="mr-1 size-3 animate-spin" />}
@@ -1876,10 +1876,10 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
             />
             {lead.status === "lost" && lead.lost_reason && <Badge variant="outline" className="break-words">Lost: {lead.lost_reason}</Badge>}
             {linkedCustomerDnc && <Badge variant="destructive">Customer marked Do not contact</Badge>}
-            {!linkedCustomerDnc && !waitingForLinkedStatus && dial && <Button asChild variant="glass" size="sm"><a href={`tel:+${dial}`}><Phone /> Call</a></Button>}
-            {!linkedCustomerDnc && !waitingForLinkedStatus && dial && <Button asChild variant="glass" size="sm"><a href={`https://wa.me/${dial}`} target="_blank" rel="noreferrer"><MessageCircle /> WhatsApp</a></Button>}
-            {!linkedCustomerDnc && !waitingForLinkedStatus && lead.email && <Button asChild variant="glass" size="sm"><a href={`mailto:${lead.email}`}><Mail /> Email</a></Button>}
-            {canEdit && <Button size="sm" variant="secondary" disabled={actionBusy || Boolean(dncSyncFailure)} onClick={requestConvert}>{converting ? <Loader2 className="animate-spin" /> : <UserCheck />} {lead.customer_id ? "Mark won" : "Won → save as customer"}</Button>}
+            {!linkedCustomerDnc && !waitingForLinkedStatus && dial && <Button asChild variant="glass" className="h-9"><a href={`tel:+${dial}`}><Phone /> Call</a></Button>}
+            {!linkedCustomerDnc && !waitingForLinkedStatus && dial && <Button asChild variant="glass" className="h-9"><a href={`https://wa.me/${dial}`} target="_blank" rel="noreferrer"><MessageCircle /> WhatsApp</a></Button>}
+            {!linkedCustomerDnc && !waitingForLinkedStatus && lead.email && <Button asChild variant="glass" className="h-9"><a href={`mailto:${lead.email}`}><Mail /> Email</a></Button>}
+            {canEdit && <Button variant="secondary" className="h-9" disabled={actionBusy || Boolean(dncSyncFailure)} onClick={requestConvert}>{converting ? <Loader2 className="animate-spin" /> : <UserCheck />} {lead.customer_id ? "Mark won" : "Won → save as customer"}</Button>}
           </div>
         )}
         {lead ? (
@@ -1909,7 +1909,7 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
           </Tabs>
         ) : details}
         <DialogFooter className="gap-2">
-          {lead && acc.manage && <Button variant="ghost" className="mr-auto text-destructive" disabled={actionBusy} onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>}
+          {lead && acc.manage && <Button variant="ghost" className="text-destructive sm:mr-auto" disabled={actionBusy} onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>}
           <Button variant="ghost" disabled={actionBusy} onClick={requestClose}>Close</Button>
           {canEdit && <Button type="submit" form="lead-form" variant="hero" disabled={actionBusy}>{busy && <Loader2 className="animate-spin" />} {lead ? "Save" : "Add lead"}</Button>}
         </DialogFooter>

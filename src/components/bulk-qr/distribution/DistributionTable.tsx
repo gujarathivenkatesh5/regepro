@@ -107,14 +107,14 @@ export function DistributionTable({ rows, data, brand, emptyText, allowSelectAll
   const info = pending ? ACTION_INFO[pending] : null;
   const shown = filtered.slice(0, limit);
   return <div className="space-y-3">
-    <div className="grid grid-cols-2 gap-2 md:grid-cols-4 lg:grid-cols-8">
-      <div className="col-span-2"><Label htmlFor="dist-search" className="text-xs">Search QR ID or recipient</Label><Input id="dist-search" className="h-9" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="sm:col-span-2"><Label htmlFor="dist-search" className="text-xs">Search QR ID or recipient</Label><Input id="dist-search" className="h-9" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
       <NativeSelect id="dist-campaign" label="Campaign" value={campaign} onChange={setCampaign}><option value="">All</option>{data.campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</NativeSelect>
       <NativeSelect id="dist-batch" label="Batch" value={batch} onChange={setBatch}><option value="">All</option>{data.batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</NativeSelect>
       <NativeSelect id="dist-channel" label="Channel" value={channel} onChange={setChannel}><option value="">All</option>{["whatsapp", "sms", "email", "social", "copy", "qr_download", "print"].map((c) => <option key={c} value={c}>{c}</option>)}</NativeSelect>
       <NativeSelect id="dist-staff" label="Salesperson" value={staff} onChange={setStaff}><option value="">All</option>{data.salespeople.map((p) => <option key={p.id} value={p.id}>{p.email}</option>)}</NativeSelect>
       <NativeSelect id="dist-product" label="Product" value={product} onChange={setProduct}><option value="">All</option><option value="basic">Free Basic</option><option value="smart">Smart AI</option></NativeSelect>
-      <div className="grid min-w-0 grid-cols-1 gap-1 sm:grid-cols-2"><div className="min-w-0"><Label htmlFor="dist-from" className="text-xs">From</Label><Input id="dist-from" type="date" className="h-9 px-2" value={from} onChange={(e) => setFrom(e.target.value)} /></div><div className="min-w-0"><Label htmlFor="dist-to" className="text-xs">To</Label><Input id="dist-to" type="date" className="h-9 px-2" value={to} onChange={(e) => setTo(e.target.value)} /></div></div>
+      <div className="grid min-w-0 grid-cols-1 gap-2 sm:col-span-2 sm:grid-cols-2"><div className="min-w-0"><Label htmlFor="dist-from" className="text-xs">From</Label><Input id="dist-from" type="date" className="h-9 px-2" value={from} onChange={(e) => setFrom(e.target.value)} /></div><div className="min-w-0"><Label htmlFor="dist-to" className="text-xs">To</Label><Input id="dist-to" type="date" className="h-9 px-2" value={to} onChange={(e) => setTo(e.target.value)} /></div></div>
     </div>
     <BulkPrintColorsPanel />
     <div className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2 text-sm">

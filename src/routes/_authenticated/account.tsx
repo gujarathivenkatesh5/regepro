@@ -336,7 +336,7 @@ function AccountPage() {
         {/* Tabbed Settings Workspace */}
         <Tabs value={activeTab} onValueChange={setTab} className="space-y-4">
           {!forced && (
-            <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1 rounded-xl border border-border bg-card p-1.5 sm:inline-flex sm:w-auto">
+            <TabsList className="flex h-auto w-full max-w-full justify-start gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1.5 sm:inline-flex sm:w-auto">
               <TabsTrigger
                 value="security"
                 className="gap-1.5 rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:px-3.5 sm:text-sm"
@@ -490,7 +490,7 @@ function AccountPage() {
                         type="button"
                         aria-label={showCur ? "Hide current password" : "Show current password"}
                         onClick={() => setShowCur((v) => !v)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        className="absolute right-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                       >
                         {showCur ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                       </button>
@@ -513,7 +513,7 @@ function AccountPage() {
                           type="button"
                           aria-label={showNew ? "Hide new password" : "Show new password"}
                           onClick={() => setShowNew((v) => !v)}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                          className="absolute right-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                         >
                           {showNew ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                         </button>
@@ -531,7 +531,7 @@ function AccountPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 rounded-xl border border-border/70 bg-muted/30 p-3 text-xs">
+                  <div className="grid grid-cols-1 gap-2 rounded-xl border border-border/70 bg-muted/30 p-3 text-xs sm:grid-cols-2">
                     <RuleItem ok={hasLen} label="At least 8 characters" />
                     <RuleItem ok={hasLetter} label="Contains a letter" />
                     <RuleItem ok={hasNumber} label="Contains a number" />
@@ -629,7 +629,7 @@ function AccountPage() {
                   {account?.business_id && (
                     <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 p-3">
                       <div className="min-w-0">
-                        <p className="font-medium">{primaryBiz?.name || "Primary business"}</p>
+                        <p className="truncate font-medium">{primaryBiz?.name || "Primary business"}</p>
                         {primaryBiz?.bid && (
                           <p className="font-mono text-xs text-muted-foreground">
                             {primaryBiz.bid}

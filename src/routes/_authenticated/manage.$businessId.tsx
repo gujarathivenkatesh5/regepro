@@ -529,7 +529,7 @@ function ManagePage() {
         {!isLoading && !paused && data?.business && data.allowed && (
           <aside
             aria-label="Business sections"
-            className="print:hidden w-full shrink-0 border-b border-sidebar-border bg-sidebar p-4 text-sidebar-foreground lg:sticky lg:top-16 lg:h-[calc(100dvh-4rem)] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r"
+            className="print:hidden w-full shrink-0 border-b border-sidebar-border bg-sidebar p-4 text-sidebar-foreground lg:sticky lg:top-[var(--app-header-h,4rem)] lg:h-[calc(100dvh-var(--app-header-h,4rem))] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r"
           >
             <Link
               to="/dashboard"
@@ -659,7 +659,7 @@ function ManagePage() {
                                       "shrink-0 transition-colors",
                                       isShortcut ? "size-3.5" : "size-4",
                                       active
-                                        ? "text-primary"
+                                        ? "text-sidebar-accent-foreground"
                                         : "text-sidebar-foreground/55 group-hover/nav:text-sidebar-foreground/90",
                                     )}
                                   />
@@ -692,7 +692,7 @@ function ManagePage() {
               type="button"
               variant="ghost"
               size="sm"
-              className="mt-2 text-sidebar-foreground/75 lg:hidden"
+              className="mt-2 text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:hidden"
               onClick={() => setMenuOpen(true)}
             >
               <SlidersHorizontal /> Choose your tools
@@ -711,7 +711,7 @@ function ManagePage() {
             )}
           </aside>
         )}
-        <main className="min-w-0 w-full max-w-full flex-1 overflow-x-clip p-5 pb-24 sm:p-6 lg:p-8 lg:pb-8">
+        <main className="min-w-0 w-full max-w-full flex-1 overflow-x-clip p-5 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-8">
           <div className="mx-auto w-full min-w-0 max-w-[1360px]">
             {isLoading ? (
               <div className="h-40 animate-pulse rounded-xl border border-border bg-card" />
@@ -1190,8 +1190,10 @@ function ManagePage() {
               { id: "loyalty", label: "Loyalty", Icon: Award },
               { id: "customers", label: "CRM", Icon: Users },
             ] as const
-          ).map(({ id, label, Icon }) => {
-            const active = current === id;
+          )
+            .filter(({ id }) => id === "overview" || id === "responses" || id === "qr" || (data?.allowed && !sectionHidden(id, moduleAccess) && capAllowed(id)))
+            .map(({ id, label, Icon }) => {
+              const active = current === id || (id === "qr" && current === "print_cards");
             return (
               <button
                 key={id}

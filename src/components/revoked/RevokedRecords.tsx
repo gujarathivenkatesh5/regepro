@@ -166,7 +166,7 @@ function RecordsView({ rows, data, title }: { rows: Row[]; data: RevokedData; ti
     </ConfirmDialog>
     {confirm.node}
     <Dialog open={!!results} onOpenChange={(o) => { if (!o) setResults(null); }}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg"><DialogHeader><DialogTitle>{results?.title}</DialogTitle><DialogDescription>{results?.items.filter((i) => i.outcome === "processed").length ?? 0} done · {results?.items.filter((i) => i.outcome !== "processed").length ?? 0} not processed</DialogDescription></DialogHeader>
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg"><DialogHeader><DialogTitle>{results?.title}</DialogTitle><DialogDescription>{results?.items.filter((i) => i.outcome === "processed").length ?? 0} done · {results?.items.filter((i) => i.outcome !== "processed").length ?? 0} not processed</DialogDescription></DialogHeader>
         <ul aria-label="Results" className="space-y-1 text-sm">{results?.items.map((i, n) => <li key={n} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-b border-border py-1"><span className="min-w-0"><span className="font-mono text-xs">{i.label}</span>{i.reason ? ` — ${i.reason}` : ""}</span><span className="text-xs">{i.outcome}</span></li>)}</ul>
         <DialogFooter><Button onClick={() => setResults(null)}>Close</Button></DialogFooter></DialogContent>
     </Dialog>
@@ -183,7 +183,7 @@ function DetailsDialog({ row, data, who, onClose }: { row: Row; data: RevokedDat
   const h = useHistory(canHistory);
   const events = (h.data ?? []).filter((e) => e.target_label === row.label || (row.batchId && e.batch_id === row.batchId && e.target_type === "batch" && row.kind.endsWith("batch")) || (row.campaignId && e.campaign_id === row.campaignId && e.target_type === "campaign" && row.kind === "bulk_campaign"));
   return <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-    <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
       <DialogHeader><DialogTitle className="font-mono">{row.label}</DialogTitle><DialogDescription>{KIND_LABEL[row.kind]}</DialogDescription></DialogHeader>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
         {([["Batch", `${row.batch || "—"}${row.batchId ? ` (${row.batchId})` : ""}`], ["Campaign", `${row.campaign || "—"}${row.campaignId ? ` (${row.campaignId})` : ""}`], ["Recipient / business", row.who || "—"], ["Channel", row.channel || "—"], ["Lead / business reference", row.lead || "—"], ["Revocation reason", row.reason || "—"], ["Revoked by", who(row.by)], ["Revocation date", fmt(row.at)], ["Previous status", row.prev || "—"], ["Current status", row.current]] as const).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}

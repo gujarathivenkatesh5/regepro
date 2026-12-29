@@ -370,7 +370,7 @@ function Dashboard() {
         )}
 
         {data.length > 1 && (
-          <div className="mt-6 grid gap-4 sm:grid-cols-4">
+          <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
             {[
               { icon: Inbox, label: "New private feedback", value: totals.feedbackNew },
               { icon: MessageSquareText, label: "AI review drafts", value: totals.drafts },

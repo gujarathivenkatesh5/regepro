@@ -356,7 +356,9 @@ export function StampPassSuite({
           >
             <Icon className="size-4" /> {label}
             {count !== null && (
-              <span className="ml-1 rounded-full bg-background/20 px-1.5 text-[11px] tabular-nums">
+              <span
+                className={`ml-1 rounded-full px-1.5 text-[11px] tabular-nums ${tab === id ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-foreground"}`}
+              >
                 {count}
               </span>
             )}
@@ -401,7 +403,7 @@ export function StampPassSuite({
                     }
                   />
                 </div>
-                <label className="flex items-center justify-between rounded-lg border border-border bg-card px-3 text-sm">
+                <label className="flex min-h-9 items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm">
                   <span>Allow customer phone spin</span>
                   <Switch
                     checked={spinForm.allowPhoneSpin}
@@ -476,7 +478,7 @@ export function StampPassSuite({
                   <div className="mt-1 flex flex-wrap gap-2">
                   <Input
                     placeholder="New prize title"
-                    className="min-w-[160px] flex-1"
+                    className="min-w-[140px] flex-1"
                     value={newPrize.title}
                     onChange={(e) => setNewPrize({ ...newPrize, title: e.target.value })}
                   />
@@ -484,7 +486,7 @@ export function StampPassSuite({
                     type="number"
                     min={1}
                     max={1000}
-                    className="w-24"
+                    className="w-20"
                     placeholder="Weight"
                     value={newPrize.weight}
                     onChange={(e) =>
@@ -577,9 +579,9 @@ export function StampPassSuite({
           )}
 
           {spinProgs.length > 0 && canWrite && (
-            <div className="mb-5 grid gap-2 rounded-xl border border-border bg-surface-alt/40 p-4 md:grid-cols-4">
+            <div className="mb-5 grid gap-2 rounded-xl border border-border bg-surface-alt/40 p-4 sm:grid-cols-2 xl:grid-cols-4">
               <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
                 value={spinMember.programId || spinProgs[0]?.id || ""}
                 onChange={(e) => setSpinMember({ ...spinMember, programId: e.target.value })}
               >
@@ -732,7 +734,7 @@ export function StampPassSuite({
         >
           {canWrite && (
             <div className="mb-5 grid gap-3 rounded-xl border border-border bg-surface-alt/70 p-4">
-              <div className="grid gap-3 md:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="grid gap-1">
                   <Label>Challenge name</Label>
                   <Input
@@ -950,9 +952,9 @@ export function StampPassSuite({
           )}
 
           {chalProgs.length > 0 && canWrite && (
-            <div className="mb-5 grid gap-2 rounded-xl border border-border bg-surface-alt/40 p-4 md:grid-cols-4">
+            <div className="mb-5 grid gap-2 rounded-xl border border-border bg-surface-alt/40 p-4 sm:grid-cols-2 xl:grid-cols-4">
               <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
                 value={chalMember.programId || chalProgs[0]?.id || ""}
                 onChange={(e) => setChalMember({ ...chalMember, programId: e.target.value })}
               >
@@ -1264,7 +1266,7 @@ export function StampPassSuite({
                 onChange={(e) => setAutoForm({ ...autoForm, winBackMessage: e.target.value })}
               />
             </div>
-            <div className="grid gap-3 rounded-xl border border-border bg-surface-alt/60 p-4 md:col-span-2 md:grid-cols-4">
+            <div className="grid items-end gap-3 rounded-xl border border-border bg-surface-alt/60 p-4 sm:grid-cols-2 md:col-span-2 xl:grid-cols-4">
               <div className="grid gap-1">
                 <Label>Quiet start hour (0–23)</Label>
                 <Input
@@ -1526,7 +1528,7 @@ export function StampPassSuite({
                 Create a stamp card programme first in the Stamp Cards tab to customize its design and share kit.
               </p>
             ) : activeDesignProg ? (
-              <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+              <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
                 <div className="grid min-w-0 gap-4">
                   <div className="grid gap-1.5">
                     <Label htmlFor="sp-design-prog">Stamp card programme</Label>
@@ -1777,7 +1779,7 @@ export function StampPassSuite({
                       </div>
                       <div className="grid gap-1">
                         <Label htmlFor="sp-phone-mode" className="text-xs">Phone field</Label>
-                        <select id="sp-phone-mode" className="h-9 rounded-lg border border-input bg-card px-2.5 text-sm" value={phoneMode} onChange={(e) => setPhoneMode(e.target.value as "required" | "optional" | "hidden")}>
+                        <select id="sp-phone-mode" className="h-9 w-full min-w-0 max-w-full rounded-lg border border-input bg-card px-2.5 text-sm" value={phoneMode} onChange={(e) => setPhoneMode(e.target.value as "required" | "optional" | "hidden")}>
                           <option value="required">Required</option>
                           <option value="optional">Optional</option>
                           <option value="hidden">Do not ask</option>
@@ -1785,7 +1787,7 @@ export function StampPassSuite({
                       </div>
                       <div className="grid gap-1">
                         <Label htmlFor="sp-phone-label" className="text-xs">Number label</Label>
-                        <select id="sp-phone-label" className="h-9 rounded-lg border border-input bg-card px-2.5 text-sm" value={phoneLabel} onChange={(e) => setPhoneLabel(e.target.value as "phone" | "whatsapp")}>
+                        <select id="sp-phone-label" className="h-9 w-full min-w-0 max-w-full rounded-lg border border-input bg-card px-2.5 text-sm" value={phoneLabel} onChange={(e) => setPhoneLabel(e.target.value as "phone" | "whatsapp")}>
                           <option value="phone">Mobile number</option>
                           <option value="whatsapp">WhatsApp number</option>
                         </select>
@@ -1796,7 +1798,7 @@ export function StampPassSuite({
                       </div>
                       <div className="grid gap-1">
                         <Label htmlFor="sp-email-mode" className="text-xs">Email field</Label>
-                        <select id="sp-email-mode" className="h-9 rounded-lg border border-input bg-card px-2.5 text-sm" value={emailMode} onChange={(e) => setEmailMode(e.target.value as "required" | "optional" | "hidden")}>
+                        <select id="sp-email-mode" className="h-9 w-full min-w-0 max-w-full rounded-lg border border-input bg-card px-2.5 text-sm" value={emailMode} onChange={(e) => setEmailMode(e.target.value as "required" | "optional" | "hidden")}>
                           <option value="optional">Optional</option>
                           <option value="required">Required</option>
                           <option value="hidden">Do not ask</option>
@@ -1804,7 +1806,7 @@ export function StampPassSuite({
                       </div>
                       <div className="grid gap-1">
                         <Label htmlFor="sp-bday-mode" className="text-xs">Birthday field</Label>
-                        <select id="sp-bday-mode" className="h-9 rounded-lg border border-input bg-card px-2.5 text-sm" value={birthdayMode} onChange={(e) => setBirthdayMode(e.target.value as "optional" | "hidden")}>
+                        <select id="sp-bday-mode" className="h-9 w-full min-w-0 max-w-full rounded-lg border border-input bg-card px-2.5 text-sm" value={birthdayMode} onChange={(e) => setBirthdayMode(e.target.value as "optional" | "hidden")}>
                           <option value="optional">Optional</option>
                           <option value="hidden">Do not ask</option>
                         </select>
@@ -1822,7 +1824,7 @@ export function StampPassSuite({
                       {extraQuestions.map((qItem, idx) => (
                         <div key={idx} className="grid gap-2 rounded-lg border border-border bg-card p-2.5 sm:grid-cols-[minmax(0,1fr)_110px_auto_auto]">
                           <Input placeholder="How did you find us?" maxLength={80} value={qItem.label} onChange={(e) => setExtraQuestions((qs) => qs.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))} />
-                          <select className="h-9 rounded-lg border border-input bg-card px-2 text-xs" value={qItem.type} onChange={(e) => setExtraQuestions((qs) => qs.map((x, i) => (i === idx ? { ...x, type: e.target.value as "text" | "choice" } : x)))}>
+                          <select className="h-9 w-full min-w-0 max-w-full rounded-lg border border-input bg-card px-2 text-xs" value={qItem.type} onChange={(e) => setExtraQuestions((qs) => qs.map((x, i) => (i === idx ? { ...x, type: e.target.value as "text" | "choice" } : x)))}>
                             <option value="text">Text</option>
                             <option value="choice">Choice</option>
                           </select>

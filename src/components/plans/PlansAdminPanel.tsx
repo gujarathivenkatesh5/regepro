@@ -70,7 +70,7 @@ export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved 
   const allFeatures = p.features === null;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader><DialogTitle>{isNew ? (customBusinessId ? "New custom plan" : "New plan") : `Edit ${p.name}`}</DialogTitle></DialogHeader>
         <div className="grid gap-4">
           <div className="grid gap-3 sm:grid-cols-4">

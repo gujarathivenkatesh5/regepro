@@ -58,7 +58,8 @@ export const getPublicAgencyStorefront = createServerFn({ method: "POST" })
       .eq("status", "active")
       .maybeSingle();
 
-    if (error || !org) return null;
+    if (error) throw new Error(error.message);
+    if (!org) return null;
 
     const [settingsRes, plansRes] = await Promise.all([
       db
@@ -86,6 +87,9 @@ export const getPublicAgencyStorefront = createServerFn({ method: "POST" })
         .order("position")
         .order("created_at"),
     ]);
+
+    if (settingsRes.error) throw new Error(settingsRes.error.message);
+    if (plansRes.error) throw new Error(plansRes.error.message);
 
     const s = settingsRes.data;
     const rawColor = (org.brand_color ?? "").trim();

@@ -37,6 +37,7 @@ export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pic
     readAllPages<{
       model_id: string;
       key_id: string;
+      key_version: string | null;
       test_status: string;
       last_ttft_ms: number | null;
       avg_latency_ms: number | null;
@@ -46,22 +47,23 @@ export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pic
         .from<{
           model_id: string;
           key_id: string;
+          key_version: string | null;
           test_status: string;
           last_ttft_ms: number | null;
           avg_latency_ms: number | null;
           last_latency_ms: number | null;
         }>("ai_model_key_tests")
-        .select("model_id,key_id,test_status,last_ttft_ms,avg_latency_ms,last_latency_ms")
+        .select("model_id,key_id,key_version,test_status,last_ttft_ms,avg_latency_ms,last_latency_ms")
         .eq("business_id", businessId)
         .eq("scope", "business")
         .order("key_id")
         .order("model_id")
         .range(from, to),
     ),
-    readAllPages<{ id: string }>((from, to) =>
+    readAllPages<{ id: string; rotated_at: string | null }>((from, to) =>
       db
-        .from<{ id: string }>("ai_provider_keys")
-        .select("id")
+        .from<{ id: string; rotated_at: string | null }>("ai_provider_keys")
+        .select("id,rotated_at")
         .eq("business_id", businessId)
         .eq("scope", "business")
         .eq("active", true)
@@ -70,10 +72,11 @@ export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pic
         .range(from, to),
     ),
   ]);
-  const keyIds = new Set(activeKeys.map((k) => k.id));
+  const keyVersionById = new Map(activeKeys.map((k) => [k.id, k.rotated_at ?? null]));
   const bestSpeedByModel = new Map<string, number>();
   for (const t of tests) {
-    if (t.test_status !== "ok" || !keyIds.has(t.key_id)) continue;
+    if (t.test_status !== "ok" || !keyVersionById.has(t.key_id)) continue;
+    if ((t.key_version ?? null) !== keyVersionById.get(t.key_id)) continue;
     const ms = t.last_ttft_ms ?? t.avg_latency_ms ?? t.last_latency_ms ?? Number.MAX_SAFE_INTEGER;
     const prev = bestSpeedByModel.get(t.model_id);
     if (prev === undefined || ms < prev) bestSpeedByModel.set(t.model_id, ms);
@@ -122,8 +125,14 @@ function speedHintScore(modelId: string): number {
  */
 export async function verifyOneOwnModel(db: Db, businessId: string, keyId: string, providerId: string, access: Pick<BusinessAiAccess, "allowed_provider_ids" | "allowed_model_ids"> | null): Promise<string | null> {
   if (!providerAllowedForBusiness(access, providerId)) return null;
-  const existing = await db.from("ai_model_key_tests").select("model_id").eq("key_id", keyId).eq("business_id", businessId).eq("test_status", "ok").limit(1);
-  if (existing.error || (existing.data ?? []).length) return null;
+  const [keyRow, existing] = await Promise.all([
+    db.from("ai_provider_keys").select("rotated_at").eq("id", keyId).eq("business_id", businessId).maybeSingle(),
+    db.from("ai_model_key_tests").select("model_id,key_version").eq("key_id", keyId).eq("business_id", businessId).eq("test_status", "ok").limit(50),
+  ]);
+  if (keyRow.error || existing.error) return null;
+  const currentVersion = ((keyRow.data as { rotated_at?: string | null } | null)?.rotated_at) ?? null;
+  const okRows = (existing.data ?? []) as { model_id: string; key_version?: string | null }[];
+  if (okRows.some((r) => (r.key_version ?? null) === currentVersion)) return null;
   const [models, provider] = await Promise.all([
     db.from("ai_models").select("id, model_id, status, model_type").eq("provider_id", providerId).in("status", ["enabled", "pending", "discovered"]).order("model_id").limit(200),
     db.from("ai_providers").select("default_model, business_owned").eq("id", providerId).maybeSingle(),

@@ -202,7 +202,7 @@ function Dashboard() {
     finishing.current = true;
     void (async () => {
       try {
-        const { id, referral, promo } = await createBusiness(
+        const { id, referral, promo, warnings } = await createBusiness(
           pending,
           attach,
           user?.user_metadata?.["ref_code"],
@@ -213,6 +213,7 @@ function Dashboard() {
         if (referral === "attached") toast.success("Partner referral applied");
         if (promo?.mode === "redeemed") toast.success(`Offer code ${promo.code} applied to your trial account`);
         else if (promo?.mode === "checkout") toast.success(`Offer code ${promo.code} saved for checkout`);
+        if (warnings?.length) toast.warning(warnings.join(" "));
         toast.success("Your business is registered — waiting for admin approval before going live");
         const p = pending.plan && pending.plan !== "free" ? pending.plan : null;
         const m: 1 | 12 = pending.months === 12 ? 12 : 1;

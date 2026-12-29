@@ -351,6 +351,7 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
   });
   const [days, setDays] = useState(30);
   const [syncing, setSyncing] = useState(false);
+  const [nextPageToken, setNextPageToken] = useState<string | null>(null);
   const perf = useQuery({
     queryKey: ["gbp-perf", businessId, days],
     queryFn: () => getPerf({ data: { businessId, days } }),
@@ -369,13 +370,17 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
     setEdit(null);
     setChecked(false);
     setBusy(false);
+    setNextPageToken(null);
   }, [businessId]);
-  async function syncReviews() {
+  async function syncReviews(pageToken?: string) {
     setSyncing(true);
     try {
-      const r = await syncReviewsFn({ data: { businessId } });
+      const r = await syncReviewsFn({
+        data: { businessId, ...(pageToken ? { pageToken } : {}) },
+      });
+      setNextPageToken(r.nextPageToken ?? null);
       toast.success(
-        `Google reviews synced: ${r.added} new, ${r.updated}${r.hasMore ? " (more available — sync again)" : ""}`,
+        `Google reviews synced: ${r.added} new, ${r.updated}${r.hasMore ? " (more available — click Sync next page)" : ""}`,
       );
       void qc.invalidateQueries({ queryKey: ["review-inbox", businessId] });
       void googleStatus.refetch();
@@ -549,6 +554,16 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
             <Button size="sm" variant="glass" disabled={syncing} onClick={() => void syncReviews()}>
               {syncing ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sync reviews
             </Button>
+            {nextPageToken && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={syncing}
+                onClick={() => void syncReviews(nextPageToken)}
+              >
+                {syncing ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sync next page
+              </Button>
+            )}
             <Button asChild size="sm" variant="glass">
               <Link to="/manage/$businessId" params={{ businessId }} search={{ tab: "responses" }}>
                 <MessageSquareReply /> Reply studio
@@ -650,28 +665,49 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
           </div>
           <div>
             <p className="mb-2 text-sm font-medium">Opening hours</p>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid gap-2">
               {GBP_DAYS.map((d) => {
-                const h = e.hours.find((x) => x.day === d);
+                const shifts = e.hours
+                  .map((item, idx) => ({ ...item, idx }))
+                  .filter((x) => x.day === d);
                 return (
-                  <div key={d} className="flex flex-wrap items-center gap-2 text-sm">
-                    <label className="flex w-20 shrink-0 items-center gap-1">
-                      <input
-                        type="checkbox"
-                        disabled={!owner}
-                        checked={!!h}
-                        onChange={(x) =>
-                          set({
-                            hours: x.target.checked
-                              ? [...e.hours, { day: d, open: "09:00", close: "18:00" }]
-                              : e.hours.filter((y) => y.day !== d),
-                          })
-                        }
-                      />
-                      {d.slice(0, 1) + d.slice(1, 3).toLowerCase()}
-                    </label>
-                    {h ? (
-                      <>
+                  <div key={d} className="grid gap-1.5 rounded-lg border border-border/50 p-2 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="flex w-20 shrink-0 items-center gap-1 font-medium">
+                        <input
+                          type="checkbox"
+                          disabled={!owner}
+                          checked={shifts.length > 0}
+                          onChange={(x) =>
+                            set({
+                              hours: x.target.checked
+                                ? [...e.hours, { day: d, open: "09:00", close: "18:00" }]
+                                : e.hours.filter((y) => y.day !== d),
+                            })
+                          }
+                        />
+                        {d.slice(0, 1) + d.slice(1, 3).toLowerCase()}
+                      </label>
+                      {owner && shifts.length > 0 && e.hours.length < 28 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            set({
+                              hours: [...e.hours, { day: d, open: "17:00", close: "21:00" }],
+                            })
+                          }
+                        >
+                          <Plus className="size-3.5" /> Add shift
+                        </Button>
+                      )}
+                      {shifts.length === 0 && (
+                        <span className="text-muted-foreground">Closed</span>
+                      )}
+                    </div>
+                    {shifts.map((h) => (
+                      <div key={h.idx} className="flex flex-wrap items-center gap-2 pl-5">
                         <Input
                           type="time"
                           aria-label={`${d} opens`}
@@ -680,31 +716,84 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
                           value={h.open}
                           onChange={(x) =>
                             set({
-                              hours: e.hours.map((y) =>
-                                y.day === d ? { ...y, open: x.target.value } : y,
+                              hours: e.hours.map((y, idx) =>
+                                idx === h.idx ? { ...y, open: x.target.value } : y,
                               ),
                             })
                           }
                         />
                         –
-                        <Input
-                          type="time"
-                          aria-label={`${d} closes`}
-                          className="min-w-0 flex-1 sm:w-28 sm:flex-none"
-                          disabled={!owner}
-                          value={h.close === "24:00" ? "23:59" : h.close}
-                          onChange={(x) =>
-                            set({
-                              hours: e.hours.map((y) =>
-                                y.day === d ? { ...y, close: x.target.value } : y,
-                              ),
-                            })
-                          }
-                        />
-                      </>
-                    ) : (
-                      <span className="text-muted-foreground">Closed</span>
-                    )}
+                        {h.close === "24:00" ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded-md border border-border bg-muted px-2 py-1 text-xs font-medium">
+                              24:00 (end of day)
+                            </span>
+                            {owner && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  set({
+                                    hours: e.hours.map((y, idx) =>
+                                      idx === h.idx ? { ...y, close: "23:00" } : y,
+                                    ),
+                                  })
+                                }
+                              >
+                                Edit
+                              </Button>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            <Input
+                              type="time"
+                              aria-label={`${d} closes`}
+                              className="min-w-0 flex-1 sm:w-28 sm:flex-none"
+                              disabled={!owner}
+                              value={h.close}
+                              onChange={(x) =>
+                                set({
+                                  hours: e.hours.map((y, idx) =>
+                                    idx === h.idx ? { ...y, close: x.target.value } : y,
+                                  ),
+                                })
+                              }
+                            />
+                            {owner && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  set({
+                                    hours: e.hours.map((y, idx) =>
+                                      idx === h.idx ? { ...y, close: "24:00" } : y,
+                                    ),
+                                  })
+                                }
+                              >
+                                24:00
+                              </Button>
+                            )}
+                          </>
+                        )}
+                        {owner && shifts.length > 1 && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="text-destructive"
+                            onClick={() =>
+                              set({ hours: e.hours.filter((_, idx) => idx !== h.idx) })
+                            }
+                          >
+                            Remove
+                          </Button>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 );
               })}

@@ -89,6 +89,8 @@ describe("Centralized Promotion Engine", () => {
     expect(canOpenTab({ master: false, role: "Promo", roleKey: "promo", permissions: ["promotions.view"] }, "promotions")).toBe(true);
     expect(destinationFor("ABCD2345", { destination_kind: "offer", business_id: null, landing_slug: "SAVE20", staff_code: null, custom_url: null })).toBe("/offer/SAVE20?src=sc-abcd2345");
     expect(formatDiscountLabel("percent", 15)).toBe("15% off");
+    expect(formatDiscountLabel("fixed", 25000)).toBe("₹250 off");
+    expect(formatDiscountLabel("fixed", 1000, "USD", "en-US")).toBe("$10 off");
     expect(promotionsToCsv([{ code: "SAVE20", kind: "voucher" }])).toContain("SAVE20,voucher");
   });
 });

@@ -104,6 +104,19 @@ function AccountPage() {
     enabled: !!user?.id,
     queryFn: () => loadIds(),
   });
+  const { data: primaryBiz } = useQuery({
+    queryKey: ["account-primary-business", account?.business_id],
+    enabled: !!account?.business_id,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("businesses")
+        .select("id, bid, name")
+        .eq("id", account!.business_id)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
 
   const { hash, searchStr } = useLocation();
   const initialTabFromLocation = () => {
@@ -191,7 +204,16 @@ function AccountPage() {
       await changePw({ data: { currentPassword: current, newPassword: next } });
       // Changing the password ends existing sessions; sign straight back in with the new one.
       if (user?.email) {
-        await supabase.auth.signInWithPassword({ email: user.email, password: next });
+        const { error: refreshErr } = await supabase.auth.signInWithPassword({
+          email: user.email,
+          password: next,
+        });
+        if (refreshErr) {
+          toast.error(
+            "Your password was changed, but refreshing your session failed. Please sign in again.",
+          );
+          return;
+        }
       }
       toast.success("Password updated successfully");
       setCurrent("");
@@ -607,10 +629,12 @@ function AccountPage() {
                   {account?.business_id && (
                     <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 p-3">
                       <div className="min-w-0">
-                        <p className="font-medium">Primary business</p>
-                        <p className="font-mono text-xs text-muted-foreground">
-                          #{account.business_id}
-                        </p>
+                        <p className="font-medium">{primaryBiz?.name || "Primary business"}</p>
+                        {primaryBiz?.bid && (
+                          <p className="font-mono text-xs text-muted-foreground">
+                            {primaryBiz.bid}
+                          </p>
+                        )}
                       </div>
                       <Button asChild size="sm" variant="outline">
                         <Link

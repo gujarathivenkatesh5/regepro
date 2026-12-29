@@ -7,15 +7,16 @@ import { readAllPages } from "./complete-read";
 import type { UntypedDbClient } from "./untyped-db";
 
 type Db = UntypedDbClient;
-type TestRow = { key_id: string; model_id: string; business_id: string | null; avg_latency_ms: number | null; speed_checked_at: string | null;
+type TestRow = { key_id: string; model_id: string; business_id: string | null; key_version: string | null; avg_latency_ms: number | null; speed_checked_at: string | null;
   test_status: string; recent_latencies: number[] | null; recent_ttfts: number[] | null; recent_outcomes: boolean[] | null; consecutive_failures: number | null; last_failure_kind: string | null; excluded_until: string | null;
   ai_models: { provider_id: string; model_id: string; status: string; model_type: string; price_in_per_m: number | null; price_out_per_m: number | null } | null;
-  ai_provider_keys: { active: boolean; last_test_ok: boolean | null } | null };
+  ai_provider_keys: { active: boolean; last_test_ok: boolean | null; rotated_at: string | null } | null };
 
-const SELECT = "key_id, model_id, business_id, avg_latency_ms, speed_checked_at, test_status, recent_latencies, recent_ttfts, recent_outcomes, consecutive_failures, last_failure_kind, excluded_until, ai_models!inner(provider_id, model_id, status, model_type, price_in_per_m, price_out_per_m), ai_provider_keys!inner(active, last_test_ok)";
+const SELECT = "key_id, model_id, business_id, key_version, avg_latency_ms, speed_checked_at, test_status, recent_latencies, recent_ttfts, recent_outcomes, consecutive_failures, last_failure_kind, excluded_until, ai_models!inner(provider_id, model_id, status, model_type, price_in_per_m, price_out_per_m), ai_provider_keys!inner(active, last_test_ok, rotated_at)";
 
 function usable(r: TestRow): boolean {
   return !!r.ai_models && !!r.ai_provider_keys?.active && r.ai_provider_keys.last_test_ok === true
+    && (r.key_version ?? null) === (r.ai_provider_keys.rotated_at ?? null)
     && r.ai_models.status === "enabled" && isTextGenerationModelType(r.ai_models.model_type);
 }
 

@@ -2,7 +2,7 @@
 // Start with: node --import tsx src/worker/index.ts   (or compiled dist/worker/index.mjs)
 // Concurrency is intentionally tuned low for shared KVM 4 vCPU/RAM limits.
 import { UnrecoverableError, Worker, type Job } from "bullmq";
-import { createRedisConnection, closeRedis, redisConfigured } from "../lib/redis.server";
+import { createRedisConnection, closeRedis, getRedis, redisConfigured } from "../lib/redis.server";
 import { closePg, getPg } from "../lib/pg.server";
 import { closeAllQueues, getQueue, QUEUE_NAMES } from "./queues";
 import { runBackgroundJob } from "../lib/background-job-runner.server";
@@ -201,8 +201,11 @@ async function handleNotificationJob(job: Job) {
           SET active = false
           WHERE id = ${raw.subscriptionId}::uuid
         `;
-      } catch {
-        // Non-fatal
+      } catch (err) {
+        console.error(
+          `[worker] push_subscriptions deactivate failed for ${raw.subscriptionId}:`,
+          err instanceof Error ? err.message : err,
+        );
       }
     }
     if (!result.ok) {
@@ -216,8 +219,11 @@ async function handleNotificationJob(job: Job) {
           SET last_used_at = NOW()
           WHERE id = ${raw.subscriptionId}::uuid
         `;
-      } catch {
-        // Non-fatal
+      } catch (err) {
+        console.error(
+          `[worker] push_subscriptions last_used_at update failed for ${raw.subscriptionId}:`,
+          err instanceof Error ? err.message : err,
+        );
       }
     }
     await updateLoyaltyLogStatus(loyaltyLogId, "sent", null);
@@ -258,8 +264,60 @@ async function handleWebhookJob(job: Job) {
   };
   const { supabaseAdmin } = await import("../integrations/supabase/client.server");
   const { deliverWebhook } = await import("../lib/webhooks.server");
-  const result = await deliverWebhook(supabaseAdmin, businessId, endpointId, event, payload);
-  if (!result.ok) throw new Error(`Webhook delivery failed (${result.status ?? "network"})`);
+
+  let overdueDedupeKey: string | null = null;
+  let overdueRedis: ReturnType<typeof getRedis> = null;
+  if (event === "invoice_overdue") {
+    const rawInvoiceId = payload?.["invoice_id"] ?? payload?.["id"] ?? payload?.["number"];
+    const invoiceId = typeof rawInvoiceId === "string" || typeof rawInvoiceId === "number"
+      ? String(rawInvoiceId).trim()
+      : "";
+    const utcDate = new Date().toISOString().slice(0, 10);
+    overdueDedupeKey = `rgp:wh:overdue:${endpointId}:${invoiceId || "unknown"}:${utcDate}`;
+    overdueRedis = getRedis();
+    if (overdueRedis) {
+      try {
+        if (overdueRedis.status === "wait") await overdueRedis.connect();
+        const claimed = await overdueRedis.set(overdueDedupeKey, "1", "EX", 86_400, "NX");
+        if (claimed === null) {
+          return { ok: true, status: null, deduplicated: true };
+        }
+      } catch (err) {
+        console.error("[worker] invoice_overdue Redis dedupe check failed:", err instanceof Error ? err.message : err);
+        overdueRedis = null;
+      }
+    }
+    if (!overdueRedis) {
+      const { count, error: dupErr } = await supabaseAdmin
+        .from("webhook_deliveries")
+        .select("id", { count: "exact", head: true })
+        .eq("endpoint_id", endpointId)
+        .eq("event", "invoice_overdue")
+        .eq("ok", true)
+        .gte("created_at", `${utcDate}T00:00:00.000Z`);
+      if (dupErr) {
+        console.error("[worker] invoice_overdue DB dedupe check failed:", dupErr.message);
+      } else if ((count ?? 0) > 0) {
+        return { ok: true, status: null, deduplicated: true };
+      }
+    }
+  }
+
+  let result: { ok: boolean; status: number | null };
+  try {
+    result = await deliverWebhook(supabaseAdmin, businessId, endpointId, event, payload);
+  } catch (err) {
+    if (overdueRedis && overdueDedupeKey) {
+      await overdueRedis.del(overdueDedupeKey).catch(() => undefined);
+    }
+    throw err;
+  }
+  if (!result.ok) {
+    if (overdueRedis && overdueDedupeKey) {
+      await overdueRedis.del(overdueDedupeKey).catch(() => undefined);
+    }
+    throw new Error(`Webhook delivery failed (${result.status ?? "network"})`);
+  }
   return result;
 }
 

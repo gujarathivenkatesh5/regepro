@@ -134,6 +134,48 @@ export const clearMyTemporaryPassword = createServerFn({ method: "POST" })
     // Only a session opened from the emailed reset link may clear the flag; a temporary-password sign-in may not.
     if (!signedInByEmailLink(context.claims)) throw new Error("Please change your password on the Account page.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const claims = context.claims as {
+      session_id?: unknown;
+      amr?: Array<string | { method?: unknown; timestamp?: unknown }>;
+    };
+    const amrList = Array.isArray(claims.amr) ? claims.amr : [];
+    const hasRecoveryMethod = amrList.some((x) => {
+      const method = typeof x === "string" ? x : x?.method;
+      return method === "recovery";
+    });
+    const sessionId = typeof claims.session_id === "string" && claims.session_id.trim() ? claims.session_id.trim() : null;
+    if (sessionId) {
+      const { data: otpHit, error: otpErr } = await supabaseAdmin
+        .from("audit_logs")
+        .select("id")
+        .eq("actor_id", context.userId)
+        .eq("action", "auth.otp_login")
+        .filter("details->>session_id", "eq", sessionId)
+        .limit(1);
+      if (otpErr) throw new Error("Couldn't verify your sign-in method. Please try again.");
+      if ((otpHit?.length ?? 0) > 0) {
+        throw new Error("Please change your password on the Account page.");
+      }
+    } else if (!hasRecoveryMethod) {
+      const otpTimestamps = amrList
+        .map((x) => (typeof x === "object" && x ? Number(x.timestamp) : NaN))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      if (otpTimestamps.length > 0) {
+        const latest = Math.max(...otpTimestamps);
+        const { data: otpHit, error: otpErr } = await supabaseAdmin
+          .from("audit_logs")
+          .select("id")
+          .eq("actor_id", context.userId)
+          .eq("action", "auth.otp_login")
+          .gte("created_at", new Date((latest - 60) * 1000).toISOString())
+          .lte("created_at", new Date((latest + 60) * 1000).toISOString())
+          .limit(1);
+        if (otpErr) throw new Error("Couldn't verify your sign-in method. Please try again.");
+        if ((otpHit?.length ?? 0) > 0) {
+          throw new Error("Please change your password on the Account page.");
+        }
+      }
+    }
     const [ownerUpd, staffUpd] = await Promise.all([
       supabaseAdmin
       .from("owner_accounts")

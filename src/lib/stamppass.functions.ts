@@ -1094,8 +1094,33 @@ export const challengeCheckIn = createServerFn({ method: "POST" })
       todayStr,
     });
 
+    const targetDays = Math.max(1, Number(prog.days));
+    if (caught.balance >= targetDays) {
+      throw new Error("Challenge is already complete! Redeem the reward before checking in again.");
+    }
+
     if (caught.progress.log?.[todayStr] === "c") {
       throw new Error("Today already counts. Come back tomorrow.");
+    }
+
+    const nowMs = Date.now();
+    const countAfterMinutes = Math.max(0, Number(prog.count_after_minutes ?? 0));
+    const countsAtMs = card.counts_at ? Date.parse(card.counts_at) : NaN;
+    if (Number.isFinite(countsAtMs) && countsAtMs > nowMs) {
+      const minsLeft = Math.max(1, Math.ceil((countsAtMs - nowMs) / 60_000));
+      throw new Error(`Check-in is cooling down — confirm again in ${minsLeft} minute(s).`);
+    }
+    if (countAfterMinutes > 0 && !Number.isFinite(countsAtMs)) {
+      const countsAt = new Date(nowMs + countAfterMinutes * 60_000).toISOString();
+      const { error: pendErr } = await db
+        .from("loyalty_challenge_cards")
+        .update({ counts_at: countsAt, updated_at: new Date().toISOString() })
+        .eq("id", card.id)
+        .eq("business_id", data.businessId)
+        .is("counts_at", null)
+        .neq("frozen", true);
+      if (pendErr) throw new Error(pendErr.message);
+      return { status: "pending", balance: caught.balance, countsAt, lostStreak: caught.lostStreak };
     }
 
     const nextProgress: ChallengeProgress = {
@@ -1103,11 +1128,12 @@ export const challengeCheckIn = createServerFn({ method: "POST" })
       start: caught.progress.start ?? todayStr,
       log: { ...(caught.progress.log ?? {}), [todayStr]: "c" },
     };
-    const nextBalance = caught.balance + 1;
+    const nextBalance = Math.min(targetDays, caught.balance + 1);
     const { data: updated, error: updErr } = await db
       .from<ChallengeCardRow>("loyalty_challenge_cards")
       .update({
         balance: nextBalance,
+        counts_at: null,
         progress: nextProgress,
         last_check_in_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -1258,6 +1284,18 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
     let stampStampsRequired = 8;
     if (data.targetKind === "stamp") {
       if (!data.programId) throw new Error("Choose a stamp card programme before importing.");
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const limitsRes = await supabaseAdmin.rpc("loyalty_limits_for", {
+        _business_id: data.businessId,
+      });
+      if (limitsRes.error) throw new Error("Could not verify loyalty plan limits before import.");
+      const limits = limitsRes.data as {
+        stamp_cards_enabled?: boolean;
+        max_stamps_required?: number;
+      } | null;
+      if (limits?.stamp_cards_enabled === false) {
+        throw new Error("Stamp cards are currently switched off for this business.");
+      }
       const progRes = await db
         .from<{ id: string; stamps_required: number }>("loyalty_programs")
         .select("id, stamps_required")
@@ -1268,6 +1306,9 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
       if (progRes.error) throw new Error(progRes.error.message);
       if (!progRes.data) throw new Error("Stamp card programme not found for this business.");
       stampStampsRequired = Math.max(2, Number(progRes.data.stamps_required ?? 8));
+      if (limits?.max_stamps_required && stampStampsRequired > Number(limits.max_stamps_required)) {
+        throw new Error("This stamp card programme exceeds the platform's maximum stamps limit.");
+      }
     } else if (data.targetKind === "spin") {
       if (!data.programId) throw new Error("Choose a Spin-to-Win programme before importing.");
       const progRes = await db
@@ -1414,7 +1455,7 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
         const stamps = balance % stampStampsRequired;
         const rewardsAvailable = Math.floor(balance / stampStampsRequired);
         const res = await db
-          .from("loyalty_cards")
+          .from<{ id: string }>("loyalty_cards")
           .upsert(
             {
               program_id: data.programId,
@@ -1440,6 +1481,17 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
         if (!res.data) {
           skipped++;
           continue;
+        }
+        const enrollEv = await db.from("loyalty_card_events").insert({
+          business_id: data.businessId,
+          card_id: res.data.id,
+          kind: "enroll",
+          amount: 0,
+          note: balance > 0 ? `Imported via CSV (balance: ${balance})` : "Imported via CSV",
+          created_by: context.userId,
+        });
+        if (enrollEv.error && problems.length < 20) {
+          problems.push(`Row ${rowNum}: enroll history failed (${enrollEv.error.message})`);
         }
       } else if (data.targetKind === "spin") {
         if (!data.programId || phoneKey.length < 6) {

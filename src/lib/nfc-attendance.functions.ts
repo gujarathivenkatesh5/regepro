@@ -111,12 +111,16 @@ function timingSafeSha256Match(secret: string, expectedHex: string): boolean {
 type AttendanceNfcTagDbRow = AttendanceNfcTagRow & { token_secret_hash?: string | null };
 
 async function requireBizManager(supabase: SupabaseClient<Database>, businessId: string) {
-  const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
+  const { data: userData, error: userErr } = await supabase.auth.getUser();
+  if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+  const userId = userData.user?.id ?? "";
   const [canBiz, isAdmin, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
     supabase.rpc("view_as_active_for", { _business_id: businessId }),
   ]);
+  if (canBiz.error) throw new Error(`Couldn't verify business access: ${canBiz.error.message}`);
+  if (isAdmin.error) throw new Error(`Couldn't verify admin role: ${isAdmin.error.message}`);
   if (viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
   if (viewAs.data === true && isAdmin.data !== true) {
     throw new Error("Exit View-As before making changes.");
@@ -130,13 +134,17 @@ async function requireManagerOrAssignedStaff(
   businessId: string,
   staffId: string,
 ): Promise<{ userId: string; isManager: boolean }> {
-  const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
+  const { data: userData, error: userErr } = await supabase.auth.getUser();
+  if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+  const userId = userData.user?.id ?? "";
   if (!userId) throw new Error("Authentication required.");
   const [canBiz, isAdmin, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
     supabase.rpc("view_as_active_for", { _business_id: businessId }),
   ]);
+  if (canBiz.error) throw new Error(`Couldn't verify business access: ${canBiz.error.message}`);
+  if (isAdmin.error) throw new Error(`Couldn't verify admin role: ${isAdmin.error.message}`);
   if (viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
   if (viewAs.data === true && isAdmin.data !== true) {
     throw new Error("Exit View-As before making changes.");
@@ -144,7 +152,7 @@ async function requireManagerOrAssignedStaff(
   if (canBiz.data === true || isAdmin.data === true) return { userId, isManager: true };
 
   const db = await dbAdmin();
-  const { data: member } = await db
+  const { data: member, error: memberErr } = await db
     .from<{ id: string }>("staff_members")
     .select("id")
     .eq("id", staffId)
@@ -153,6 +161,7 @@ async function requireManagerOrAssignedStaff(
     .is("deleted_at", null)
     .eq("status", "active")
     .maybeSingle();
+  if (memberErr) throw new Error(`Couldn't verify staff membership: ${memberErr.message}`);
   if (member) return { userId, isManager: false };
   throw new Error("You don't have permission to verify attendance for this employee.");
 }
@@ -424,7 +433,11 @@ export const issueAttendanceChallenge = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    if (data.staffId) {
+      await requireManagerOrAssignedStaff(context.supabase, data.businessId, data.staffId);
+    } else {
+      await requireBizManager(context.supabase, data.businessId);
+    }
     const db = await dbAdmin();
     await assertBranchInBusiness(db, data.businessId, data.branchId);
     if (data.staffId) await assertStaffInBusiness(db, data.businessId, data.staffId);
@@ -511,7 +524,7 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
             .eq("branch_id", data.branchId)
             .eq("tag_uid", data.tagUid.toUpperCase())
             .maybeSingle()
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       data.challengeNonce
         ? db
             .from<{ id: string; status: string; expires_at: string }>("attendance_tokens")
@@ -521,7 +534,7 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
             .eq("staff_id", data.staffId)
             .eq("nonce_hash", sha256(data.challengeNonce))
             .maybeSingle()
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       db
         .from<{ latitude: number | null; longitude: number | null; occurred_at: string }>(
           "attendance_verification_events",
@@ -533,6 +546,18 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
         .order("occurred_at", { ascending: false })
         .limit(1),
     ]);
+
+    for (const [label, res] of [
+      ["business timezone", bizRes],
+      ["branch", branchRes],
+      ["location rules", ruleRes],
+      ["branch assignment", assignRes],
+      ["NFC tag", tagRes],
+      ["challenge token", tokRes],
+      ["previous verification event", prevRes],
+    ] as const) {
+      if (res.error) throw new Error(`Couldn't load ${label}: ${res.error.message}`);
+    }
 
     const biz = bizRes.data;
     const branch = branchRes.data;
@@ -548,7 +573,7 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
       if (!suppliedSecret || !timingSafeSha256Match(suppliedSecret, tag.token_secret_hash)) {
         const rejectionReason =
           "Attendance rejected: NFC tag provisioning secret verification failed.";
-        await db.from("attendance_verification_events").insert({
+        const { error: verLogErr } = await db.from("attendance_verification_events").insert({
           business_id: data.businessId,
           branch_id: data.branchId,
           staff_id: data.staffId,
@@ -567,7 +592,10 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
           risk_flags: ["unregistered_nfc"],
           idempotency_key: `att:${crypto.randomUUID()}`,
         });
-        await db.from("attendance_risk_events").insert({
+        if (verLogErr) {
+          throw new Error(`Couldn't record attendance verification audit event: ${verLogErr.message}`);
+        }
+        const { error: riskLogErr } = await db.from("attendance_risk_events").insert({
           business_id: data.businessId,
           branch_id: data.branchId,
           staff_id: data.staffId,
@@ -575,6 +603,9 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
           severity: "high",
           detail: "NFC tag provisioning secret mismatch during verification.",
         });
+        if (riskLogErr) {
+          throw new Error(`Couldn't record attendance risk event: ${riskLogErr.message}`);
+        }
         return {
           decision: "rejected" as const,
           nfcVerified: false,
@@ -589,7 +620,10 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
     }
 
     const workDate = safeLocalDate(biz?.timezone || "Asia/Kolkata", nowDate);
-    const assignmentValidToday = !!assign && (!assign.valid_until || assign.valid_until >= workDate);
+    const assignmentValidToday =
+      !!assign &&
+      (!assign.valid_from || assign.valid_from <= workDate) &&
+      (!assign.valid_until || assign.valid_until >= workDate);
     const tagStatus: "active" | "revoked" | "expired" | "missing" = !tag
       ? "missing"
       : tag.status === "revoked"
@@ -651,7 +685,7 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
       if (tagTouchErr) console.error("[verifyAndLogAttendance] tag touch failed", tagTouchErr.message);
     }
 
-    await db.from("attendance_verification_events").insert({
+    const { error: verInsErr } = await db.from("attendance_verification_events").insert({
       business_id: data.businessId,
       branch_id: data.branchId,
       staff_id: data.staffId,
@@ -670,9 +704,12 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
       risk_flags: result.riskFlags,
       idempotency_key: `att:${crypto.randomUUID()}`,
     });
+    if (verInsErr) {
+      throw new Error(`Couldn't record attendance verification audit event: ${verInsErr.message}`);
+    }
 
     for (const flag of result.riskFlags) {
-      await db.from("attendance_risk_events").insert({
+      const { error: riskInsErr } = await db.from("attendance_risk_events").insert({
         business_id: data.businessId,
         branch_id: data.branchId,
         staff_id: data.staffId,
@@ -683,6 +720,9 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
             : "medium",
         detail: result.rejectionReason || `Flagged during ${data.actionKind}`,
       });
+      if (riskInsErr) {
+        throw new Error(`Couldn't record attendance risk event: ${riskInsErr.message}`);
+      }
     }
 
     let attendanceSynced = false;

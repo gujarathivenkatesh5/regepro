@@ -117,22 +117,30 @@ export const getGbpPerformance = createServerFn({ method: "POST" })
           (a, v) => a + Number(v.value ?? 0),
           0,
         );
-    let keywords: { keyword: string; value: number }[] = [];
+    const keywords: { keyword: string; value: number }[] = [];
     try {
-      const m0 = new Date(end.getTime() - 90 * 86_400_000);
+      const m0 = new Date(end.getTime() - data.days * 86_400_000);
       type Kw = {
         searchKeywordsCounts?: {
           searchKeyword: string;
           insightsValue?: { value?: string; threshold?: string };
         }[];
+        nextPageToken?: string;
       };
-      const kw = await gbpFetch<Kw>(
-        `/performance/v1/${ref.location}/searchkeywords/impressions/monthly?monthlyRange.startMonth.year=${m0.getUTCFullYear()}&monthlyRange.startMonth.month=${m0.getUTCMonth() + 1}&monthlyRange.endMonth.year=${end.getUTCFullYear()}&monthlyRange.endMonth.month=${end.getUTCMonth() + 1}&pageSize=50`,
-      );
-      keywords = (kw.searchKeywordsCounts ?? []).map((k) => ({
-        keyword: k.searchKeyword,
-        value: Number(k.insightsValue?.value ?? k.insightsValue?.threshold ?? 0),
-      }));
+      let kwPage = "";
+      for (let i = 0; i < 10; i++) {
+        const kw = await gbpFetch<Kw>(
+          `/performance/v1/${ref.location}/searchkeywords/impressions/monthly?monthlyRange.startMonth.year=${m0.getUTCFullYear()}&monthlyRange.startMonth.month=${m0.getUTCMonth() + 1}&monthlyRange.endMonth.year=${end.getUTCFullYear()}&monthlyRange.endMonth.month=${end.getUTCMonth() + 1}&pageSize=100${kwPage ? `&pageToken=${encodeURIComponent(kwPage)}` : ""}`,
+        );
+        for (const k of kw.searchKeywordsCounts ?? []) {
+          keywords.push({
+            keyword: k.searchKeyword,
+            value: Number(k.insightsValue?.value ?? k.insightsValue?.threshold ?? 0),
+          });
+        }
+        kwPage = kw.nextPageToken ?? "";
+        if (!kwPage) break;
+      }
     } catch {
       /* keywords are optional */
     }
@@ -196,13 +204,40 @@ export const updateGbpProfile = createServerFn({ method: "POST" })
     const path = `/business_information/v1/${ref.location}?updateMask=${mask.join(",")}${data.confirm ? "" : "&validateOnly=true"}`;
     await g.fetch(path, { method: "PATCH", body });
     if (data.confirm) {
-      const { error: repairErr } = await context.supabase
+      const fieldPatterns: Record<string, RegExp> = {
+        "profile.description": /\b(description|about|bio|profile\.description)\b/i,
+        "phoneNumbers.primaryPhone": /\b(phone|telephone|call|number|phonenumbers\.primaryphone)\b/i,
+        "websiteUri": /\b(website|url|link|websiteuri)\b/i,
+        "regularHours": /\b(hours|opening|schedule|timing|regularhours)\b/i,
+      };
+      const activePatterns = mask.map((field) => fieldPatterns[field]).filter((re): re is RegExp => Boolean(re));
+      const { data: approvedItems, error: loadRepairErr } = await context.supabase
         .from("repair_items" as never)
-        .update({ status: "applied", applied_at: new Date().toISOString() } as never)
+        .select("id, category, title, fix" as never)
         .eq("business_id", data.businessId)
         .eq("source", "gbp")
         .eq("status", "approved");
-      if (repairErr) console.error("Failed to mark GBP repair items applied:", repairErr.message);
+      if (loadRepairErr) {
+        console.error("Failed to load GBP repair items:", loadRepairErr.message);
+      } else if (activePatterns.length > 0) {
+        const rows = (approvedItems ?? []) as { id: string; category?: string | null; title?: string | null; fix?: unknown }[];
+        const matchedIds = rows
+          .filter((item) => {
+            const haystack = `${item.category ?? ""} ${item.title ?? ""} ${typeof item.fix === "string" ? item.fix : JSON.stringify(item.fix ?? "")}`;
+            return activePatterns.some((re) => re.test(haystack));
+          })
+          .map((item) => item.id);
+        if (matchedIds.length > 0) {
+          const { error: repairErr } = await context.supabase
+            .from("repair_items" as never)
+            .update({ status: "applied", applied_at: new Date().toISOString() } as never)
+            .eq("business_id", data.businessId)
+            .eq("source", "gbp")
+            .eq("status", "approved")
+            .in("id", matchedIds);
+          if (repairErr) console.error("Failed to mark matching GBP repair items applied:", repairErr.message);
+        }
+      }
     }
     return { ok: true, validatedOnly: !data.confirm, fields: mask };
   });

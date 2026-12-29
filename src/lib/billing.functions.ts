@@ -27,7 +27,7 @@ export const startPlanPayment = createServerFn({ method: "POST" })
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const { data: planRow, error: planErr } = await sa.from("plans").select("id, monthly_price, annual_price, status, is_custom, custom_business_id").eq("id", dbPlanId).maybeSingle();
     if (planErr) throw new Error(`Couldn't load plan pricing: ${planErr.message}`);
-    if (!planRow || (planRow.is_custom && planRow.custom_business_id !== data.businessId)) throw new Error("This plan can't be paid online");
+    if (!planRow || planRow.status !== "active" || (planRow.is_custom && planRow.custom_business_id !== data.businessId)) throw new Error("This plan can't be paid online");
     // Eligibility first: no order is created for the same active plan, a lower plan, or a contract account.
     const { checkPurchase } = await import("./subscription.server");
     const { confirmPlanPaymentById } = await import("./billing.server");
@@ -202,6 +202,8 @@ export const previewPlanPrices = createServerFn({ method: "POST" })
       context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
       context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
     ]);
+    if (allowed.error) throw new Error(`Couldn't verify business access: ${allowed.error.message}`);
+    if (isMaster.error) throw new Error(`Couldn't verify admin access: ${isMaster.error.message}`);
     if (isMaster.data !== true && !allowed.data) throw new Error("You can't manage this business");
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const { priceCheckout } = await import("./growth-checkout.server");
@@ -212,7 +214,7 @@ export const previewPlanPrices = createServerFn({ method: "POST" })
       const dbPlanId = isPayablePlan(item.plan) ? PAYABLE_PLANS[item.plan] : item.plan;
       const { data: planRow, error: planErr } = await sa.from("plans").select("id, monthly_price, annual_price, status, is_custom, custom_business_id").eq("id", dbPlanId).maybeSingle();
       if (planErr) throw new Error(`Couldn't load plan pricing: ${planErr.message}`);
-      if (!planRow || (planRow.is_custom && planRow.custom_business_id !== data.businessId)) continue;
+      if (!planRow || planRow.status !== "active" || (planRow.is_custom && planRow.custom_business_id !== data.businessId)) continue;
       let full = 0; try { full = planChargePaise(planRow, item.months); } catch { continue; }
       if (!full) continue;
       const check = await checkPurchase(sa, data.businessId, planRow.id);

@@ -246,7 +246,7 @@ export function BusinessWalletPassesPanel({
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-right">
                       <div className="inline-flex items-center gap-1">
-                        {canManage && p.platform === "google" && (
+                        {canManage && (p.platform === "google" || (p.platform === "apple" && p.kind === "card")) && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -258,7 +258,7 @@ export function BusinessWalletPassesPanel({
                             ) : (
                               <RefreshCw className="size-3.5" />
                             )}{" "}
-                            Re-sync
+                            {p.platform === "apple" ? "Push Apple" : "Re-sync"}
                           </Button>
                         )}
                         <Button asChild size="sm" variant="ghost">

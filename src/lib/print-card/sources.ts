@@ -9,6 +9,7 @@ import { readAllPages } from "@/lib/complete-read";
 import { labelForLinkType } from "@/lib/custom-links";
 import { reviewDestination } from "@/lib/review-rules";
 import { qrPermanentLink, qrTypeLabel } from "@/lib/review-qr";
+import { asUntypedDb } from "@/lib/untyped-db";
 
 export const SOURCE_CATEGORIES = [
   { key: "review", label: "Business review QR", action: "SCAN OR TAP TO REVIEW" },
@@ -26,6 +27,11 @@ export const SOURCE_CATEGORIES = [
   { key: "enquiry", label: "Enquiry / help QR", action: "SCAN OR TAP TO ENQUIRE" },
   { key: "menu", label: "E-menu & ordering QR", action: "SCAN OR TAP FOR MENU" },
   { key: "booking", label: "Booking QR", action: "SCAN OR TAP TO BOOK" },
+  { key: "loyalty", label: "Loyalty & stamp join QR", action: "SCAN OR TAP TO JOIN" },
+  { key: "visit_pack", label: "Visit pack QR", action: "SCAN OR TAP FOR VISIT PACK" },
+  { key: "promotion", label: "Promotion / offer QR", action: "SCAN OR TAP FOR OFFER" },
+  { key: "spin_challenge", label: "Spin & challenge QR", action: "SCAN OR TAP TO PLAY" },
+  { key: "counter_checkin", label: "Counter check-in QR", action: "SCAN OR TAP TO CHECK IN" },
   { key: "links", label: "Custom links & forms QR", action: "SCAN OR TAP" },
   { key: "custom", label: "Custom URL", action: "SCAN OR TAP" },
 ] as const;
@@ -138,5 +144,94 @@ export async function loadQrSources(business: Tables<"businesses">, team: TeamMe
   out.push(src("enquiry", "page:support", "Enquiry & help page", `${origin}/support/${id}`));
   out.push(src("menu", "page:order", "Menu & ordering page", `${origin}/order/${id}`));
   out.push(src("booking", "page:book", "Online booking page", `${origin}/book/${id}`));
+
+  // Optional Loyalty, Visit Pack, Promotion, Spin/Challenge, and Counter Check-in QR sources.
+  // Permission-scoped: non-loyalty staff gracefully skip tables they aren't allowed to read.
+  const udb = asUntypedDb(supabase);
+  const [stampRes, packRes, promoRes, spinRes, chalRes, counterRes] = await Promise.all([
+    readAllPages<{ id: string; name: string }>((f, t) =>
+      supabase
+        .from("loyalty_programs")
+        .select("id, name")
+        .eq("business_id", id)
+        .eq("card_type", "stamp")
+        .eq("active", true)
+        .is("archived_at", null)
+        .order("name")
+        .order("id")
+        .range(f, t),
+    ).catch(() => []),
+    readAllPages<{ id: string; code: string; name: string }>((f, t) =>
+      supabase
+        .from("loyalty_visit_packs")
+        .select("id, code, name")
+        .eq("business_id", id)
+        .eq("status", "active")
+        .order("sold_at", { ascending: false })
+        .order("id")
+        .range(f, t),
+    )
+      .then((rows) => rows.slice(0, 50))
+      .catch(() => []),
+    readAllPages<{ id: string; code: string; title: string }>((f, t) =>
+      supabase
+        .from("promotion_offers")
+        .select("id, code, title")
+        .eq("business_id", id)
+        .eq("scope", "business")
+        .eq("visibility", "public")
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(f, t),
+    ).catch(() => []),
+    udb
+      .from<{ id: string; code: string; customer_name: string }>("loyalty_spin_cards")
+      .select("id, code, customer_name")
+      .eq("business_id", id)
+      .order("created_at", { ascending: false })
+      .limit(50)
+      .then((r) => (r.error ? [] : r.data ?? [])),
+    udb
+      .from<{ id: string; code: string; customer_name: string }>("loyalty_challenge_cards")
+      .select("id, code, customer_name")
+      .eq("business_id", id)
+      .order("created_at", { ascending: false })
+      .limit(50)
+      .then((r) => (r.error ? [] : r.data ?? [])),
+    udb
+      .from<{ id: string; name: string }>("loyalty_counter_terminals")
+      .select("id, name")
+      .eq("business_id", id)
+      .eq("is_active", true)
+      .is("archived_at", null)
+      .order("name")
+      .limit(50)
+      .then((r) => (r.error ? [] : r.data ?? [])),
+  ]);
+
+  for (const p of stampRes) {
+    out.push(src("loyalty", `loyalty-join:${p.id}`, `Join stamp card — ${p.name}`, `${origin}/join/${encodeURIComponent(p.id)}`));
+  }
+  for (const k of packRes) {
+    const first = String(k.name ?? "").trim().split(/\s+/)[0] || "Customer";
+    out.push(src("visit_pack", `visit-pack:${k.id}`, `Visit pack — ${first} (${k.code})`, `${origin}/visit-pack/${encodeURIComponent(k.code)}`));
+  }
+  for (const o of promoRes) {
+    out.push(src("promotion", `promo:${o.id}`, `Offer — ${o.title} (${o.code})`, `${origin}/offer/${encodeURIComponent(o.code)}`));
+  }
+  for (const s of spinRes) {
+    const first = String(s.customer_name ?? "").trim().split(/\s+/)[0] || "Customer";
+    out.push(src("spin_challenge", `spin:${s.id}`, `Spin-to-Win card — ${first} (${s.code})`, `${origin}/spin/${encodeURIComponent(s.code)}`));
+  }
+  for (const ch of chalRes) {
+    const first = String(ch.customer_name ?? "").trim().split(/\s+/)[0] || "Customer";
+    out.push(src("spin_challenge", `challenge:${ch.id}`, `Challenge card — ${first} (${ch.code})`, `${origin}/challenge/${encodeURIComponent(ch.code)}`));
+  }
+  for (const t of counterRes) {
+    // Link to the public customer check-in entry page (never print the secret kiosk display_key).
+    out.push(src("counter_checkin", `counter:${t.id}`, `Counter check-in — ${t.name}`, `${origin}/loyalty-checkin`));
+  }
   return out;
 }

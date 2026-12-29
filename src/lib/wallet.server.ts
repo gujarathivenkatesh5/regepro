@@ -5,6 +5,7 @@ import { BRAND, ICON_QUERY } from "./brand";
 import { applePassJson, googleLoyaltyClass, googleLoyaltyObject, googlePackClass, googlePackObject, googleVoucherClass, googleVoucherObject, type WalletCard, type WalletLocation, type WalletPack, type WalletVoucher } from "./wallet-pass";
 import { appleConfig, googleConfig, type GoogleConfig } from "./wallet-config.server";
 import { updateLoyaltyObject } from "./google-wallet.server";
+import { countryLocale } from "./world-locale";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Admin = { from: (t: string) => any };
@@ -61,17 +62,19 @@ async function loadBusinessLocations(
 }
 
 export async function loadWalletCard(sa: Admin, by: { code: string } | { id: string }): Promise<WalletCard | null> {
-  const q = sa.from("loyalty_cards").select("id, business_id, code, name, stamps, rewards_available, rewards_redeemed, frozen_at, program_id, loyalty_programs(name, reward, stamps_required, color, active), businesses(name, deleted_at, account_status, latitude, longitude)");
+  const q = sa.from("loyalty_cards").select("id, business_id, code, name, stamps, rewards_available, rewards_redeemed, frozen_at, program_id, loyalty_programs(name, reward, stamps_required, color, active), businesses(name, deleted_at, account_status, country, latitude, longitude)");
   const { data, error } = await ("code" in by ? q.eq("code", by.code) : q.eq("id", by.id)).maybeSingle();
   if (error || !data) return null;
   const p = data.loyalty_programs as { name: string; reward: string; stamps_required: number; color: string; active: boolean } | null;
-  const b = data.businesses as { name: string; deleted_at: string | null; account_status: string | null; latitude: number | null; longitude: number | null } | null;
+  const b = data.businesses as { name: string; deleted_at: string | null; account_status: string | null; country?: string | null; latitude: number | null; longitude: number | null } | null;
   if (!p || !b || b.deleted_at || b.account_status !== "active") return null;
+  const loc = countryLocale(b.country);
   const locations = await loadBusinessLocations(sa, data.business_id as string | null, b);
   return {
     id: data.id, code: data.code, first_name: String(data.name ?? "").trim().split(/\s+/)[0] ?? "", stamps: data.stamps, stamps_required: p.stamps_required,
     rewards_available: data.rewards_available, rewards_redeemed: data.rewards_redeemed, program_id: data.program_id, program_name: p.name, reward: p.reward,
     color: p.color, business_name: b.name, frozen: !!data.frozen_at, active: p.active,
+    countryCode: loc.iso, locale: loc.locale,
     ...(locations.length > 0 ? { locations } : {}),
   };
 }
@@ -175,15 +178,17 @@ export async function logWallet(sa: Admin, kind: "test" | "pass_created" | "sync
 }
 
 export async function loadWalletPack(sa: Admin, by: { code: string } | { id: string }): Promise<WalletPack | null> {
-  const q = sa.from("loyalty_visit_packs").select("id, code, name, visits_total, visits_used, status, expires_at, program_id, loyalty_programs(name, reward, color), businesses(name, deleted_at)");
+  const q = sa.from("loyalty_visit_packs").select("id, code, name, visits_total, visits_used, status, expires_at, program_id, loyalty_programs(name, reward, color), businesses(name, deleted_at, account_status, country)");
   const { data, error } = await ("code" in by ? q.eq("code", by.code.toUpperCase()) : q.eq("id", by.id)).maybeSingle();
   if (error || !data) return null;
   const p = data.loyalty_programs as { name: string; reward: string; color: string } | null;
-  const b = data.businesses as { name: string; deleted_at: string | null } | null;
-  if (!p || !b || b.deleted_at) return null;
+  const b = data.businesses as { name: string; deleted_at: string | null; account_status: string | null; country?: string | null } | null;
+  if (!p || !b || b.deleted_at || b.account_status !== "active") return null;
+  const loc = countryLocale(b.country);
   return {
     id: data.id, code: data.code, first_name: String(data.name ?? "").trim().split(/\s+/)[0] ?? "", visits_total: data.visits_total, visits_used: data.visits_used,
     status: data.status, expires_at: data.expires_at, program_id: data.program_id, program_name: p.name, service: p.reward, color: p.color, business_name: b.name,
+    countryCode: loc.iso, locale: loc.locale,
   };
 }
 
@@ -212,16 +217,26 @@ export async function syncGooglePack(sa: Admin, g: GoogleConfig, packId: string)
 }
 
 export async function loadWalletVoucher(sa: Admin, by: { code: string } | { id: string }): Promise<WalletVoucher | null> {
-  const q = sa.from("customer_vouchers").select("id, code, name, title, kind, discount_type, value, reward, min_order, used_count, max_uses, status, valid_from, expires_at, business_id, businesses(name, deleted_at)");
+  const q = sa.from("customer_vouchers").select("id, code, name, title, kind, discount_type, value, reward, min_order, used_count, max_uses, status, valid_from, expires_at, business_id, businesses(name, deleted_at, account_status, country)");
   const { data, error } = await ("code" in by ? q.eq("code", by.code.toUpperCase()) : q.eq("id", by.id)).maybeSingle();
   if (error || !data) return null;
-  const b = data.businesses as { name: string; deleted_at: string | null } | null;
-  if (!b || b.deleted_at) return null;
-  const offer = data.kind === "reward" ? String(data.reward) : data.discount_type === "percent" ? `${Number(data.value)}% off` : `₹${Number(data.value)} off`;
+  const b = data.businesses as { name: string; deleted_at: string | null; account_status: string | null; country?: string | null } | null;
+  if (!b || b.deleted_at || b.account_status !== "active") return null;
+  const loc = countryLocale(b.country);
+  let currency = loc.currency || "INR";
+  try {
+    const { data: crm } = await sa.from("crm_settings").select("currency").eq("business_id", data.business_id).maybeSingle();
+    if (typeof crm?.currency === "string" && crm.currency.trim()) currency = crm.currency.trim().toUpperCase();
+  } catch {
+    // Fallback to business country currency.
+  }
+  const formattedAmt = new Intl.NumberFormat(loc.locale, { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(data.value));
+  const offer = data.kind === "reward" ? String(data.reward) : data.discount_type === "percent" ? `${Number(data.value)}% off` : `${formattedAmt} off`;
   return {
     id: data.id, code: data.code, first_name: String(data.name ?? "").trim().split(/\s+/)[0] ?? "", title: data.title, offer, min_order: Number(data.min_order),
     used_count: data.used_count, max_uses: data.max_uses, status: data.status, valid_from: data.valid_from, expires_at: data.expires_at,
     business_id: data.business_id, business_name: b.name,
+    countryCode: loc.iso, locale: loc.locale, currency,
   };
 }
 
@@ -264,6 +279,9 @@ export async function drainWalletQueue(sa: Admin, limit = 50) {
       sync: async (id: string) => {
         const googleOutcome = g ? await syncGoogleCard(sa, g, id) : ("not_saved" as const);
         const apns = a ? await pushAppleCardUpdates(sa, id) : { configured: false, sent: 0, failed: 0 };
+        if (apns.failed > 0) {
+          throw new Error(`Apple Wallet APNs push failed (${apns.failed} failed).`);
+        }
         if (googleOutcome === "updated" || apns.sent > 0) return "updated" as const;
         return googleOutcome;
       },
@@ -287,6 +305,12 @@ export async function drainWalletQueue(sa: Admin, limit = 50) {
       const id = String(r[q.key]); const queuedAt = String(r["queued_at"]); const attempts = Number(r["attempts"] ?? 0);
       try {
         const outcome = await q.sync(id);
+        if (outcome === "not_saved" && attempts < 2) {
+          const saved = await sa.from(q.table).update({ attempts: attempts + 1, last_error: "Wallet pass not saved yet — retrying.", next_attempt_at: walletRetryAt(attempts + 1) }).eq(q.key, id).eq("queued_at", queuedAt);
+          if (saved.error) throw new Error("Couldn't record Wallet retry.");
+          skipped++;
+          continue;
+        }
         const keepForGoogle = !g && q.table === "wallet_sync_queue" && (await sa.from("wallet_passes").select("serial").eq("card_id", id).eq("platform", "google").maybeSingle()).data;
         if (!keepForGoogle) {
           const removed = await sa.from(q.table).delete().eq(q.key, id).eq("queued_at", queuedAt);

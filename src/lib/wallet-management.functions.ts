@@ -1736,7 +1736,13 @@ export const updateWalletItem = createServerFn({ method: "POST" })
           );
         }
       }
-      if (p.stamps !== undefined) updates["stamps"] = p.stamps;
+      if (p.stamps !== undefined) {
+        updates["stamps"] = p.stamps;
+        const stampDelta = p.stamps - Number(before.data["stamps"] ?? 0);
+        if (stampDelta !== 0) {
+          updates["total_stamps"] = Math.max(0, Number(before.data["total_stamps"] ?? 0) + stampDelta);
+        }
+      }
       if (p.rewards_available !== undefined) updates["rewards_available"] = p.rewards_available;
       if (p.rewards_redeemed !== undefined) updates["rewards_redeemed"] = p.rewards_redeemed;
       if (Object.keys(updates).length === 0) throw new Error("Nothing changed.");
@@ -1746,6 +1752,8 @@ export const updateWalletItem = createServerFn({ method: "POST" })
         .eq("id", data.id)
         .eq("business_id", itemBiz)
         .eq("stamps", Number(before.data["stamps"] ?? 0))
+        .eq("rewards_available", Number(before.data["rewards_available"] ?? 0))
+        .eq("rewards_redeemed", Number(before.data["rewards_redeemed"] ?? 0))
         .select("id")
         .maybeSingle();
       if (u.error) throw new Error(u.error.message);
@@ -1758,6 +1766,10 @@ export const updateWalletItem = createServerFn({ method: "POST" })
         note: data.reason.slice(0, 200),
         created_by: context.userId,
       });
+      if (evRes.error) {
+        console.error("[updateWalletItem] card event insert failed", evRes.error.message);
+        throw new Error(`Card updated, but failed to record history: ${evRes.error.message}`);
+      }
       await db.from("audit_logs").insert({
         actor_id: context.userId,
         business_id: itemBiz,

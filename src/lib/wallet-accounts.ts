@@ -1,7 +1,7 @@
 import { accountState, type PublicLoyaltyAccount } from "./loyalty-accounts";
-export type WalletAccount = PublicLoyaltyAccount & { id: string; program_id: string; business_id: string; currency: string };
+export type WalletAccount = PublicLoyaltyAccount & { id: string; program_id: string; business_id: string; currency: string; countryCode?: string };
 export function googleAccountClass(a: WalletAccount, issuerId: string, logoUrl: string) {
-  return { id: `${issuerId}.rgp_account_program_${a.program_id.replace(/-/g, "")}`, issuerName: "ReviewGeniePro", programName: a.program_name, programLogo: { sourceUri: { uri: logoUrl } }, hexBackgroundColor: a.color, reviewStatus: "UNDER_REVIEW" };
+  return { id: `${issuerId}.rgp_account_program_${a.program_id.replace(/-/g, "")}`, issuerName: "ReviewGeniePro", programName: a.program_name, programLogo: { sourceUri: { uri: logoUrl } }, hexBackgroundColor: a.color, reviewStatus: "UNDER_REVIEW", countryCode: (a.countryCode || "IN").toUpperCase() };
 }
 export function googleAccountObject(a: WalletAccount, issuerId: string, url: string, now = Date.now()) {
   const state = accountState(a, now);

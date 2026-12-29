@@ -39,6 +39,7 @@ import {
   flattenRecordJson,
   getRecordFieldsUsed,
   isDoNotContactRecord,
+  isRecordOutreachTask,
   isRecordWhatsappTask,
   MAX_COMBINED_TASKS,
   packCrmPromptColumns,
@@ -113,6 +114,59 @@ function clip(text: string, max: number): string {
   const s = text.trim();
   return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
 }
+
+function customStr(custom: unknown, key: string): string {
+  if (!custom || typeof custom !== "object" || Array.isArray(custom)) return "";
+  const v = (custom as Record<string, unknown>)[key];
+  return typeof v === "string" ? v.trim() : "";
+}
+
+function customListOrStr(custom: unknown, key: string): string {
+  if (!custom || typeof custom !== "object" || Array.isArray(custom)) return "";
+  const v = (custom as Record<string, unknown>)[key];
+  if (typeof v === "string") return v.trim();
+  if (Array.isArray(v)) {
+    return v
+      .map((x) => (typeof x === "string" ? x.trim() : ""))
+      .filter(Boolean)
+      .slice(0, 8)
+      .join(", ");
+  }
+  return "";
+}
+
+function buildDeterministicDncHoldNote(facts: RecordFacts, isCombo: boolean): string {
+  const name = facts.name.trim() || "This contact";
+  const statusParts = [
+    facts.status === "do_not_contact" ? "record status: Do Not Contact" : "",
+    facts.existingCustomerStatus === "do_not_contact" ? "linked customer status: Do Not Contact" : "",
+    facts.consent === "do not contact" ? "DNC compliance hold active" : "",
+  ].filter(Boolean);
+  const bullets = [
+    `• Compliance hold active for ${name}${statusParts.length ? ` (${statusParts.join(", ")})` : ""}.`,
+    "• Do NOT send or schedule any WhatsApp, email, SMS, call, proposal, follow-up, upsell, or marketing outreach.",
+    "• No outreach draft was generated and no AI quota was used.",
+    "• Keep all communication paused unless documented opt-in permission is restored and the Do Not Contact hold is cleared.",
+  ].join("\n");
+  if (isCombo) {
+    return `## Compliance Hold\n${bullets}\n\n## Send Checklist & Next Action\n• Verify the Do Not Contact flag remains respected across every channel.\n• Do not message, call, or email this contact.`;
+  }
+  return bullets;
+}
+
+const PERSISTED_AI_EXTRA_KEYS = [
+  "opening_hours_note",
+  "ratings_note",
+  "role",
+  "decision_maker",
+  "company_size",
+  "budget",
+  "buying_timeline",
+  "current_solution",
+  "past_purchases",
+  "visits",
+  "loyalty",
+];
 
 type RecordDiagMeta = {
   recordUpdatedAt: string;
@@ -347,7 +401,7 @@ async function loadRecordFacts(opts: {
               .maybeSingle()
           : Promise.resolve({ data: null, error: null }),
         resolveStaffAndBranch(l.assigned_staff_id, l.branch_id),
-        isContactBlockedByDncHistory(businessId, l.phone, l.email),
+        isContactBlockedByDncHistory(businessId, l.phone, l.email, l.custom),
       ]);
     if (quotesRes.error) throw new Error(`Couldn't load lead quotations: ${quotesRes.error.message}`);
     if (pageRes.error) throw new Error(`Couldn't load landing page details: ${pageRes.error.message}`);
@@ -447,6 +501,7 @@ async function loadRecordFacts(opts: {
     const resolvedContactPerson = leadEntity.contactPerson || linkedEntity.contactPerson || "";
     const structuredExcludeKeys = new Set([
       ...IMPORT_INTERNAL_CUSTOM_KEYS,
+      ...PERSISTED_AI_EXTRA_KEYS,
       "contacts",
       "ratings_by_platform",
       "open_hours",
@@ -483,29 +538,48 @@ async function loadRecordFacts(opts: {
     const ambSet = new Set(ambiguousFlags.map((a) => a.field.toLowerCase()));
     const ratingsStr = ambSet.has("ratings")
       ? ""
-      : Object.entries(intelObj.ratingsByPlatform)
+      : customStr(l.custom, "ratings_note") ||
+        Object.entries(intelObj.ratingsByPlatform)
           .map(([p, r]) => `${p}: ${r.rating ?? "—"}★ (${r.review_count ?? r.rating_count ?? "—"})`)
           .join("; ");
-    const hoursStr = Object.entries(intelObj.openHours)
-      .map(([d, h]) => `${d.slice(0, 3)}: ${h}`)
-      .join(", ");
+    const hoursStr =
+      customStr(l.custom, "opening_hours_note") ||
+      Object.entries(intelObj.openHours)
+        .map(([d, h]) => `${d.slice(0, 3)}: ${h}`)
+        .join(", ");
     const b2cDefaults: LeadAiB2cExtras = {
       ...(l.interest ? { need: l.interest } : {}),
       ...(l.preferred_time ? { preferredTime: l.preferred_time } : {}),
+      ...(customStr(l.custom, "budget") ? { budget: customStr(l.custom, "budget") } : {}),
+      ...(customStr(l.custom, "past_purchases") ? { pastPurchases: customStr(l.custom, "past_purchases") } : {}),
+      ...(customStr(l.custom, "visits") ? { visits: customStr(l.custom, "visits") } : {}),
+      ...(customStr(l.custom, "loyalty") ? { loyalty: customStr(l.custom, "loyalty") } : {}),
     };
+    const leadProducts = customListOrStr(l.custom, "products") || intelObj.products.slice(0, 8).join(", ");
+    const leadServices = customListOrStr(l.custom, "services") || intelObj.services.slice(0, 8).join(", ");
     const b2bDefaults: LeadAiB2bExtras = {
       ...(resolvedCompany ? { businessName: resolvedCompany } : {}),
       ...(resolvedCategory ? { category: resolvedCategory } : {}),
-      ...(intelObj.subcategory ? { subcategory: intelObj.subcategory } : {}),
-      ...(intelObj.products.length ? { products: intelObj.products.slice(0, 8).join(", ") } : {}),
-      ...(intelObj.services.length ? { services: intelObj.services.slice(0, 8).join(", ") } : {}),
+      ...(customStr(l.custom, "subcategory") || intelObj.subcategory
+        ? { subcategory: customStr(l.custom, "subcategory") || intelObj.subcategory }
+        : {}),
+      ...(leadProducts ? { products: leadProducts } : {}),
+      ...(leadServices ? { services: leadServices } : {}),
       ...(resolvedContactPerson ? { contactPerson: resolvedContactPerson } : {}),
-      ...(intelObj.website ? { website: intelObj.website } : {}),
-      ...(intelObj.yearEstablished && !ambSet.has("year_established")
-        ? { yearEstablished: intelObj.yearEstablished }
+      ...(customStr(l.custom, "role") ? { role: customStr(l.custom, "role") } : {}),
+      ...(customStr(l.custom, "decision_maker") ? { decisionMaker: customStr(l.custom, "decision_maker") } : {}),
+      ...(customStr(l.custom, "website") || intelObj.website
+        ? { website: customStr(l.custom, "website") || intelObj.website }
+        : {}),
+      ...((customStr(l.custom, "year_established") || intelObj.yearEstablished) && !ambSet.has("year_established")
+        ? { yearEstablished: customStr(l.custom, "year_established") || intelObj.yearEstablished }
         : {}),
       ...(hoursStr ? { openingHours: hoursStr } : {}),
       ...(ratingsStr ? { ratingsByPlatform: ratingsStr } : {}),
+      ...(customStr(l.custom, "company_size") ? { companySize: customStr(l.custom, "company_size") } : {}),
+      ...(customStr(l.custom, "budget") ? { budget: customStr(l.custom, "budget") } : {}),
+      ...(customStr(l.custom, "buying_timeline") ? { buyingTimeline: customStr(l.custom, "buying_timeline") } : {}),
+      ...(customStr(l.custom, "current_solution") ? { currentSolution: customStr(l.custom, "current_solution") } : {}),
     };
 
     return {
@@ -645,7 +719,7 @@ async function loadRecordFacts(opts: {
   const custDncBlocked =
     c.status === "do_not_contact" ||
     readLeadDncFlag(c.custom).active ||
-    (await isContactBlockedByDncHistory(businessId, c.phone, c.email));
+    (await isContactBlockedByDncHistory(businessId, c.phone, c.email, c.custom));
   const consent = [c.consent_whatsapp && "WhatsApp", c.consent_email && "email", c.consent_sms && "SMS"]
     .filter(Boolean)
     .join(", ");
@@ -705,43 +779,86 @@ async function loadRecordFacts(opts: {
       c.company || custEntity.businessName || (isOrgEntityType(custEntityType) ? c.name : "");
     const custCategory = c.category || custEntity.businessCategory || "";
     const flattenedCustCustom = flattenRecordJson(c.custom) ?? {};
+    const custExcludeKeys = new Set([
+      ...IMPORT_INTERNAL_CUSTOM_KEYS,
+      ...PERSISTED_AI_EXTRA_KEYS,
+      "contacts",
+      "ratings_by_platform",
+      "open_hours",
+      "photo_urls",
+      "photo_count",
+      "individual_reviews",
+      "extra_fields",
+      "products",
+      "services",
+      "subcategory",
+      "year_established",
+      "address",
+      "area",
+      "city",
+      "district",
+      "state",
+      "country",
+      "pincode",
+      "website",
+      "listing_url",
+      "listing_id",
+    ]);
     const cleanedCustCustom = {
       ...summarizeLeadIntelForAi(c.custom),
       ...Object.fromEntries(
         Object.entries(flattenedCustCustom).filter(
           ([k]) =>
             !LEAD_ENTITY_CUSTOM_KEYS.has(k.toLowerCase()) &&
-            !IMPORT_INTERNAL_CUSTOM_KEYS.has(k.toLowerCase()) &&
-            !["contacts", "ratings_by_platform", "open_hours", "photo_urls", "photo_count", "individual_reviews", "extra_fields", "products", "services", "subcategory", "year_established", "address", "area", "city", "district", "state", "country", "pincode", "website", "listing_url", "listing_id"].includes(k.toLowerCase()),
+            !custExcludeKeys.has(k.toLowerCase()),
         ),
       ),
     };
     const custAmbSet = new Set(custAmbiguousFlags.map((a) => a.field.toLowerCase()));
     const custRatingsStr = custAmbSet.has("ratings")
       ? ""
-      : Object.entries(custIntel.ratingsByPlatform)
+      : customStr(c.custom, "ratings_note") ||
+        Object.entries(custIntel.ratingsByPlatform)
           .map(([p, r]) => `${p}: ${r.rating ?? "—"}★ (${r.review_count ?? r.rating_count ?? "—"})`)
           .join("; ");
-    const custHoursStr = Object.entries(custIntel.openHours)
-      .map(([d, h]) => `${d.slice(0, 3)}: ${h}`)
-      .join(", ");
+    const custHoursStr =
+      customStr(c.custom, "opening_hours_note") ||
+      Object.entries(custIntel.openHours)
+        .map(([d, h]) => `${d.slice(0, 3)}: ${h}`)
+        .join(", ");
+    const custVisitsDefault = customStr(c.custom, "visits") || visitsSummary;
     const custB2cDefaults: LeadAiB2cExtras = {
       ...(distinctInterests ? { need: distinctInterests.slice(0, 200) } : {}),
-      ...(visitsSummary ? { visits: visitsSummary } : {}),
+      ...(customStr(c.custom, "budget") ? { budget: customStr(c.custom, "budget") } : {}),
+      ...(customStr(c.custom, "past_purchases") ? { pastPurchases: customStr(c.custom, "past_purchases") } : {}),
+      ...(custVisitsDefault ? { visits: custVisitsDefault } : {}),
+      ...(customStr(c.custom, "loyalty") ? { loyalty: customStr(c.custom, "loyalty") } : {}),
     };
+    const custProducts = customListOrStr(c.custom, "products") || custIntel.products.slice(0, 8).join(", ");
+    const custServices = customListOrStr(c.custom, "services") || custIntel.services.slice(0, 8).join(", ");
     const custB2bDefaults: LeadAiB2bExtras = {
       ...(custCompany ? { businessName: custCompany } : {}),
       ...(custCategory ? { category: custCategory } : {}),
-      ...(custIntel.subcategory ? { subcategory: custIntel.subcategory } : {}),
-      ...(custIntel.products.length ? { products: custIntel.products.slice(0, 8).join(", ") } : {}),
-      ...(custIntel.services.length ? { services: custIntel.services.slice(0, 8).join(", ") } : {}),
+      ...(customStr(c.custom, "subcategory") || custIntel.subcategory
+        ? { subcategory: customStr(c.custom, "subcategory") || custIntel.subcategory }
+        : {}),
+      ...(custProducts ? { products: custProducts } : {}),
+      ...(custServices ? { services: custServices } : {}),
       ...(custEntity.contactPerson ? { contactPerson: custEntity.contactPerson } : {}),
-      ...(custIntel.website ? { website: custIntel.website } : {}),
-      ...(custIntel.yearEstablished && !custAmbSet.has("year_established")
-        ? { yearEstablished: custIntel.yearEstablished }
+      ...(customStr(c.custom, "role") ? { role: customStr(c.custom, "role") } : {}),
+      ...(customStr(c.custom, "decision_maker") ? { decisionMaker: customStr(c.custom, "decision_maker") } : {}),
+      ...(customStr(c.custom, "website") || custIntel.website
+        ? { website: customStr(c.custom, "website") || custIntel.website }
+        : {}),
+      ...((customStr(c.custom, "year_established") || custIntel.yearEstablished) && !custAmbSet.has("year_established")
+        ? { yearEstablished: customStr(c.custom, "year_established") || custIntel.yearEstablished }
         : {}),
       ...(custHoursStr ? { openingHours: custHoursStr } : {}),
       ...(custRatingsStr ? { ratingsByPlatform: custRatingsStr } : {}),
+      ...(customStr(c.custom, "company_size") ? { companySize: customStr(c.custom, "company_size") } : {}),
+      ...(customStr(c.custom, "budget") ? { budget: customStr(c.custom, "budget") } : {}),
+      ...(customStr(c.custom, "buying_timeline") ? { buyingTimeline: customStr(c.custom, "buying_timeline") } : {}),
+      ...(customStr(c.custom, "current_solution") ? { currentSolution: customStr(c.custom, "current_solution") } : {}),
     };
 
     return {
@@ -1024,12 +1141,13 @@ export const analyzeCrmRecord = createServerFn({ method: "POST" })
       removableCustomFields: string[];
       recordUpdatedAt: string;
       isDnc: boolean;
-      quota: { limit: number; used: number; remaining: number; windowMinutes: number };
+      quota: { limit: number; used: number; remaining: number; windowMinutes: number } | null;
+      quotaError?: string;
     }> => {
       const sb = context.supabase;
       const userId = context.userId ?? "";
       const nowMs = Date.now();
-      const [rawFacts, quota] = await Promise.all([
+      const [rawFacts, quotaRes] = await Promise.all([
         loadRecordFacts({
           client: sb,
           currentUserId: userId || null,
@@ -1038,7 +1156,13 @@ export const analyzeCrmRecord = createServerFn({ method: "POST" })
           customerId: data.customerId,
           nowMs,
         }),
-        readCrmAiQuotaCount(userId),
+        readCrmAiQuotaCount(userId).then(
+          (quota) => ({ quota, quotaError: undefined as string | undefined }),
+          (e: unknown) => ({
+            quota: null,
+            quotaError: e instanceof Error ? e.message : "Couldn't read CRM AI quota.",
+          }),
+        ),
       ]);
       const meta = (rawFacts as RecordFacts & { __meta?: RecordDiagMeta }).__meta;
       const intelligence = computeIntelligenceBrief(rawFacts, nowMs);
@@ -1057,7 +1181,8 @@ export const analyzeCrmRecord = createServerFn({ method: "POST" })
         removableCustomFields: meta?.removableCustomFields ?? Object.keys(rawFacts.customAttributes ?? {}),
         recordUpdatedAt: meta?.recordUpdatedAt ?? "",
         isDnc: meta?.isDnc ?? isDoNotContactRecord(rawFacts),
-        quota,
+        quota: quotaRes.quota,
+        ...(quotaRes.quotaError ? { quotaError: quotaRes.quotaError } : {}),
       };
     },
   );
@@ -1158,12 +1283,19 @@ export const crmAssist = createServerFn({ method: "POST" })
       intelligence?: IntelligenceBrief;
       fieldsUsed?: string[];
       remainingQuota?: number;
+      quotaError?: string;
       recordUpdatedAt?: string;
       isDnc?: boolean;
       draftId?: string;
+      draftSaved?: boolean;
+      draftError?: string;
+      viewAsReadOnly?: boolean;
       resolvedLeadType?: ResolvedLeadType;
     }> => {
       const sb = context.supabase;
+      const viewAsRes = await sb.rpc("view_as_active_for", { _business_id: data.businessId });
+      assertRpcOk("view_as_active_for", viewAsRes);
+      const isViewAs = viewAsRes.data === true;
       const loadPromptContext = async () => {
         const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
         const { loadOwnerAiGuidance } = await import("./review-settings.server");
@@ -1313,18 +1445,34 @@ export const crmAssist = createServerFn({ method: "POST" })
           data.language,
         );
         const { assertSafeContent } = await import("./review-safety");
-        return {
-          text: assertSafeContent(
-            cleanAiOutput(
-              await generateText(prompt, "medium", "default", {
-                businessId: data.businessId,
-                feature: "crm",
-                taskSettings: pipelineTaskSettings,
-              }),
-              { mode: "plain" },
-            ),
-            "crm_pipeline",
+        const pipelineText = assertSafeContent(
+          cleanAiOutput(
+            await generateText(prompt, "medium", "default", {
+              businessId: data.businessId,
+              feature: "crm",
+              taskSettings: pipelineTaskSettings,
+            }),
+            { mode: "plain" },
           ),
+          "crm_pipeline",
+        );
+        let remainingQuota: number | undefined;
+        let quotaError: string | undefined;
+        if (!isViewAs && userId) {
+          const auditRes = await recordCrmAiRequestAudit(data.businessId, userId, "pipeline");
+          if (!auditRes.ok) quotaError = auditRes.error;
+          try {
+            const quotaAfter = await readCrmAiQuotaCount(userId);
+            remainingQuota = quotaAfter.remaining;
+          } catch (e) {
+            quotaError = e instanceof Error ? e.message : "Couldn't read CRM AI quota.";
+          }
+        }
+        return {
+          text: pipelineText,
+          ...(remainingQuota !== undefined ? { remainingQuota } : {}),
+          ...(quotaError ? { quotaError } : {}),
+          ...(isViewAs ? { draftSaved: false, viewAsReadOnly: true } : {}),
         };
       }
 
@@ -1358,19 +1506,6 @@ export const crmAssist = createServerFn({ method: "POST" })
         resolvedCustomAction = found;
       }
 
-      await checkRateLimit();
-      const { rawTaskSettings, ownerGuidance, savedBundle } = await loadPromptContext();
-      const taskSettings = rawTaskSettings
-        ? {
-            ...rawTaskSettings,
-            instructions: savedBundle.instructions,
-            business_context: savedBundle.businessContext,
-            tone: "",
-            language: "",
-            output_format: "",
-          }
-        : undefined;
-
       // D.1–D.5: Respect explicit user relationship-type override without ever overwriting stored choice automatically.
       const effectiveLeadType: ResolvedLeadType =
         data.leadTypeOverride && data.leadTypeOverride !== "auto"
@@ -1400,6 +1535,49 @@ export const crmAssist = createServerFn({ method: "POST" })
       };
       // Drop explicit entityType when user switched to auto and record is unclear.
       if (effectiveLeadType === "unclear") delete baseMergedFacts.entityType;
+
+      const comboTasks =
+        !isRefinement && !resolvedCustomAction && data.selectedTasks?.length
+          ? [...new Set(data.selectedTasks)].slice(0, MAX_COMBINED_TASKS)
+          : null;
+      const isCombo = Boolean(comboTasks && comboTasks.length > 1);
+      const effectiveTask = comboTasks?.[0] ?? data.task;
+      const isDncRecord = isDoNotContactRecord(baseMergedFacts);
+      const requestsOutreachUnderDnc = resolvedCustomAction
+        ? resolvedCustomAction.kind === "message" || resolvedCustomAction.kind === "call"
+        : isCombo && comboTasks
+          ? comboTasks.some((t) => isRecordOutreachTask(t) || t === "retention_growth")
+          : isRecordOutreachTask(effectiveTask) || effectiveTask === "retention_growth";
+
+      // Server-side hard DNC block on initial generation: return deterministic compliance hold note without burning quota or calling the LLM.
+      if (isDncRecord && requestsOutreachUnderDnc) {
+        const intelligence = computeIntelligenceBrief(baseMergedFacts, nowMs);
+        const analysis = buildRecordAnalysis({ ...baseMergedFacts, intelligence });
+        return {
+          text: buildDeterministicDncHoldNote(baseMergedFacts, isCombo),
+          analysis,
+          intelligence,
+          fieldsUsed: ["Do Not Contact status"],
+          recordUpdatedAt: rawMeta?.recordUpdatedAt ?? "",
+          isDnc: true,
+          draftSaved: false,
+          ...(isViewAs ? { viewAsReadOnly: true } : {}),
+          resolvedLeadType: effectiveLeadType,
+        };
+      }
+
+      await checkRateLimit();
+      const { rawTaskSettings, ownerGuidance, savedBundle } = await loadPromptContext();
+      const taskSettings = rawTaskSettings
+        ? {
+            ...rawTaskSettings,
+            instructions: savedBundle.instructions,
+            business_context: savedBundle.businessContext,
+            tone: "",
+            language: "",
+            output_format: "",
+          }
+        : undefined;
 
       const intelligence = computeIntelligenceBrief(baseMergedFacts, nowMs);
       const facts: RecordFacts = {
@@ -1432,15 +1610,9 @@ export const crmAssist = createServerFn({ method: "POST" })
       const { assertSafeContent } = await import("./review-safety");
       const { applyScript } = await import("./language-script");
 
-      const comboTasks =
-        !isRefinement && !resolvedCustomAction && data.selectedTasks?.length
-          ? [...new Set(data.selectedTasks)].slice(0, MAX_COMBINED_TASKS)
-          : null;
-      const isCombo = Boolean(comboTasks && comboTasks.length > 1);
       const isRefinePlaybook = Boolean(
         isRefinement && /^##\s+/m.test(data.currentDraft ?? ""),
       );
-      const effectiveTask = comboTasks?.[0] ?? data.task;
       const isStrategyTab =
         !isCombo &&
         !resolvedCustomAction &&
@@ -1535,17 +1707,43 @@ export const crmAssist = createServerFn({ method: "POST" })
               : `crm_${effectiveTask}`,
       );
 
-      // Record hourly quota audit & save draft history to lead (NEVER writes crm_activities — F.5!).
-      await recordCrmAiRequestAudit(
+      // Never persist draft history or write audit_logs during View-As (read-only mode).
+      const isDnc = isDoNotContactRecord(facts);
+      if (isViewAs) {
+        return {
+          text: safeText,
+          analysis,
+          intelligence,
+          fieldsUsed,
+          recordUpdatedAt: rawMeta?.recordUpdatedAt ?? "",
+          isDnc,
+          draftSaved: false,
+          viewAsReadOnly: true,
+          resolvedLeadType: effectiveLeadType,
+        };
+      }
+
+      // Record hourly quota audit & save draft history to lead/customer (NEVER writes crm_activities — F.5!).
+      let remainingQuota: number | undefined;
+      let quotaError: string | undefined;
+      const auditRes = await recordCrmAiRequestAudit(
         data.businessId,
         userId,
         resolvedCustomAction?.name ?? (isCombo && comboTasks ? comboTasks.join(",") : effectiveTask),
       );
-      const quotaAfter = await readCrmAiQuotaCount(userId);
+      if (!auditRes.ok) quotaError = auditRes.error;
+      try {
+        const quotaAfter = await readCrmAiQuotaCount(userId);
+        remainingQuota = quotaAfter.remaining;
+      } catch (e) {
+        quotaError = e instanceof Error ? e.message : "Couldn't read CRM AI quota.";
+      }
+
       const draftId = `dr_${crypto.randomUUID().slice(0, 12)}`;
-      const isDnc = isDoNotContactRecord(facts);
+      let draftSaved = false;
+      let draftError: string | undefined;
       if (data.leadId || data.customerId) {
-        await appendDraftToRecordServer({
+        const saveRes = await appendDraftToRecordServer({
           businessId: data.businessId,
           table: data.leadId ? "leads" : "customers",
           recordId: (data.leadId ?? data.customerId)!,
@@ -1567,6 +1765,8 @@ export const crmAssist = createServerFn({ method: "POST" })
             ...(isDnc ? { isDnc: true } : {}),
           },
         });
+        draftSaved = saveRes.saved;
+        if (!saveRes.saved) draftError = saveRes.error;
       }
 
       return {
@@ -1574,10 +1774,13 @@ export const crmAssist = createServerFn({ method: "POST" })
         analysis,
         intelligence,
         fieldsUsed,
-        remainingQuota: quotaAfter.remaining,
+        ...(remainingQuota !== undefined ? { remainingQuota } : {}),
+        ...(quotaError ? { quotaError } : {}),
         recordUpdatedAt: rawMeta?.recordUpdatedAt ?? "",
         isDnc,
-        draftId,
+        ...(draftSaved ? { draftId } : {}),
+        draftSaved,
+        ...(draftError ? { draftError } : {}),
         resolvedLeadType: effectiveLeadType,
       };
     },
@@ -1621,15 +1824,19 @@ export const aiAlignImportColumns = createServerFn({ method: "POST" })
     const sb = context.supabase;
     const userId = context.userId ?? "";
     if (!userId) throw new Error("Please sign in again.");
-    const { data: canView, error: permErr } = await sb.rpc("can_manage_business", {
-      _business_id: data.businessId,
-    });
-    if (permErr) throw new Error(`Couldn't verify business access: ${permErr.message}`);
-    if (canView !== true) {
-      const { data: hasPerm } = await sb.rpc("has_business_permission", {
+    const [viewRes, viewAsRes] = await Promise.all([
+      sb.rpc("can_manage_business", { _business_id: data.businessId }),
+      sb.rpc("view_as_active_for", { _business_id: data.businessId }),
+    ]);
+    if (viewRes.error) throw new Error(`Couldn't verify business access: ${viewRes.error.message}`);
+    assertRpcOk("view_as_active_for", viewAsRes);
+    const isViewAs = viewAsRes.data === true;
+    if (viewRes.data !== true) {
+      const { data: hasPerm, error: hpErr } = await sb.rpc("has_business_permission", {
         _business_id: data.businessId,
-        _permission: "crm.edit",
+        _permission: "crm.manage",
       });
+      if (hpErr) throw new Error(`Couldn't verify CRM import permission: ${hpErr.message}`);
       if (hasPerm !== true) throw new Error("You don't have CRM import permission for this business.");
     }
 
@@ -1672,7 +1879,9 @@ export const aiAlignImportColumns = createServerFn({ method: "POST" })
       feature: "crm",
     });
 
-    await recordCrmAiRequestAudit(data.businessId, userId, "import_align");
+    if (!isViewAs) {
+      await recordCrmAiRequestAudit(data.businessId, userId, "import_align");
+    }
 
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     if (!jsonMatch) throw new Error("AI didn't return a valid column map. Please review manually.");

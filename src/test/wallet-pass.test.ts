@@ -31,7 +31,7 @@ describe("wallet passes", () => {
   });
 });
 
-import { googlePackObject, googlePackObjectId, googlePackState, packStatusText, walletPackState, type WalletPack } from "@/lib/wallet-pass";
+import { googleLoyaltyClass, googlePackClass, googlePackObject, googlePackObjectId, googlePackState, googleVoucherClass, googleVoucherObject, packStatusText, walletPackState, type WalletPack, type WalletVoucher } from "@/lib/wallet-pass";
 
 const pack: WalletPack = { id: "99999999-2222-3333-4444-555555555555", code: "PACK1234", first_name: "Asha", visits_total: 10, visits_used: 3, status: "active",
   expires_at: null, program_id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", program_name: "Haircut pack", service: "Haircut", color: "#26D9E8", business_name: "Style Studio" };
@@ -59,5 +59,20 @@ describe("visit pack wallet passes", () => {
     expect("validTimeInterval" in o && o.validTimeInterval.end.date).toBe("2027-01-31T00:00:00.000Z");
     const none = googlePackObject(pack, { issuerId: "3388", packUrl: "https://x", now: NOW });
     expect("validTimeInterval" in none).toBe(false);
+  });
+  it("uses business country, locale, and currency without hardcoding INR/IN", () => {
+    expect(googleLoyaltyClass({ ...card, countryCode: "US" }, { issuerId: "3388", issuerName: "Co", logoUrl: "https://x/l.png" }).countryCode).toBe("US");
+    expect(googlePackClass({ ...pack, countryCode: "AE" }, { issuerId: "3388", issuerName: "Co", logoUrl: "https://x/l.png" }).countryCode).toBe("AE");
+    const v: WalletVoucher = {
+      id: "22222222-3333-4444-5555-666666666666", code: "VCH12345", first_name: "Sam", title: "Welcome", offer: "$10 off",
+      min_order: 50, used_count: 0, max_uses: 1, status: "active", valid_from: "2027-01-01T00:00:00Z", expires_at: null,
+      business_id: "biz1", business_name: "Cafe", countryCode: "US", locale: "en-US", currency: "USD",
+    };
+    expect(googleVoucherClass(v, { issuerId: "3388", issuerName: "Cafe", logoUrl: "https://x/l.png" }).countryCode).toBe("US");
+    const vo = googleVoucherObject(v, { issuerId: "3388", voucherUrl: "https://x/my-voucher/VCH12345", now: NOW });
+    expect("validTimeInterval" in vo && vo.validTimeInterval.start?.date).toBe("2027-01-01T00:00:00.000Z");
+    expect(vo.textModulesData.find((m) => m.id === "min")?.body).toBe("$50.00");
+    const pastNoExpiry = googleVoucherObject({ ...v, valid_from: "2026-01-01T00:00:00Z" }, { issuerId: "3388", voucherUrl: "https://x", now: NOW });
+    expect("validTimeInterval" in pastNoExpiry).toBe(false);
   });
 });

@@ -439,10 +439,51 @@ async function assertAdminWrite(supabase: BiRpc, userId: string) {
   );
 }
 
-const biRuleSchema = z.object({
-  healthRules: z.record(z.string(), z.number().finite().min(0).max(1_000_000)).optional(),
-  alertRules: z.record(z.string(), z.union([z.number().finite().min(0).max(1_000_000), z.boolean()])).optional(),
-});
+async function assertAdminDecideBusiness(supabase: BiRpc, userId: string) {
+  const [master, biz, acc] = await Promise.all([
+    supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    supabase.rpc("has_platform_permission", { _perm: "businesses.manage" }),
+    supabase.rpc("has_platform_permission", { _perm: "accounts.manage" }),
+  ]);
+  if (master.data === true || biz.data === true || acc.data === true) return;
+  if (master.error && biz.error && acc.error) {
+    throw new Error("Could not verify your admin permissions. Please try again.");
+  }
+  throw new Error(
+    "Missing permission: Manage businesses or accounts (main admin, businesses.manage, or accounts.manage required).",
+  );
+}
+
+const healthRulesSchema = z
+  .object({
+    healthyMin: z.number().finite().min(0).max(100),
+    attentionMin: z.number().finite().min(0).max(100),
+    atRiskMin: z.number().finite().min(0).max(100),
+    inactivityDays: z.number().int().min(1).max(3650),
+    lowUsageAiThreshold: z.number().int().min(0).max(1_000_000),
+  })
+  .strict()
+  .refine((r) => r.healthyMin >= r.attentionMin && r.attentionMin >= r.atRiskMin, {
+    message: "Health thresholds must satisfy healthyMin >= attentionMin >= atRiskMin.",
+  });
+
+const alertRulesSchema = z
+  .object({
+    failedPaymentsThreshold: z.number().int().min(1).max(1_000_000),
+    pendingApprovalsThreshold: z.number().int().min(1).max(1_000_000),
+    expiringDays: z.number().int().min(1).max(365),
+    aiErrorRatePct: z.number().finite().min(0).max(100),
+    inactivityDays: z.number().int().min(1).max(3650),
+    channels: z.array(z.enum(["in_app", "email", "whatsapp", "sms"])).max(10),
+  })
+  .strict();
+
+const biRuleSchema = z
+  .object({
+    healthRules: healthRulesSchema.optional(),
+    alertRules: alertRulesSchema.optional(),
+  })
+  .strict();
 
 export const saveAdminBiSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -482,7 +523,7 @@ export const decidePendingBusiness = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await assertAdminWrite(context.supabase, context.userId);
+    await assertAdminDecideBusiness(context.supabase, context.userId);
     if (data.decision === "approve") {
       const { error } = await context.supabase.rpc("admin_approve_business", { _business_id: data.businessId });
       if (error) throw new Error(error.message);

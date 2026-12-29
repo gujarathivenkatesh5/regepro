@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Download, Loader2, Mail, MessageCircle, Phone, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
-import { computeLeadContentRevision, isDeletedLead, mergeLeadAiPrefs, readLeadDncFlag } from "@/lib/crm-lead-assistant";
+import { computeLeadContentRevision, isDeletedLead, markLeadDncCustom, mergeLeadAiPrefs, readLeadDncFlag } from "@/lib/crm-lead-assistant";
+import { checkDncMatches } from "@/lib/crm-leads.functions";
+import { errorText } from "@/components/people/usePeopleRefs";
 import { readAllPages } from "@/lib/complete-read";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { countryLocale, formatPhoneForWhatsApp } from "@/lib/world-locale";
@@ -254,6 +257,7 @@ type RelatedInviteRow = { id: string; channel: string; recipient: string; create
 function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSaved }: {
   businessId: string; customer: Customer | null; all: Customer[]; acc: ReturnType<typeof crmAccess>; isOwner: boolean; onClose: () => void; onSaved: () => void;
 }) {
+  const checkDncFn = useServerFn(checkDncMatches);
   const refs = useCrmRefs(businessId);
   const team = refs.data?.team ?? [];
   const branches = refs.data?.branches ?? [];
@@ -386,9 +390,34 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
     };
     setBusy(true);
     try {
+      let nextValues = values;
+      if (!customer) {
+        try {
+          const dncRes = await checkDncFn({
+            data: { businessId, contacts: [{ phone: values.phone, email: values.email }] },
+          });
+          if (dncRes.blockedIndices.length > 0) {
+            nextValues = {
+              ...values,
+              status: "do_not_contact",
+              consent_whatsapp: false,
+              consent_email: false,
+              consent_sms: false,
+              custom: markLeadDncCustom(
+                values.custom,
+                "Do Not Contact preserved from previous record",
+              ) as NonNullable<Json>,
+            };
+            toast.warning("This contact was previously marked Do Not Contact — the hold has been kept active.");
+          }
+        } catch (err) {
+          toast.error(`Couldn't check Do Not Contact history: ${errorText(err)}`);
+          return;
+        }
+      }
       const res = customer
-        ? await supabase.from("customers").update(values).eq("id", customer.id).eq("business_id", businessId)
-        : await supabase.from("customers").insert({ ...values, business_id: businessId });
+        ? await supabase.from("customers").update(nextValues).eq("id", customer.id).eq("business_id", businessId)
+        : await supabase.from("customers").insert({ ...nextValues, business_id: businessId });
       if (res.error) { toast.error(res.error.message); return; }
       toast.success(customer ? "Saved" : "Customer added");
       onSaved();

@@ -66,7 +66,7 @@ export function AiPlayground({
           providerId: activeProviderId,
           keyId: activeKeyId,
           modelId: activeModelId.trim(),
-          ...(systemPrompt.trim() ? { systemPrompt: systemPrompt.trim() } : {}),
+          ...(scope === "platform" && systemPrompt.trim() ? { systemPrompt: systemPrompt.trim().slice(0, 2000) } : {}),
           userPrompt: userPrompt.trim(),
           ...(tempNum !== undefined && Number.isFinite(tempNum) ? { temperature: tempNum } : {}),
           ...(maxNum !== undefined && Number.isFinite(maxNum) ? { maxTokens: Math.round(maxNum) } : {}),
@@ -113,10 +113,15 @@ export function AiPlayground({
         <div className="grid gap-1"><Label htmlFor="pg-max">Max output tokens</Label><Input id="pg-max" type="number" min="1" max="16384" value={maxTokens} onChange={(e) => setMaxTokens(e.target.value)} /></div>
         <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={jsonMode} onChange={(e) => setJsonMode(e.target.checked)} /> Request JSON output</label>
       </div>
-      <div className="grid gap-1">
-        <Label htmlFor="pg-sys">System prompt (optional)</Label>
-        <Textarea id="pg-sys" rows={2} value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)} placeholder="Optional instructions for the model" />
-      </div>
+      {scope === "platform" ? (
+        <div className="grid gap-1">
+          <Label htmlFor="pg-sys">System prompt guidance (optional, platform admin only)</Label>
+          <Textarea id="pg-sys" rows={2} maxLength={2000} value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)} placeholder="Optional style instructions (wrapped inside platform safety guardrails)" />
+          <p className="text-xs text-muted-foreground">Appended inside <code>&lt;tester_instructions&gt;</code> after fixed platform safety guardrails (max 2,000 characters).</p>
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">Business playground runs with the fixed platform safety system prompt.</p>
+      )}
       <div className="grid gap-1">
         <Label htmlFor="pg-user">User prompt</Label>
         <Textarea id="pg-user" rows={3} value={userPrompt} onChange={(e) => setUserPrompt(e.target.value)} />

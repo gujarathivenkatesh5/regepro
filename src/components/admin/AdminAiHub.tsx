@@ -90,7 +90,10 @@ export function AdminAiHub({ canManage, onOpenAccess, selectedSection, onSection
     {section === "logs" && <div className="grid min-w-0 grid-cols-1 gap-4"><AiLogManagementPanel openClearSignal={clearSignal} /><AiUsagePanel /></div>}
     {section === "permissions" && <div className="min-w-0 rounded-xl border bg-card p-5 text-sm">
       <p className="text-muted-foreground">Assign AI modes (Hybrid, BYOK, Admin-Managed) under AI Access Management. Limits, allowed models and hub permissions live in Access Control next to every other permission.</p>
-      {onOpenAccess && <Button className="mt-3" onClick={onOpenAccess}>Open Access Control</Button>}</div>}
+      {onOpenAccess
+        ? <Button className="mt-3" onClick={onOpenAccess}>Open Access Control</Button>
+        : <p className="mt-3 text-xs text-muted-foreground">Ask a Master Admin (or an admin with access-management permission) to open Access Control and edit these permissions.</p>}
+    </div>}
     {section === "general" && <AiOnboardingPolicyPanel />}
     {section === "access" && <AiAccessManagement />}
   </div>;

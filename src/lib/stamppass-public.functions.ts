@@ -194,7 +194,7 @@ export const getPublicSpinCard = createServerFn({ method: "GET" })
       visits_per_spin: Math.max(1, Number(prog.visits_per_spin ?? 3)),
       prizes: Array.isArray(prog.prizes) ? prog.prizes : [],
       color: prog.color || "#5574FF",
-      allow_phone_spin: prog.allow_phone_spin !== false,
+      allow_phone_spin: prog.allow_phone_spin === true,
       double_days: Array.isArray(prog.double_days) ? prog.double_days : [],
       active: prog.active !== false,
       business_id: card.business_id,
@@ -270,7 +270,7 @@ export const playPublicSpinWheel = createServerFn({ method: "POST" })
       active?: boolean;
     } | null;
     if (!prog || prog.active === false) throw new Error("This Spin-to-Win programme is paused.");
-    if (prog.allow_phone_spin === false) {
+    if (prog.allow_phone_spin !== true) {
       throw new Error("Please ask the counter staff to spin this wheel for you.");
     }
 
@@ -472,7 +472,7 @@ export const getPublicChallengeCard = createServerFn({ method: "GET" })
       finish_label: prog.finish_label ?? null,
       finish_url: prog.finish_url && /^https:\/\//i.test(prog.finish_url) ? prog.finish_url : null,
       color: prog.color || "#5574FF",
-      allow_phone_redeem: prog.allow_phone_redeem !== false,
+      allow_phone_redeem: prog.allow_phone_redeem === true,
       active: prog.active !== false,
       business_id: card.business_id,
       business_name: biz?.name || "Business",
@@ -523,7 +523,7 @@ export const redeemPublicGift = createServerFn({ method: "POST" })
       .eq("id", card.program_id)
       .maybeSingle();
     if (!prog || (prog as { active?: boolean }).active === false) throw new Error("This programme is paused.");
-    if ((prog as { allow_phone_spin?: boolean }).allow_phone_spin === false) {
+    if ((prog as { allow_phone_spin?: boolean }).allow_phone_spin !== true) {
       throw new Error("Please ask counter staff to hand over this gift.");
     }
     const nowIso = new Date().toISOString();
@@ -591,7 +591,7 @@ export const redeemPublicChallengeReward = createServerFn({ method: "POST" })
       .maybeSingle();
     const prog = progRow as { days?: number; reward?: string; allow_phone_redeem?: boolean; active?: boolean } | null;
     if (!prog || prog.active === false) throw new Error("This challenge is paused.");
-    if (prog.allow_phone_redeem === false) {
+    if (prog.allow_phone_redeem !== true) {
       throw new Error("Please ask counter staff to redeem this reward.");
     }
     const targetDays = Math.max(1, Number(prog.days ?? 14));
@@ -663,7 +663,7 @@ export const redeemPublicStampReward = createServerFn({ method: "POST" })
     const prog = progRes.data as { reward?: string; active?: boolean } | null;
     if (!prog || prog.active === false) throw new Error("This programme is paused.");
     const enh = enhRes.data as { allow_phone_redeem?: boolean } | null;
-    if (enh && enh.allow_phone_redeem === false) {
+    if (!enh || enh.allow_phone_redeem !== true) {
       throw new Error("Please ask counter staff to redeem this reward.");
     }
     const avail = Number(card.rewards_available ?? 0);
@@ -703,6 +703,15 @@ export const redeemPublicStampReward = createServerFn({ method: "POST" })
     ]);
     if (evRes.error) console.error("[redeemPublicStampReward] event insert failed", evRes.error.message);
     if (txRes.error) console.error("[redeemPublicStampReward] tx insert failed", txRes.error.message);
+    try {
+      const { pushAppleCardUpdates, syncGoogleCard } = await import("./wallet.server");
+      const { googleConfig } = await import("./wallet-config.server");
+      const g = googleConfig();
+      if (g) await syncGoogleCard(supabaseAdmin as never, g, card.id).catch(() => undefined);
+      await pushAppleCardUpdates(supabaseAdmin as never, card.id).catch(() => undefined);
+    } catch {
+      // Best-effort wallet sync after redemption.
+    }
     return {
       ok: true as const,
       rewardsAvailable: avail - 1,

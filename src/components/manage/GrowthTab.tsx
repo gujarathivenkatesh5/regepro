@@ -2,7 +2,7 @@ import { ReviewTrackingPanel } from "./ReviewTrackingPanel";
 import { ReadyFollowUpsPanel } from "@/components/crm/ReadyFollowUpsPanel";
 import { isDeletedLead } from "@/lib/crm-lead-assistant";
 import { readAllPages } from "@/lib/complete-read";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
@@ -101,13 +101,16 @@ export function GrowthTab({ businessId }: { businessId: string }) {
   const [widgets, setWidgets] = useState<Record<WidgetKey, boolean>>(() =>
     typeof window !== "undefined" ? loadWidgets(businessId) : DEFAULT_WIDGETS,
   );
+  useEffect(() => {
+    if (typeof window !== "undefined") setWidgets(loadWidgets(businessId));
+  }, [businessId]);
   const start =
     range === "custom"
       ? from
       : new Date(Date.now() - (Number(range) - 1) * 86_400_000).toISOString().slice(0, 10);
   const end = range === "custom" ? to : today;
   const startIso = `${start}T00:00:00Z`;
-  const endIso = `${end}T23:59:59Z`;
+  const endIso = `${end}T23:59:59.999Z`;
 
   function toggleWidget(k: WidgetKey, checked: boolean) {
     setWidgets((prev) => {

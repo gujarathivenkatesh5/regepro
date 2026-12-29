@@ -137,7 +137,7 @@ export const createPromotionOffer = createServerFn({ method: "POST" })
       assigned_customer: data.assignedCustomer,
       assigned_staff_id: data.assignedStaffId,
       starts_at: data.startsAt,
-      status: "active",
+      status: data.startsAt && Date.parse(data.startsAt) > Date.now() ? "scheduled" : "active",
       expires_at: data.expiresAt || null,
       created_by: context.userId,
     }));
@@ -158,7 +158,7 @@ export const updatePromotionStatus = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({
     offerId: z.string().uuid(),
     businessId: z.string().regex(BUSINESS_ID_RE).nullable().default(null),
-    status: z.enum(["active", "paused", "revoked", "expired", "archived"]).optional(),
+    status: z.enum(["draft", "scheduled", "active", "paused", "revoked", "expired", "archived"]).optional(),
     softDelete: z.boolean().optional(),
   }).parse(d))
   .handler(async ({ data, context }) => {
@@ -237,14 +237,25 @@ export const getPublicOffer = createServerFn({ method: "GET" })
     if (error) throw new Error("The offer could not be loaded. Please try again.");
     if (!offer) return null;
     let businessName = "Platform Offer";
+    let currency = "INR";
+    let locale = "en-IN";
     if (offer.business_id) {
-      const { data: name, error: nameError } = await createPublicClient().rpc("public_promotion_business_name", { _business_id: offer.business_id });
-      if (nameError) throw new Error("The offer could not be loaded. Please try again.");
-      if (!name) return null;
-      businessName = name;
+      const { countryLocale } = await import("./world-locale");
+      const [nameRes, crmRes, bizRes] = await Promise.all([
+        createPublicClient().rpc("public_promotion_business_name", { _business_id: offer.business_id }),
+        supabaseAdmin.from("crm_settings").select("currency").eq("business_id", offer.business_id).maybeSingle(),
+        supabaseAdmin.from("businesses").select("country").eq("id", offer.business_id).maybeSingle(),
+      ]);
+      if (nameRes.error) throw new Error("The offer could not be loaded. Please try again.");
+      if (!nameRes.data) return null;
+      businessName = nameRes.data;
+      const loc = countryLocale(bizRes.data?.country);
+      locale = loc.locale;
+      const savedCurrency = typeof crmRes.data?.currency === "string" ? crmRes.data.currency.trim() : "";
+      currency = (savedCurrency || loc.currency || "INR").toUpperCase();
     }
     const { visibility: _v, deleted_at: _d, ...safeOffer } = offer;
-    return { ...safeOffer, businessName };
+    return { ...safeOffer, businessName, currency, locale };
   });
 
 function normalizeClaimantIdentifier(raw: string): string {
@@ -263,6 +274,17 @@ export const claimPublicOffer = createServerFn({ method: "POST" })
     claimantContact: z.string().trim().max(120).default(""),
   }).parse(d))
   .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { visitorHash } = await import("./visitor.server");
+    const visitor = await visitorHash(`claim-offer:${data.code.trim().toUpperCase()}`);
+    const gate = await supabaseAdmin.rpc("bulk_qr_allow", {
+      _visitor: visitor,
+      _action: "claim-offer",
+      _limit: 20,
+      _minutes: 10,
+    });
+    if (gate.error) return { ok: false, error: "Offer claiming is temporarily unavailable. Please try again." };
+    if (gate.data !== true) return { ok: false, error: "Too many claim attempts. Please wait a few minutes." };
     const pub = createPublicClient();
     const normalizedContact = normalizeClaimantIdentifier(data.claimantContact || data.claimantKey);
     const normalizedKey = normalizeClaimantIdentifier(data.claimantKey || data.claimantContact);

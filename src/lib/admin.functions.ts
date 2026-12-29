@@ -50,21 +50,16 @@ async function writeAuditLog(
 /** Another business's owner login that already uses this email or mobile (excluding one user). */
 async function findClash(admin: AdminDb, email: string, mobile: string, exceptUserId?: string) {
   const targetEmail = email.toLowerCase();
-  const pageSize = 1000;
-  for (let from = 0; ; from += pageSize) {
-    const { data: byEmail, error: emailErr } = await admin
-      .from("owner_accounts")
-      .select("user_id, business_id, login_email")
-      .order("user_id", { ascending: true })
-      .range(from, from + pageSize - 1);
-    if (emailErr) throw new Error(`Couldn't check existing owner emails: ${emailErr.message}`);
-    const rows = byEmail ?? [];
-    const hit = rows.find(
-      (r) => r.user_id !== exceptUserId && r.login_email.toLowerCase() === targetEmail,
-    );
-    if (hit) return hit.business_id;
-    if (rows.length < pageSize) break;
-  }
+  const escapedEmail = targetEmail.replace(/[\\%_]/g, "\\$&");
+  const { data: byEmail, error: emailErr } = await admin
+    .from("owner_accounts")
+    .select("user_id, business_id, login_email")
+    .ilike("login_email", escapedEmail);
+  if (emailErr) throw new Error(`Couldn't check existing owner emails: ${emailErr.message}`);
+  const hit = (byEmail ?? []).find(
+    (r) => r.user_id !== exceptUserId && r.login_email.toLowerCase() === targetEmail,
+  );
+  if (hit) return hit.business_id;
   if (mobile) {
     const variants = mobileLookupVariants(mobile);
     const { data: byMobile, error: mobileErr } = await admin
@@ -400,8 +395,24 @@ export const purgeBusiness = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ businessId, confirm: z.string().max(20) }).parse(d))
   .handler(async ({ data, context }) => {
     const admin = await adminClient(context);
-    const { data: docs, error: docsError, count: docsCount } = await admin.from("staff_documents").select("file_path", { count: "exact" }).eq("business_id", data.businessId);
-    if (docsError || docsCount == null || docs == null || docs.length !== docsCount) throw new Error("Could not completely list the business's files. Nothing was removed.");
+    const [countRes, docsRes] = await Promise.all([
+      admin.from("staff_documents").select("id", { count: "exact", head: true }).eq("business_id", data.businessId),
+      readAllPages((from, to) =>
+        admin
+          .from("staff_documents")
+          .select("file_path")
+          .eq("business_id", data.businessId)
+          .order("id", { ascending: true })
+          .range(from, to),
+      ).then(
+        (rows) => ({ data: rows, error: null as Error | null }),
+        (err: unknown) => ({ data: null, error: err instanceof Error ? err : new Error(String(err)) }),
+      ),
+    ]);
+    if (countRes.error || countRes.count == null || docsRes.error || docsRes.data == null || docsRes.data.length !== countRes.count) {
+      throw new Error("Could not completely list the business's files. Nothing was removed.");
+    }
+    const docs = docsRes.data;
     const { count: qr, error: qrErr } = await admin.from("smart_codes" as never).select("id", { count: "exact", head: true }).eq("business_id", data.businessId);
     if (qrErr) console.error("purgeBusiness: smart_codes count failed", qrErr.message);
     const { error } = await context.supabase.rpc("purge_business", { _business_id: data.businessId, _typed_id: data.confirm });
@@ -579,36 +590,31 @@ export const setPlatformAdminPassword = createServerFn({ method: "POST" })
     const password = data.password || generateTempPassword();
     const users = await listAllAuthUsers(admin);
     const existing = users.find((u) => (u.email ?? "").toLowerCase() === data.email);
-    let created = false;
-    if (existing) {
-      if (existing.id === context.userId) {
-        throw new Error("Change your own password from Account settings instead.");
-      }
-      if ((existing.email ?? "").toLowerCase() === PRIMARY_ROOT_ADMIN_EMAIL.toLowerCase()) {
-        throw new Error("The primary root Master Admin password cannot be overwritten here.");
-      }
-      const [{ data: roleRow, error: roleErr }, { data: adminAssign, error: assignErr }] = await Promise.all([
-        admin.from("user_roles").select("role").eq("user_id", existing.id).eq("role", "admin").maybeSingle(),
-        admin.from("platform_admins").select("user_id").eq("user_id", existing.id).maybeSingle(),
-      ]);
-      if (roleErr) throw new Error(`Couldn't verify target admin role: ${roleErr.message}`);
-      if (assignErr) throw new Error(`Couldn't verify target platform admin record: ${assignErr.message}`);
-      if (!roleRow && !adminAssign) {
-        throw new Error("That account is not a platform admin. Use the owner/staff password reset tools instead.");
-      }
-      const { error } = await admin.auth.admin.updateUserById(existing.id, {
-        password,
-      });
-      if (error) throw new Error(error.message);
-    } else {
-      const { error } = await admin.auth.admin.createUser({
-        email: data.email,
-        password,
-        email_confirm: true,
-      });
-      if (error) throw new Error(error.message);
-      created = true;
+    if (!existing) {
+      throw new Error(
+        "No account was found for that email address. Invite them as a platform admin first before setting a password.",
+      );
     }
+    const created = false;
+    if (existing.id === context.userId) {
+      throw new Error("Change your own password from Account settings instead.");
+    }
+    if ((existing.email ?? "").toLowerCase() === PRIMARY_ROOT_ADMIN_EMAIL.toLowerCase()) {
+      throw new Error("The primary root Master Admin password cannot be overwritten here.");
+    }
+    const [{ data: roleRow, error: roleErr }, { data: adminAssign, error: assignErr }] = await Promise.all([
+      admin.from("user_roles").select("role").eq("user_id", existing.id).eq("role", "admin").maybeSingle(),
+      admin.from("platform_admins").select("user_id").eq("user_id", existing.id).maybeSingle(),
+    ]);
+    if (roleErr) throw new Error(`Couldn't verify target admin role: ${roleErr.message}`);
+    if (assignErr) throw new Error(`Couldn't verify target platform admin record: ${assignErr.message}`);
+    if (!roleRow && !adminAssign) {
+      throw new Error("That account is not a platform admin. Use the owner/staff password reset tools instead.");
+    }
+    const { error } = await admin.auth.admin.updateUserById(existing.id, {
+      password,
+    });
+    if (error) throw new Error(error.message);
     const mail = data.sendEmail
       ? await sendAdminAccessEmail({
           to: data.email,
@@ -714,18 +720,38 @@ export const invitePlatformAdmin = createServerFn({ method: "POST" })
           throw new Error("This account already holds Master Admin access.");
         }
       }
+      // Block peer Super Admins from resetting passwords or overwriting/demoting/re-enabling Super Admins.
+      let existingDelegated: { id: string; role_id: string; active: boolean } | null = null;
+      if (!isCallerMaster) {
+        const { data: delRow, error: delCheckErr } = await admin
+          .from("platform_admins")
+          .select("id, role_id, active")
+          .eq("user_id", existing.id)
+          .maybeSingle();
+        if (delCheckErr) throw new Error(`Couldn't verify target account: ${delCheckErr.message}`);
+        existingDelegated = delRow;
+        if (existingDelegated) {
+          const { data: existingRole, error: existingRoleErr } = await admin
+            .from("platform_admin_roles")
+            .select("permissions")
+            .eq("id", existingDelegated.role_id)
+            .maybeSingle();
+          if (existingRoleErr || !existingRole) {
+            throw new Error(
+              existingRoleErr
+                ? `Couldn't verify target admin role: ${existingRoleErr.message}`
+                : "Couldn't verify target admin role.",
+            );
+          }
+          if ((existingRole.permissions ?? []).includes("admins.manage")) {
+            throw new Error("Only a Master Admin can modify or reset a Super Admin account.");
+          }
+        }
+      }
       if (data.resetPassword) {
         // Only allow resetting password for an existing admin account, or a Master Admin caller.
-        if (!isCallerMaster) {
-          const { data: existingDelegated, error: delCheckErr } = await admin
-            .from("platform_admins")
-            .select("id")
-            .eq("user_id", existing.id)
-            .maybeSingle();
-          if (delCheckErr) throw new Error(`Couldn't verify target account: ${delCheckErr.message}`);
-          if (!existingDelegated) {
-            throw new Error("Only a Master Admin can reset the password of an existing non-admin account.");
-          }
+        if (!isCallerMaster && !existingDelegated) {
+          throw new Error("Only a Master Admin can reset the password of an existing non-admin account.");
         }
         password = generateTempPassword();
         const { error: updErr } = await admin.auth.admin.updateUserById(existing.id, {
@@ -937,18 +963,19 @@ export const changeAdminRole = createServerFn({ method: "POST" })
       if (!nextRole.active) throw new Error("That role is switched off. Switch it on before assigning it.");
       toLabel = nextRole.name;
 
-      if (!fromMaster && delegatedRow?.role_id === nextRole.id) {
+      if (!fromMaster && delegatedRow?.role_id === nextRole.id && delegatedRow.active === true) {
         return { ok: true, fromRole: fromLabel, toRole: toLabel, direction: "unchanged" as const };
       }
 
       // Write the delegated role first so a failure can never leave the user with zero access.
+      const reactivated = !fromMaster && delegatedRow?.role_id === nextRole.id && delegatedRow.active === false;
       const { error: upDelErr } = await admin.from("platform_admins").upsert(
         {
           user_id: data.userId,
           email: delegatedRow?.email || email,
           role_id: nextRole.id,
           note: delegatedRow?.note ?? "",
-          active: fromMaster ? true : (delegatedRow?.active ?? true),
+          active: fromMaster || reactivated ? true : (delegatedRow?.active ?? true),
           granted_by: context.userId,
           updated_at: new Date().toISOString(),
         },

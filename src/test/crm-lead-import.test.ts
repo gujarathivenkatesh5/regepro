@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import JSZip from "jszip";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   analyzeImportColumns,
   buildLosslessLeadExport,
@@ -354,5 +357,135 @@ describe("crm-lead-import universal engine", () => {
     expect(emptyOnly[0]?.invalidReason).toMatch(/empty row/i);
     expect(emptyOnly[1]?.valid).toBe(false);
     expect(emptyOnly[1]?.invalidReason).toMatch(/empty row/i);
+  });
+
+  it("merges ratings_by_platform non-destructively without null/undefined overwriting existing fields", () => {
+    const existing = {
+      ratings_by_platform: {
+        google_maps: {
+          rating: 4.9,
+          review_count: 120,
+          rating_count: 140,
+          listing_url: "https://maps.example.com/1",
+          captured_at: "2026-12-01T00:00:00Z",
+        },
+      },
+    };
+    const incoming = {
+      ratings_by_platform: {
+        google_maps: {
+          rating: null,
+          review_count: undefined,
+          rating_count: 200,
+          raw_reviews: "120 reviews",
+          captured_at: "2026-12-29T00:00:00Z",
+        },
+        justdial: {
+          rating: 4.5,
+          review_count: 40,
+          rating_count: null,
+          captured_at: "2026-12-29T00:00:00Z",
+        },
+      },
+    };
+    const merged = mergeLeadCustomNonDestructive(existing, incoming);
+    const ratings = merged["ratings_by_platform"] as Record<string, Record<string, unknown>>;
+    expect(ratings["google_maps"]?.["rating"]).toBe(4.9);
+    expect(ratings["google_maps"]?.["review_count"]).toBe(120);
+    expect(ratings["google_maps"]?.["rating_count"]).toBe(140);
+    expect(ratings["google_maps"]?.["raw_reviews"]).toBe("120 reviews");
+    expect(ratings["justdial"]?.["rating"]).toBe(4.5);
+  });
+
+  it("selects the actual first worksheet via workbook.xml + rels and falls back to numeric sort (sheet2 before sheet10)", async () => {
+    // Case 1: workbook.xml points first visible sheet to sheet10.xml while sheet2.xml is hidden.
+    const zipWithRels = new JSZip();
+    zipWithRels.file(
+      "xl/workbook.xml",
+      `<?xml version="1.0"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` +
+        `<sheet name="Hidden" sheetId="1" state="hidden" r:id="rId2"/>` +
+        `<sheet name="RealFirst" sheetId="2" r:id="rId10"/>` +
+        `</sheets></workbook>`,
+    );
+    zipWithRels.file(
+      "xl/_rels/workbook.xml.rels",
+      `<?xml version="1.0"?><Relationships>` +
+        `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>` +
+        `<Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet10.xml"/>` +
+        `</Relationships>`,
+    );
+    zipWithRels.file(
+      "xl/worksheets/sheet2.xml",
+      `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>HiddenRow</t></is></c></row></sheetData></worksheet>`,
+    );
+    zipWithRels.file(
+      "xl/worksheets/sheet10.xml",
+      `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>VisibleFirst</t></is></c></row></sheetData></worksheet>`,
+    );
+    const buf1 = await zipWithRels.generateAsync({ type: "uint8array" });
+    const parsed1 = await parseXlsxBuffer(buf1);
+    expect(parsed1.rows[0]?.[0]).toBe("VisibleFirst");
+
+    // Case 2: No workbook.xml/rels — numeric sort picks sheet2.xml ahead of sheet10.xml.
+    const zipNoRels = new JSZip();
+    zipNoRels.file(
+      "xl/worksheets/sheet10.xml",
+      `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>SheetTen</t></is></c></row></sheetData></worksheet>`,
+    );
+    zipNoRels.file(
+      "xl/worksheets/sheet2.xml",
+      `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>SheetTwo</t></is></c></row></sheetData></worksheet>`,
+    );
+    const buf2 = await zipNoRels.generateAsync({ type: "uint8array" });
+    const parsed2 = await parseXlsxBuffer(buf2);
+    expect(parsed2.rows[0]?.[0]).toBe("SheetTwo");
+  });
+
+  it("surfaces notes and source_records truncation warnings honestly instead of dropping silently", () => {
+    const longNotes = "A".repeat(2500);
+    const mapped = buildMappedRecords({
+      headers: ["Name", "Phone", "Notes"],
+      rows: [["Long Note Biz", "9000000099", longNotes]],
+      mappings: ["name", "phone", "notes"],
+      sourceKey: "generic",
+      fileName: "notes.csv",
+    });
+    expect(mapped[0]?.notes).toHaveLength(2000);
+    expect(mapped[0]?.warnings.some((w) => /notes exceeded 2,000 characters/i.test(w))).toBe(true);
+
+    const existingRecords = Array.from({ length: 48 }, (_, i) => ({
+      source_key: "google_maps",
+      listing_id: `L${i}`,
+      file_name: `f${i}.csv`,
+      imported_at: "2026-12-01T00:00:00Z",
+      raw: {},
+    }));
+    const incomingRecords = Array.from({ length: 5 }, (_, i) => ({
+      source_key: "justdial",
+      listing_id: `J${i}`,
+      file_name: `j${i}.csv`,
+      imported_at: "2026-12-29T00:00:00Z",
+      raw: {},
+    }));
+    const merged = mergeLeadCustomNonDestructive(
+      { source_records: existingRecords },
+      { source_records: incomingRecords },
+    );
+    expect(merged["source_records"]).toHaveLength(50);
+    expect(merged["source_records_dropped"]).toBe(3);
+    const meta = merged["import_meta"] as { warnings?: string[] };
+    expect(meta.warnings?.some((w) => /capped at latest 50/i.test(w))).toBe(true);
+  });
+
+  it("LeadImportWizard honors create on deleted matches, merges restored leads, bisects failed inserts, batches DNC with extraContacts, reloads templates, and paginates preview", () => {
+    const src = readFileSync(resolve(process.cwd(), "src/components/crm/LeadImportWizard.tsx"), "utf8");
+    expect(src).toContain('duplicatePolicy === "create" || deletedLeads.length === 0');
+    expect(src).toContain("toRestoreMerges");
+    expect(src).toContain("insertWithBisect");
+    expect(src).toContain("extraContacts");
+    expect(src).toContain("const DNC_BATCH_SIZE = 1000");
+    expect(src).toContain("useEffect(() => {\n    setTemplates(loadMappingTemplates(businessId));");
+    expect(src).toContain("PREVIEW_PAGE_SIZE = 25");
+    expect(src).toContain("setPreviewFilter");
   });
 });

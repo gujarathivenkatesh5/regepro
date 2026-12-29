@@ -162,9 +162,9 @@ export function FeedbackTab({ businessId }: { businessId: string }) {
             <Trash2 /> Delete selected ({selected.size})
           </Button>
         )}
-        {data.length > 0 && (
-          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setConfirm({ ids: "all", label: "Delete ALL feedback for this business?" })}>
-            Clear all
+        {stats.total > 0 && (
+          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setConfirm({ ids: "all", label: `Delete ALL ${stats.total} active feedback record(s) for this business across all pages?` })}>
+            Clear all ({stats.total})
           </Button>
         )}
       </div>
@@ -277,11 +277,17 @@ export function FeedbackTab({ businessId }: { businessId: string }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{confirm?.label}</AlertDialogTitle>
-            <AlertDialogDescription>This can't be undone.</AlertDialogDescription>
+            <AlertDialogDescription>
+              {confirm?.ids === "all"
+                ? "This ignores your current search and filters and permanently deletes every non-archived feedback entry for this business. This can't be undone."
+                : "This can't be undone."}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => confirm && del.mutate(confirm.ids)}>Delete</AlertDialogAction>
+            <AlertDialogAction onClick={() => confirm && del.mutate(confirm.ids)}>
+              {confirm?.ids === "all" ? "Delete all feedback" : "Delete"}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

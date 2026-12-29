@@ -1188,7 +1188,9 @@ function BatchWriteDialog({
       haptic([50, 40, 50, 40, 50]);
       const msg = errText(e);
       if (!/cancelled/i.test(msg)) {
-        await record(current.id, "write", "web_nfc", current.target_url, "", false, msg).catch(() => undefined);
+        await record(current.id, "write", "web_nfc", current.target_url, "", false, msg).catch((recErr) => {
+          console.error("[NfcPanel] failed to log batch write error:", recErr);
+        });
       }
       setPhase("error");
       setMessage(msg);
@@ -1517,8 +1519,12 @@ function EncodeDialog({
       try {
         await writeUrlWithAbort(current.target_url, ctl.signal);
       } catch (e) {
-        await record(current.id, "write", "web_nfc", current.target_url, "", false, errText(e)).catch(() => undefined);
-        throw new Error(`Write failed: ${errText(e)}`);
+        let logNote = "";
+        await record(current.id, "write", "web_nfc", current.target_url, "", false, errText(e)).catch((recErr) => {
+          console.error("[NfcPanel] failed to log write failure:", recErr);
+          logNote = ` (could not record failure log: ${errText(recErr)})`;
+        });
+        throw new Error(`Write failed: ${errText(e)}${logNote}`);
       } finally {
         window.clearTimeout(t);
       }
@@ -1527,8 +1533,9 @@ function EncodeDialog({
         haptic(80);
         if (res === "ok") toast.success("Written! Now tap Read back & verify.");
         else toast.error(res ?? "Write not accepted");
-      } catch {
-        throw new Error("The chip was written, but the result could not be saved. Read it back before doing anything else.");
+      } catch (recErr) {
+        console.error("[NfcPanel] failed to save write result:", recErr);
+        throw new Error(`The chip was written, but the result could not be saved (${errText(recErr)}). Read it back before doing anything else.`);
       }
     });
 
@@ -1568,16 +1575,21 @@ function EncodeDialog({
       try {
         await r.makeReadOnly();
       } catch (e) {
-        await record(current.id, "lock", "web_nfc", current.target_url, "", false, errText(e)).catch(() => undefined);
-        throw new Error(`Lock failed: ${errText(e)}`);
+        let logNote = "";
+        await record(current.id, "lock", "web_nfc", current.target_url, "", false, errText(e)).catch((recErr) => {
+          console.error("[NfcPanel] failed to log lock failure:", recErr);
+          logNote = ` (could not record failure log: ${errText(recErr)})`;
+        });
+        throw new Error(`Lock failed: ${errText(e)}${logNote}`);
       }
       try {
         const res = await record(current.id, "lock", "web_nfc", current.target_url, "", true, "Locked permanently with Mobile Web NFC");
         haptic([100, 50, 100]);
         if (res === "ok") toast.success("Chip permanently locked.");
         else toast.error(res ?? "Lock record not accepted");
-      } catch {
-        throw new Error("The chip was physically locked, but the result could not be saved. Confirm with an external reader; do not try to write it again.");
+      } catch (recErr) {
+        console.error("[NfcPanel] failed to save lock result:", recErr);
+        throw new Error(`The chip was physically locked, but the result could not be saved (${errText(recErr)}). Confirm with an external reader; do not try to write it again.`);
       }
     });
 
@@ -1590,8 +1602,12 @@ function EncodeDialog({
       try {
         await eraseTagWithAbort(ctl.signal);
       } catch (e) {
-        await record(current.id, "erase", "web_nfc", "", "", false, errText(e)).catch(() => undefined);
-        throw new Error(`Erase failed: ${errText(e)}`);
+        let logNote = "";
+        await record(current.id, "erase", "web_nfc", "", "", false, errText(e)).catch((recErr) => {
+          console.error("[NfcPanel] failed to log erase failure:", recErr);
+          logNote = ` (could not record failure log: ${errText(recErr)})`;
+        });
+        throw new Error(`Erase failed: ${errText(e)}${logNote}`);
       } finally {
         window.clearTimeout(t);
       }

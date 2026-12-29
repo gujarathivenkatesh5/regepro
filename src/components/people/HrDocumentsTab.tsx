@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+import { readAllPages } from "@/lib/complete-read";
 import {
   DOC_CATEGORIES, HR_BUCKET, categoryLabel, checkHrFile, downloadName, expiryState, formatBytes, hrFilePath,
 } from "@/lib/hr-documents";
@@ -88,11 +89,16 @@ export function HrDocumentsTab({ businessId }: { businessId: string }) {
   });
   const docsQ = useQuery({
     queryKey: ["hr-docs", businessId],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("staff_documents").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(2000);
-      if (error) throw error;
-      return data;
-    },
+    queryFn: async () =>
+      readAllPages((from, to) =>
+        supabase
+          .from("staff_documents")
+          .select("*")
+          .eq("business_id", businessId)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
   });
   const staff = staffQ.data ?? [];
   const docs = docsQ.data ?? [];

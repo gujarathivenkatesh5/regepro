@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import QRCode from "qrcode";
+import { Wallet } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { AddToWallet } from "@/components/loyalty/AddToWallet";
 import { CARD, CardActivity, CardFace, CardFigure, CounterCode } from "@/components/loyalty/CustomerCardParts";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
@@ -56,7 +58,17 @@ function PackPage() {
       </CardFace>
       {st !== "active" && <p className={`${CARD} text-center text-sm font-medium`}>{PACK_STATE_LABEL[st]}</p>}
       {st === "active" && <CounterCode heading="Show this at the counter to use a visit" qr={qr} alt="Pack QR code" code={pack.code} note="Bookmark this page or add it to your home screen to keep your pack." />}
-      {st === "active" && <AddToWallet code={pack.code} kind="pack" />}
+      {st === "active" && (
+        <section aria-label="Save visit pack to wallet" className={`${CARD} grid gap-2.5 p-5`}>
+          <p className="text-center text-[13px] leading-[18px] text-muted-foreground">Keep all your loyalty cards and visit packs in one place on any device.</p>
+          <div className="grid gap-2">
+            <AddToWallet code={pack.code} kind="pack" />
+            <Button variant="tile" className="h-12 w-full rounded-lg border-border font-semibold text-foreground" asChild>
+              <Link to="/wallet" search={{ add: pack.code, kind: "pack" }}><Wallet className="size-4 text-primary" /> Save to my wallet</Link>
+            </Button>
+          </div>
+        </section>
+      )}
       {pack.description && <p className={`${CARD} text-xs text-muted-foreground`}>{pack.description}</p>}
       {pack.history.length > 0 && <CardActivity title="Recent activity" items={pack.history.map((h) => ({ text: `${PACK_EVENT_LABEL[h.kind] ?? h.kind}${h.kind === "redeem" || h.kind === "reverse" ? ` · ${h.visits}` : ""}`, at: h.at }))} />}
     </PublicShell>

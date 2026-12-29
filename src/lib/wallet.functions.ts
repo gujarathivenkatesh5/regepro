@@ -146,7 +146,7 @@ export const pushWalletPack = createServerFn({ method: "POST" })
     }
   });
 
-/** Counter staff: push this card's change to Google Wallet right away (the queue job catches anything missed). */
+/** Counter staff: push this card's change to Google & Apple Wallet right away (the queue job catches anything missed). */
 export const pushWalletCard = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => codeSchema.parse(d))
@@ -162,25 +162,56 @@ export const pushWalletCard = createServerFn({ method: "POST" })
       const allowed = await context.supabase.rpc("has_any_business_permission", { _business_id: card.business_id, _permissions: [...WALLET_PUSH_PERMISSIONS] });
       if (allowed.error || allowed.data !== true) return { ok: false };
     }
-    const { googleConfig } = await import("./wallet-config.server");
+    const { appleConfig, googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();
-    if (!g) return { ok: true, skipped: true };
-    const { data: q, error: qErr } = await supabaseAdmin.from("wallet_sync_queue").select("queued_at").eq("card_id", card.id).maybeSingle();
+    const a = appleConfig();
+    if (!g && !a) return { ok: true, skipped: true };
+    const { data: q, error: qErr } = await supabaseAdmin.from("wallet_sync_queue").select("queued_at, attempts").eq("card_id", card.id).maybeSingle();
     if (qErr) { console.error("wallet queue read", qErr.message); return { ok: false }; }
-    if (!q) return { ok: true };
-    const { syncGoogleCard } = await import("./wallet.server");
-    try {
-      await syncGoogleCard(supabaseAdmin as never, g, card.id);
+    const { pushAppleCardUpdates, syncGoogleCard } = await import("./wallet.server");
+    const { walletRetryAt } = await import("./wallet-retry");
+    let googleFailed = false;
+    let appleFailed = false;
+    if (g && q) {
+      try {
+        await syncGoogleCard(supabaseAdmin as never, g, card.id);
+      } catch (e) {
+        googleFailed = true;
+        console.error("wallet push (google)", e instanceof Error ? e.message : e);
+      }
+    }
+    if (a) {
+      const apns = await pushAppleCardUpdates(supabaseAdmin as never, card.id);
+      if (apns.failed > 0) {
+        appleFailed = true;
+        console.error("wallet push (apple)", `${apns.failed} APNs push(es) failed`);
+      }
+    }
+    if (googleFailed || appleFailed) {
+      const nextAttempts = Number(q?.attempts ?? 0) + 1;
+      const errMsg = googleFailed && appleFailed
+        ? "Google & Apple Wallet push failed; retry is queued."
+        : appleFailed
+          ? "Apple Wallet APNs push failed; retry is queued."
+          : "Google Wallet update failed; retry is queued.";
+      const up = await supabaseAdmin.from("wallet_sync_queue").upsert({
+        card_id: card.id,
+        queued_at: q?.queued_at ?? new Date().toISOString(),
+        attempts: nextAttempts,
+        last_error: errMsg,
+        next_attempt_at: walletRetryAt(nextAttempts),
+      });
+      if (up.error) console.error("wallet queue retain", up.error.message);
+      return { ok: false };
+    }
+    if (q && (g || !(await supabaseAdmin.from("wallet_passes").select("serial").eq("card_id", card.id).eq("platform", "google").maybeSingle()).data)) {
       const { error: delErr } = await supabaseAdmin.from("wallet_sync_queue").delete().eq("card_id", card.id).eq("queued_at", q.queued_at);
       if (delErr) {
         console.error("wallet queue delete", delErr.message);
         return { ok: false };
       }
-      return { ok: true };
-    } catch (e) {
-      console.error("wallet push", e instanceof Error ? e.message : e);
-      return { ok: false };
     }
+    return { ok: true };
   });
 
 /** Signed "Add to Google Wallet" link for a personal voucher. The private voucher code is the customer's access key (same as the voucher page). */

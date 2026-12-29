@@ -424,6 +424,7 @@ export function SetupTab({
       setAiSummary([]);
       setProfileDraft(null);
       setDraftLocations([]);
+      setCustomLinks([]);
       setLinksLoaded(false);
       return;
     }
@@ -784,72 +785,125 @@ export function SetupTab({
           })),
         },
       });
-      // Save succeeded in DB — invalidate setup caches even if custom links update throws below.
+      // Save succeeded in DB — invalidate setup caches even if secondary updates fail below.
       await invalidateBusinessConfig(qc, b.id, ["setup"]);
+      const secondaryErrors: string[] = [];
+      let linksOk = true;
+      let guidanceOk = true;
       if (linksLoaded && !customLinksQuery.error) {
         const prevLinks = customLinksQuery.data ?? [];
-        const newIds: string[] = [];
-        if (checkedLinks.cleaned.length > 0) {
-          const rows = checkedLinks.cleaned.map((l, idx) => ({
-            business_id: b.id,
-            title: l.title,
-            url: l.url,
-            link_type: l.link_type,
-            custom_type: l.custom_type,
-            icon: l.icon,
-            display_order: idx,
-            is_public: l.is_public,
-            is_active: l.is_active,
-            open_in_new_tab: l.open_in_new_tab,
-          }));
-          const { data: inserted, error: insErr } = await supabase
-            .from("business_custom_links")
-            .insert(rows)
-            .select("id");
-          if (insErr) throw new Error(`Couldn't save custom links: ${insErr.message}`);
-          for (const r of inserted ?? []) newIds.push(r.id);
-        }
-        const prevIds = prevLinks.map((p) => p.id).filter((id): id is string => Boolean(id));
-        if (prevIds.length > 0) {
-          const { error: delErr } = await supabase
-            .from("business_custom_links")
-            .delete()
-            .eq("business_id", b.id)
-            .in("id", prevIds);
-          if (delErr) {
-            if (newIds.length > 0) {
-              await supabase.from("business_custom_links").delete().eq("business_id", b.id).in("id", newIds);
+        const linksKey = (rows: readonly CustomLinkRow[]) =>
+          JSON.stringify(
+            rows.map((l) => [
+              l.title.trim(),
+              l.url.trim(),
+              l.link_type,
+              l.custom_type,
+              l.icon,
+              l.is_public,
+              l.is_active,
+              l.open_in_new_tab,
+            ]),
+          );
+        const linksChanged = linksKey(checkedLinks.cleaned) !== linksKey(prevLinks);
+        if (linksChanged) {
+          try {
+            const { data: currentRows, error: fetchErr } = await supabase
+              .from("business_custom_links")
+              .select("id")
+              .eq("business_id", b.id);
+            if (fetchErr) throw new Error(`Couldn't read existing custom links: ${fetchErr.message}`);
+            const prevIds = (currentRows ?? []).map((p) => p.id).filter((id): id is string => Boolean(id));
+            const newIds: string[] = [];
+            if (checkedLinks.cleaned.length > 0) {
+              const rows = checkedLinks.cleaned.map((l, idx) => ({
+                business_id: b.id,
+                title: l.title,
+                url: l.url,
+                link_type: l.link_type,
+                custom_type: l.custom_type,
+                icon: l.icon,
+                display_order: idx,
+                is_public: l.is_public,
+                is_active: l.is_active,
+                open_in_new_tab: l.open_in_new_tab,
+              }));
+              const { data: inserted, error: insErr } = await supabase
+                .from("business_custom_links")
+                .insert(rows)
+                .select("id");
+              if (insErr) throw new Error(`Couldn't save custom links: ${insErr.message}`);
+              for (const r of inserted ?? []) newIds.push(r.id);
             }
-            throw new Error(`Couldn't replace previous custom links: ${delErr.message}`);
+            if (prevIds.length > 0) {
+              const { error: delErr } = await supabase
+                .from("business_custom_links")
+                .delete()
+                .eq("business_id", b.id)
+                .in("id", prevIds);
+              if (delErr) {
+                if (newIds.length > 0) {
+                  await supabase.from("business_custom_links").delete().eq("business_id", b.id).in("id", newIds);
+                }
+                throw new Error(`Couldn't replace previous custom links: ${delErr.message}`);
+              }
+            }
+            setCustomLinks(checkedLinks.cleaned);
+            setLinksLoaded(false);
+            await qc.invalidateQueries({ queryKey: ["business-custom-links", b.id] });
+            const refetched = await customLinksQuery.refetch();
+            if (refetched.data) {
+              setCustomLinks(refetched.data);
+              setLinksLoaded(true);
+            }
+          } catch (linkErr) {
+            linksOk = false;
+            secondaryErrors.push(
+              linkErr instanceof Error
+                ? linkErr.message
+                : "Couldn't save custom links.",
+            );
           }
         }
-        setCustomLinks(checkedLinks.cleaned);
-        await qc.invalidateQueries({ queryKey: ["business-custom-links", b.id] });
       }
       if (aiGuidanceLoaded && aiGuidanceDirty) {
-        const cleanGuidance: AiGuidanceDraft = {
-          brand_voice: aiGuidance.brand_voice.trim().slice(0, 300),
-          custom_instructions: aiGuidance.custom_instructions.trim().slice(0, 500),
-        };
-        const { error: guideErr } = await supabase
-          .from("business_review_settings")
-          .upsert(
-            {
-              business_id: b.id,
-              brand_voice: cleanGuidance.brand_voice,
-              custom_instructions: cleanGuidance.custom_instructions,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "business_id" },
+        try {
+          const cleanGuidance: AiGuidanceDraft = {
+            brand_voice: aiGuidance.brand_voice.trim().slice(0, 300),
+            custom_instructions: aiGuidance.custom_instructions.trim().slice(0, 500),
+          };
+          const { error: guideErr } = await supabase
+            .from("business_review_settings")
+            .upsert(
+              {
+                business_id: b.id,
+                brand_voice: cleanGuidance.brand_voice,
+                custom_instructions: cleanGuidance.custom_instructions,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: "business_id" },
+            );
+          if (guideErr) throw new Error(`Couldn't save custom AI instructions: ${guideErr.message}`);
+          setAiGuidance(cleanGuidance);
+          setAiGuidanceBaseline(JSON.stringify(cleanGuidance));
+          await Promise.all([
+            qc.invalidateQueries({ queryKey: ["setup-ai-guidance", b.id] }),
+            qc.invalidateQueries({ queryKey: ["reply-settings", b.id] }),
+            invalidateBusinessConfig(qc, b.id, ["ai_settings"]),
+          ]);
+        } catch (guideErr) {
+          guidanceOk = false;
+          secondaryErrors.push(
+            guideErr instanceof Error
+              ? guideErr.message
+              : "Couldn't save custom AI instructions.",
           );
-        if (guideErr) throw new Error(`Couldn't save custom AI instructions: ${guideErr.message}`);
-        setAiGuidance(cleanGuidance);
-        setAiGuidanceBaseline(JSON.stringify(cleanGuidance));
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: ["setup-ai-guidance", b.id] }),
-          qc.invalidateQueries({ queryKey: ["reply-settings", b.id] }),
-          invalidateBusinessConfig(qc, b.id, ["ai_settings"]),
-        ]);
+        }
+      }
+      if (!linksOk || !guidanceOk) {
+        toast.error(`Core setup was saved, but some extra settings failed: ${secondaryErrors.join(" ")}`);
+        if (saveRes?.locationWarning) toast.warning(saveRes.locationWarning);
+        return;
       }
       setBaselines({
         b: JSON.stringify(b),

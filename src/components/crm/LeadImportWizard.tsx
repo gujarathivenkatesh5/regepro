@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
@@ -123,6 +123,9 @@ export function LeadImportWizard({
     loadMappingTemplates(businessId),
   );
   const [result, setResult] = useState<ImportResult | null>(null);
+  const [previewFilter, setPreviewFilter] = useState<"all" | "warnings" | "duplicates" | "invalid">("all");
+  const [previewPage, setPreviewPage] = useState(0);
+  const PREVIEW_PAGE_SIZE = 25;
 
   const resetAll = () => {
     setStep("upload");
@@ -135,10 +138,25 @@ export function LeadImportWizard({
     setColumns([]);
     setMappings([]);
     setDuplicatePolicy("merge");
+    setDeletedMatchPolicy("skip");
     setTemplateName("");
     setResult(null);
+    setPreviewFilter("all");
+    setPreviewPage(0);
     setTemplates(loadMappingTemplates(businessId));
   };
+
+  useEffect(() => {
+    setTemplates(loadMappingTemplates(businessId));
+    setStep("upload");
+    setFileName("");
+    setTable(null);
+    setColumns([]);
+    setMappings([]);
+    setResult(null);
+    setPreviewFilter("all");
+    setPreviewPage(0);
+  }, [businessId]);
 
   async function handleFile(file: File) {
     if (reading || importing) return;
@@ -301,11 +319,22 @@ export function LeadImportWizard({
     });
   }, [table, step, mappings, sourceKey, fileName]);
 
-  const previewStats = useMemo(() => {
-    if (!mappedRecords.length) {
-      return { valid: 0, invalid: 0, incomplete: 0, existingDup: 0, deletedDup: 0, inFileDup: 0, withWarnings: 0 };
-    }
+  const previewAnnotated = useMemo(() => {
+    if (!mappedRecords.length) return [];
     const seen: { id: string; name: string; phone: string; email: string; custom?: unknown }[] = [];
+    return mappedRecords.map((r) => {
+      const dup = r.valid ? matchesDuplicateLead(r, existingLeads) : null;
+      const deletedDup =
+        r.valid && !dup && deletedLeads.length > 0 ? matchesDuplicateLead(r, deletedLeads) : null;
+      const inFileDup = r.valid && !dup && !deletedDup ? matchesDuplicateLead(r, seen) : null;
+      if (r.valid && !dup && !deletedDup && !inFileDup) {
+        seen.push({ id: `tmp-${r.rowNumber}`, name: r.name, phone: r.phone, email: r.email, custom: r.custom });
+      }
+      return { row: r, dup, deletedDup, inFileDup };
+    });
+  }, [mappedRecords, existingLeads, deletedLeads]);
+
+  const previewStats = useMemo(() => {
     let valid = 0;
     let invalid = 0;
     let incomplete = 0;
@@ -313,26 +342,40 @@ export function LeadImportWizard({
     let deletedDup = 0;
     let inFileDup = 0;
     let withWarnings = 0;
-    for (const r of mappedRecords) {
-      if (r.warnings.length) withWarnings++;
-      if (!r.valid) {
+    for (const item of previewAnnotated) {
+      if (item.row.warnings.length) withWarnings++;
+      if (!item.row.valid) {
         invalid++;
         continue;
       }
-      if (r.warnings.some((w) => /^incomplete\b/i.test(w))) incomplete++;
-      if (matchesDuplicateLead(r, existingLeads)) {
-        existingDup++;
-      } else if (deletedLeads.length > 0 && matchesDuplicateLead(r, deletedLeads)) {
-        deletedDup++;
-      } else if (matchesDuplicateLead(r, seen)) {
-        inFileDup++;
-      } else {
-        seen.push({ id: `tmp-${r.rowNumber}`, name: r.name, phone: r.phone, email: r.email, custom: r.custom });
-      }
+      if (item.row.warnings.some((w) => /^incomplete\b/i.test(w))) incomplete++;
+      if (item.dup) existingDup++;
+      else if (item.deletedDup) deletedDup++;
+      else if (item.inFileDup) inFileDup++;
       valid++;
     }
     return { valid, invalid, incomplete, existingDup, deletedDup, inFileDup, withWarnings };
-  }, [mappedRecords, existingLeads, deletedLeads]);
+  }, [previewAnnotated]);
+
+  const filteredPreview = useMemo(() => {
+    switch (previewFilter) {
+      case "warnings":
+        return previewAnnotated.filter((item) => item.row.warnings.length > 0);
+      case "duplicates":
+        return previewAnnotated.filter((item) => Boolean(item.dup || item.deletedDup || item.inFileDup));
+      case "invalid":
+        return previewAnnotated.filter((item) => !item.row.valid);
+      default:
+        return previewAnnotated;
+    }
+  }, [previewAnnotated, previewFilter]);
+
+  const previewTotalPages = Math.max(1, Math.ceil(filteredPreview.length / PREVIEW_PAGE_SIZE));
+  const clampedPreviewPage = Math.min(previewPage, previewTotalPages - 1);
+  const previewSlice = filteredPreview.slice(
+    clampedPreviewPage * PREVIEW_PAGE_SIZE,
+    (clampedPreviewPage + 1) * PREVIEW_PAGE_SIZE,
+  );
 
   const ambiguousCount = useMemo(
     () => columns.filter((c) => c.confidence === "ambiguous" || c.warnings.length > 0).length,
@@ -376,6 +419,7 @@ export function LeadImportWizard({
     const issues: ImportResult["issues"] = [];
     const toInsert: MappedImportRow[] = [];
     const toRestoreIds = new Set<string>();
+    const toRestoreMerges = new Map<string, MappedImportRow[]>();
     const toMerge: {
       existing: (typeof knownLeads)[number];
       row: MappedImportRow;
@@ -397,7 +441,11 @@ export function LeadImportWizard({
       if (r.warnings.length) {
         issues.push({ rowNumber: r.rowNumber, name: r.name, status: "warning", reason: r.warnings.join(" | ") });
       }
-      const deletedMatch = deletedLeads.length > 0 ? matchesDuplicateLead(r, deletedLeads) : null;
+      // Honor duplicatePolicy === "create" even when a deleted match exists.
+      const deletedMatch =
+        duplicatePolicy === "create" || deletedLeads.length === 0
+          ? null
+          : matchesDuplicateLead(r, deletedLeads);
       const match = duplicatePolicy === "create" ? null : matchesDuplicateLead(r, knownLeads);
       if (match) {
         if (duplicatePolicy === "skip") {
@@ -431,7 +479,10 @@ export function LeadImportWizard({
       if (deletedMatch) {
         if (deletedMatchPolicy === "restore") {
           toRestoreIds.add(deletedMatch.id);
-          issues.push({ rowNumber: r.rowNumber, name: r.name, status: "restored_deleted", reason: `Matched deleted lead "${deletedMatch.name}" — queued for restore.` });
+          const list = toRestoreMerges.get(deletedMatch.id) ?? [];
+          list.push(r);
+          toRestoreMerges.set(deletedMatch.id, list);
+          issues.push({ rowNumber: r.rowNumber, name: r.name, status: "restored_deleted", reason: `Matched deleted lead "${deletedMatch.name}" — queued for restore & non-destructive merge.` });
         } else {
           skippedDeleted++;
           issues.push({ rowNumber: r.rowNumber, name: r.name, status: "skipped_deleted", reason: `Matched deleted lead "${deletedMatch.name}" (skipped per choice).` });
@@ -456,15 +507,29 @@ export function LeadImportWizard({
     const totalOps = Math.max(1, toInsert.length + toMerge.length + toRestoreIds.size);
     let doneOps = 0;
 
+    const toDncContactPayload = (r: MappedImportRow) => ({
+      phone: r.phone,
+      email: r.email,
+      ...(r.intel.contacts.length
+        ? {
+            extraContacts: r.intel.contacts.slice(0, 50).map((c) =>
+              c.channel === "email" ? { email: c.value } : { phone: c.value },
+            ),
+          }
+        : {}),
+    });
+
     try {
-      // C.7: Restore deleted matches explicitly chosen by the user.
+      // C.7: Restore deleted matches explicitly chosen by the user, then merge incoming data non-destructively.
       const restoreArr = [...toRestoreIds];
+      const restoredIdSet = new Set<string>();
       for (let i = 0; i < restoreArr.length; i += 200) {
         const chunk = restoreArr.slice(i, i + 200);
         try {
           const res = await restoreLeadsFn({ data: { businessId, leadIds: chunk } });
           restored += res.succeeded;
           failed += res.failed;
+          for (const sid of res.succeededIds) restoredIdSet.add(sid);
           for (const err of res.errors) {
             issues.push({ rowNumber: 0, name: err.id, status: "error", reason: `Restore failed: ${err.reason}` });
           }
@@ -479,6 +544,113 @@ export function LeadImportWizard({
         }
         doneOps += chunk.length;
         setProgress(Math.round((doneOps / totalOps) * 100));
+      }
+
+      if (restoredIdSet.size > 0) {
+        const restoredList = [...restoredIdSet];
+        const freshRows: { id: string; phone: string; email: string; interest: string; notes: string; consent: boolean; custom: Json }[] = [];
+        for (let i = 0; i < restoredList.length; i += 100) {
+          const chunk = restoredList.slice(i, i + 100);
+          const { data: part, error: readErr } = await supabase
+            .from("leads")
+            .select("id, phone, email, interest, notes, consent, custom")
+            .eq("business_id", businessId)
+            .in("id", chunk);
+          if (readErr) {
+            issues.push({
+              rowNumber: 0,
+              name: `Restored merge read ${i + 1}`,
+              status: "error",
+              reason: `Restored leads, but couldn't reload rows to merge incoming fields: ${readErr.message}`,
+            });
+            failed += chunk.length;
+            continue;
+          }
+          freshRows.push(...(part ?? []));
+        }
+        const freshMap = new Map(freshRows.map((fr) => [fr.id, fr]));
+        const restoredMergeInputs = restoredList
+          .map((id) => ({ id, fresh: freshMap.get(id), rows: toRestoreMerges.get(id) ?? [] }))
+          .filter((x) => Boolean(x.fresh && x.rows.length > 0));
+        const dncBlockedRestoredIds = new Set<string>();
+        if (restoredMergeInputs.length > 0) {
+          try {
+            const checkRows = restoredMergeInputs.map((item) => ({
+              phone: item.rows[0]?.phone,
+              email: item.rows[0]?.email,
+              extraContacts: item.rows
+                .flatMap((r) => [
+                  ...(r.phone ? [{ phone: r.phone }] : []),
+                  ...(r.email ? [{ email: r.email }] : []),
+                  ...r.intel.contacts.map((c) =>
+                    c.channel === "email" ? { email: c.value } : { phone: c.value },
+                  ),
+                ])
+                .slice(0, 50),
+            }));
+            for (let i = 0; i < checkRows.length; i += 1000) {
+              const dncRes = await checkDncFn({
+                data: { businessId, contacts: checkRows.slice(i, i + 1000) },
+              });
+              for (const idx of dncRes.blockedIndices) {
+                const target = restoredMergeInputs[i + idx];
+                if (target) dncBlockedRestoredIds.add(target.id);
+              }
+            }
+          } catch (e) {
+            issues.push({
+              rowNumber: 0,
+              name: "Restored DNC check",
+              status: "error",
+              reason: `Restored leads, but couldn't verify DNC holds for incoming contacts: ${e instanceof Error ? e.message : "error"}`,
+            });
+            failed += restoredMergeInputs.length;
+            restoredMergeInputs.length = 0;
+          }
+        }
+        for (const item of restoredMergeInputs) {
+          const fresh = item.fresh!;
+          let nextCustom: unknown = fresh.custom;
+          let nextPhone = fresh.phone;
+          let nextEmail = fresh.email;
+          let nextInterest = fresh.interest;
+          let nextNotes = fresh.notes;
+          for (const row of item.rows) {
+            nextCustom = mergeLeadCustomNonDestructive(nextCustom, row.custom);
+            if (!nextPhone && row.phone) nextPhone = row.phone;
+            if (!nextEmail && row.email) nextEmail = row.email;
+            if (!nextInterest && row.interest) nextInterest = row.interest;
+            if (!nextNotes && row.notes) nextNotes = row.notes;
+          }
+          const blocked = dncBlockedRestoredIds.has(item.id);
+          if (blocked) {
+            dncPreserved += 1;
+            nextCustom = markLeadDncCustom(nextCustom, "Do Not Contact preserved from incoming/previous record");
+          }
+          const { error: mergeErr } = await supabase
+            .from("leads")
+            .update({
+              phone: nextPhone,
+              email: nextEmail,
+              interest: nextInterest,
+              notes: nextNotes,
+              ...(blocked ? { consent: false } : {}),
+              custom: nextCustom as NonNullable<Json>,
+            })
+            .eq("id", item.id)
+            .eq("business_id", businessId);
+          if (mergeErr) {
+            failed++;
+            issues.push({
+              rowNumber: item.rows[0]?.rowNumber ?? 0,
+              name: item.rows[0]?.name ?? item.id,
+              status: "error",
+              reason: `Restored, but merging incoming data failed: ${mergeErr.message}`,
+            });
+          } else {
+            merged += item.rows.length;
+          }
+        }
       }
 
       // Apply in-file duplicate merges to pending rows BEFORE batch insert so extra/incomplete contacts aren't lost.
@@ -503,19 +675,22 @@ export function LeadImportWizard({
         }
       }
 
-      // C.8: Preserve historical Do Not Contact holds when re-adding deleted/DNC contacts via import.
-      for (let i = 0; i < toInsert.length; i += 200) {
-        const slice = toInsert.slice(i, i + 200);
-        let dncSet = new Set<number>();
+      // C.8: Batch DNC check (up to 1,000 rows per scan including primary + all custom.contacts).
+      const DNC_BATCH_SIZE = 1000;
+      const dncBlockedInsertIndices = new Set<number>();
+      const dncFailedInsertIndices = new Set<number>();
+      for (let i = 0; i < toInsert.length; i += DNC_BATCH_SIZE) {
+        const slice = toInsert.slice(i, i + DNC_BATCH_SIZE);
         try {
           const dncRes = await checkDncFn({
             data: {
               businessId,
-              contacts: slice.map((r) => ({ phone: r.phone, email: r.email })),
+              contacts: slice.map(toDncContactPayload),
             },
           });
-          dncSet = new Set(dncRes.blockedIndices);
+          for (const idx of dncRes.blockedIndices) dncBlockedInsertIndices.add(i + idx);
         } catch (e) {
+          for (let k = 0; k < slice.length; k++) dncFailedInsertIndices.add(i + k);
           failed += slice.length;
           issues.push({
             rowNumber: slice[0]?.rowNumber ?? 0,
@@ -523,43 +698,79 @@ export function LeadImportWizard({
             status: "error",
             reason: `Could not verify Do Not Contact holds before import: ${e instanceof Error ? e.message : "error"}`,
           });
-          doneOps += slice.length;
-          setProgress(Math.round((doneOps / totalOps) * 100));
-          continue;
         }
-        const batch = slice.map((r, idx) => {
-          const isBlocked = dncSet.has(idx);
+      }
+
+      type InsertPayloadItem = {
+        row: MappedImportRow;
+        payload: {
+          business_id: string;
+          name: string;
+          phone: string;
+          email: string;
+          interest: string;
+          value: number;
+          source: string;
+          notes?: string;
+          expected_close?: string;
+          consent?: boolean;
+          custom: NonNullable<Json>;
+        };
+      };
+
+      // Chunk-bisection retry so 1 invalid row never fails 199 valid rows in the same batch.
+      const insertWithBisect = async (items: InsertPayloadItem[]): Promise<void> => {
+        if (!items.length) return;
+        const { error } = await supabase.from("leads").insert(items.map((x) => x.payload));
+        if (!error) {
+          created += items.length;
+          return;
+        }
+        if (items.length === 1) {
+          failed += 1;
+          issues.push({
+            rowNumber: items[0]!.row.rowNumber,
+            name: items[0]!.row.name,
+            status: "error",
+            reason: error.message,
+          });
+          return;
+        }
+        const mid = Math.ceil(items.length / 2);
+        await insertWithBisect(items.slice(0, mid));
+        await insertWithBisect(items.slice(mid));
+      };
+
+      for (let i = 0; i < toInsert.length; i += 200) {
+        const items: InsertPayloadItem[] = [];
+        const sliceEnd = Math.min(toInsert.length, i + 200);
+        for (let idx = i; idx < sliceEnd; idx++) {
+          if (dncFailedInsertIndices.has(idx)) continue;
+          const r = toInsert[idx]!;
+          const isBlocked = dncBlockedInsertIndices.has(idx);
           if (isBlocked) dncPreserved += 1;
           const customData = isBlocked
             ? markLeadDncCustom(r.custom, "Do Not Contact preserved from previous record")
             : r.custom;
-          return {
-            business_id: businessId,
-            name: r.name,
-            phone: r.phone,
-            email: r.email,
-            interest: r.interest,
-            value: r.value,
-            source: r.source,
-            ...(r.notes ? { notes: r.notes } : {}),
-            ...(r.expected_close ? { expected_close: r.expected_close } : {}),
-            ...(isBlocked ? { consent: false } : r.consent !== undefined ? { consent: r.consent } : {}),
-            custom: customData as NonNullable<Json>,
-          };
-        });
-        const { error } = await supabase.from("leads").insert(batch);
-        if (error) {
-          failed += slice.length;
-          issues.push({
-            rowNumber: slice[0]?.rowNumber ?? 0,
-            name: `Batch ${i + 1}-${i + slice.length}`,
-            status: "error",
-            reason: error.message,
+          items.push({
+            row: r,
+            payload: {
+              business_id: businessId,
+              name: r.name,
+              phone: r.phone,
+              email: r.email,
+              interest: r.interest,
+              value: r.value,
+              source: r.source,
+              ...(r.notes ? { notes: r.notes } : {}),
+              ...(r.expected_close ? { expected_close: r.expected_close } : {}),
+              ...(isBlocked ? { consent: false } : r.consent !== undefined ? { consent: r.consent } : {}),
+              custom: customData as NonNullable<Json>,
+            },
           });
-        } else {
-          created += slice.length;
         }
-        doneOps += slice.length;
+        await insertWithBisect(items);
+        doneOps += sliceEnd - i;
         setProgress(Math.round((doneOps / totalOps) * 100));
       }
 
@@ -954,14 +1165,14 @@ export function LeadImportWizard({
               </div>
             )}
 
-            {previewStats.deletedDup > 0 && (
+            {previewStats.deletedDup > 0 && duplicatePolicy !== "create" && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/45 bg-warning-container/40 p-3">
                 <div className="grid gap-1">
                   <Label htmlFor="imp-deleted-policy" className="text-xs font-semibold">
                     Deleted lead matches ({previewStats.deletedDup})
                   </Label>
                   <p className="text-[11px] text-muted-foreground">
-                    These rows match leads in Deleted leads. Choose whether to restore them (keeping stage, history, and Do Not Contact holds) or skip them.
+                    These rows match leads in Deleted leads. Choose whether to restore them (keeping stage, history, Do Not Contact holds, and merging new fields non-destructively) or skip them.
                   </p>
                 </div>
                 <SimpleSelect
@@ -971,9 +1182,14 @@ export function LeadImportWizard({
                   className="w-56"
                   options={[
                     { value: "skip", label: "Skip deleted matches" },
-                    { value: "restore", label: "Restore deleted matches" },
+                    { value: "restore", label: "Restore & merge deleted matches" },
                   ]}
                 />
+              </div>
+            )}
+            {previewStats.deletedDup > 0 && duplicatePolicy === "create" && (
+              <div className="rounded-xl border border-border bg-secondary/20 px-3 py-2 text-xs text-foreground">
+                <b>{previewStats.deletedDup}</b> row(s) match Deleted leads — because <b>Create separate leads</b> is selected, new leads will be created (Do Not Contact holds are still preserved).
               </div>
             )}
 
@@ -997,6 +1213,66 @@ export function LeadImportWizard({
               />
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ["all", `All (${previewAnnotated.length})`],
+                    ["warnings", `Warnings (${previewStats.withWarnings})`],
+                    [
+                      "duplicates",
+                      `Duplicates (${previewStats.existingDup + previewStats.deletedDup + previewStats.inFileDup})`,
+                    ],
+                    ["invalid", `Empty (${previewStats.invalid})`],
+                  ] as const
+                ).map(([fid, label]) => (
+                  <Button
+                    key={fid}
+                    type="button"
+                    size="sm"
+                    variant={previewFilter === fid ? "secondary" : "outline"}
+                    className="h-7 px-2.5 text-[11px]"
+                    onClick={() => {
+                      setPreviewFilter(fid);
+                      setPreviewPage(0);
+                    }}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
+                <span>
+                  {filteredPreview.length === 0
+                    ? "0 rows"
+                    : `${clampedPreviewPage * PREVIEW_PAGE_SIZE + 1}–${Math.min(
+                        (clampedPreviewPage + 1) * PREVIEW_PAGE_SIZE,
+                        filteredPreview.length,
+                      )} of ${filteredPreview.length}`}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-[11px]"
+                  disabled={clampedPreviewPage <= 0}
+                  onClick={() => setPreviewPage((p) => Math.max(0, p - 1))}
+                >
+                  Prev
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-[11px]"
+                  disabled={clampedPreviewPage >= previewTotalPages - 1}
+                  onClick={() => setPreviewPage((p) => Math.min(previewTotalPages - 1, p + 1))}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+
             <div className="max-h-[42vh] overflow-auto rounded-xl border border-border">
               <table className="w-full min-w-[740px] text-left text-xs">
                 <thead className="sticky top-0 bg-muted text-muted-foreground">
@@ -1010,10 +1286,14 @@ export function LeadImportWizard({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border bg-card">
-                  {mappedRecords.slice(0, 12).map((r) => {
-                    const dup = r.valid ? matchesDuplicateLead(r, existingLeads) : null;
-                    const deletedDup = r.valid && !dup && deletedLeads.length > 0 ? matchesDuplicateLead(r, deletedLeads) : null;
-                    return (
+                  {previewSlice.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-6 text-center text-muted-foreground">
+                        No rows match this preview filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    previewSlice.map(({ row: r, dup, deletedDup, inFileDup }) => (
                       <tr key={r.rowNumber}>
                         <td className="p-2.5 tabular-nums text-muted-foreground">{r.rowNumber}</td>
                         <td className="p-2.5">
@@ -1051,13 +1331,15 @@ export function LeadImportWizard({
                         <td className="p-2.5">
                           {!r.valid ? (
                             <Badge variant="destructive" className="text-[10px]">{r.invalidReason}</Badge>
-                          ) : dup ? (
+                          ) : duplicatePolicy === "create" ? (
+                            <Badge variant="outline" className="text-[10px]">Create new</Badge>
+                          ) : dup || inFileDup ? (
                             <Badge variant="outline" className="text-[10px]">
-                              {duplicatePolicy === "merge" ? "Merge" : duplicatePolicy === "skip" ? "Skip dup" : "Create new"}
+                              {duplicatePolicy === "merge" ? "Merge" : "Skip dup"}
                             </Badge>
                           ) : deletedDup ? (
                             <Badge variant="outline" className="border-warning/50 bg-warning-container/60 text-[10px] text-foreground">
-                              {deletedMatchPolicy === "restore" ? "Restore deleted" : "Skip deleted"}
+                              {deletedMatchPolicy === "restore" ? "Restore & merge" : "Skip deleted"}
                             </Badge>
                           ) : (
                             <Badge variant="secondary" className="text-[10px]">New</Badge>
@@ -1067,8 +1349,8 @@ export function LeadImportWizard({
                           )}
                         </td>
                       </tr>
-                    );
-                  })}
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

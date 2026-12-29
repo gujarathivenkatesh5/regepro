@@ -166,12 +166,16 @@ export function PlaybookPreview({
   recipientEmail,
   doNotContact,
   isDoNotContact,
+  onOpenWhatsApp,
+  onOpenEmail,
 }: {
   sections: PlaybookSection[];
   waDigits: string;
   recipientEmail?: string | null | undefined;
   doNotContact: boolean;
   isDoNotContact?: boolean | undefined;
+  onOpenWhatsApp?: ((body: string, url: string) => void) | undefined;
+  onOpenEmail?: ((subject: string, body: string, url: string) => void) | undefined;
 }) {
   const blocked = Boolean(doNotContact || isDoNotContact);
   const dncConfirmed = isDoNotContact ?? doNotContact;
@@ -276,6 +280,16 @@ export function PlaybookPreview({
                     >
                       <MessageCircle className="size-3" /> Send WhatsApp
                     </Button>
+                  ) : onOpenWhatsApp ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="hero"
+                      className="h-8 min-h-8 gap-1 px-2.5 text-[11px]"
+                      onClick={() => onOpenWhatsApp(section.body, waUrl)}
+                    >
+                      <MessageCircle className="size-3" /> Send WhatsApp
+                    </Button>
                   ) : (
                     <Button asChild size="sm" variant="hero" className="h-8 min-h-8 gap-1 px-2.5 text-[11px]">
                       <a href={waUrl} target="_blank" rel="noopener noreferrer">
@@ -295,6 +309,18 @@ export function PlaybookPreview({
                         toast.warning(
                           "This email is too long for a direct email link (over 2,000 characters encoded). Click Copy and paste it into your email app.",
                         )
+                      }
+                    >
+                      <Mail className="size-3" /> Open Email
+                    </Button>
+                  ) : onOpenEmail ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-8 min-h-8 gap-1 px-2.5 text-[11px]"
+                      onClick={() =>
+                        onOpenEmail(emailParts.subject || section.heading, emailParts.body, mailUrl)
                       }
                     >
                       <Mail className="size-3" /> Open Email

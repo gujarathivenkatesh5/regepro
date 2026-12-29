@@ -707,11 +707,62 @@ export async function parseXlsxBuffer(
       sharedStrings.push(extractXmlText(m[1] ?? ""));
     }
   }
-  const sheetNames = Object.keys(zip.files)
-    .filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(n))
-    .sort();
-  if (!sheetNames.length) throw new Error("No worksheet found in this Excel file.");
-  const sheetXml = await zip.file(sheetNames[0]!)!.async("text");
+  const resolveFirstSheetPath = async (): Promise<string | null> => {
+    const zipKeys = Object.keys(zip.files);
+    const findZipKey = (candidate: string): string | null => {
+      const normalized = candidate.replace(/\\/g, "/").replace(/^\/+/, "");
+      const lower = normalized.toLowerCase();
+      return zipKeys.find((k) => k.toLowerCase() === lower) ?? null;
+    };
+
+    const workbookFile = zip.file("xl/workbook.xml") ?? zip.file(findZipKey("xl/workbook.xml") ?? "");
+    const relsFile =
+      zip.file("xl/_rels/workbook.xml.rels") ?? zip.file(findZipKey("xl/_rels/workbook.xml.rels") ?? "");
+    if (workbookFile && relsFile) {
+      try {
+        const [wbXml, relsXml] = await Promise.all([workbookFile.async("text"), relsFile.async("text")]);
+        const relTargets = new Map<string, string>();
+        for (const rm of relsXml.matchAll(/<Relationship\b([^>]*?)\/?>/gi)) {
+          const attrs = rm[1] ?? "";
+          const id = /\bId="([^"]+)"/i.exec(attrs)?.[1];
+          const target = /\bTarget="([^"]+)"/i.exec(attrs)?.[1];
+          const type = /\bType="([^"]+)"/i.exec(attrs)?.[1] ?? "";
+          if (!id || !target) continue;
+          if (type && !/worksheet/i.test(type)) continue;
+          relTargets.set(id, xmlDecode(target));
+        }
+        const sheetTags = [...wbXml.matchAll(/<sheet\b([^>]*?)\/?>/gi)].map((m) => m[1] ?? "");
+        const orderedTags = [
+          ...sheetTags.filter((a) => !/\bstate="(?:hidden|veryHidden)"/i.test(a)),
+          ...sheetTags.filter((a) => /\bstate="(?:hidden|veryHidden)"/i.test(a)),
+        ];
+        for (const attrs of orderedTags) {
+          const rid = /\b(?:[a-z0-9_]+:)?id="([^"]+)"/i.exec(attrs)?.[1];
+          if (!rid) continue;
+          const rawTarget = relTargets.get(rid);
+          if (!rawTarget) continue;
+          const cleaned = rawTarget
+            .replace(/\\/g, "/")
+            .replace(/^\.\.\//, "")
+            .replace(/^\/+/, "");
+          const path = cleaned.toLowerCase().startsWith("xl/") ? cleaned : `xl/${cleaned}`;
+          const matchedKey = findZipKey(path);
+          if (matchedKey) return matchedKey;
+        }
+      } catch {
+        // Fallback to numeric worksheet filename sort below.
+      }
+    }
+
+    const sheetNum = (n: string) => Number(/sheet(\d+)\.xml$/i.exec(n)?.[1] ?? Number.MAX_SAFE_INTEGER);
+    const sheetNames = zipKeys
+      .filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(n))
+      .sort((a, b) => sheetNum(a) - sheetNum(b) || a.localeCompare(b));
+    return sheetNames[0] ?? null;
+  };
+  const firstSheetPath = await resolveFirstSheetPath();
+  if (!firstSheetPath) throw new Error("No worksheet found in this Excel file.");
+  const sheetXml = await zip.file(firstSheetPath)!.async("text");
   const allRows: string[][] = [];
   for (const rm of sheetXml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
     const rowBody = rm[1] ?? "";
@@ -1951,6 +2002,14 @@ export function buildMappedRecords(opts: {
     const valid = hasAnyData;
     const invalidReason = hasAnyData ? "" : "Empty row (no data)";
 
+    const fullNotes = notesParts.join("\n");
+    const notesTruncated = fullNotes.length > 2000;
+    if (notesTruncated) {
+      warnings.push(
+        `Notes exceeded 2,000 characters (${fullNotes.length.toLocaleString()} chars) — trimmed to 2,000; full text kept in raw payload.`,
+      );
+    }
+
     return {
       rowNumber: rowIdx + 2,
       name: name.slice(0, 120),
@@ -1959,7 +2018,7 @@ export function buildMappedRecords(opts: {
       interest: derivedInterest.slice(0, 200),
       value,
       source: source.slice(0, 60) || "csv_import",
-      notes: notesParts.join("\n").slice(0, 2000),
+      notes: notesTruncated ? fullNotes.slice(0, 2000) : fullNotes,
       expected_close: expectedClose,
       consent,
       entityType,
@@ -2162,7 +2221,23 @@ export function mergeLeadCustomNonDestructive(
 
   const baseRatings = asObj(base["ratings_by_platform"]);
   const incRatings = asObj(inc["ratings_by_platform"]);
-  const mergedRatings = { ...baseRatings, ...incRatings };
+  const mergedRatings: Record<string, unknown> = { ...baseRatings };
+  for (const [platform, rawInc] of Object.entries(incRatings)) {
+    const prev = asObj(baseRatings[platform]);
+    const next = asObj(rawInc);
+    if (!Object.keys(prev).length) {
+      mergedRatings[platform] = next;
+      continue;
+    }
+    const combined: Record<string, unknown> = { ...prev };
+    for (const [fk, fv] of Object.entries(next)) {
+      if (fv === null || fv === undefined || fv === "") continue;
+      if (combined[fk] === null || combined[fk] === undefined || combined[fk] === "") {
+        combined[fk] = fv;
+      }
+    }
+    mergedRatings[platform] = combined;
+  }
   if (Object.keys(mergedRatings).length) base["ratings_by_platform"] = mergedRatings;
 
   const baseHours = asObj(base["open_hours"]);
@@ -2175,6 +2250,7 @@ export function mergeLeadCustomNonDestructive(
   const mergedExtra = { ...incExtra, ...baseExtra };
   if (Object.keys(mergedExtra).length) base["extra_fields"] = mergedExtra;
 
+  const MAX_SOURCE_RECORDS = 50;
   const existingRecords = Array.isArray(base["source_records"]) ? (base["source_records"] as unknown[]) : [];
   const incomingRecords = Array.isArray(inc["source_records"]) ? (inc["source_records"] as unknown[]) : [];
   if (existingRecords.length || incomingRecords.length) {
@@ -2188,7 +2264,25 @@ export function mergeLeadCustomNonDestructive(
       });
       if (!exists) deduped.push(r);
     }
-    base["source_records"] = deduped.slice(-15);
+    if (deduped.length > MAX_SOURCE_RECORDS) {
+      const droppedNow = deduped.length - MAX_SOURCE_RECORDS;
+      const priorDropped =
+        typeof base["source_records_dropped"] === "number" && Number.isFinite(base["source_records_dropped"])
+          ? base["source_records_dropped"]
+          : 0;
+      base["source_records_dropped"] = priorDropped + droppedNow;
+      base["source_records"] = deduped.slice(-MAX_SOURCE_RECORDS);
+      const meta = { ...asObj(base["import_meta"]) };
+      const existingWarnings = asStrArr(meta["warnings"]);
+      const truncMsg = `Source history capped at latest ${MAX_SOURCE_RECORDS} records (${priorDropped + droppedNow} older record(s) dropped).`;
+      meta["warnings"] = [
+        ...existingWarnings.filter((w) => !w.startsWith("Source history capped at latest")),
+        truncMsg,
+      ];
+      base["import_meta"] = meta;
+    } else {
+      base["source_records"] = deduped;
+    }
   }
 
   if (Object.keys(asObj(base["raw_payload"])).length === 0 && Object.keys(asObj(inc["raw_payload"])).length > 0) {

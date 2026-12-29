@@ -273,35 +273,69 @@ export const updateRetryQueueItem = createServerFn({ method: "POST" })
     const { isAdmin, db } = await checkAccess(context.supabase, context.userId, data.businessId);
     const { data: row, error: fetchErr } = await db
       .from("api_retry_queue")
-      .select("id, business_id, is_idempotent, attempt_count")
+      .select("id, business_id, is_idempotent, attempt_count, max_attempts, status")
       .eq("id", data.id)
       .maybeSingle();
-    if (fetchErr || !row) throw new Error("Retry item not found.");
+    if (fetchErr) throw new Error(fetchErr.message);
+    if (!row) throw new Error("Retry item not found.");
     const item = row as {
       id: string;
       business_id: string | null;
       is_idempotent: boolean;
       attempt_count: number;
+      max_attempts: number;
+      status: ApiRetryQueueRow["status"];
     };
     if (!isAdmin && item.business_id !== data.businessId) {
       throw new Error("You cannot modify another business's retry queue.");
     }
-    if (data.action === "replay" && !item.is_idempotent) {
+    const admin = await adminDb();
+    const nowIso = new Date().toISOString();
+    if (data.action === "cancel") {
+      const { error } = await admin
+        .from("api_retry_queue")
+        .update({ status: "cancelled", next_retry_at: null, updated_at: nowIso })
+        .eq("id", data.id);
+      if (error) throw new Error(error.message);
+      return { ok: true, status: "cancelled" as const, automatedExecution: false };
+    }
+    if (!item.is_idempotent) {
       throw new Error("Non-idempotent requests cannot be automatically replayed.");
     }
-    const admin = await adminDb();
-    const patch =
-      data.action === "cancel"
-        ? { status: "cancelled", updated_at: new Date().toISOString() }
-        : {
-            status: "pending",
-            attempt_count: item.attempt_count + 1,
-            next_retry_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          };
-    const { error } = await admin.from("api_retry_queue").update(patch).eq("id", data.id);
+    if (item.status === "succeeded" || item.status === "cancelled") {
+      throw new Error(`Cannot replay a ${item.status} item.`);
+    }
+    if (item.status === "dead_letter" || item.attempt_count >= item.max_attempts) {
+      if (item.status !== "dead_letter") {
+        const { error: deadErr } = await admin
+          .from("api_retry_queue")
+          .update({
+            status: "dead_letter",
+            last_error: "Maximum retry attempts reached.",
+            next_retry_at: null,
+            updated_at: nowIso,
+          })
+          .eq("id", data.id);
+        if (deadErr) throw new Error(deadErr.message);
+      }
+      throw new Error("Maximum retry attempts reached; item moved to dead_letter.");
+    }
+    const { error } = await admin
+      .from("api_retry_queue")
+      .update({
+        status: "pending",
+        attempt_count: item.attempt_count + 1,
+        next_retry_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq("id", data.id);
     if (error) throw new Error(error.message);
-    return { ok: true };
+    return {
+      ok: true,
+      status: "pending" as const,
+      automatedExecution: false,
+      message: "Re-queued as pending; no automated replay runner executes this queue yet.",
+    };
   });
 
 /**

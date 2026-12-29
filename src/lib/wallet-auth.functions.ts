@@ -249,18 +249,18 @@ export const walletUpdateProfile = createServerFn({ method: "POST" })
       throw new Error("Could not save wallet profile.");
     }
 
-    // Best-effort sync of optional DOB to linked loyalty cards' customer_consents records.
-    if (cleanDob) {
-      const { data: linkedCards } = await supabaseAdmin
-        .from("loyalty_cards")
-        .select("business_id, customer_id")
-        .eq("wallet_user_id", context.userId)
-        .not("customer_id", "is", null)
-        .limit(100);
-      const untyped = asUntypedDb(supabaseAdmin);
-      for (const lc of linkedCards ?? []) {
-        if (!lc.customer_id) continue;
-        try {
+    // Best-effort sync (or clear) of optional DOB to linked loyalty cards' customer_consents records.
+    const { data: linkedCards } = await supabaseAdmin
+      .from("loyalty_cards")
+      .select("business_id, customer_id")
+      .eq("wallet_user_id", context.userId)
+      .not("customer_id", "is", null)
+      .limit(100);
+    const untyped = asUntypedDb(supabaseAdmin);
+    for (const lc of linkedCards ?? []) {
+      if (!lc.customer_id) continue;
+      try {
+        if (cleanDob) {
           await untyped
             .from("customer_consents")
             .upsert(
@@ -271,9 +271,15 @@ export const walletUpdateProfile = createServerFn({ method: "POST" })
               },
               { onConflict: "business_id,customer_id" },
             );
-        } catch {
-          // Best-effort sync; wallet metadata is already updated.
+        } else {
+          await untyped
+            .from("customer_consents")
+            .update({ birthday: null })
+            .eq("business_id", lc.business_id)
+            .eq("customer_id", lc.customer_id);
         }
+      } catch {
+        // Best-effort sync; wallet metadata is already updated.
       }
     }
 

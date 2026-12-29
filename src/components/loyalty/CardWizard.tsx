@@ -10,6 +10,8 @@ import {
   Gift,
   Loader2,
   Package,
+  Percent,
+  SlidersHorizontal,
   Crown,
   Stamp,
   Ticket,
@@ -58,6 +60,8 @@ const ICONS: Record<CardTypeId, LucideIcon> = {
   coupon: Ticket,
   gift: Gift,
   rewards: Trophy,
+  cashback: Percent,
+  custom: SlidersHorizontal,
 };
 type DraftRow = {
   id: string;
@@ -176,7 +180,7 @@ export function LoyaltyCardsHub({
                   Set up points
                 </Button>
               )}
-              {t.availability === "soon" && (
+              {(t.availability === "live" || t.availability === "soon") && (
                 <Button
                   size="sm"
                   variant="glass"

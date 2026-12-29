@@ -9,8 +9,12 @@ import { classifySearch } from "./access-control";
 import { hasPlatformPermOrMaster } from "./admin-perms.server";
 
 type Ctx = { supabase: unknown; userId: string };
-async function need(context: Ctx, perm: "access.manage" | "businesses.view") {
-  if (!(await hasPlatformPermOrMaster(context, perm))) throw new Error(`Missing permission: ${perm === "access.manage" ? "Access Control" : "See the business directory"}. The Super Admin can add it in Admin → Admin Team & Roles.`);
+async function need(context: Ctx, perms: "access.manage" | "businesses.view" | readonly ("access.manage" | "businesses.view")[]) {
+  if (!(await hasPlatformPermOrMaster(context, perms))) {
+    const list = Array.isArray(perms) ? perms : [perms];
+    const labels = list.map((p) => (p === "access.manage" ? "Access Control" : "See the business directory")).join(" or ");
+    throw new Error(`Missing permission: ${labels}. The Super Admin can add it in Admin → Admin Team & Roles.`);
+  }
 }
 const bizId = z.string().regex(BUSINESS_ID_RE);
 const safe = (s: string) => s.replace(/[%,()*]/g, " ").trim();
@@ -20,7 +24,7 @@ export const accessSearch = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { q: string }) => z.object({ q: z.string().max(120) }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context, "businesses.view");
+    await need(context, ["access.manage", "businesses.view"]);
     const q = data.q.trim();
     if (q.length < 2) return { businesses: [], organizations: [] };
     const kind = classifySearch(q);

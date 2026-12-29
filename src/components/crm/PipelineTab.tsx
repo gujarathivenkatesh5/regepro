@@ -1416,6 +1416,8 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [converting, setConverting] = useState(false);
+  const [dncSyncFailure, setDncSyncFailure] = useState<{ customerId: string; message: string } | null>(null);
+  const [retryingDncSync, setRetryingDncSync] = useState(false);
   const [pendingDiscard, setPendingDiscard] = useState<
     { kind: "close" } | { kind: "convert" } | { kind: "stage"; status: string } | null
   >(null);
@@ -1449,7 +1451,7 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
   const dups = [...findDuplicates({ phone: f.phone, email: f.email.trim(), ...(lead ? { id: lead.id } : {}) }, leads).map((d) => `lead “${d.name}” (${stageLabel(d.status)})`),
     ...findDuplicates({ phone: f.phone, email: f.email.trim() }, customers).filter((c) => c.id !== lead?.customer_id).map((d) => `customer “${d.name}”`)];
   const canEdit = !lead || acc.manage || acc.own;
-  const actionBusy = busy || deleting || converting || busyStage;
+  const actionBusy = busy || deleting || converting || retryingDncSync || busyStage;
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -1514,9 +1516,58 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
     }
   }
 
+  async function retryDncSync() {
+    if (!lead || !dncSyncFailure || retryingDncSync) return;
+    setRetryingDncSync(true);
+    try {
+      const { customerId } = dncSyncFailure;
+      const custRes = await supabase
+        .from("customers")
+        .select("custom")
+        .eq("id", customerId)
+        .eq("business_id", businessId)
+        .maybeSingle();
+      if (custRes.error || !custRes.data) {
+        const msg = custRes.error?.message || "Customer record could not be loaded.";
+        setDncSyncFailure({ customerId, message: msg });
+        toast.error(`Still couldn't copy Do Not Contact status: ${msg}`);
+        return;
+      }
+      const cleanedLeadCustom = stripLeadInternalKeysForCustomer(lead.custom);
+      const mergedCustom = markLeadDncCustom(
+        mergeLeadCustomNonDestructive(custRes.data.custom, cleanedLeadCustom),
+        "Do Not Contact copied during lead conversion",
+      );
+      const { error: syncErr } = await supabase
+        .from("customers")
+        .update({
+          status: "do_not_contact",
+          consent_whatsapp: false,
+          consent_email: false,
+          consent_sms: false,
+          custom: mergedCustom as NonNullable<Json>,
+        })
+        .eq("id", customerId)
+        .eq("business_id", businessId);
+      if (syncErr) {
+        setDncSyncFailure({ customerId, message: syncErr.message });
+        toast.error(`Still couldn't copy Do Not Contact status: ${syncErr.message}`);
+        return;
+      }
+      setDncSyncFailure(null);
+      toast.success("Do Not Contact hold synced to the converted customer.");
+      onSaved();
+      onClose();
+    } finally {
+      setRetryingDncSync(false);
+    }
+  }
+
   async function performConvert() {
     if (!lead || converting || busy || deleting) return;
     setConverting(true);
+    setDncSyncFailure(null);
+    const isLeadDnc = readLeadDncFlag(lead.custom).active;
     try {
       const { data: customerId, error } = await supabase.rpc("convert_lead_to_customer", { _lead_id: lead.id });
       if (error) { toast.error(errorText(error)); return; }
@@ -1528,14 +1579,24 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
           .eq("id", customerId)
           .eq("business_id", businessId)
           .maybeSingle();
-        if (custRes.error) {
-          toast.warning(`Converted to customer, but couldn't sync lead details: ${custRes.error.message}`);
-        } else if (custRes.data) {
+        if (custRes.error || !custRes.data) {
+          const msg = custRes.error?.message || "Converted customer record could not be loaded.";
+          if (isLeadDnc) {
+            setDncSyncFailure({ customerId, message: msg });
+            toast.error(`Converted to customer, but FAILED to copy Do Not Contact status: ${msg}`);
+            onSaved();
+            return;
+          }
+          toast.warning(`Converted to customer, but couldn't sync lead details: ${msg}`);
+        } else {
           const patch: {
             company?: string;
             category?: string;
             address?: string;
             status?: string;
+            consent_whatsapp?: boolean;
+            consent_email?: boolean;
+            consent_sms?: boolean;
             custom?: NonNullable<Json>;
           } = {};
           const intel = readLeadIntel(lead.custom);
@@ -1545,8 +1606,11 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
           if (intel.address && !custRes.data.address?.trim()) patch.address = intel.address.slice(0, 300);
           // Preserve DNC flag, contacts, ratings & entity info, but strip lead-only _deleted/_draft_history/_ai_prefs!
           const cleanedLeadCustom = stripLeadInternalKeysForCustomer(lead.custom);
-          if (readLeadDncFlag(lead.custom).active && custRes.data.status !== "do_not_contact") {
-            patch.status = "do_not_contact";
+          if (isLeadDnc) {
+            if (custRes.data.status !== "do_not_contact") patch.status = "do_not_contact";
+            patch.consent_whatsapp = false;
+            patch.consent_email = false;
+            patch.consent_sms = false;
           }
           const mergedCustom = mergeLeadCustomNonDestructive(custRes.data.custom, cleanedLeadCustom);
           if (Object.keys(mergedCustom).length > 0) {
@@ -1559,6 +1623,12 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
               .eq("id", customerId)
               .eq("business_id", businessId);
             if (syncErr) {
+              if (isLeadDnc) {
+                setDncSyncFailure({ customerId, message: syncErr.message });
+                toast.error(`Converted to customer, but FAILED to copy Do Not Contact status: ${syncErr.message}`);
+                onSaved();
+                return;
+              }
               toast.warning(`Converted to customer, but couldn't copy extra lead details: ${syncErr.message}`);
               onSaved();
               onClose();
@@ -1773,6 +1843,27 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
           <DialogTitle className="break-words [overflow-wrap:anywhere]">{lead ? lead.name : "New lead"}</DialogTitle>
           <DialogDescription>{lead ? `${sourceLabel(lead.source)} · added ${new Date(lead.created_at).toLocaleString()} · ${teamName(team, lead.assigned_staff_id)}` : "Add an enquiry from a call, walk-in, WhatsApp or referral."}</DialogDescription>
         </DialogHeader>
+        {dncSyncFailure && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2.5 text-xs text-destructive"
+          >
+            <span>
+              <strong>Do Not Contact hold was NOT copied to the new customer yet:</strong> {dncSyncFailure.message}. Retry before messaging this customer.
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={retryingDncSync}
+              className="h-7 shrink-0 text-xs"
+              onClick={() => void retryDncSync()}
+            >
+              {retryingDncSync && <Loader2 className="mr-1 size-3 animate-spin" />}
+              Retry Do Not Contact sync
+            </Button>
+          </div>
+        )}
         {lead && (
           <div className="flex flex-wrap items-center gap-2">
             <SimpleSelect
@@ -1788,7 +1879,7 @@ function LeadDialog({ businessId, lead, leads, acc, busyStage, pageName, onClose
             {!linkedCustomerDnc && !waitingForLinkedStatus && dial && <Button asChild variant="glass" size="sm"><a href={`tel:+${dial}`}><Phone /> Call</a></Button>}
             {!linkedCustomerDnc && !waitingForLinkedStatus && dial && <Button asChild variant="glass" size="sm"><a href={`https://wa.me/${dial}`} target="_blank" rel="noreferrer"><MessageCircle /> WhatsApp</a></Button>}
             {!linkedCustomerDnc && !waitingForLinkedStatus && lead.email && <Button asChild variant="glass" size="sm"><a href={`mailto:${lead.email}`}><Mail /> Email</a></Button>}
-            {canEdit && <Button size="sm" variant="secondary" disabled={actionBusy} onClick={requestConvert}>{converting ? <Loader2 className="animate-spin" /> : <UserCheck />} {lead.customer_id ? "Mark won" : "Won → save as customer"}</Button>}
+            {canEdit && <Button size="sm" variant="secondary" disabled={actionBusy || Boolean(dncSyncFailure)} onClick={requestConvert}>{converting ? <Loader2 className="animate-spin" /> : <UserCheck />} {lead.customer_id ? "Mark won" : "Won → save as customer"}</Button>}
           </div>
         )}
         {lead ? (

@@ -17,10 +17,24 @@ async function walletSync(): Promise<Work> {
 
 async function googleReviewSync(): Promise<Work> {
   const { syncBusinessGoogle } = await import("@/lib/google.server");
-  const { ownerGoogleBusinesses } = await import("@/lib/social/owner-google.server");
+  const { readAllPages } = await import("@/lib/complete-read");
   const results: { business: string; added?: number; updated?: number; error?: string }[] = [];
-  // Only businesses whose owner connected their own Google account and chose a location.
-  for (const id of await ownerGoogleBusinesses(25)) {
+  // Paginate ALL businesses whose owner connected their own Google account and chose a location.
+  const rows = await readAllPages((from, to) =>
+    supabaseAdmin
+      .from("integration_credentials")
+      .select("business_id")
+      .eq("scope", "business")
+      .eq("provider", "owner_oauth_google_profile")
+      .is("revoked_at", null)
+      .neq("account_id", "")
+      .neq("status", "error")
+      .order("last_success_at", { ascending: true, nullsFirst: true })
+      .order("id")
+      .range(from, to),
+  );
+  const businessIds = [...new Set(rows.map((r) => r.business_id).filter((x): x is string => Boolean(x)))];
+  for (const id of businessIds) {
     try { results.push({ business: id, ...(await syncBusinessGoogle(supabaseAdmin, id)) }); }
     catch (e) { results.push({ business: id, error: e instanceof Error ? e.message : "failed" }); }
   }

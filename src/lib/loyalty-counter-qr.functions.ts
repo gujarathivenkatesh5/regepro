@@ -877,8 +877,17 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
         console.error("[claimLoyaltyCounterQr] limits check failed", limitsRes.error.message);
         throw new Error("Could not verify loyalty plan limits. Please try again.");
       }
-      const limits = limitsRes.data as { stamp_cards_disabled?: boolean } | null;
-      if (limits?.stamp_cards_disabled === true) {
+      const limits = limitsRes.data as {
+        stamp_cards_disabled?: boolean;
+        stamp_cards_enabled?: boolean;
+        max_stamps_required?: number;
+        max_stamps_per_action?: number;
+        referrals_enabled?: boolean;
+        max_friend_bonus?: number;
+        max_referrer_bonus?: number;
+        referral_valid_days?: number;
+      } | null;
+      if (limits?.stamp_cards_disabled === true || limits?.stamp_cards_enabled === false) {
         await logScan("rejected", "stamp_cards_disabled", prog.id);
         throw new Error("Stamp cards are currently paused for this business.");
       }
@@ -886,7 +895,7 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       const [{ data: pRow, error: pErr }, { data: enhRow, error: enhErr }] = await Promise.all([
         db
           .from("loyalty_programs")
-          .select("id, name, stamps_required, reward")
+          .select("id, name, stamps_required, reward, referral_enabled, referrer_bonus_stamps, friend_bonus_stamps")
           .eq("id", prog.id)
           .maybeSingle(),
         db
@@ -903,12 +912,25 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       if (enhErr) {
         console.error("[claimLoyaltyCounterQr] stamp enhancements lookup failed", enhErr.message);
       }
-      const required = Math.max(1, Number((pRow as { stamps_required?: number } | null)?.stamps_required ?? 10));
+      const pMeta = pRow as {
+        stamps_required?: number;
+        referral_enabled?: boolean;
+        referrer_bonus_stamps?: number;
+        friend_bonus_stamps?: number;
+      } | null;
+      const required = Math.max(1, Number(pMeta?.stamps_required ?? 10));
+      const maxStampsRequired = Number(limits?.max_stamps_required ?? 50);
+      if (required > maxStampsRequired) {
+        await logScan("rejected", "loyalty_stamps_required_limit", prog.id);
+        throw new Error("This stamp card exceeds the platform's stamps limit right now.");
+      }
+      const maxStampsPerAction = Math.max(1, Number(limits?.max_stamps_per_action ?? 10));
       const enh = enhRow as { double_days?: number[] | null; welcome_bonus?: number | null } | null;
       const doubled =
         Array.isArray(enh?.double_days) && enh.double_days.includes(localDay.weekday);
-      const stampDelta = doubled ? 2 : 1;
-      const welcomeBonus = Math.max(0, Number(enh?.welcome_bonus ?? 0));
+      const stampDelta = Math.min(maxStampsPerAction, doubled ? 2 : 1);
+      const rawWelcomeBonus = Math.max(0, Number(enh?.welcome_bonus ?? 0));
+      const welcomeBonus = Math.min(Math.max(0, maxStampsPerAction - stampDelta), rawWelcomeBonus);
       const { data: matchedCustomer, error: mcErr } = await db
         .from("customers")
         .select("id")
@@ -1019,6 +1041,16 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       }
 
       if (cardId) {
+        if (!card) {
+          const { error: enrollEvErr } = await db.from("loyalty_card_events").insert({
+            business_id: t.business_id,
+            card_id: cardId,
+            kind: "enroll",
+            amount: 0,
+            note: `Counter QR: ${t.name}`,
+          });
+          if (enrollEvErr) console.error("[claimLoyaltyCounterQr] enroll event failed", enrollEvErr.message);
+        }
         const { error: ev1Err } = await db.from("loyalty_card_events").insert({
           business_id: t.business_id,
           card_id: cardId,
@@ -1041,6 +1073,95 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
           });
           if (ev2Err) console.error("[claimLoyaltyCounterQr] reward event failed", ev2Err.message);
         }
+
+        // Award pending loyalty_referrals bonuses on friend's first visit (matching loyalty_stamp rules).
+        try {
+          const { data: refRow } = await db
+            .from("loyalty_referrals")
+            .select("id, referrer_card_id, created_at")
+            .eq("referred_card_id", cardId)
+            .eq("status", "pending")
+            .maybeSingle();
+          const ref = refRow as { id: string; referrer_card_id: string; created_at: string } | null;
+          if (ref) {
+            const validDays = Math.max(1, Number(limits?.referral_valid_days ?? 90));
+            const expiredRef = Date.now() - Date.parse(ref.created_at) > validDays * 86_400_000;
+            if (expiredRef) {
+              await db
+                .from("loyalty_referrals")
+                .update({ status: "expired" })
+                .eq("id", ref.id)
+                .eq("status", "pending");
+            } else if (!pMeta?.referral_enabled || limits?.referrals_enabled === false) {
+              await db
+                .from("loyalty_referrals")
+                .update({ status: "rejected", reject_reason: "referrals_off" })
+                .eq("id", ref.id)
+                .eq("status", "pending");
+            } else {
+              const { data: claimedRef } = await db
+                .from("loyalty_referrals")
+                .update({ status: "rewarded", rewarded_at: nowIso })
+                .eq("id", ref.id)
+                .eq("status", "pending")
+                .select("id")
+                .maybeSingle();
+              if (claimedRef) {
+                const maxFriend = Number(limits?.max_friend_bonus ?? 10);
+                const maxReferrer = Number(limits?.max_referrer_bonus ?? 10);
+                const fbTarget = Math.min(Math.max(0, Number(pMeta?.friend_bonus_stamps ?? 0)), maxFriend);
+                const rbTarget = Math.min(Math.max(0, Number(pMeta?.referrer_bonus_stamps ?? 0)), maxReferrer);
+                const [fbRes, rbRes] = await Promise.all([
+                  fbTarget > 0
+                    ? supabaseAdmin.rpc("loyalty_bonus_stamps", {
+                        _card_id: cardId,
+                        _n: fbTarget,
+                        _note: "Welcome bonus for joining through a friend",
+                      })
+                    : Promise.resolve({ data: 0, error: null }),
+                  rbTarget > 0
+                    ? supabaseAdmin.rpc("loyalty_bonus_stamps", {
+                        _card_id: ref.referrer_card_id,
+                        _n: rbTarget,
+                        _note: "Thanks for sharing with a friend",
+                      })
+                    : Promise.resolve({ data: 0, error: null }),
+                ]);
+                const fb = fbRes.error ? 0 : Number(fbRes.data ?? 0);
+                const rb = rbRes.error ? 0 : Number(rbRes.data ?? 0);
+                await db
+                  .from("loyalty_referrals")
+                  .update({ referrer_bonus: rb, friend_bonus: fb })
+                  .eq("id", ref.id);
+                const { data: latestCard } = await db
+                  .from("loyalty_cards")
+                  .select("stamps, rewards_available")
+                  .eq("id", cardId)
+                  .maybeSingle();
+                if (latestCard) {
+                  const lc = latestCard as { stamps?: number; rewards_available?: number };
+                  if (typeof lc.stamps === "number") newStamps = lc.stamps;
+                  if (typeof lc.rewards_available === "number") newRewards = lc.rewards_available;
+                }
+              }
+            }
+          }
+        } catch (refErr) {
+          console.error("[claimLoyaltyCounterQr] referral bonus error", refErr instanceof Error ? refErr.message : refErr);
+        }
+
+        // Best-effort wallet push (Apple APNs + Google if queued).
+        void (async () => {
+          try {
+            const { pushAppleCardUpdates, syncGoogleCard } = await import("./wallet.server");
+            const { googleConfig } = await import("./wallet-config.server");
+            const g = googleConfig();
+            if (g) await syncGoogleCard(supabaseAdmin as never, g, cardId).catch(() => undefined);
+            await pushAppleCardUpdates(supabaseAdmin as never, cardId).catch(() => undefined);
+          } catch {
+            // Best-effort only.
+          }
+        })();
       }
 
       await recordCounterVisit({
@@ -1196,12 +1317,12 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
     const [chalProgRes, existingRes, mcRes] = await Promise.all([
       db
         .from("loyalty_challenge_programs")
-        .select("id, days, rest_per, rest_days, closed_days")
+        .select("id, days, rest_per, rest_days, closed_days, count_after_minutes")
         .eq("id", prog.id)
         .maybeSingle(),
       db
         .from("loyalty_challenge_cards")
-        .select("id, code, balance, progress, frozen")
+        .select("id, code, balance, progress, counts_at, frozen")
         .eq("program_id", prog.id)
         .eq("phone_key", phoneKey)
         .maybeSingle(),
@@ -1229,6 +1350,7 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       code: string;
       balance: number;
       progress: ChallengeProgress | null;
+      counts_at?: string | null;
       frozen?: boolean;
     } | null;
     if (card?.frozen === true) {
@@ -1241,8 +1363,10 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       rest_per?: "week" | "total";
       rest_days?: number;
       closed_days?: number[];
+      count_after_minutes?: number;
     } | null;
     const challengeDays = Math.max(1, Number(cp?.days ?? 14));
+    const countAfterMinutes = Math.max(0, Number(cp?.count_after_minutes ?? 0));
     const caught = reviewChallengeStreak({
       rules: {
         days: challengeDays,
@@ -1255,9 +1379,68 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       todayStr: localDay.dateStr,
     });
 
+    if (caught.balance >= challengeDays) {
+      await logScan("duplicate", "challenge_already_complete", prog.id);
+      throw new Error("You've already completed this challenge! Please redeem your reward first.");
+    }
+
     if (caught.progress.log?.[localDay.dateStr] === "c") {
       await logScan("duplicate", "already_checked_in_today", prog.id);
       throw new Error("Today already counts toward your streak. Come back tomorrow!");
+    }
+
+    const pendingCountsAtMs = card?.counts_at ? Date.parse(card.counts_at) : NaN;
+    if (Number.isFinite(pendingCountsAtMs) && pendingCountsAtMs > now.getTime()) {
+      const minsLeft = Math.max(1, Math.ceil((pendingCountsAtMs - now.getTime()) / 60_000));
+      await logScan("duplicate", "check_in_timer_pending", prog.id);
+      throw new Error(`Your check-in is cooling down — please scan again in ${minsLeft} minute(s) to confirm it.`);
+    }
+
+    if (countAfterMinutes > 0 && !Number.isFinite(pendingCountsAtMs)) {
+      const reserved = await reserveAcceptedScan("challenge_timer_started");
+      if (reserved.conflict) return { ok: false as const, reason: "already_claimed" as const };
+      const countsAtIso = new Date(now.getTime() + countAfterMinutes * 60_000).toISOString();
+      let cardCode = card?.code ?? "";
+      try {
+        if (card) {
+          const { error } = await db
+            .from("loyalty_challenge_cards")
+            .update({ counts_at: countsAtIso, updated_at: nowIso })
+            .eq("id", card.id)
+            .eq("business_id", t.business_id)
+            .is("counts_at", null)
+            .neq("frozen", true);
+          if (error) throw new Error("Could not start check-in timer. Please try again.");
+        } else {
+          const { data: created, error } = await insertCardWithUniqueCode(
+            db,
+            "loyalty_challenge_cards",
+            {
+              program_id: prog.id,
+              business_id: t.business_id,
+              customer_name: customerName,
+              phone_key: phoneKey,
+              balance: 0,
+              counts_at: countsAtIso,
+              progress: {},
+            },
+            "id, code",
+          );
+          if (error || !created) throw new Error("Could not create challenge card. Please try again.");
+          cardCode = String(created["code"]);
+        }
+      } catch (err) {
+        await rollbackAcceptedScan(reserved.id);
+        throw err;
+      }
+      return {
+        ok: true as const,
+        kind: "challenge" as const,
+        programLabel: prog.label,
+        streak: caught.balance,
+        cardUrl: `/challenge/${cardCode}`,
+        message: `Check-in started! It will count in ${countAfterMinutes} minute(s) — scan again after then to lock in today.`,
+      };
     }
 
     const reserved = await reserveAcceptedScan("challenge_pending");
@@ -1270,7 +1453,7 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
       start: caught.progress.start ?? localDay.dateStr,
       log: { ...(caught.progress.log ?? {}), [localDay.dateStr]: "c" },
     };
-    const newStreak = caught.balance + 1;
+    const newStreak = Math.min(challengeDays, caught.balance + 1);
     let cardCode = card?.code ?? "";
     let cardId = card?.id ?? "";
     try {
@@ -1279,6 +1462,7 @@ export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
           .from("loyalty_challenge_cards")
           .update({
             balance: newStreak,
+            counts_at: null,
             progress: nextProgress,
             last_check_in_at: nowIso,
             updated_at: nowIso,

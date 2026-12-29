@@ -14,23 +14,28 @@ export async function loadSubscription(sa: Admin, businessId: string) {
   ] = await Promise.all([
     sa.from("businesses").select("subscription_status, paid_until").eq("id", businessId).maybeSingle(),
     sa.from("business_plans").select("plan_id, expires_at").eq("business_id", businessId).maybeSingle(),
-    sa.from("plans").select("id, position, is_custom, custom_business_id"),
+    sa.from("plans").select("id, position, is_custom, custom_business_id, status"),
     sa.from("subscription_plan_changes").select("id, to_plan, from_plan, effective_at, created_at").eq("business_id", businessId).eq("status", "scheduled").maybeSingle(),
   ]);
   if (bizErr) throw new Error(`Couldn't load business subscription status: ${bizErr.message}`);
   if (bpErr) throw new Error(`Couldn't load current plan: ${bpErr.message}`);
   if (planErr) throw new Error(`Couldn't load plans: ${planErr.message}`);
   if (changeErr) throw new Error(`Couldn't load scheduled plan changes: ${changeErr.message}`);
-  const plans: PlanInfo[] = (planRows ?? [])
-    .filter((p) => !p.is_custom || p.custom_business_id === businessId)
-    .map((p) => ({ id: p.id, position: p.position ?? 0, isCustom: !!p.is_custom }));
+  const scopedPlans = (planRows ?? []).filter((p) => !p.is_custom || p.custom_business_id === businessId);
+  const plans: PlanInfo[] = scopedPlans.map((p) => ({
+    id: p.id,
+    position: p.position ?? 0,
+    isCustom: !!p.is_custom,
+  }));
+  const planStatuses: Record<string, string> = {};
+  for (const p of scopedPlans) planStatuses[p.id] = p.status ?? "inactive";
   const state: SubscriptionState = {
     planId: bp?.plan_id ?? "trial",
     status: biz?.subscription_status ?? null,
     paidUntil: biz?.paid_until ? new Date(biz.paid_until) : null,
     expiresAt: bp?.expires_at ? new Date(bp.expires_at) : null,
   };
-  return { state, plans, scheduled: change ?? null };
+  return { state, plans, planStatuses, scheduled: change ?? null };
 }
 
 export async function checkPurchase(sa: Admin, businessId: string, planId: string) {

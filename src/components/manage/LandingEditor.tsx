@@ -1453,6 +1453,13 @@ function ImportReviewsButton({
         return;
       }
       const allowed = added.slice(0, Math.max(0, max - existing.length));
+      if (
+        !window.confirm(
+          `Import ${allowed.length} customer review${allowed.length === 1 ? "" : "s"} into your public testimonials?\n\nOnly publish reviews when you have the reviewer's permission.`,
+        )
+      ) {
+        return;
+      }
       onImport(allowed);
       toast.success(`Imported ${allowed.length} review${allowed.length === 1 ? "" : "s"} into testimonials`);
     } catch (e) {
@@ -1462,15 +1469,20 @@ function ImportReviewsButton({
     }
   }
   return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      className="justify-self-start"
-      disabled={busy || existing.length >= max}
-      onClick={() => void loadRecent()}
-    >
-      {busy ? <Loader2 className="animate-spin" /> : <Star className="size-3.5" />} Import recent reviews
-    </Button>
+    <div className="grid justify-items-start gap-1">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="justify-self-start"
+        disabled={busy || existing.length >= max}
+        onClick={() => void loadRecent()}
+      >
+        {busy ? <Loader2 className="animate-spin" /> : <Star className="size-3.5" />} Import recent reviews
+      </Button>
+      <p className="text-xs text-muted-foreground">
+        Only publish reviews publicly with the reviewer&apos;s permission.
+      </p>
+    </div>
   );
 }

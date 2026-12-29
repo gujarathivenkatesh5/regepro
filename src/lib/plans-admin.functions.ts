@@ -1,6 +1,7 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 // Master Admin: plan catalogue, custom plans, plan assignment (extend / renew / cancel), per-business overrides and history.
-// Permission (businesses.view / businesses.manage) is checked with the caller's session before the service-role client is used.
+// Permissions are checked with the caller's session before the service-role client is used:
+// businesses.view (reads), payments.manage (plan pricing/duplicate/assign), access.manage (overrides), businesses.manage (control state).
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -9,10 +10,17 @@ import { extendUntil, newPlanId } from "./entitlements";
 import { nextCopyName, parseUsage, planErrorMessage, type PlanUsage } from "./plan-rules";
 
 type Ctx = { supabase: unknown; userId: string };
-async function perm(context: Ctx, p: "businesses.view" | "businesses.manage") {
+type PlansPerm = "businesses.view" | "businesses.manage" | "payments.manage" | "access.manage";
+const PERM_LABEL: Record<PlansPerm, string> = {
+  "businesses.view": "See the business directory",
+  "businesses.manage": "Change business status",
+  "payments.manage": "Change bills & plans",
+  "access.manage": "Access Control",
+};
+async function perm(context: Ctx, p: PlansPerm) {
   if (!(await hasPlatformPermOrMaster(context, p)))
     throw new Error(
-      "Missing permission: Plans & businesses. The Super Admin can add it in Admin → Admin Team & Roles.",
+      `Missing permission: ${PERM_LABEL[p]}. The Super Admin can add it in Admin → Admin Team & Roles.`,
     );
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin;
@@ -103,7 +111,7 @@ export const savePlan = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await perm(context, "businesses.manage");
+    const db = await perm(context, "payments.manage");
     const p = data.plan;
     const row = {
       id: p.id,
@@ -185,7 +193,7 @@ export const duplicatePlan = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await perm(context, "businesses.manage");
+    const db = await perm(context, "payments.manage");
     const src = check(await db.from("plans").select("*").eq("id", data.id).single()) as Record<
       string,
       unknown
@@ -327,13 +335,33 @@ export const businessPlanAdmin = createServerFn({ method: "POST" })
           ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
         }
       ).rpc("business_entitlements", { _business_id: data.businessId }),
-      db.from("business_owners").select("email").eq("business_id", data.businessId).maybeSingle(),
+      db
+        .from("business_owners")
+        .select("email")
+        .eq("business_id", data.businessId)
+        .order("email", { ascending: true })
+        .limit(1),
       db
         .from("owner_accounts")
         .select("full_name, login_email, mobile, must_change_password, credentials_delivered")
         .eq("business_id", data.businessId)
         .maybeSingle(),
     ]);
+    for (const [label, err] of [
+      ["business", biz.error],
+      ["plan assignment", assign.error],
+      ["overrides", overrides.error],
+      ["subscription history", history.error],
+      ["plans", plans.error],
+      ["payments", pays.error],
+      ["staff", staff.error],
+      ["activity", activity.error],
+      ["entitlements", ent.error],
+      ["owner link", ownerLink.error],
+      ["owner account", ownerAccount.error],
+    ] as const) {
+      if (err) throw new Error(`Couldn't load ${label}: ${planErrorMessage(err.message)}`);
+    }
     if (!biz.data) throw new Error("Business not found");
     return {
       business: biz.data,
@@ -355,7 +383,7 @@ export const businessPlanAdmin = createServerFn({ method: "POST" })
       staff: staff.data ?? [],
       activity: activity.data ?? [],
       entitlements: (ent.data ?? null) as import("@/integrations/supabase/types").Json,
-      ownerEmail: (ownerLink.data as { email?: string } | null)?.email ?? "",
+      ownerEmail: (ownerLink.data?.[0] as { email?: string } | undefined)?.email ?? "",
       ownerAccount: (ownerAccount.data ?? null) as {
         full_name: string;
         login_email: string;
@@ -415,20 +443,22 @@ export const assignBusinessPlan = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await perm(context, "businesses.manage");
-    const { data: cur } = await db
+    const db = await perm(context, "payments.manage");
+    const { data: cur, error: curErr } = await db
       .from("business_plans")
       .select("*")
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (curErr) throw new Error(planErrorMessage(curErr.message));
     const now = new Date().toISOString();
     if (data.action === "assign") {
       if (!data.planId) throw new Error("Choose a plan");
-      const { data: p } = await db
+      const { data: p, error: pErr } = await db
         .from("plans")
         .select("id, status, is_custom, custom_business_id")
         .eq("id", data.planId)
         .maybeSingle();
+      if (pErr) throw new Error(planErrorMessage(pErr.message));
       if (!p || p.status === "archived") throw new Error("That plan isn't available");
       if (p.is_custom && p.custom_business_id !== data.businessId)
         throw new Error("That custom plan belongs to another business");
@@ -495,7 +525,7 @@ export const saveBusinessOverride = createServerFn({ method: "POST" })
       .object({
         businessId: bid,
         kind: z.enum(["limit", "feature"]),
-        key: z.string().regex(/^[a-z_]{2,40}$/),
+        key: z.string().regex(/^[a-z0-9_]{2,60}$/),
         valueInt: z.number().int().min(0).max(10_000_000).nullable().default(null),
         unlimited: z.boolean().default(false),
         enabled: z.boolean().nullable().default(null),
@@ -506,7 +536,7 @@ export const saveBusinessOverride = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await perm(context, "businesses.manage");
+    const db = await perm(context, "access.manage");
     if (data.remove) {
       check(
         await db
@@ -529,6 +559,7 @@ export const saveBusinessOverride = createServerFn({ method: "POST" })
             value_int: data.kind === "limit" ? data.valueInt : null,
             unlimited: data.kind === "limit" ? data.unlimited : false,
             enabled: data.kind === "feature" ? data.enabled : null,
+            mode: data.kind === "feature" ? (data.enabled ? "enable" : "disable") : null,
             reason: data.reason,
             expires_at: data.expiresAt,
             created_by: context.userId,

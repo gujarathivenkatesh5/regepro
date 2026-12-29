@@ -74,8 +74,10 @@ export const requestPermission = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await mustManage(context, data.businessId);
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
-    const { data: cat } = await sa.from("access_permissions").select("key");
-    if (!isValidRequestKey(data.key, (cat ?? []).map((c) => c.key))) throw new Error("This permission can't be requested.");
+    const cat = await readAllPages((from, to) =>
+      sa.from("access_permissions").select("key").order("key").range(from, to),
+    );
+    if (!isValidRequestKey(data.key, cat.map((c) => c.key))) throw new Error("This permission can't be requested.");
     const email = typeof context.claims?.email === "string" ? context.claims.email : "";
     const { error } = await (context.supabase as unknown as { from: (t: string) => { insert: (r: unknown) => PromiseLike<{ error: { message: string } | null }> } })
       .from("permission_requests").insert({ business_id: data.businessId, requested_by: context.userId, requester_email: email.slice(0, 320), permission_key: data.key, reason: data.reason, requested_days: data.days });
@@ -108,18 +110,62 @@ export const listPermissionRequests = createServerFn({ method: "POST" })
     if (catalogue.error) throw new Error("Requests could not be loaded.");
     const cat = catalogue.data;
     const ids = [...new Set((reqs ?? []).map((r) => r.business_id))];
-    const { data: biz } = ids.length ? await sa.from("businesses").select("id, name, bid").in("id", ids) : { data: [] };
-    const names = new Map((biz ?? []).map((b) => [b.id, b]));
-    const labels = new Map<string, string>([...(cat ?? []).map((c) => [c.key, c.label] as [string, string]), ...SPECIAL_REQUEST_KEYS.map((s) => [s.key, s.label] as [string, string])]);
-    const plans = new Map<string, boolean>();
-    for (const r of reqs ?? []) {
-      const c = (cat ?? []).find((x) => x.key === r.permission_key);
-      if (!c || !c.plan_gated) { plans.set(r.id, true); continue; }
-      const { data: pid } = await sa.rpc("business_plan_id", { _business_id: r.business_id });
-      const { data: plan } = await sa.from("plans").select("features").eq("id", String(pid ?? "trial")).maybeSingle();
-      plans.set(r.id, planDefault(c as CatalogueEntry, c.key, (plan?.features ?? null) as string[] | null));
+    const bizRes = ids.length
+      ? await sa.from("businesses").select("id, name, bid").in("id", ids)
+      : { data: [], error: null };
+    if (bizRes.error) throw new Error("Requests could not be loaded.");
+    const names = new Map((bizRes.data ?? []).map((b) => [b.id, b]));
+    const catByKey = new Map((cat ?? []).map((c) => [c.key, c]));
+    const labels = new Map<string, string>([
+      ...(cat ?? []).map((c) => [c.key, c.label] as [string, string]),
+      ...SPECIAL_REQUEST_KEYS.map((s) => [s.key, s.label] as [string, string]),
+    ]);
+    const gatedBizIds = [
+      ...new Set(
+        (reqs ?? [])
+          .filter((r) => catByKey.get(r.permission_key)?.plan_gated)
+          .map((r) => r.business_id),
+      ),
+    ];
+    const planIdByBiz = new Map<string, string>();
+    for (let i = 0; i < gatedBizIds.length; i += 20) {
+      const batch = gatedBizIds.slice(i, i + 20);
+      const resolved = await Promise.all(
+        batch.map(async (id) => {
+          const { data: pid, error } = await sa.rpc("business_plan_id", { _business_id: id });
+          if (error) throw new Error("Requests could not be loaded.");
+          return [id, String(pid ?? "trial")] as const;
+        }),
+      );
+      for (const [id, pid] of resolved) planIdByBiz.set(id, pid);
     }
-    return (reqs ?? []).map((r) => ({ ...r, label: labels.get(r.permission_key) ?? r.permission_key, business_name: names.get(r.business_id)?.name ?? r.business_id, bid: names.get(r.business_id)?.bid ?? null, plan_includes: plans.get(r.id) ?? true }));
+    const uniquePlanIds = [...new Set(planIdByBiz.values())];
+    const planFeaturesById = new Map<string, string[] | null>();
+    if (uniquePlanIds.length > 0) {
+      const planRes = await sa.from("plans").select("id, features").in("id", uniquePlanIds);
+      if (planRes.error) throw new Error("Requests could not be loaded.");
+      for (const p of planRes.data ?? []) {
+        planFeaturesById.set(p.id, (p.features ?? null) as string[] | null);
+      }
+    }
+    return (reqs ?? []).map((r) => {
+      const c = catByKey.get(r.permission_key);
+      const planIncludes =
+        !c || !c.plan_gated
+          ? true
+          : planDefault(
+              c as CatalogueEntry,
+              c.key,
+              planFeaturesById.get(planIdByBiz.get(r.business_id) ?? "trial") ?? null,
+            );
+      return {
+        ...r,
+        label: labels.get(r.permission_key) ?? r.permission_key,
+        business_name: names.get(r.business_id)?.name ?? r.business_id,
+        bid: names.get(r.business_id)?.bid ?? null,
+        plan_includes: planIncludes,
+      };
+    });
   });
 
 /** Approve (applies the permission, optionally time-limited) or deny a request. */

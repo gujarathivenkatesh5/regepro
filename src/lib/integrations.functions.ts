@@ -27,18 +27,15 @@ export const testWebhook = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE), endpointId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requirePermission(context.supabase, data.businessId, "integrations.manage", context.userId);
-    const [owner, isMaster] = await Promise.all([
-      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
-      context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
-    ]);
-    if (isMaster.data !== true && (owner.error || owner.data !== true)) throw new Error("Only the business owner can send webhook tests.");
     const { deliverWebhook } = await import("./webhooks.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     // Only an active endpoint saved for this business, whose address still passes the webhook rules, gets a test.
-    const { data: ep } = await supabaseAdmin.from("webhook_endpoints").select("url, active").eq("id", data.endpointId).eq("business_id", data.businessId).maybeSingle();
+    const { data: ep, error: epErr } = await supabaseAdmin.from("webhook_endpoints").select("url, active").eq("id", data.endpointId).eq("business_id", data.businessId).maybeSingle();
+    if (epErr) throw new Error("Couldn't verify the webhook endpoint.");
     if (!ep || !ep.active) throw new Error("Turn this webhook on before testing it.");
     if (!validateWebhookUrl(ep.url).ok) throw new Error("This webhook address is not allowed. Update it first.");
-    const { count } = await supabaseAdmin.from("webhook_deliveries").select("id", { count: "exact", head: true }).eq("endpoint_id", data.endpointId).eq("event", "test").gte("created_at", new Date(Date.now() - 3600_000).toISOString());
+    const { count, error: countErr } = await supabaseAdmin.from("webhook_deliveries").select("id", { count: "exact", head: true }).eq("endpoint_id", data.endpointId).eq("event", "test").gte("created_at", new Date(Date.now() - 3600_000).toISOString());
+    if (countErr) throw new Error("Couldn't check webhook test rate limit.");
     if ((count ?? 0) >= 10) throw new Error("You can send 10 test events an hour. Please try again later.");
     return deliverWebhook(supabaseAdmin, data.businessId, data.endpointId, "test", { message: "Test event from ReviewGeniePro", at: new Date().toISOString() });
   });

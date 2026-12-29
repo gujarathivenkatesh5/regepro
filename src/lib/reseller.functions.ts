@@ -103,12 +103,6 @@ export const getResellerWorkspace = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const db = asUntypedDb(supabaseAdmin);
 
-    // Ensure a 1:1 reseller_settings row exists for this org.
-    const { error: seedErr } = await db
-      .from("reseller_settings")
-      .upsert({ group_id: data.groupId }, { onConflict: "group_id", ignoreDuplicates: true });
-    if (seedErr) throw new Error(seedErr.message);
-
     const [orgRes, settingsRes, plansRes, leadsRes, membersRes] = await Promise.all([
       db
         .from("business_groups")
@@ -293,11 +287,15 @@ export const verifyResellerDomain = createServerFn({ method: "POST" })
       .select("custom_domain, domain_verify_token")
       .eq("group_id", data.groupId)
       .maybeSingle();
-    if (error || !settings?.custom_domain)
+    if (error) throw new Error(error.message);
+    if (!settings?.custom_domain)
       throw new Error("Save a custom domain before verifying.");
 
-    const domain = String(settings.custom_domain);
-    const token = String(settings.domain_verify_token);
+    const domain = String(settings.custom_domain).trim();
+    const token = String(settings.domain_verify_token ?? "").trim();
+    if (!token) {
+      throw new Error("Domain verification token is missing. Re-save your custom domain before verifying.");
+    }
     const dns = await import("node:dns/promises");
     let matched = false;
     let lastError = "";

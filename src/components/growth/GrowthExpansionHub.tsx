@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -46,7 +46,9 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
   const p = q.data?.profile;
   const m = q.data?.metrics;
 
-  const [form, setForm] = useState({
+  type IconStylePref = "circular" | "rounded_square" | "gradient" | "monochrome" | "outline" | "filled";
+  const VALID_ICON_STYLES = new Set<IconStylePref>(["circular", "rounded_square", "gradient", "monochrome", "outline", "filled"]);
+  const emptyForm = {
     tagline: "",
     whatsappNumber: "",
     websiteUrl: "",
@@ -55,9 +57,34 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
     coverImageUrl: "",
     secondaryLogoUrl: "",
     enableLocalSchema: true,
-    iconStylePref: "rounded_square" as
-      "circular" | "rounded_square" | "gradient" | "monochrome" | "outline" | "filled",
-  });
+    iconStylePref: "rounded_square" as IconStylePref,
+  };
+  const [form, setForm] = useState(emptyForm);
+  const hydratedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    hydratedRef.current = null;
+    setForm(emptyForm);
+  }, [businessId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!q.data || hydratedRef.current === businessId) return;
+    const rawStyle = p?.icon_style_pref ?? "";
+    setForm({
+      tagline: p?.tagline ?? "",
+      whatsappNumber: p?.whatsapp_number ?? "",
+      websiteUrl: p?.website_url ?? "",
+      seoTitle: p?.seo_title ?? "",
+      seoDescription: p?.seo_description ?? "",
+      coverImageUrl: p?.cover_image_url ?? "",
+      secondaryLogoUrl: p?.secondary_logo_url ?? "",
+      enableLocalSchema: p?.enable_local_schema ?? true,
+      iconStylePref: VALID_ICON_STYLES.has(rawStyle as IconStylePref)
+        ? (rawStyle as IconStylePref)
+        : "rounded_square",
+    });
+    hydratedRef.current = businessId;
+  }, [q.data, p, businessId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filteredIndustries = useMemo(() => {
     const s = search.trim().toLowerCase();
@@ -74,13 +101,13 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
       await saveFn({
         data: {
           businessId,
-          tagline: form.tagline || p?.tagline || "",
-          whatsappNumber: form.whatsappNumber || p?.whatsapp_number || "",
-          websiteUrl: form.websiteUrl || p?.website_url || "",
-          seoTitle: form.seoTitle || p?.seo_title || "",
-          seoDescription: form.seoDescription || p?.seo_description || "",
-          coverImageUrl: form.coverImageUrl || p?.cover_image_url || "",
-          secondaryLogoUrl: form.secondaryLogoUrl || p?.secondary_logo_url || "",
+          tagline: form.tagline,
+          whatsappNumber: form.whatsappNumber,
+          websiteUrl: form.websiteUrl,
+          seoTitle: form.seoTitle,
+          seoDescription: form.seoDescription,
+          coverImageUrl: form.coverImageUrl,
+          secondaryLogoUrl: form.secondaryLogoUrl,
           enableLocalSchema: form.enableLocalSchema,
           iconStylePref: form.iconStylePref,
         },
@@ -180,15 +207,17 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
                 businessId={businessId}
                 category="branding"
                 label="Upload business cover (landscape)"
-                value={form.coverImageUrl || p?.cover_image_url || ""}
+                value={form.coverImageUrl}
                 onUploaded={(asset) => setForm({ ...form, coverImageUrl: asset.url })}
+                onClear={() => setForm({ ...form, coverImageUrl: "" })}
               />
               <MediaUploader
                 businessId={businessId}
                 category="logo"
                 label="Upload secondary / dark-mode logo"
-                value={form.secondaryLogoUrl || p?.secondary_logo_url || ""}
+                value={form.secondaryLogoUrl}
                 onUploaded={(asset) => setForm({ ...form, secondaryLogoUrl: asset.url })}
+                onClear={() => setForm({ ...form, secondaryLogoUrl: "" })}
               />
             </div>
 
@@ -197,7 +226,7 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
                 <Label className="text-xs">Tagline</Label>
                 <Input
                   placeholder="Fresh flavours, trusted since 2012"
-                  value={form.tagline || p?.tagline || ""}
+                  value={form.tagline}
                   onChange={(e) => setForm({ ...form, tagline: e.target.value })}
                 />
               </div>
@@ -222,7 +251,7 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
                 <Label className="text-xs">WhatsApp CTA number</Label>
                 <Input
                   placeholder="+1 555 010 1234"
-                  value={form.whatsappNumber || p?.whatsapp_number || ""}
+                  value={form.whatsappNumber}
                   onChange={(e) => setForm({ ...form, whatsappNumber: e.target.value })}
                 />
               </div>
@@ -230,14 +259,14 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
                 <Label className="text-xs">Website URL</Label>
                 <Input
                   placeholder="https://yourbusiness.com"
-                  value={form.websiteUrl || p?.website_url || ""}
+                  value={form.websiteUrl}
                   onChange={(e) => setForm({ ...form, websiteUrl: e.target.value })}
                 />
               </div>
               <div>
                 <Label className="text-xs">SEO Title</Label>
                 <Input
-                  value={form.seoTitle || p?.seo_title || ""}
+                  value={form.seoTitle}
                   onChange={(e) => setForm({ ...form, seoTitle: e.target.value })}
                 />
               </div>
@@ -255,7 +284,7 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
                 <Label className="text-xs">SEO Meta Description</Label>
                 <Textarea
                   rows={2}
-                  value={form.seoDescription || p?.seo_description || ""}
+                  value={form.seoDescription}
                   onChange={(e) => setForm({ ...form, seoDescription: e.target.value })}
                 />
               </div>

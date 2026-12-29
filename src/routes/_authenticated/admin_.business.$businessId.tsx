@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ArrowLeft, CreditCard, Gauge, Loader2, ShieldCheck, Trash2, Users } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { BusinessIdentifiers } from "@/components/ids/BusinessIdentifiers";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -51,6 +52,27 @@ type Ent = {
   expires_at: string | null;
 };
 const toIso = (d: string) => (d ? new Date(`${d}T23:59:59`).toISOString() : null);
+
+function accountBadgeVariant(status: string): "success" | "warning" | "destructive" | "secondary" {
+  if (status === "active") return "success";
+  if (status === "pending") return "warning";
+  if (status === "suspended") return "destructive";
+  return "secondary";
+}
+
+function subscriptionBadgeVariant(status: string): "success" | "warning" | "destructive" | "secondary" {
+  if (status === "active") return "success";
+  if (status === "demo") return "warning";
+  if (status === "expired") return "destructive";
+  return "secondary";
+}
+
+function paymentBadgeVariant(status: string): "success" | "warning" | "destructive" | "secondary" {
+  if (status === "paid") return "success";
+  if (status === "pending") return "warning";
+  if (status === "failed") return "destructive";
+  return "secondary";
+}
 
 function BusinessControlPage() {
   const { businessId } = Route.useParams();
@@ -123,11 +145,10 @@ function BusinessControlPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <StatusBadge
-              value={b.account_status === "active" ? "active" : "pending"}
-              label={b.account_status}
-            />
-            <StatusBadge value="pending" label={`Subscription: ${b.subscription_status}`} />
+            <Badge variant={accountBadgeVariant(b.account_status)}>{b.account_status}</Badge>
+            <Badge variant={subscriptionBadgeVariant(b.subscription_status)}>
+              Subscription: {b.subscription_status}
+            </Badge>
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
@@ -235,12 +256,13 @@ function BusinessControlPage() {
               onChange={(e) =>
                 setOv({
                   ...ov,
-                  kind: e.target.value as "limit",
+                  kind: e.target.value as "limit" | "feature",
                   key: e.target.value === "limit" ? "staff" : "ai",
                 })
               }
             >
               <option value="limit">Limit</option>
+              <option value="feature">Feature</option>
             </select>
             <select
               aria-label="Which"
@@ -362,7 +384,7 @@ function BusinessControlPage() {
                                 saveOv({
                                   data: {
                                     businessId,
-                                    kind: o.kind as "limit",
+                                    kind: o.kind as "limit" | "feature",
                                     key: o.key,
                                     remove: true,
                                   },
@@ -415,10 +437,7 @@ function BusinessControlPage() {
                     </span>
                     <span>
                       {formatInr(p.amount_paise)}{" "}
-                      <StatusBadge
-                        value={p.status === "paid" ? "active" : "pending"}
-                        label={p.status}
-                      />
+                      <Badge variant={paymentBadgeVariant(p.status)}>{p.status}</Badge>
                     </span>
                   </li>
                 ))}

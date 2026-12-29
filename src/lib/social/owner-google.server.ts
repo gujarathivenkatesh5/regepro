@@ -43,9 +43,16 @@ export async function ownerGoogle(businessId: string): Promise<OwnerGoogle> {
       if (!secret) throw new Error('Google configuration is incomplete.');
       const { refreshToken } = await import('./transport.server');
       try { bag = await refreshToken('google_profile', app, secret, bag, (app.oauth_config as OAuthAppConfig).apiVersion ?? 'v25.0'); }
-      catch {
-        await db.from('integration_credentials').update({ status: 'error', last_error: 'Google access expired or was removed. Reconnect your Google account.', oauth_refresh_lease_until: null }).eq('id', row.id).eq('oauth_refresh_lease_until', lease);
-        throw new OwnerGoogleUnavailable('expired', 'Your Google access has expired or was removed. Reconnect your Google account.');
+      catch (refreshErr) {
+        const status = (refreshErr as { status?: number } | null)?.status;
+        const msg = refreshErr instanceof Error ? refreshErr.message : '';
+        const isRevoked = status === 400 || status === 401 || /invalid_grant|invalid_client|unauthorized_client|reconnect this account/i.test(msg);
+        if (isRevoked) {
+          await db.from('integration_credentials').update({ status: 'error', last_error: 'Google access expired or was removed. Reconnect your Google account.', oauth_refresh_lease_until: null }).eq('id', row.id).eq('oauth_refresh_lease_until', lease);
+          throw new OwnerGoogleUnavailable('expired', 'Your Google access has expired or was removed. Reconnect your Google account.');
+        }
+        await db.from('integration_credentials').update({ last_error: 'Temporary error renewing Google access. Please try again.', oauth_refresh_lease_until: null }).eq('id', row.id).eq('oauth_refresh_lease_until', lease);
+        throw new Error('Google access could not be renewed right now due to a temporary error. Please try again shortly.');
       }
       const sealed = await sealSecrets({ access_token: JSON.stringify(bag) });
       const saved = await db.from('integration_credentials').update({ status: 'ok', last_error: '', secrets_ciphertext: sealed.ciphertext, secrets_iv: sealed.iv, token_expires_at: bag.expires_in ? new Date(Date.now() + bag.expires_in * 1000).toISOString() : null, oauth_refresh_lease_until: null }).eq('id', row.id).eq('oauth_refresh_lease_until', lease);

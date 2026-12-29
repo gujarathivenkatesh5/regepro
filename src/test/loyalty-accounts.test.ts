@@ -7,6 +7,11 @@ describe("customer balance cards", () => {
  it("uses whole points and rewards", () => { expect(accountDeltaProblem("points",100,0.5,false)).not.toBeNull(); expect(accountDeltaProblem("rewards",2,0.5,true)).not.toBeNull(); });
  it("does not give membership cards a financial balance", () => { expect(accountDeltaProblem("membership",0,1,false)).not.toBeNull(); });
  it("expires at the exact expiry time", () => { expect(accountState(a,Date.parse(a.expires_at!))).toBe("expired"); });
+ it("reports frozen state when on hold while keeping revoked highest priority", () => {
+  expect(accountState({...a,frozen:true},Date.parse("2026-12-14"))).toBe("frozen");
+  expect(accountState({...a,frozen_at:"2026-12-01T00:00:00Z"},Date.parse("2026-12-14"))).toBe("frozen");
+  expect(accountState({...a,status:"revoked",frozen:true},Date.parse("2026-12-14"))).toBe("revoked");
+ });
  it("keeps cancelled cards inactive in Google Wallet", () => { expect(googleAccountObject({...a,status:"revoked"},"issuer","https://example.com",Date.parse("2026-12-14")).state).toBe("INACTIVE"); });
  it("mirrors the recorded balance and expires without a transaction", () => { const o=googleAccountObject(a,"issuer","https://example.com",Date.parse("2026-12-14")); expect(o.loyaltyPoints.balance.string).toBe("500"); expect(o.validTimeInterval?.end.date).toBe(a.expires_at); });
  it("shows the membership tier instead of a money balance", () => { expect(googleAccountObject({...a,type:"membership",tier:"VIP"},"issuer","https://example.com",Date.parse("2026-12-14")).loyaltyPoints.balance.string).toBe("VIP"); });

@@ -204,11 +204,12 @@ function RegisterPage() {
   }
 
   async function finish(business: NewBusiness, metaRef?: string | null, metaPromo?: string | null) {
-    const { id, referral, promo } = await createBusiness(business, attach, metaRef ?? user?.user_metadata?.["ref_code"], applyPromoFn, metaPromo ?? user?.user_metadata?.["pending_promo_code"]);
+    const { id, referral, promo, warnings } = await createBusiness(business, attach, metaRef ?? user?.user_metadata?.["ref_code"], applyPromoFn, metaPromo ?? user?.user_metadata?.["pending_promo_code"]);
     await supabase.auth.updateUser({ data: { pending_business: null, pending_promo_code: null } }).catch(() => undefined);
     if (referral === "attached") toast.success("Partner referral applied");
     if (promo?.mode === "redeemed") toast.success(`Offer code ${promo.code} applied to your trial account`);
     else if (promo?.mode === "checkout") toast.success(`Offer code ${promo.code} saved for checkout (${promo.label ?? "discount"})`);
+    if (warnings?.length) toast.warning(warnings.join(" "));
     toast.success("Business registered — waiting for admin approval before going live");
     const checkoutCode = promo?.mode === "checkout" ? promo.code : undefined;
     navigate({

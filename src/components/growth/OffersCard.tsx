@@ -16,15 +16,28 @@ import { invitationOrigin, publicOrigin } from "@/lib/public-origin";
 export function OffersCard({ businessId, onCheckoutCode }: { businessId: string; onCheckoutCode?: (code: string) => void }) {
   const qc = useQueryClient();
   const load = useServerFn(myGrowth); const redeem = useServerFn(redeemBenefitCode);
-  const { data } = useQuery({ queryKey: ["my-growth", businessId], queryFn: () => load({ data: { businessId } }) });
+  const { data, error, refetch } = useQuery({ queryKey: ["my-growth", businessId], queryFn: () => load({ data: { businessId } }) });
   const [code, setCode] = useState(""); const [busy, setBusy] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [qrSrc, setQrSrc] = useState("");
   const qrLink = data?.code && typeof window !== "undefined" ? `${publicOrigin()}/?ref=${data.code}` : "";
   useEffect(() => {
+    setQrSrc("");
     if (!showQr || !qrLink) return;
-    void QRCode.toDataURL(qrLink, { margin: 1, width: 320, errorCorrectionLevel: "M" }).then(setQrSrc);
+    let cancelled = false;
+    void QRCode.toDataURL(qrLink, { margin: 1, width: 320, errorCorrectionLevel: "M" })
+      .then((url) => { if (!cancelled) setQrSrc(url); })
+      .catch(() => { if (!cancelled) toast.error("Could not generate referral QR code."); });
+    return () => { cancelled = true; };
   }, [showQr, qrLink]);
+  if (error) {
+    return (
+      <section role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-4 text-sm">
+        <span>{errorMessage(error)}</span>
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+      </section>
+    );
+  }
   if (!data) return null;
   const s = data.summary;
   const link = data.code && typeof window !== "undefined" ? `${invitationOrigin()}/?ref=${data.code}` : "";

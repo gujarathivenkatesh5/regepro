@@ -14,7 +14,7 @@ export interface RecentWalletAccount {
   lastUsedAt: number;
 }
 
-export type PassKind = "stamp" | "pack" | "voucher" | "account";
+export type PassKind = "stamp" | "pack" | "voucher" | "account" | "spin" | "challenge";
 
 export interface SavedPassEntry {
   kind: Exclude<PassKind, "stamp">;
@@ -49,7 +49,7 @@ export function maskWalletIdentifier(type: WalletAccountType, identifier: string
 export function extractPassCodeAndKind(raw: string): { code: string; hintedKind?: PassKind } | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  const urlMatch = /\/(stamp-card|visit-pack|my-voucher|loyalty-card)\/([A-Za-z0-9]{6,12})(?:[/?#]|$)/i.exec(trimmed);
+  const urlMatch = /\/(stamp-card|visit-pack|my-voucher|loyalty-card|spin|challenge)\/([A-Za-z0-9]{6,12})(?:[/?#]|$)/i.exec(trimmed);
   if (urlMatch) {
     const route = urlMatch[1]!.toLowerCase();
     const code = urlMatch[2]!.toUpperCase();
@@ -60,7 +60,11 @@ export function extractPassCodeAndKind(raw: string): { code: string; hintedKind?
           ? "voucher"
           : route === "loyalty-card"
             ? "account"
-            : "stamp";
+            : route === "spin"
+              ? "spin"
+              : route === "challenge"
+                ? "challenge"
+                : "stamp";
     return { code, hintedKind };
   }
   const walletMatch = /[?&]add=([A-Za-z0-9]{6,12})/i.exec(trimmed);
@@ -78,6 +82,8 @@ export function passRoutePath(kind: SavedPassEntry["kind"], code: string): strin
   const clean = encodeURIComponent(code.toUpperCase());
   if (kind === "pack") return `/visit-pack/${clean}`;
   if (kind === "voucher") return `/my-voucher/${clean}`;
+  if (kind === "spin") return `/spin/${clean}`;
+  if (kind === "challenge") return `/challenge/${clean}`;
   return `/loyalty-card/${clean}`;
 }
 
@@ -171,7 +177,7 @@ export function readSavedPasses(
         (x): x is SavedPassEntry =>
           Boolean(x) &&
           typeof x === "object" &&
-          (x.kind === "pack" || x.kind === "voucher" || x.kind === "account") &&
+          (x.kind === "pack" || x.kind === "voucher" || x.kind === "account" || x.kind === "spin" || x.kind === "challenge") &&
           typeof x.code === "string",
       )
       .slice(0, MAX_PASSES);

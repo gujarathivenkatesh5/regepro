@@ -76,9 +76,16 @@ export const aiBatchProviders = createServerFn({ method: "POST" }).middleware([r
   .inputValidator((input: unknown) => scopeSchema.parse(input))
   .handler(async ({ data, context }) => {
     const db = await authorized(context, data);
-    const r = await db.from("ai_providers").select("id, name, protocol").eq("catalogue_only", false).is("deleted_at", null).or(data.businessId ? `business_owned.eq.false,and(business_id.eq.${data.businessId},active.eq.true)` : "and(business_owned.eq.false,active.eq.true)").order("name");
+    const callerIsMaster = await isMasterAdmin(context);
+    const r = await db.from("ai_providers").select("id, name, protocol, business_owned").eq("catalogue_only", false).is("deleted_at", null).or(data.businessId ? `business_owned.eq.false,and(business_id.eq.${data.businessId},active.eq.true)` : "and(business_owned.eq.false,active.eq.true)").order("name");
     if (r.error) throw new Error("Providers could not be loaded.");
-    return r.data;
+    if (data.businessId && !callerIsMaster) {
+      const acc = await db.from("business_ai_access").select("allowed_provider_ids").eq("business_id", data.businessId).maybeSingle();
+      if (acc.error) throw new Error("Couldn't verify allowed AI providers for this business.");
+      const allowed = acc.data as Pick<BusinessAiAccess, "allowed_provider_ids"> | null;
+      return r.data.filter((p) => p.business_owned || providerAllowedForBusiness(allowed, p.id)).map(({ id, name, protocol }) => ({ id, name, protocol }));
+    }
+    return r.data.map(({ id, name, protocol }) => ({ id, name, protocol }));
   });
 
 export const startAiBatch = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])

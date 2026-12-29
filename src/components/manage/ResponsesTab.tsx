@@ -280,11 +280,17 @@ function AddReviewDialog({ open, onOpenChange, businessId, team, services, onSav
   useEffect(() => { if (open) setF({ ...blank, review_date: new Date().toISOString().slice(0, 10) }); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save() {
+    if (!f.review_text.trim()) {
+      toast.error("Enter the review text.");
+      return;
+    }
     setBusy(true);
     const { data: u } = await supabase.auth.getUser();
     const { error } = await supabase.from("review_inbox").insert({
       business_id: businessId,
       ...f,
+      reviewer_name: f.reviewer_name.trim(),
+      review_text: f.review_text.trim(),
       escalated: needsEscalation(f.rating, f.review_text),
       created_by: u.user?.id ?? null,
     });
@@ -453,12 +459,12 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
   }
   async function publishNow() {
     if (!text.trim()) { toast.error("Write or generate a reply first."); return; }
-    if (text.trim() !== review.reply_text.trim() || (review.reply_status !== "approved" && review.reply_status !== "posted")) {
-      if (!(await update("approved"))) return;
-    }
     const bad = canPublishToGoogle({ ...review, reply_text: text, reply_status: "approved" });
     if (bad) { toast.error(bad); return; }
     if (!window.confirm(`Publish this reply on Google?\n\n${text.trim()}`)) return;
+    if (text.trim() !== review.reply_text.trim() || (review.reply_status !== "approved" && review.reply_status !== "posted")) {
+      if (!(await update("approved"))) return;
+    }
     setPublishing(true);
     try {
       await publish({ data: { reviewId: review.id } });

@@ -8,7 +8,11 @@ export type PointsSourceRules = z.infer<typeof pointsSourceRules>;
 export type PrepaidSourceRules = z.infer<typeof prepaidSourceRules>;
 export type SourceRules = PointsSourceRules | PrepaidSourceRules;
 const zeroDecimal = new Set(["BIF","CLP","DJF","GNF","JPY","KMF","KRW","MGA","PYG","RWF","UGX","VND","VUV","XAF","XOF","XPF"]);
-export const sourceScale = (currency: string) => zeroDecimal.has(currency) ? 1 : 100;
+const threeDecimal = new Set(["BHD","JOD","KWD","OMR","TND"]);
+export const sourceScale = (currency: string) => {
+  const c = currency.trim().toUpperCase();
+  return zeroDecimal.has(c) ? 1 : threeDecimal.has(c) ? 1000 : 100;
+};
 export function sourceRulesFor(type: string, value: unknown): SourceRules | null {
  const parsed = type === "points" ? pointsSourceRules.safeParse(value) : type === "prepaid" ? prepaidSourceRules.safeParse(value) : null;
  return parsed?.success ? parsed.data : null;

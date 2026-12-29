@@ -10,6 +10,7 @@ import {
   isMobileLoginEmail,
   isValidOtpCode,
   normalizeMobile,
+  tempPasswordExpired,
 } from "./account-rules";
 import { BRAND } from "./brand";
 import { emailConfigured, sendEmail } from "./email.server";
@@ -35,6 +36,21 @@ function hashValue(value: string): string {
 
 function generateSixDigitOtp(): string {
   return String(crypto.randomInt(100000, 1000000));
+}
+
+function decodeJwtSessionId(accessToken: string): string | null {
+  try {
+    const parts = accessToken.split(".");
+    if (parts.length < 2 || !parts[1]) return null;
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
+      session_id?: unknown;
+    };
+    return typeof payload.session_id === "string" && payload.session_id.trim()
+      ? payload.session_id.trim()
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function normalizeIdentifier(raw: string): { kind: "email" | "mobile"; key: string } {
@@ -129,7 +145,15 @@ export const requestLoginOtp = createServerFn({ method: "POST" })
       }
     }
 
-    const maskedTarget = parsed.kind === "email" ? maskEmail(parsed.key) : maskMobile(parsed.key);
+    // Never leak whether a mobile identifier maps to an account or reveal an unentered email/mobile.
+    const maskedTarget =
+      channel === "email"
+        ? parsed.kind === "email"
+          ? maskEmail(parsed.key)
+          : "your linked email address"
+        : parsed.kind === "mobile"
+          ? maskMobile(parsed.key)
+          : "your linked mobile number";
 
     // Rate-limit even when the account doesn't exist so attackers cannot enumerate or spam
     const otp = generateSixDigitOtp();
@@ -164,42 +188,50 @@ export const requestLoginOtp = createServerFn({ method: "POST" })
 
     const messageText = `Your ${BRAND.name} sign-in OTP is ${otp}. It expires in 10 minutes. Never share this code with anyone.`;
 
-    if (channel === "email") {
-      // Return generic success for mobile-only accounts so attackers cannot enumerate account types.
-      if (isMobileLoginEmail(loginEmail)) {
-        return { ok: true, channel, maskedTarget, expiresInSeconds: issued.expires_in ?? 600 };
-      }
-      await sendEmail({
-        to: loginEmail,
-        subject: `Your ${BRAND.name} login code: ${otp}`,
-        text: messageText,
-        html: renderBrandedEmailHtml({
-          badge: "One-Time Sign-In Code",
-          heading: `Your login code is ${otp}`,
-          previewText: `${otp} is your ${BRAND.name} sign-in code (expires in 10 minutes).`,
-          body: `Use the 6-digit code below to sign in to ${BRAND.name}.\n\n    ${otp}\n\nThis code expires in 10 minutes and can only be used once. If you didn't request this, you can safely ignore this email.`,
-          meta: "Never share your OTP with anyone.",
-        }),
-        template: "login_otp",
-        createdBy: userId,
-      });
-    } else {
-      if (!deliveryMobile) {
-        // Check owner_accounts / staff_members mobile if not stored in auth metadata
-        const [{ data: ownerRow }, { data: staffRow }] = await Promise.all([
-          supabaseAdmin.from("owner_accounts").select("mobile").eq("user_id", userId).maybeSingle(),
-          supabaseAdmin.from("staff_members").select("login_mobile").eq("user_id", userId).is("deleted_at", null).neq("login_mobile", "").limit(1).maybeSingle(),
-        ]);
-        deliveryMobile = normalizeMobile(ownerRow?.mobile || staffRow?.login_mobile || "");
-      }
-      if (!deliveryMobile) {
-        return { ok: true, channel, maskedTarget, expiresInSeconds: issued.expires_in ?? 600 };
-      }
-      if (channel === "sms") {
-        await sendSmsMessage({ to: `+${deliveryMobile}`, text: messageText, purpose: "login_otp" });
+    try {
+      if (channel === "email") {
+        // Return generic success for mobile-only accounts so attackers cannot enumerate account types.
+        if (isMobileLoginEmail(loginEmail)) {
+          return { ok: true, channel, maskedTarget, expiresInSeconds: issued.expires_in ?? 600 };
+        }
+        await sendEmail({
+          to: loginEmail,
+          subject: `Your ${BRAND.name} login code: ${otp}`,
+          text: messageText,
+          html: renderBrandedEmailHtml({
+            badge: "One-Time Sign-In Code",
+            heading: `Your login code is ${otp}`,
+            previewText: `${otp} is your ${BRAND.name} sign-in code (expires in 10 minutes).`,
+            body: `Use the 6-digit code below to sign in to ${BRAND.name}.\n\n    ${otp}\n\nThis code expires in 10 minutes and can only be used once. If you didn't request this, you can safely ignore this email.`,
+            meta: "Never share your OTP with anyone.",
+          }),
+          template: "login_otp",
+          createdBy: userId,
+        });
       } else {
-        await sendWhatsappMessage({ to: deliveryMobile, text: messageText, otpCode: otp });
+        if (!deliveryMobile) {
+          // Check owner_accounts / staff_members mobile if not stored in auth metadata
+          const [{ data: ownerRow }, { data: staffRow }] = await Promise.all([
+            supabaseAdmin.from("owner_accounts").select("mobile").eq("user_id", userId).maybeSingle(),
+            supabaseAdmin.from("staff_members").select("login_mobile").eq("user_id", userId).is("deleted_at", null).neq("login_mobile", "").limit(1).maybeSingle(),
+          ]);
+          deliveryMobile = normalizeMobile(ownerRow?.mobile || staffRow?.login_mobile || "");
+        }
+        if (!deliveryMobile) {
+          return { ok: true, channel, maskedTarget, expiresInSeconds: issued.expires_in ?? 600 };
+        }
+        if (channel === "sms") {
+          await sendSmsMessage({ to: `+${deliveryMobile}`, text: messageText, purpose: "login_otp" });
+        } else {
+          await sendWhatsappMessage({ to: deliveryMobile, text: messageText, otpCode: otp });
+        }
       }
+    } catch (err) {
+      // Log provider errors server-side without returning account-existence differences to callers.
+      console.error("[otp-auth] OTP delivery failed:", {
+        channel,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
 
     return { ok: true, channel, maskedTarget, expiresInSeconds: issued.expires_in ?? 600 };
@@ -257,6 +289,51 @@ export const verifyLoginOtp = createServerFn({ method: "POST" })
       throw new Error("No account was found for that email or mobile number.");
     }
 
+    // Refuse expired temporary passwords before minting a session (mirrors signInWithIdentifier).
+    const now = new Date();
+    const { data: acc, error: accErr } = await supabaseAdmin
+      .from("owner_accounts")
+      .select("must_change_password, temp_password_expires_at")
+      .eq("user_id", outcome.user_id)
+      .maybeSingle();
+    if (accErr) throw new Error("Could not verify account status. Please try again.");
+    if (acc && tempPasswordExpired(acc.must_change_password, acc.temp_password_expires_at, now)) {
+      throw new Error("Your temporary password has expired. Please ask your admin for a new one.");
+    }
+    const [staffByUser, staffByEmail] = await Promise.all([
+      supabaseAdmin
+        .from("staff_members")
+        .select("must_change_password, temp_password_expires_at")
+        .is("deleted_at", null)
+        .eq("user_id", outcome.user_id)
+        .eq("must_change_password", true)
+        .limit(1),
+      supabaseAdmin
+        .from("staff_members")
+        .select("must_change_password, temp_password_expires_at")
+        .is("deleted_at", null)
+        .eq("login_email", outcome.login_email.toLowerCase())
+        .eq("must_change_password", true)
+        .limit(1),
+    ]);
+    if (staffByUser.error || staffByEmail.error) {
+      throw new Error("Could not verify account status. Please try again.");
+    }
+    const staffLogin = staffByUser.data?.[0] ?? staffByEmail.data?.[0];
+    if (staffLogin && tempPasswordExpired(staffLogin.must_change_password, staffLogin.temp_password_expires_at, now)) {
+      const [masterRole, platformAdmin] = await Promise.all([
+        supabaseAdmin.from("user_roles").select("id").eq("user_id", outcome.user_id).eq("role", "admin").limit(1),
+        supabaseAdmin.from("platform_admins").select("id").eq("user_id", outcome.user_id).eq("active", true).limit(1),
+      ]);
+      if (masterRole.error || platformAdmin.error) {
+        throw new Error("Could not verify account status. Please try again.");
+      }
+      const isPlatformAdmin = (masterRole.data?.length ?? 0) > 0 || (platformAdmin.data?.length ?? 0) > 0;
+      if (!isPlatformAdmin) {
+        throw new Error("Your temporary password has expired. Please ask your manager for a new one.");
+      }
+    }
+
     // Mint a real GoTrue session via admin generateLink + server-side verifyOtp
     const linkRes = await supabaseAdmin.auth.admin.generateLink({
       type: "magiclink",
@@ -277,11 +354,20 @@ export const verifyLoginOtp = createServerFn({ method: "POST" })
       throw new Error("Session exchange failed after OTP verification. Please try again.");
     }
 
-    await supabaseAdmin.from("audit_logs").insert({
+    const sessionId = decodeJwtSessionId(session.access_token);
+    const { error: auditErr } = await supabaseAdmin.from("audit_logs").insert({
       actor_id: outcome.user_id,
       action: "auth.otp_login",
-      details: { channel: outcome.channel ?? "email", identifier_kind: parsed.kind },
+      details: {
+        channel: outcome.channel ?? "email",
+        identifier_kind: parsed.kind,
+        ...(sessionId ? { session_id: sessionId } : {}),
+      },
     });
+    if (auditErr) {
+      await supabaseAdmin.auth.admin.signOut(session.access_token).catch(() => undefined);
+      throw new Error("Could not finish starting your session. Please try again.");
+    }
 
     return {
       access_token: session.access_token,

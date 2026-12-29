@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
 import { PublicShell, publicHead } from "@/components/public/PublicShell";
+import { AddToWallet } from "@/components/loyalty/AddToWallet";
 import { ShareWithFriend } from "@/components/loyalty/ShareWithFriend";
 import { CounterCode, cardAccent } from "@/components/loyalty/CustomerCardParts";
 import { usePlatformAccess, useSession } from "@/hooks/use-auth";
@@ -49,6 +50,7 @@ import {
 import { cardCodeFrom, loyaltyErrorMessage } from "@/lib/loyalty-stamps";
 import { getCustomerVoucher, getVisitPack } from "@/lib/loyalty-public.functions";
 import { getLoyaltyAccount } from "@/lib/loyalty-accounts.functions";
+import { getPublicChallengeCard, getPublicSpinCard } from "@/lib/stamppass-public.functions";
 import { remainingVisits } from "@/lib/visit-packs";
 import { ACCOUNT_TYPES } from "@/lib/loyalty-accounts";
 import { formatMoney } from "@/lib/crm-rules";
@@ -83,7 +85,6 @@ import {
 import { hasAnyAdminAccess } from "@/lib/platform-admin";
 import { ALL_COUNTRY_OPTIONS } from "@/lib/world-locale";
 import { InstallApp } from "@/components/system/InstallApp";
-import { BrowserPermissionsCard } from "@/components/shared/BrowserPermissionsCard";
 import { publicOrigin } from "@/lib/public-origin";
 import { cn } from "@/lib/utils";
 
@@ -117,7 +118,18 @@ const PASS_KIND_LABEL: Record<SavedPassEntry["kind"], string> = {
   pack: "Visit pack",
   voucher: "Coupon / Voucher",
   account: "Balance / Membership",
+  spin: "Spin-to-Win",
+  challenge: "Streak challenge",
 };
+
+const VALID_PASS_KINDS = new Set<PassKind>(["stamp", "pack", "voucher", "account", "spin", "challenge"]);
+
+function formatAccountSubtitle(acct: { type: string; tier: string; balance: number; currency?: string }): string {
+  if (acct.type === "membership") return acct.tier;
+  if (acct.type === "points") return `${acct.balance} pts`;
+  if (acct.type === "rewards") return `${acct.balance} rewards`;
+  return formatMoney(Number(acct.balance), acct.currency || "INR");
+}
 
 function savedPassBadgeLabel(p: SavedPassEntry): string {
   if (p.kind === "account" && p.cardType) {
@@ -128,10 +140,12 @@ function savedPassBadgeLabel(p: SavedPassEntry): string {
 
 export const Route = createFileRoute("/wallet")({
   staticData: { sitemap: false },
-  validateSearch: (s: Record<string, unknown>): { add?: string; step?: "code" } => {
+  validateSearch: (s: Record<string, unknown>): { add?: string; kind?: PassKind; step?: "code" } => {
     const add = typeof s["add"] === "string" ? cardCodeFrom(s["add"]) : null;
+    const rawKind = typeof s["kind"] === "string" ? s["kind"] : "";
+    const kind = VALID_PASS_KINDS.has(rawKind as PassKind) ? (rawKind as PassKind) : undefined;
     const step = s["step"] === "code" ? "code" : undefined;
-    return { ...(add ? { add } : {}), ...(step ? { step } : {}) };
+    return { ...(add ? { add } : {}), ...(kind ? { kind } : {}), ...(step ? { step } : {}) };
   },
   head: () => publicHead("My loyalty wallet", "All your stamp cards, passes and rewards in one place."),
   component: WalletPage,
@@ -139,7 +153,7 @@ export const Route = createFileRoute("/wallet")({
 
 function WalletPage() {
   const { user, loading } = useSession();
-  const { add, step } = Route.useSearch();
+  const { add, kind, step } = Route.useSearch();
   if (loading) {
     return (
       <PublicShell title="My wallet">
@@ -148,7 +162,7 @@ function WalletPage() {
     );
   }
   return user ? (
-    <WalletHome userId={user.id} email={user.email ?? ""} add={add} />
+    <WalletHome userId={user.id} email={user.email ?? ""} add={add} addKindHint={kind} />
   ) : (
     <WalletSignIn add={add} startWithCode={step === "code"} />
   );
@@ -823,16 +837,20 @@ function WalletHome({
   userId,
   email,
   add,
+  addKindHint,
 }: {
   userId: string;
   email: string;
   add?: string | undefined;
+  addKindHint?: PassKind | undefined;
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const fetchPack = useServerFn(getVisitPack);
   const fetchVoucher = useServerFn(getCustomerVoucher);
   const fetchLoyaltyAcct = useServerFn(getLoyaltyAccount);
+  const fetchSpinCard = useServerFn(getPublicSpinCard);
+  const fetchChallengeCard = useServerFn(getPublicChallengeCard);
   const getProfileFn = useServerFn(walletGetProfile);
   const updateProfileFn = useServerFn(walletUpdateProfile);
 
@@ -1003,7 +1021,7 @@ function WalletHome({
     return true;
   }
 
-  // Refresh live balances/titles for saved visit packs, vouchers, and balance/membership/gift/rewards cards.
+  // Refresh live balances/titles for saved passes and prune passes confirmed deleted by the server.
   const refreshedPassbookRef = useRef<string | null>(null);
   useEffect(() => {
     if (!userId || savedPasses.length === 0 || refreshedPassbookRef.current === userId) return;
@@ -1015,90 +1033,11 @@ function WalletHome({
         try {
           if (entry.kind === "pack") {
             const pack = await fetchPack({ data: { code: entry.code } });
-            if (pack && !cancelled) {
-              setSavedPasses(
-                savePassEntry(userId, {
-                  kind: "pack",
-                  code: pack.code,
-                  title: pack.program_name,
-                  businessName: pack.business_name,
-                  subtitle: `${remainingVisits(pack)} of ${pack.visits_total} visits left`,
-                }),
-              );
+            if (cancelled) return;
+            if (!pack) {
+              setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
+              continue;
             }
-          } else if (entry.kind === "voucher") {
-            const v = await fetchVoucher({ data: { code: entry.code } });
-            if (v && !cancelled) {
-              setSavedPasses(
-                savePassEntry(userId, {
-                  kind: "voucher",
-                  code: v.code,
-                  title: v.title,
-                  businessName: v.business_name,
-                  subtitle:
-                    v.reward ||
-                    (v.value
-                      ? v.discount_type === "percent"
-                        ? `${v.value}% off`
-                        : formatMoney(Number(v.value), v.currency || "INR")
-                      : v.status),
-                }),
-              );
-            }
-          } else {
-            const acct = await fetchLoyaltyAcct({ data: { code: entry.code } });
-            if (acct && !cancelled) {
-              setSavedPasses(
-                savePassEntry(userId, {
-                  kind: "account",
-                  code: acct.code,
-                  title: acct.program_name,
-                  businessName: acct.business_name,
-                  cardType: acct.type,
-                  subtitle:
-                    acct.type === "membership"
-                      ? acct.tier
-                      : `${acct.balance} ${acct.type === "points" ? "pts" : acct.type === "rewards" ? "rewards" : "balance"}`,
-                }),
-              );
-            }
-          }
-        } catch {
-          // Keep cached pass entry on transient lookup failure.
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
-
-  async function addPass(e: FormEvent) {
-    e.preventDefault();
-    const parsed = extractPassCodeAndKind(code);
-    if (!parsed) {
-      toast.error("Enter a 6–12 character pass code or paste the pass link.");
-      return;
-    }
-    // Try hinted/selected kind first; for bare private codes, fall back across all 8 card types
-    // strictly by exact private code (never by phone number).
-    const order: PassKind[] = parsed.hintedKind
-      ? [parsed.hintedKind]
-      : [addKind, ...(["stamp", "pack", "voucher", "account"] as PassKind[]).filter((k) => k !== addKind)];
-
-    setBusy(true);
-    try {
-      for (const candidate of order) {
-        if (candidate === "stamp") {
-          const ok = await link(parsed.code, false, !parsed.hintedKind);
-          if (ok) return;
-          if (parsed.hintedKind) return;
-          continue;
-        }
-        if (candidate === "pack") {
-          const pack = await fetchPack({ data: { code: parsed.code } });
-          if (pack) {
             setSavedPasses(
               savePassEntry(userId, {
                 kind: "pack",
@@ -1108,14 +1047,13 @@ function WalletHome({
                 subtitle: `${remainingVisits(pack)} of ${pack.visits_total} visits left`,
               }),
             );
-            setCode("");
-            setPassFilter("pack");
-            toast.success(`Saved visit pack from ${pack.business_name}`);
-            return;
-          }
-        } else if (candidate === "voucher") {
-          const v = await fetchVoucher({ data: { code: parsed.code } });
-          if (v) {
+          } else if (entry.kind === "voucher") {
+            const v = await fetchVoucher({ data: { code: entry.code } });
+            if (cancelled) return;
+            if (!v) {
+              setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
+              continue;
+            }
             setSavedPasses(
               savePassEntry(userId, {
                 kind: "voucher",
@@ -1131,14 +1069,45 @@ function WalletHome({
                     : v.status),
               }),
             );
-            setCode("");
-            setPassFilter("voucher");
-            toast.success(`Saved voucher from ${v.business_name}`);
-            return;
-          }
-        } else {
-          const acct = await fetchLoyaltyAcct({ data: { code: parsed.code } });
-          if (acct) {
+          } else if (entry.kind === "spin") {
+            const spin = await fetchSpinCard({ data: { code: entry.code } });
+            if (cancelled) return;
+            if (!spin) {
+              setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
+              continue;
+            }
+            setSavedPasses(
+              savePassEntry(userId, {
+                kind: "spin",
+                code: spin.code,
+                title: spin.program_name,
+                businessName: spin.business_name,
+                subtitle: `${spin.visits_balance}/${spin.visits_per_spin} visits`,
+              }),
+            );
+          } else if (entry.kind === "challenge") {
+            const chal = await fetchChallengeCard({ data: { code: entry.code } });
+            if (cancelled) return;
+            if (!chal) {
+              setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
+              continue;
+            }
+            setSavedPasses(
+              savePassEntry(userId, {
+                kind: "challenge",
+                code: chal.code,
+                title: chal.program_name,
+                businessName: chal.business_name,
+                subtitle: `${chal.balance}/${chal.days} days`,
+              }),
+            );
+          } else {
+            const acct = await fetchLoyaltyAcct({ data: { code: entry.code } });
+            if (cancelled) return;
+            if (!acct) {
+              setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
+              continue;
+            }
             setSavedPasses(
               savePassEntry(userId, {
                 kind: "account",
@@ -1146,20 +1115,143 @@ function WalletHome({
                 title: acct.program_name,
                 businessName: acct.business_name,
                 cardType: acct.type,
-                subtitle:
-                  acct.type === "membership"
-                    ? acct.tier
-                    : `${acct.balance} ${acct.type === "points" ? "pts" : acct.type === "rewards" ? "rewards" : "balance"}`,
+                subtitle: formatAccountSubtitle(acct),
               }),
             );
-            setCode("");
-            setPassFilter("account");
-            toast.success(`Saved ${ACCOUNT_TYPES.find((t) => t.id === acct.type)?.label ?? "loyalty card"} from ${acct.business_name}`);
-            return;
           }
+        } catch {
+          // Keep cached pass entry on transient network/server failure.
         }
       }
-      toast.error("No stamp card, visit pack, coupon, gift, points, prepaid, membership, or rewards card found for that code.");
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
+  async function saveNonStampByCode(targetCode: string, order: PassKind[], silent = false): Promise<boolean> {
+    for (const candidate of order) {
+      if (candidate === "stamp") {
+        const ok = await link(targetCode, silent, order.length > 1);
+        if (ok) return true;
+        if (order.length === 1) return false;
+        continue;
+      }
+      if (candidate === "pack") {
+        const pack = await fetchPack({ data: { code: targetCode } });
+        if (pack) {
+          setSavedPasses(
+            savePassEntry(userId, {
+              kind: "pack",
+              code: pack.code,
+              title: pack.program_name,
+              businessName: pack.business_name,
+              subtitle: `${remainingVisits(pack)} of ${pack.visits_total} visits left`,
+            }),
+          );
+          setCode("");
+          setPassFilter("pack");
+          if (!silent) toast.success(`Saved visit pack from ${pack.business_name}`);
+          return true;
+        }
+      } else if (candidate === "voucher") {
+        const v = await fetchVoucher({ data: { code: targetCode } });
+        if (v) {
+          setSavedPasses(
+            savePassEntry(userId, {
+              kind: "voucher",
+              code: v.code,
+              title: v.title,
+              businessName: v.business_name,
+              subtitle:
+                v.reward ||
+                (v.value
+                  ? v.discount_type === "percent"
+                    ? `${v.value}% off`
+                    : formatMoney(Number(v.value), v.currency || "INR")
+                  : v.status),
+            }),
+          );
+          setCode("");
+          setPassFilter("voucher");
+          if (!silent) toast.success(`Saved voucher from ${v.business_name}`);
+          return true;
+        }
+      } else if (candidate === "spin") {
+        const spin = await fetchSpinCard({ data: { code: targetCode } });
+        if (spin) {
+          setSavedPasses(
+            savePassEntry(userId, {
+              kind: "spin",
+              code: spin.code,
+              title: spin.program_name,
+              businessName: spin.business_name,
+              subtitle: `${spin.visits_balance}/${spin.visits_per_spin} visits`,
+            }),
+          );
+          setCode("");
+          setPassFilter("spin");
+          if (!silent) toast.success(`Saved Spin-to-Win card from ${spin.business_name}`);
+          return true;
+        }
+      } else if (candidate === "challenge") {
+        const chal = await fetchChallengeCard({ data: { code: targetCode } });
+        if (chal) {
+          setSavedPasses(
+            savePassEntry(userId, {
+              kind: "challenge",
+              code: chal.code,
+              title: chal.program_name,
+              businessName: chal.business_name,
+              subtitle: `${chal.balance}/${chal.days} days`,
+            }),
+          );
+          setCode("");
+          setPassFilter("challenge");
+          if (!silent) toast.success(`Saved challenge card from ${chal.business_name}`);
+          return true;
+        }
+      } else {
+        const acct = await fetchLoyaltyAcct({ data: { code: targetCode } });
+        if (acct) {
+          setSavedPasses(
+            savePassEntry(userId, {
+              kind: "account",
+              code: acct.code,
+              title: acct.program_name,
+              businessName: acct.business_name,
+              cardType: acct.type,
+              subtitle: formatAccountSubtitle(acct),
+            }),
+          );
+          setCode("");
+          setPassFilter("account");
+          if (!silent) toast.success(`Saved ${ACCOUNT_TYPES.find((t) => t.id === acct.type)?.label ?? "loyalty card"} from ${acct.business_name}`);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  async function addPass(e: FormEvent) {
+    e.preventDefault();
+    const parsed = extractPassCodeAndKind(code);
+    if (!parsed) {
+      toast.error("Enter a 6–12 character pass code or paste the pass link.");
+      return;
+    }
+    const order: PassKind[] = parsed.hintedKind
+      ? [parsed.hintedKind]
+      : [addKind, ...(["stamp", "pack", "voucher", "account", "spin", "challenge"] as PassKind[]).filter((k) => k !== addKind)];
+
+    setBusy(true);
+    try {
+      const saved = await saveNonStampByCode(parsed.code, order);
+      if (!saved && (!parsed.hintedKind || parsed.hintedKind !== "stamp")) {
+        toast.error("No stamp card, visit pack, coupon, gift, points, prepaid, membership, rewards, spin, or challenge card found for that code.");
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not check that pass code");
     } finally {
@@ -1170,11 +1262,16 @@ function WalletHome({
   useEffect(() => {
     if (!add || tried.current === add) return;
     tried.current = add;
-    void link(add).then((ok) => {
+    const targetOrder: PassKind[] = addKindHint && addKindHint !== "stamp" ? [addKindHint] : ["stamp"];
+    void (async () => {
+      const ok = targetOrder[0] === "stamp"
+        ? await link(add)
+        : await saveNonStampByCode(add, targetOrder);
       if (ok) void navigate({ to: "/wallet", search: {}, replace: true });
-    });
+      else if (targetOrder[0] !== "stamp") toast.error("That pass couldn't be found.");
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [add]);
+  }, [add, addKindHint]);
 
   const cards = data ?? [];
   const businessesInWallet = useMemo(() => {
@@ -1259,12 +1356,6 @@ function WalletHome({
 
       <InstallApp />
 
-      <BrowserPermissionsCard
-        compact
-        title="App Permissions, Alerts & Location"
-        description="Enable Notifications, Location, Camera (QR scan), Microphone, Background Sync, Storage, and Wake Lock for the best wallet experience."
-      />
-
       {/* Stitch KPI Summary Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
@@ -1293,6 +1384,8 @@ function WalletHome({
                 ["pack", `Visit packs (${savedPasses.filter((p) => p.kind === "pack").length})`],
                 ["voucher", `Vouchers (${savedPasses.filter((p) => p.kind === "voucher").length})`],
                 ["account", `Balance & Memberships (${savedPasses.filter((p) => p.kind === "account").length})`],
+                ["spin", `Spin-to-Win (${savedPasses.filter((p) => p.kind === "spin").length})`],
+                ["challenge", `Challenges (${savedPasses.filter((p) => p.kind === "challenge").length})`],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -1465,6 +1558,8 @@ function WalletHome({
             <option value="pack">Visit pack (private code)</option>
             <option value="voucher">Personal voucher</option>
             <option value="account">Balance / Membership card</option>
+            <option value="spin">Spin-to-Win card</option>
+            <option value="challenge">Streak challenge card</option>
           </select>
         </div>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
@@ -1722,15 +1817,18 @@ function WalletCardView({ card, onRemoved }: { card: WalletCard; onRemoved: () =
             size="size-44"
             note={`Total stamps: ${card.total_stamps} · Rewards used: ${card.rewards_redeemed}`}
           >
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button size="sm" variant="ghost" asChild>
-                <Link to="/stamp-card/$code" params={{ code: card.code }}>
-                  Open card page
-                </Link>
-              </Button>
-              <Button size="sm" variant="ghost" onClick={remove}>
-                Remove from wallet
-              </Button>
+            <div className="grid gap-2">
+              <AddToWallet code={card.code} />
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button size="sm" variant="ghost" asChild>
+                  <Link to="/stamp-card/$code" params={{ code: card.code }}>
+                    Open card page
+                  </Link>
+                </Button>
+                <Button size="sm" variant="ghost" onClick={remove}>
+                  Remove from wallet
+                </Button>
+              </div>
             </div>
           </CounterCode>
           {card.referral_enabled && card.active && (

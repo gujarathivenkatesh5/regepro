@@ -116,8 +116,19 @@ export const refreshOwnerAccounts=createServerFn({method:'POST'}).middleware([re
    const saved=await db.from('integration_credentials').update({secrets_ciphertext:sealed.ciphertext,secrets_iv:sealed.iv,token_expires_at:bag.expires_in ? new Date(Date.now()+bag.expires_in*1000).toISOString():null}).eq('id',row.id).eq('oauth_refresh_lease_until',lease);
    if(saved.error)throw new Error('Renewed access could not be saved. Reconnect before trying again.');
   }
-  const assets=await discoverAssets(data.provider,bag,version);const sealed=await sealSecrets({access_token:JSON.stringify(bag)});
-  const updated=await db.from('integration_credentials').update({secrets_ciphertext:sealed.ciphertext,secrets_iv:sealed.iv,oauth_config:{assets,appId:app.id,apiVersion:version} as unknown as NonNullable<Json>,account_id:assets.some(a=>a.id===row.account_id) ? row.account_id:'',status:'ok',last_error:'',last_success_at:new Date().toISOString(),oauth_refresh_lease_until:null}).eq('id',row.id).eq('oauth_refresh_lease_until',lease).select('id').maybeSingle();
+  const prevAssets=((row.oauth_config as {assets?:SocialAsset[]}).assets ?? []);
+  let assets=prevAssets;let discoverWarning='';
+  try {
+   const discovered=await discoverAssets(data.provider,bag,version);
+   assets=discovered.length>0 || !prevAssets.length ? discovered : prevAssets;
+  } catch (discoverErr) {
+   const status=(discoverErr as {status?:number} | null)?.status;
+   const msg=discoverErr instanceof Error ? discoverErr.message : '';
+   if(status===401 || status===403 || /invalid_grant|unauthorized|revoked/i.test(msg)) throw discoverErr;
+   discoverWarning='Could not refresh the full account list right now; kept your saved account.';
+  }
+  const sealed=await sealSecrets({access_token:JSON.stringify(bag)});
+  const updated=await db.from('integration_credentials').update({secrets_ciphertext:sealed.ciphertext,secrets_iv:sealed.iv,oauth_config:{assets,appId:app.id,apiVersion:version} as unknown as NonNullable<Json>,account_id:row.account_id || '',status:'ok',last_error:discoverWarning,last_success_at:new Date().toISOString(),oauth_refresh_lease_until:null}).eq('id',row.id).eq('oauth_refresh_lease_until',lease).select('id').maybeSingle();
   if(updated.error || !updated.data)throw new Error('Account changed while refreshing. Reload its current status.');
   await event(db,row.id,context.userId,'tested',{kind:'owner_account_refresh',provider:data.provider});return {ok:true};
  }catch(error){await db.from('integration_credentials').update({oauth_refresh_lease_until:null,last_error:'Account refresh failed. Check provider access or reconnect.'}).eq('id',row.id).eq('oauth_refresh_lease_until',lease);throw error;}

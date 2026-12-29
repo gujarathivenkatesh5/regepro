@@ -22,7 +22,7 @@ export type AiStreamHooks = { onDelta: (text: string) => void; onRoute?: (info: 
 export type AiCallOptions = { /** Force place-name protection for a feature outside the review/reply list (e.g. the Studio translator). */ protectPlaces?: boolean; businessId?: string | null; branchId?: string | null; feature?: string; requestKey?: string; singleAttempt?: boolean; onRequestClaim?: (key: string) => Promise<void>; onProviderStart?: () => void; taskSettings?: AiTaskPromptSettings | undefined; stream?: AiStreamHooks | undefined };
 type Db = UntypedDbClient & { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 type Route = { task: string; provider_id: string | null; model: string; fallback_to_builtin: boolean; active: boolean };
-type KeyRow = { id: string; ciphertext: string; iv: string; active: boolean; priority: number; monthly_limit: number | null; used_month: string; used_count: number; last_test_ok: boolean | null; daily_limit: number | null; used_day: string; used_today: number; allowed_models: string[] } & KeyExtra;
+type KeyRow = { id: string; ciphertext: string; iv: string; active: boolean; priority: number; monthly_limit: number | null; used_month: string; used_count: number; last_test_ok: boolean | null; rotated_at: string | null; daily_limit: number | null; used_day: string; used_today: number; allowed_models: string[] } & KeyExtra;
 type Target = { providerId: string; model: string; scope: "platform" | "business" };
 type KeyExtra = { role: string; last_used_at: string | null; weight: number; cooldown_until: string | null; business_id: string | null; branch_ids: string[]; key_group: string };
 
@@ -99,14 +99,18 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
   const { decryptSecret, monthKey } = await import("./ai-crypto");
   const { providerGenerateFull, providerStreamFull, ProviderResponseFailure } = await import("./ai-providers.server");
   const month = monthKey(); const day = todayKey();
-  const testRows = await readAllPages<{ key_id: string; test_status: string; excluded_until: string | null }>((from, to) => {
-    let testsQuery = db.from<{ key_id: string; test_status: string; excluded_until: string | null }>("ai_model_key_tests").select("key_id,test_status,excluded_until").eq("model_id", m.id).eq("scope", t.scope);
+  const testRows = await readAllPages<{ key_id: string; test_status: string; key_version: string | null; excluded_until: string | null }>((from, to) => {
+    let testsQuery = db.from<{ key_id: string; test_status: string; key_version: string | null; excluded_until: string | null }>("ai_model_key_tests").select("key_id,test_status,key_version,excluded_until").eq("model_id", m.id).eq("scope", t.scope);
     testsQuery = t.scope === "business" ? testsQuery.eq("business_id", ctx.businessId) : testsQuery.is("business_id", null);
     return testsQuery.order("key_id").range(from, to);
   }).catch(() => { throw new AiStop("AI model verification could not be checked. Please try again later."); });
+  // Enforce exact key_version === rotated_at so rotated keys cannot reuse stale passing certifications.
+  const keyVersions = new Map(keyRows.map((k) => [k.id, k.rotated_at ?? null]));
+  const versionMatches = (r: { key_id: string; key_version: string | null }) =>
+    keyVersions.has(r.key_id) && (r.key_version ?? null) === keyVersions.get(r.key_id);
   // A key+model that keeps failing (or is rate-limited) is paused briefly; the pause ends on its own or on the next success.
-  const verified = new Set(testRows.filter((r) => r.test_status === "ok").map((r) => r.key_id));
-  const paused = new Set(testRows.filter((r) => r.excluded_until && new Date(r.excluded_until).getTime() > Date.now()).map((r) => r.key_id));
+  const verified = new Set(testRows.filter((r) => r.test_status === "ok" && versionMatches(r)).map((r) => r.key_id));
+  const paused = new Set(testRows.filter((r) => versionMatches(r) && r.excluded_until && new Date(r.excluded_until).getTime() > Date.now()).map((r) => r.key_id));
   const scopedKeys = keyRows.filter((k) => k.active && k.last_test_ok !== false && keyMatchesScope(k, t.scope === "business" ? ctx.businessId : null, ctx.branchId, t.scope === "business" ? ctx.keyGroup : "") && (!k.allowed_models.length || k.allowed_models.includes(t.model)));
   const quotaBlocked = scopedKeys.some((k) => keyQuotaExceeded(k, day, month) !== null);
   const eligibleKeys = scopedKeys.filter((k) => keyUsable(k, t.model, day));
@@ -114,7 +118,9 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
   const keys = orderKeys(verifiedKeys.filter((k) => !paused.has(k.id)), ctx.strategy, day);
   if (!keys.length) { ctx.onError(verifiedKeys.length ? "paused" : eligibleKeys.length ? "unverified" : quotaBlocked ? "quota" : "no_key"); return null; }
   const maxRetries = Math.min(3, Math.max(0, provider.max_retries ?? 1));
-  for (const k of keys) {
+  for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
+    const k = keys[keyIdx]!;
+    const hasMoreKeys = keyIdx < keys.length - 1;
     const plain = await decryptSecret(k.ciphertext, k.iv, secret);
     for (let attempt = 0; ; attempt++) {
       if (ctx.stream?.signal?.aborted) throw new AiStop("Stopped.");
@@ -198,9 +204,9 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
         // Fail over cleanly to a remaining backup key/target on explicit unbilled HTTP rejections (402/403/429).
         // Unknown outcomes (timeouts, network drops, generic 5xx, mid-stream cuts) always stop below.
         const explicitUnbilledRejection = /^Provider error (402|403|429)\b/.test(msg) || kind === "quota" || kind === "blocked" || kind === "rate";
-        if (!ctx.singleAttempt && ctx.hasMoreTargets && explicitUnbilledRejection) {
-          if (kind === "quota" || kind === "rate") break;
-          return null;
+        if (!ctx.singleAttempt && explicitUnbilledRejection) {
+          if ((kind === "quota" || kind === "rate") && (hasMoreKeys || ctx.hasMoreTargets)) break;
+          if (ctx.hasMoreTargets) return null;
         }
         if (/error (402|403)\b/.test(msg)) throw new AiStop(/free tier.*not available|set up billing|paid tier/i.test(msg)
           ? "Google requires paid billing for this project before Gemini can generate text. Enable billing in Google AI Studio, then test your model again."

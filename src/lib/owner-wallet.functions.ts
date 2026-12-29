@@ -38,16 +38,54 @@ export const retryOwnerWallet = createServerFn({method:"POST"}).middleware([requ
    const [permission,viewAs]=await Promise.all([client.rpc("has_business_permission",{_business_id:row.data.business_id,_permission:"loyalty.manage"}),client.rpc("view_as_active_for",{_business_id:row.data.business_id})]);
    if(permission.data!==true||viewAs.data===true) throw new Error("Only loyalty managers can retry synchronization.");
  }
- let pq=sa.from<{status:string}>(passes).select("status").eq(key,row.data.id); if(data.kind!=="account") pq=pq.eq("platform","google"); const pass=await pq.maybeSingle();
- if(pass.error) throw new Error("Couldn't read Wallet status."); if(!pass.data) return {ok:true,message:"The customer hasn't requested a Wallet pass yet."};
- const {googleConfig}=await import("./wallet-config.server"); const config=googleConfig(); if(!config) return {ok:false,message:"Google Wallet isn't configured. The web card still works."};
+ let pq=sa.from<{status:string}>(passes).select("status").eq(key,row.data.id); if(data.kind!=="account") pq=pq.eq("platform","google");
+ const applePassRes = data.kind === "card"
+   ? await sa.from<{status:string}>(passes).select("status").eq(key,row.data.id).eq("platform","apple").eq("status","active").maybeSingle()
+   : { data: null, error: null };
+ const pass=await pq.maybeSingle();
+ if(pass.error || applePassRes.error) throw new Error("Couldn't read Wallet status.");
+ if(!pass.data && !applePassRes.data) return {ok:true,message:"The customer hasn't requested a Wallet pass yet."};
+ const {appleConfig,googleConfig}=await import("./wallet-config.server");
+ const config=googleConfig();
+ const aConfig=data.kind==="card"?appleConfig():null;
+ if(!config && !aConfig) return {ok:false,message:"Apple & Google Wallet aren't configured. The web card still works."};
  const queued=new Date().toISOString(); const enqueue=await sa.from(queue).upsert({[key]:row.data.id,queued_at:queued,attempts:0,last_error:null,next_attempt_at:queued}); if(enqueue.error) throw new Error("Couldn't queue the update.");
  try{
- const w=await import("./wallet.server"); const result=data.kind==="account"?await (await import("./wallet-accounts.server")).syncGoogleAccount(supabaseAdmin,config,row.data.id):data.kind==="card"?await w.syncGoogleCard(sa,config,row.data.id):data.kind==="pack"?await w.syncGooglePack(sa,config,row.data.id):await w.syncGoogleVoucher(sa,config,row.data.id);
+ const w=await import("./wallet.server");
+ let googleResult: "updated" | "not_saved" | "missing" | "skipped" = "skipped";
+ let googleErr = false;
+ if (config && pass.data) {
+   try {
+     googleResult=data.kind==="account"?await (await import("./wallet-accounts.server")).syncGoogleAccount(supabaseAdmin,config,row.data.id):data.kind==="card"?await w.syncGoogleCard(sa,config,row.data.id):data.kind==="pack"?await w.syncGooglePack(sa,config,row.data.id):await w.syncGoogleVoucher(sa,config,row.data.id);
+   } catch {
+     googleErr = true;
+   }
+ }
+ let apns: { configured: boolean; sent: number; failed: number } = { configured: false, sent: 0, failed: 0 };
+ if (aConfig && applePassRes.data) {
+   apns = await w.pushAppleCardUpdates(sa, row.data.id);
+ }
+ if (googleErr || apns.failed > 0) {
+   const errMsg = googleErr && apns.failed > 0
+     ? "Google & Apple Wallet update failed; retry is queued."
+     : apns.failed > 0
+       ? `Apple Wallet APNs push failed (${apns.failed} failed); retry is queued.`
+       : "Google Wallet update failed; retry is queued.";
+   const update=await sa.from(queue).update({attempts:1,last_error:errMsg,next_attempt_at:new Date(Date.now()+120000).toISOString()}).eq(key,row.data.id).eq("queued_at",queued);
+   if(update.error) throw new Error("Couldn't record the failed update.");
+   return {ok:false,message:errMsg};
+ }
  const removed=await sa.from(queue).delete().eq(key,row.data.id).eq("queued_at",queued); if(removed.error) throw new Error("Couldn't record update completion.");
- const audit=await supabaseAdmin.from("audit_logs").insert({actor_id:context.userId,business_id:row.data.business_id,action:"wallet.owner_resync",details:{kind:data.kind,target_id:row.data.id,result}}); if(audit.error) throw new Error("Couldn't record synchronization history.");
- return {ok:true,message:result==="updated"?"Wallet pass updated.":result==="not_saved"?"The customer hasn't saved this pass to Google Wallet yet.":"The source card is no longer available."};
- }catch{const update=await sa.from(queue).update({attempts:1,last_error:"Google Wallet update failed; retry is queued.",next_attempt_at:new Date(Date.now()+120000).toISOString()}).eq(key,row.data.id).eq("queued_at",queued);if(update.error) throw new Error("Couldn't record the failed update.");return {ok:false,message:"Wallet update failed. The recorded balance is safe and a retry is queued."};}
+ const audit=await supabaseAdmin.from("audit_logs").insert({actor_id:context.userId,business_id:row.data.business_id,action:"wallet.owner_resync",details:{kind:data.kind,target_id:row.data.id,result:googleResult,apple_sent:apns.sent,apple_failed:apns.failed}}); if(audit.error) throw new Error("Couldn't record synchronization history.");
+ const parts: string[] = [];
+ if (googleResult === "updated") parts.push("Google Wallet pass updated.");
+ else if (googleResult === "not_saved") parts.push("The customer hasn't saved this pass to Google Wallet yet.");
+ else if (googleResult === "missing") parts.push("The source card is no longer available.");
+ if (applePassRes.data && aConfig) {
+   parts.push(apns.sent > 0 ? `Apple Wallet update sent to ${apns.sent} device(s).` : "Apple Wallet pass refreshed (no devices registered yet).");
+ }
+ return {ok:true,message:parts.join(" ") || "Wallet pass updated."};
+ }catch{const update=await sa.from(queue).update({attempts:1,last_error:"Wallet update failed; retry is queued.",next_attempt_at:new Date(Date.now()+120000).toISOString()}).eq(key,row.data.id).eq("queued_at",queued);if(update.error) throw new Error("Couldn't record the failed update.");return {ok:false,message:"Wallet update failed. The recorded balance is safe and a retry is queued."};}
 });
 export const googleWalletAccountLink = createServerFn({method:"POST"}).inputValidator((d:unknown)=>z.object({code:z.string().regex(/^[A-Za-z0-9]{6,12}$/)}).parse(d)).handler(async({data}):Promise<{url:string}|{error:string}>=>{
  const { getRequestIP } = await import("@tanstack/react-start/server");

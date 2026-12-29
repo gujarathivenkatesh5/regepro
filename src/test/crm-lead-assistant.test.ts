@@ -533,4 +533,88 @@ describe("CRM AI Assistant & Lead Management (A–F)", () => {
     const crmLeadsSrc = readFileSync(resolve(process.cwd(), "src/lib/crm-leads.functions.ts"), "utf8");
     expect(crmLeadsSrc).toContain("const userId = ctx.userId");
   });
+
+  it("20. View-As guard, crm.manage permission, DNC short-circuit, draft/quota/mix error honesty", () => {
+    const crmFnSrc = readFileSync(resolve(process.cwd(), "src/lib/crm.functions.ts"), "utf8");
+    // Item 1: View-As blocks draft history writes and crm.ai.request audit inserts in crmAssist.
+    expect(crmFnSrc).toContain('sb.rpc("view_as_active_for", { _business_id: data.businessId })');
+    expect(crmFnSrc).toContain("viewAsReadOnly: true");
+    // Item 2: aiAlignImportColumns checks crm.manage (never non-existent crm.edit).
+    expect(crmFnSrc).not.toContain('"crm.edit"');
+    expect(crmFnSrc).toContain('_permission: "crm.manage"');
+    // Item 4: DNC outreach short-circuits before checkRateLimit() and generateText().
+    const dncGuardIdx = crmFnSrc.indexOf("if (isDncRecord && requestsOutreachUnderDnc)");
+    const rateLimitIdx = crmFnSrc.indexOf("await checkRateLimit();", dncGuardIdx);
+    expect(dncGuardIdx).toBeGreaterThan(-1);
+    expect(rateLimitIdx).toBeGreaterThan(dncGuardIdx);
+    expect(crmFnSrc).toContain("buildDeterministicDncHoldNote");
+    // Item 7c: loadRecordFacts reads opening_hours_note, ratings_note, and persisted B2B/B2C fields.
+    for (const key of [
+      "opening_hours_note",
+      "ratings_note",
+      "role",
+      "decision_maker",
+      "company_size",
+      "budget",
+      "buying_timeline",
+      "current_solution",
+      "past_purchases",
+      "visits",
+      "loyalty",
+    ]) {
+      expect(crmFnSrc).toContain(`"${key}"`);
+    }
+    // Item 8: pipeline runs record crm.ai.request audit log.
+    expect(crmFnSrc).toContain('recordCrmAiRequestAudit(data.businessId, userId, "pipeline")');
+
+    const crmLeadsSrc = readFileSync(resolve(process.cwd(), "src/lib/crm-leads.functions.ts"), "utf8");
+    // Item 5: secondary contacts hashed & pre-filtered in parallel.
+    expect(crmLeadsSrc).toContain("extractAllContactPairs");
+    expect(crmLeadsSrc).toContain("extraContacts");
+    expect(crmLeadsSrc).toContain(".max(2000)");
+    // Item 6: appendDraftToRecordServer checks read & update errors honestly.
+    expect(crmLeadsSrc).toContain("if (updErr) return { saved: false, error: updErr.message }");
+    // Item 7c: products/services stored as arrays for readLeadIntel compatibility.
+    expect(crmLeadsSrc).toContain('setListExtra("products", b2b.products)');
+    expect(crmLeadsSrc).toContain('setListExtra("services", b2b.services)');
+    // Item 8: readFeatureJsonRow and readCrmAiQuotaCount throw on DB errors instead of returning fake empty/0.
+    expect(crmLeadsSrc).toContain("throw new Error(`Couldn't load ${feature}: ${error.message}`)");
+    expect(crmLeadsSrc).toContain("throw new Error(`Couldn't verify CRM AI quota usage: ${error.message}`)");
+  });
+
+  it("21. AiPanel blocks internal analysis leaks, hydrates leadTypeOverride & avgRating, and logs email/Playbook sends only after confirmation", () => {
+    const aiPanelSrc = readFileSync(resolve(process.cwd(), "src/components/crm/AiPanel.tsx"), "utf8");
+    // Item 3: strict allowlists prevent sending internal analyses as WhatsApp/Email messages.
+    expect(aiPanelSrc).toContain("DIRECT_WA_SAFE_TASKS");
+    expect(aiPanelSrc).toContain("DIRECT_EMAIL_SAFE_TASKS");
+    expect(aiPanelSrc).toContain("(waSection || canDirectWaFromOut)");
+    expect(aiPanelSrc).toContain("(emailSection || canDirectEmailFromOut)");
+    expect(aiPanelSrc).not.toMatch(/DIRECT_(?:WA|EMAIL)_SAFE_TASKS[\s\S]{0,300}"full_analysis"/);
+    expect(aiPanelSrc).not.toMatch(/DIRECT_(?:WA|EMAIL)_SAFE_TASKS[\s\S]{0,300}"battlecard"/);
+    expect(aiPanelSrc).not.toMatch(/DIRECT_(?:WA|EMAIL)_SAFE_TASKS[\s\S]{0,300}"competitor_analysis"/);
+    expect(aiPanelSrc).not.toMatch(/DIRECT_(?:WA|EMAIL)_SAFE_TASKS[\s\S]{0,300}"sales_coaching"/);
+    // Item 7a & 7b: hydrate leadTypeChoice and parse real avgRating.
+    expect(aiPanelSrc).toContain('setLeadTypeChoice(p.leadTypeOverride ?? "auto")');
+    expect(aiPanelSrc).toContain("/avg\\s+([\\d.]+)\\s*\\/\\s*5/i");
+    // Item 9: email & PlaybookPreview confirmation callbacks wired.
+    expect(aiPanelSrc).toContain("handleOpenEmail");
+    expect(aiPanelSrc).toContain("Did you send it in your email app?");
+    expect(aiPanelSrc).toContain("onOpenWhatsApp={handleOpenWhatsApp}");
+    expect(aiPanelSrc).toContain("onOpenEmail={handleOpenEmail}");
+
+    const previewSrc = readFileSync(resolve(process.cwd(), "src/components/crm/PlaybookPreview.tsx"), "utf8");
+    expect(previewSrc).toContain("onOpenWhatsApp?:");
+    expect(previewSrc).toContain("onOpenEmail?:");
+    expect(previewSrc).toContain("onOpenWhatsApp(section.body, waUrl)");
+    expect(previewSrc).toContain("onOpenEmail(emailParts.subject || section.heading, emailParts.body, mailUrl)");
+
+    // Item 5b & 5c: CustomersTab checks DNC before insert; PipelineTab keeps dialog open with retry on DNC sync failure.
+    const customersSrc = readFileSync(resolve(process.cwd(), "src/components/crm/CustomersTab.tsx"), "utf8");
+    expect(customersSrc).toContain("useServerFn(checkDncMatches)");
+    expect(customersSrc).toContain("markLeadDncCustom");
+
+    const pipelineSrc = readFileSync(resolve(process.cwd(), "src/components/crm/PipelineTab.tsx"), "utf8");
+    expect(pipelineSrc).toContain("Retry Do Not Contact sync");
+    expect(pipelineSrc).toContain("setDncSyncFailure");
+  });
 });

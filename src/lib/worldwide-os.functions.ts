@@ -5,6 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { readAllPages } from "@/lib/complete-read";
 import { asUntypedDb } from "@/lib/untyped-db";
 import {
   DEFAULT_AUTOMATION_PLAYBOOKS,
@@ -449,45 +450,39 @@ export const markPortalDocPaid = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const db = await assertManage(context.supabase, data.businessId);
     const paidAt = new Date().toISOString();
-    const { data: doc, error } = await db
+    const { data: existingDoc, error: readErr } = await db
       .from("client_portal_documents")
-      .update({ status: "paid", paid_at: paidAt })
+      .select("id, title, customer_name, amount, currency, status")
       .eq("id", data.id)
       .eq("business_id", data.businessId)
-      .neq("status", "paid")
-      .select("id, title, customer_name, amount, currency")
       .maybeSingle();
-    if (error) throw new Error(error.message);
-    if (!doc) {
-      const { data: existingDoc, error: readErr } = await db
-        .from("client_portal_documents")
-        .select("id, status")
-        .eq("id", data.id)
-        .eq("business_id", data.businessId)
-        .maybeSingle();
-      if (readErr) throw new Error(readErr.message);
-      if (!existingDoc) throw new Error("Portal document not found.");
-      throw new Error("This portal document is already marked paid.");
-    }
-    const d = doc as {
+    if (readErr) throw new Error(readErr.message);
+    if (!existingDoc) throw new Error("Portal document not found.");
+    const d = existingDoc as {
       id: string;
       title: string;
       customer_name: string;
       amount: number;
       currency?: string | null;
+      status: string;
     };
+    if (d.status === "paid") {
+      throw new Error("This portal document is already marked paid.");
+    }
     if (Number(d.amount) > 0) {
       const ref = `PORTAL-${d.id.slice(0, 8).toUpperCase()}`;
-      const { data: existing, error: existingErr } = await db
+      const { data: existingInv, error: existingErr } = await db
         .from("invoices")
         .select("id")
         .eq("business_id", data.businessId)
         .eq("number", ref)
         .maybeSingle();
       if (existingErr) {
-        throw new Error(`Portal document marked paid, but checking invoice failed: ${existingErr.message}`);
+        throw new Error(`Could not verify existing invoice: ${existingErr.message}`);
       }
-      if (!existing) {
+      let invId = (existingInv as { id?: string } | null)?.id ?? null;
+      let createdNewInvoice = false;
+      if (!invId) {
         // invoices CHECK constraint allows ('draft','issued','partially_paid','paid','void').
         // Insert issued with amount_paid=0 so invoice_payments_check accepts the payment row and
         // invoice_payments_sync transitions status/amount_paid/balance atomically.
@@ -508,12 +503,25 @@ export const markPortalDocPaid = createServerFn({ method: "POST" })
           .select("id")
           .single();
         if (invErr) {
-          throw new Error(`Portal document marked paid, but creating invoice failed: ${invErr.message}`);
+          throw new Error(`Could not create invoice before marking paid: ${invErr.message}`);
         }
-        const invId = (inv as { id?: string } | null)?.id;
+        invId = (inv as { id?: string } | null)?.id ?? null;
         if (!invId) {
-          throw new Error("Portal document marked paid, but invoice ID was not returned.");
+          throw new Error("Invoice ID was not returned; portal document was not marked paid.");
         }
+        createdNewInvoice = true;
+      }
+      const { data: existingPay, error: payCheckErr } = await db
+        .from("invoice_payments")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("invoice_id", invId)
+        .eq("reference", ref)
+        .maybeSingle();
+      if (payCheckErr) {
+        throw new Error(`Could not verify invoice payment: ${payCheckErr.message}`);
+      }
+      if (!existingPay) {
         const { error: payErr } = await db.from("invoice_payments").insert({
           business_id: data.businessId,
           invoice_id: invId,
@@ -525,10 +533,28 @@ export const markPortalDocPaid = createServerFn({ method: "POST" })
           created_by: context.userId,
         });
         if (payErr) {
-          throw new Error(`Invoice created, but recording payment failed: ${payErr.message}`);
+          if (createdNewInvoice) {
+            const { error: voidErr } = await db
+              .from("invoices")
+              .update({ status: "void" })
+              .eq("id", invId)
+              .eq("business_id", data.businessId);
+            if (voidErr) console.error("[worldwide-os] failed to void orphan portal invoice:", voidErr.message);
+          }
+          throw new Error(`Recording invoice payment failed; portal document was not marked paid: ${payErr.message}`);
         }
       }
     }
+    const { data: updated, error: updErr } = await db
+      .from("client_portal_documents")
+      .update({ status: "paid", paid_at: paidAt })
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .neq("status", "paid")
+      .select("id")
+      .maybeSingle();
+    if (updErr) throw new Error(updErr.message);
+    if (!updated) throw new Error("This portal document is already marked paid.");
     return { ok: true };
   });
 
@@ -700,8 +726,8 @@ export const runRecurringCycle = createServerFn({ method: "POST" })
       .single();
     if (error || !plan) throw new Error(error?.message ?? "Plan not found");
     const p = plan as RecurringPlanRow;
-    if (p.status === "cancelled") {
-      throw new Error("Cannot run a cancelled recurring plan.");
+    if (p.status !== "active") {
+      throw new Error(`Cannot run a ${p.status} recurring plan.`);
     }
     const cycleNumber = p.cycles_completed + 1;
     const nextDate = nextBillingDate(p.next_bill_date, p.cadence);
@@ -752,6 +778,7 @@ export const runRecurringCycle = createServerFn({ method: "POST" })
       })
       .eq("id", data.id)
       .eq("business_id", data.businessId)
+      .eq("status", "active")
       .eq("cycles_completed", p.cycles_completed)
       .select("id")
       .maybeSingle();
@@ -859,35 +886,39 @@ export const loadAccountingExportData = createServerFn({ method: "POST" })
       expenses: JournalExpense[];
     }> => {
       const db = await assertManage(context.supabase, data.businessId, { write: false });
-      const [biz, inv, exp] = await Promise.all([
+      const [biz, invoicesRaw, expensesRaw] = await Promise.all([
         db.from("businesses").select("name").eq("id", data.businessId).maybeSingle(),
-        db
-          .from("invoices")
-          .select("number, issue_date, customer_name, subtotal, discount, tax_total, total, currency, status")
-          .eq("business_id", data.businessId)
-          .not("status", "in", "(cancelled,draft,void)")
-          .order("issue_date", { ascending: false })
-          .limit(500),
-        db
-          .from("expenses")
-          .select("expense_date, created_at, category, description, amount")
-          .eq("business_id", data.businessId)
-          .order("created_at", { ascending: false })
-          .limit(500),
+        readAllPages((from, to) =>
+          db
+            .from<JournalInvoice>("invoices")
+            .select("number, issue_date, customer_name, subtotal, discount, tax_total, total, currency, status")
+            .eq("business_id", data.businessId)
+            .not("status", "in", "(cancelled,draft,void)")
+            .order("issue_date", { ascending: false })
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages((from, to) =>
+          db
+            .from<JournalExpense>("expenses")
+            .select("expense_date, created_at, category, description, amount")
+            .eq("business_id", data.businessId)
+            .order("created_at", { ascending: false })
+            .order("id")
+            .range(from, to),
+        ),
       ]);
       if (biz.error) throw new Error(`Could not load business profile: ${biz.error.message}`);
-      if (inv.error) throw new Error(`Could not load invoices for export: ${inv.error.message}`);
-      if (exp.error) throw new Error(`Could not load expenses for export: ${exp.error.message}`);
       return {
         businessName: String((biz.data as { name?: string } | null)?.name ?? "Business"),
-        invoices: ((inv.data ?? []) as JournalInvoice[]).map((i) => ({
+        invoices: invoicesRaw.map((i) => ({
           ...i,
           subtotal: Number(i.subtotal ?? 0),
           discount: Number(i.discount ?? 0),
           tax_total: Number(i.tax_total ?? 0),
           total: Number(i.total ?? 0),
         })),
-        expenses: ((exp.data ?? []) as JournalExpense[]).map((e) => ({
+        expenses: expensesRaw.map((e) => ({
           ...e,
           amount: Number(e.amount ?? 0),
         })),

@@ -7,6 +7,7 @@ export type WalletCard = {
   id: string; code: string; first_name: string; stamps: number; stamps_required: number;
   rewards_available: number; rewards_redeemed: number; program_id: string; program_name: string;
   reward: string; color: string; business_name: string; frozen: boolean; active: boolean;
+  countryCode?: string; locale?: string;
   locations?: WalletLocation[];
 };
 
@@ -111,7 +112,7 @@ export function applePassJson(c: WalletCard, o: { passTypeId: string; teamId: st
   };
 }
 
-export function googleLoyaltyClass(c: WalletCard, o: { issuerId: string; issuerName: string; logoUrl: string; locations?: WalletLocation[] }) {
+export function googleLoyaltyClass(c: WalletCard, o: { issuerId: string; issuerName: string; logoUrl: string; countryCode?: string; locations?: WalletLocation[] }) {
   const locations = googleLatLongPoints(o.locations ?? c.locations);
   return {
     id: googleClassId(o.issuerId, c.program_id),
@@ -120,7 +121,7 @@ export function googleLoyaltyClass(c: WalletCard, o: { issuerId: string; issuerN
     programLogo: { sourceUri: { uri: o.logoUrl }, contentDescription: { defaultValue: { language: "en", value: c.business_name } } },
     hexBackgroundColor: hexColor(c.color),
     reviewStatus: "UNDER_REVIEW",
-    countryCode: "IN",
+    countryCode: (o.countryCode || c.countryCode || "IN").toUpperCase(),
     ...(locations.length > 0 ? { locations } : {}),
   };
 }
@@ -149,6 +150,7 @@ export function googleLoyaltyObject(c: WalletCard, o: { issuerId: string; cardUr
 export type WalletPack = {
   id: string; code: string; first_name: string; visits_total: number; visits_used: number; status: string; expires_at: string | null;
   program_id: string; program_name: string; service: string; color: string; business_name: string;
+  countryCode?: string; locale?: string;
 };
 export type WalletPackState = "active" | "used_up" | "expired" | "refunded";
 
@@ -178,7 +180,7 @@ export function googlePackState(p: WalletPack, now: number = Date.now()): "ACTIV
 export function googlePackClassId(issuerId: string, programId: string) { return `${issuerId}.rgp_pack_prog_${programId.replace(/[^A-Za-z0-9]/g, "")}`; }
 export function googlePackObjectId(issuerId: string, packId: string) { return `${issuerId}.rgp_pack_${packId.replace(/[^A-Za-z0-9]/g, "")}`; }
 
-export function googlePackClass(p: WalletPack, o: { issuerId: string; issuerName: string; logoUrl: string }) {
+export function googlePackClass(p: WalletPack, o: { issuerId: string; issuerName: string; logoUrl: string; countryCode?: string }) {
   return {
     id: googlePackClassId(o.issuerId, p.program_id),
     issuerName: p.business_name.slice(0, 40) || o.issuerName,
@@ -186,12 +188,13 @@ export function googlePackClass(p: WalletPack, o: { issuerId: string; issuerName
     programLogo: { sourceUri: { uri: o.logoUrl }, contentDescription: { defaultValue: { language: "en", value: p.business_name } } },
     hexBackgroundColor: hexColor(p.color),
     reviewStatus: "UNDER_REVIEW",
-    countryCode: "IN",
+    countryCode: (o.countryCode || p.countryCode || "IN").toUpperCase(),
   };
 }
 
-export function googlePackObject(p: WalletPack, o: { issuerId: string; packUrl: string; now?: number }) {
+export function googlePackObject(p: WalletPack, o: { issuerId: string; packUrl: string; now?: number; locale?: string }) {
   const left = Math.max(0, p.visits_total - p.visits_used);
+  const loc = o.locale || p.locale || "en-IN";
   return {
     id: googlePackObjectId(o.issuerId, p.id),
     classId: googlePackClassId(o.issuerId, p.program_id),
@@ -205,7 +208,7 @@ export function googlePackObject(p: WalletPack, o: { issuerId: string; packUrl: 
     textModulesData: [
       { id: "service", header: "Includes", body: p.service.slice(0, 200) },
       { id: "status", header: "Status", body: packStatusText(p, o.now) },
-      { id: "valid", header: "Valid until", body: p.expires_at ? new Date(p.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "No expiry" },
+      { id: "valid", header: "Valid until", body: p.expires_at ? new Date(p.expires_at).toLocaleDateString(loc, { day: "numeric", month: "short", year: "numeric" }) : "No expiry" },
     ],
     linksModuleData: { uris: [{ id: "pack", uri: o.packUrl, description: "Open your visit pack" }] },
   };
@@ -215,6 +218,7 @@ export function googlePackObject(p: WalletPack, o: { issuerId: string; packUrl: 
 export type WalletVoucher = {
   id: string; code: string; first_name: string; title: string; offer: string; min_order: number; used_count: number; max_uses: number;
   status: string; valid_from: string | null; expires_at: string | null; business_id: string; business_name: string;
+  countryCode?: string; locale?: string; currency?: string;
 };
 
 /** Mirrors voucherState in src/lib/customer-vouchers.ts (kept local so this file stays dependency-free). */
@@ -244,7 +248,7 @@ export function voucherStatusText(v: WalletVoucher, now: number = Date.now()): s
 export function googleVoucherClassId(issuerId: string, businessId: string) { return `${issuerId}.rgp_vouch_biz_${businessId.replace(/[^A-Za-z0-9]/g, "")}`; }
 export function googleVoucherObjectId(issuerId: string, voucherId: string) { return `${issuerId}.rgp_vouch_${voucherId.replace(/[^A-Za-z0-9]/g, "")}`; }
 
-export function googleVoucherClass(v: WalletVoucher, o: { issuerId: string; issuerName: string; logoUrl: string }) {
+export function googleVoucherClass(v: WalletVoucher, o: { issuerId: string; issuerName: string; logoUrl: string; countryCode?: string }) {
   return {
     id: googleVoucherClassId(o.issuerId, v.business_id),
     issuerName: v.business_name.slice(0, 40) || o.issuerName,
@@ -252,25 +256,39 @@ export function googleVoucherClass(v: WalletVoucher, o: { issuerId: string; issu
     programLogo: { sourceUri: { uri: o.logoUrl }, contentDescription: { defaultValue: { language: "en", value: v.business_name } } },
     hexBackgroundColor: "#101827",
     reviewStatus: "UNDER_REVIEW",
-    countryCode: "IN",
+    countryCode: (o.countryCode || v.countryCode || "IN").toUpperCase(),
   };
 }
 
-export function googleVoucherObject(v: WalletVoucher, o: { issuerId: string; voucherUrl: string; now?: number }) {
+export function googleVoucherObject(v: WalletVoucher, o: { issuerId: string; voucherUrl: string; now?: number; locale?: string; currency?: string }) {
+  const now = o.now ?? Date.now();
+  const loc = o.locale || v.locale || "en-IN";
+  const cur = (o.currency || v.currency || "").toUpperCase();
+  const startFuture = Boolean(v.valid_from && new Date(v.valid_from).getTime() > now);
+  const validTimeInterval =
+    v.expires_at || startFuture
+      ? {
+          ...(v.valid_from ? { start: { date: new Date(v.valid_from).toISOString() } } : {}),
+          ...(v.expires_at ? { end: { date: new Date(v.expires_at).toISOString() } } : {}),
+        }
+      : undefined;
+  const minBody = cur
+    ? new Intl.NumberFormat(loc, { style: "currency", currency: cur, maximumFractionDigits: 2 }).format(v.min_order)
+    : String(v.min_order);
   return {
     id: googleVoucherObjectId(o.issuerId, v.id),
     classId: googleVoucherClassId(o.issuerId, v.business_id),
-    state: googleVoucherState(v, o.now),
+    state: googleVoucherState(v, now),
     accountId: v.code,
     accountName: v.first_name.slice(0, 30),
     loyaltyPoints: { label: v.title.slice(0, 20), balance: { string: v.offer.slice(0, 40) } },
     barcode: { type: "QR_CODE", value: v.code, alternateText: v.code },
-    ...(v.expires_at ? { validTimeInterval: { ...(v.valid_from ? { start: { date: new Date(v.valid_from).toISOString() } } : {}), end: { date: new Date(v.expires_at).toISOString() } } } : {}),
+    ...(validTimeInterval ? { validTimeInterval } : {}),
     textModulesData: [
       { id: "offer", header: v.title.slice(0, 40), body: v.offer.slice(0, 200) },
-      { id: "status", header: "Status", body: voucherStatusText(v, o.now) },
-      ...(v.min_order > 0 ? [{ id: "min", header: "Minimum order", body: String(v.min_order) }] : []),
-      { id: "valid", header: "Valid until", body: v.expires_at ? new Date(v.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "No expiry" },
+      { id: "status", header: "Status", body: voucherStatusText(v, now) },
+      ...(v.min_order > 0 ? [{ id: "min", header: "Minimum order", body: minBody }] : []),
+      { id: "valid", header: "Valid until", body: v.expires_at ? new Date(v.expires_at).toLocaleDateString(loc, { day: "numeric", month: "short", year: "numeric" }) : "No expiry" },
     ],
     linksModuleData: { uris: [{ id: "voucher", uri: o.voucherUrl, description: "Open your voucher" }] },
   };

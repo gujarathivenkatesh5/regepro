@@ -50,12 +50,14 @@ export const getGoogleStatus = createServerFn({ method: "POST" })
     };
   });
 
+/** @deprecated Disabled stub kept for compatibility; Master Admin cannot discover customer Google profiles. */
 export const listGoogleProfiles = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async (): Promise<{ref: string; title: string; address: string}[]> => {
     throw new Error("Master Admin cannot discover or assign customer Google accounts. Owner-scoped Google authorization is required.");
   });
 
+/** @deprecated Disabled stub kept for compatibility; owners must authorize and pick their own Google location. */
 export const linkGoogleProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { businessId: string; ref: string; title: string }) => z.object({ businessId, ref: z.string().max(300), title: z.string().max(200) }).parse(d))
@@ -63,11 +65,13 @@ export const linkGoogleProfile = createServerFn({ method: "POST" })
 
 export const syncGoogleReviews = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { businessId: string }) => z.object({ businessId }).parse(d))
+  .inputValidator((d: { businessId: string; pageToken?: string | undefined }) =>
+    z.object({ businessId, pageToken: z.string().trim().max(2000).optional() }).parse(d),
+  )
   .handler(async ({ data, context }) => {
     await assertManager(context.supabase, data.businessId);
     const { syncBusinessGoogle } = await import("./google.server");
-    return syncBusinessGoogle(context.supabase, data.businessId);
+    return syncBusinessGoogle(context.supabase, data.businessId, { pageToken: data.pageToken });
   });
 
 export const publishGoogleReply = createServerFn({ method: "POST" })

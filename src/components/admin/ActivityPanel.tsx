@@ -100,13 +100,12 @@ export function ActivityPanel() {
               className="h-8 rounded-md border border-input bg-background px-2 text-xs"
               value=""
               onChange={(e) => {
-                if (e.target.value) setClearMode(e.target.value as "older_than_30d" | "older_than_90d" | "all");
+                if (e.target.value) setClearMode(e.target.value as "older_than_30d" | "older_than_90d");
               }}
             >
               <option value="">Clear logs…</option>
               <option value="older_than_30d">Older than 30 days</option>
               <option value="older_than_90d">Older than 90 days</option>
-              <option value="all">All activity logs</option>
             </select>
           )}
           <Button size="sm" variant="ghost" onClick={() => setHidden((v) => !v)}>{hidden ? "Show activity" : "Hide activity"}</Button>

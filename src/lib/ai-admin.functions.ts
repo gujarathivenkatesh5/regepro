@@ -34,13 +34,39 @@ function check<T>(r: { data: T; error: { message: string } | null }): T { if (r.
 async function requireTextModel(db: AdminDb, providerId: string | null, model: string, businessId: string | null = null) {
   if (!providerId) return;
   const provider = check(await db.from("ai_providers").select("active, catalogue_only, business_owned, business_id").eq("id", providerId).maybeSingle()) as { active: boolean; catalogue_only: boolean; business_owned: boolean; business_id: string | null } | null;
-  if (!provider || !provider.active || provider.catalogue_only || (provider.business_owned && provider.business_id !== businessId)) {
+  if (!provider || provider.catalogue_only) {
     throw new Error("Choose an active provider with a tested connection.");
   }
-  const row = check(await db.from("ai_models").select("status, test_status, model_type").eq("provider_id", providerId).eq("model_id", model).maybeSingle()) as { status: string; test_status: string; model_type: string } | null;
-  if (!row || !isRunnableTextGenerationModel(row)) {
+  if (!businessId) {
+    if (!provider.active || provider.business_owned) {
+      throw new Error("Choose an active provider with a tested connection.");
+    }
+    const row = check(await db.from("ai_models").select("status, test_status, model_type").eq("provider_id", providerId).eq("model_id", model).maybeSingle()) as { status: string; test_status: string; model_type: string } | null;
+    if (!row || !isRunnableTextGenerationModel(row)) {
+      throw new Error("Choose a text-generation model that passed a real test and is enabled.");
+    }
+    return;
+  }
+  if (provider.business_owned && (provider.business_id !== businessId || !provider.active)) {
+    throw new Error("Choose an active provider with a tested connection.");
+  }
+  const row = check(await db.from("ai_models").select("id, provider_id, model_id, status, test_status, model_type").eq("provider_id", providerId).eq("model_id", model).maybeSingle()) as { id: string; provider_id: string; model_id: string; status: string; test_status: string; model_type: string } | null;
+  if (!row) {
     throw new Error("Choose a text-generation model that passed a real test and is enabled.");
   }
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { scopedModelRows } = await import("./ai-model-runs.server");
+  const [businessScoped] = await scopedModelRows(supabaseAdmin, [row], businessId);
+  if (businessScoped && isRunnableTextGenerationModel(businessScoped)) return;
+  if (!provider.business_owned && provider.active) {
+    const [platformScoped] = await scopedModelRows(supabaseAdmin, [row], null);
+    if (platformScoped && isRunnableTextGenerationModel(platformScoped)) return;
+  }
+  throw new Error(
+    provider.active || provider.business_owned
+      ? "Choose a text-generation model that passed a real test and is enabled."
+      : "This provider is inactive for the platform; choose a model that passed a real test with this business's own key.",
+  );
 }
 
 export const AI_TASKS = [
@@ -279,6 +305,7 @@ export const rotateAiKey = createServerFn({ method: "POST" }).middleware([requir
     const { encryptSecret } = await import("./ai-crypto");
     const e = await encryptSecret(data.key, secret());
     check(await db.from("ai_provider_keys").update({ ...e, rotated_at: new Date().toISOString(), last_test_ok: null, last_error: "", active: false }).eq("id", data.id).eq("scope", "platform"));
+    check(await db.from("ai_model_key_tests").delete().eq("key_id", data.id));
     const rem = await db.from("ai_provider_keys").select("id").eq("provider_id", keyRow.provider_id).eq("scope", "platform").eq("active", true).eq("last_test_ok", true).limit(1).maybeSingle();
     if (!rem.error && !rem.data) await db.from("ai_providers").update({ active: false, verification: "unverified", last_verified_at: null }).eq("id", keyRow.provider_id);
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_key.platform_rotate", details: { id: data.id, last4: e.last4 } });

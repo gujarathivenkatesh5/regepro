@@ -170,6 +170,31 @@ const TASK_ICONS: Record<CrmTask, IconComp> = {
 };
 
 const VALID_DECOR_IDS = new Set<string>(CRM_DECORATIVE_ITEMS.map((d) => d.id));
+const DIRECT_WA_SAFE_TASKS = new Set<CrmTask>([
+  "whatsapp_intro",
+  "whatsapp_how_it_works",
+  "whatsapp_value",
+  "whatsapp_consent",
+  "whatsapp",
+  "whatsapp_reengage",
+  "trust_social_proof",
+  "closing_nudge",
+  "marketing_intro",
+  "proposal",
+]);
+const DIRECT_EMAIL_SAFE_TASKS = new Set<CrmTask>([
+  "email",
+  "proposal",
+  "marketing_intro",
+  "whatsapp_intro",
+  "whatsapp_how_it_works",
+  "whatsapp_value",
+  "whatsapp_consent",
+  "whatsapp",
+  "whatsapp_reengage",
+  "trust_social_proof",
+  "closing_nudge",
+]);
 const WHATSAPP_PRESET: readonly CrmDecorativeOption[] = [
   "emojis",
   "headings",
@@ -306,6 +331,7 @@ function taskLabel(id: CrmTask): string {
 type CachedResult = {
   text: string;
   tasks: CrmTask[];
+  customActionKind?: CrmCustomActionKind | null;
   analysis?: RecordAnalysisPayload;
   intelligence?: IntelligenceBrief;
   fieldsUsed?: string[];
@@ -317,6 +343,8 @@ type CachedResult = {
 type UndoSnapshot = {
   text: string;
   tasks: CrmTask[];
+  customActionName: string | null;
+  customActionKind: CrmCustomActionKind | null;
   fieldsUsed: string[];
   draftId: string | null;
   recordUpdatedAt: string;
@@ -393,9 +421,14 @@ export function AiPanel({
   const [savingNote, setSavingNote] = useState(false);
   const [savingConfirm, setSavingConfirm] = useState(false);
   const [loggingWa, setLoggingWa] = useState(false);
+  const [loggingEmail, setLoggingEmail] = useState(false);
   const [pendingWaConfirm, setPendingWaConfirm] = useState<{ body: string } | null>(null);
+  const [pendingEmailConfirm, setPendingEmailConfirm] = useState<{ subject: string; body: string } | null>(null);
   const [lastTasks, setLastTasks] = useState<CrmTask[]>([]);
   const [lastCustomActionName, setLastCustomActionName] = useState<string | null>(null);
+  const [lastCustomActionKind, setLastCustomActionKind] = useState<CrmCustomActionKind | null>(null);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  const [quotaError, setQuotaError] = useState<string | null>(null);
   const [fromCache, setFromCache] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<SavedAiPrefs>(() => loadSavedAiPrefs(businessId));
@@ -453,6 +486,7 @@ export function AiPanel({
     setBusyRefine(null);
     setSavingNote(false);
     setPendingWaConfirm(null);
+    setPendingEmailConfirm(null);
     setOut("");
     setIsManuallyEdited(false);
     setUndoStack([]);
@@ -463,6 +497,9 @@ export function AiPanel({
     setCurrentThumb(null);
     setLastTasks([]);
     setLastCustomActionName(null);
+    setLastCustomActionKind(null);
+    setDraftNotice(null);
+    setQuotaError(null);
     setFromCache(false);
     setGenError(null);
     setActiveTab("message");
@@ -577,13 +614,19 @@ export function AiPanel({
     if (!diagQ.data || loadedPrefsFor === recordKey) return;
     setLoadedPrefsFor(recordKey);
     const p = diagQ.data.aiPrefs ?? {};
-    setLeadTypeChoice("auto");
+    setLeadTypeChoice(p.leadTypeOverride ?? "auto");
     setB2cInputs(diagQ.data.b2cDefaults ?? {});
     setB2bInputs(diagQ.data.b2bDefaults ?? {});
     setSelectedPhone(p.selectedPhone ?? "");
     setExcludedCustomKeys(p.excludedCustomKeys ?? []);
     setResolvedAmbiguous(p.resolvedAmbiguousFields ?? []);
-    if (diagQ.data.quota) setRemainingQuota(diagQ.data.quota.remaining);
+    if (diagQ.data.quota) {
+      setRemainingQuota(diagQ.data.quota.remaining);
+      setQuotaError(null);
+    } else {
+      setRemainingQuota(null);
+      setQuotaError(diagQ.data.quotaError ?? null);
+    }
     const savedBizPrefs = loadSavedAiPrefs(businessId);
     setPrefs((prev) => ({
       ...prev,
@@ -635,14 +678,17 @@ export function AiPanel({
 
   const recommendations = useMemo(() => {
     if (scope !== "record" || isDoNotContact) return [];
-    const avgMatch = intel ? undefined : null;
+    const feedbackValue = analysis?.items.find((i) => i.label === "Feedback")?.value ?? "";
+    const avgMatchRaw = /avg\s+([\d.]+)\s*\/\s*5/i.exec(feedbackValue)?.[1];
+    const parsedAvg = avgMatchRaw ? Number(avgMatchRaw) : NaN;
+    const avgRating = Number.isFinite(parsedAvg) ? parsedAvg : null;
     return recommendTopActions({
       stage: analysis?.items.find((i) => i.label === "Pipeline stage")?.value.split(" · ")[0],
       outreachPhase: intel?.outreachPhase,
       overdueFollowUps: intel?.risks.some((r) => r.includes("overdue")) ? 1 : 0,
       hasSentQuote: intel?.outreachPhase === "quote_followup",
       isQuiet: intel?.momentum === "silent",
-      avgRating: avgMatch,
+      avgRating,
       isDnc: isDoNotContact,
       kind: leadId ? "lead" : "customer",
     });
@@ -693,6 +739,8 @@ export function AiPanel({
       {
         text: out,
         tasks: [...lastTasks],
+        customActionName: lastCustomActionName,
+        customActionKind: lastCustomActionKind,
         fieldsUsed: [...fieldsUsed],
         draftId: currentDraftId,
         recordUpdatedAt: draftRecordUpdatedAt,
@@ -707,6 +755,8 @@ export function AiPanel({
     if (!top) return;
     setOut(top.text);
     setLastTasks(top.tasks);
+    setLastCustomActionName(top.customActionName);
+    setLastCustomActionKind(top.customActionKind);
     setFieldsUsed(top.fieldsUsed);
     setCurrentDraftId(top.draftId);
     setDraftRecordUpdatedAt(top.recordUpdatedAt);
@@ -730,6 +780,7 @@ export function AiPanel({
         if (cached) {
           setLastTasks([...cached.tasks]);
           setLastCustomActionName(null);
+          setLastCustomActionKind(null);
           setOut(cached.text);
           setFieldsUsed(cached.fieldsUsed ?? []);
           setDraftRecordUpdatedAt(cached.recordUpdatedAt ?? "");
@@ -785,9 +836,14 @@ export function AiPanel({
 
   function applyLoadedDraft(draft: LeadDraftEntry) {
     pushUndoSnapshot();
+    const matchedAction = draft.customActionId
+      ? customActionsQ.data?.find((a) => a.id === draft.customActionId)
+      : undefined;
     setOut(draft.text);
     setLastTasks(draft.tasks as CrmTask[]);
     setLastCustomActionName(draft.customActionName ?? null);
+    setLastCustomActionKind(matchedAction?.kind ?? null);
+    setDraftNotice(null);
     setFieldsUsed(draft.fieldsUsed ?? []);
     setDraftRecordUpdatedAt(draft.recordUpdatedAt ?? "");
     setCurrentDraftId(draft.id);
@@ -817,6 +873,7 @@ export function AiPanel({
         pushUndoSnapshot();
         setLastTasks([...cached.tasks]);
         setLastCustomActionName(useCustom?.name ?? null);
+        setLastCustomActionKind(useCustom?.kind ?? cached.customActionKind ?? null);
         setOut(cached.text);
         setFieldsUsed(cached.fieldsUsed ?? []);
         setDraftRecordUpdatedAt(cached.recordUpdatedAt ?? "");
@@ -877,25 +934,40 @@ export function AiPanel({
       pushUndoSnapshot();
       setLastTasks(useCustom ? [primaryTask] : [...tasksToRun]);
       setLastCustomActionName(useCustom?.name ?? null);
+      setLastCustomActionKind(useCustom?.kind ?? null);
       setOut(r.text);
       setFieldsUsed(r.fieldsUsed ?? []);
       setDraftRecordUpdatedAt(r.recordUpdatedAt ?? effectiveUpdatedAt);
-      setCurrentDraftId(r.draftId ?? null);
+      setCurrentDraftId(r.draftSaved === false ? null : (r.draftId ?? null));
       setCurrentThumb(null);
       setIsManuallyEdited(false);
       setFromCache(false);
-      if (typeof r.remainingQuota === "number") setRemainingQuota(r.remainingQuota);
+      if (r.viewAsReadOnly) {
+        setDraftNotice("View-As is active — draft was not saved to record history or logged.");
+      } else if (r.draftSaved === false && r.draftError) {
+        setDraftNotice(`Draft wasn't saved to history: ${r.draftError}`);
+        toast.warning(`Draft generated, but couldn't save to history: ${r.draftError}`);
+      } else {
+        setDraftNotice(null);
+      }
+      if (typeof r.remainingQuota === "number") {
+        setRemainingQuota(r.remainingQuota);
+        setQuotaError(null);
+      } else if (r.quotaError) {
+        setQuotaError(r.quotaError);
+      }
       setResultView(/^##\s+/m.test(r.text) ? "preview" : "edit");
       if (r.analysis) setAnalysisOverride(r.analysis);
       if (r.intelligence) setIntelOverride(r.intelligence);
       cacheRef.current.set(cacheKey, {
         text: r.text,
         tasks: useCustom ? [primaryTask] : [...tasksToRun],
+        customActionKind: useCustom?.kind ?? null,
         ...(r.analysis ? { analysis: r.analysis } : {}),
         ...(r.intelligence ? { intelligence: r.intelligence } : {}),
         ...(r.fieldsUsed ? { fieldsUsed: r.fieldsUsed } : {}),
         ...(r.recordUpdatedAt ? { recordUpdatedAt: r.recordUpdatedAt } : {}),
-        ...(r.draftId ? { draftId: r.draftId } : {}),
+        ...(r.draftSaved !== false && r.draftId ? { draftId: r.draftId } : {}),
         ...(r.isDnc !== undefined ? { isDnc: r.isDnc } : {}),
       });
       if (recordTarget) {
@@ -980,10 +1052,23 @@ export function AiPanel({
       setOut(r.text);
       setFieldsUsed(r.fieldsUsed ?? fieldsUsed);
       setDraftRecordUpdatedAt(r.recordUpdatedAt ?? effectiveUpdatedAt);
-      setCurrentDraftId(r.draftId ?? null);
+      setCurrentDraftId(r.draftSaved === false ? null : (r.draftId ?? null));
       setCurrentThumb(null);
       setIsManuallyEdited(false);
-      if (typeof r.remainingQuota === "number") setRemainingQuota(r.remainingQuota);
+      if (r.viewAsReadOnly) {
+        setDraftNotice("View-As is active — draft was not saved to record history or logged.");
+      } else if (r.draftSaved === false && r.draftError) {
+        setDraftNotice(`Draft wasn't saved to history: ${r.draftError}`);
+        toast.warning(`Draft generated, but couldn't save to history: ${r.draftError}`);
+      } else {
+        setDraftNotice(null);
+      }
+      if (typeof r.remainingQuota === "number") {
+        setRemainingQuota(r.remainingQuota);
+        setQuotaError(null);
+      } else if (r.quotaError) {
+        setQuotaError(r.quotaError);
+      }
       setResultView(/^##\s+/m.test(r.text) ? "preview" : "edit");
       if (r.analysis) setAnalysisOverride(r.analysis);
       if (r.intelligence) setIntelOverride(r.intelligence);
@@ -1010,6 +1095,54 @@ export function AiPanel({
     // B.1: Never log WhatsApp as sent on click — ask "Did you send it?" first!
     if (leadId || customerId) {
       setPendingWaConfirm({ body: waBody });
+    }
+  }
+
+  function handleOpenEmail(subject: string, body: string, mailUrl: string) {
+    if (!recipientEmail?.trim()) return;
+    const link = document.createElement("a");
+    link.href = mailUrl;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    if (leadId || customerId) {
+      setPendingEmailConfirm({ subject, body });
+    }
+  }
+
+  async function confirmEmailSent() {
+    if (!pendingEmailConfirm || loggingEmail) return;
+    setLoggingEmail(true);
+    try {
+      const combined = pendingEmailConfirm.subject.trim()
+        ? `Subject: ${pendingEmailConfirm.subject.trim()}\n\n${pendingEmailConfirm.body.trim()}`
+        : pendingEmailConfirm.body.trim();
+      const codePoints = Array.from(combined);
+      const summary =
+        codePoints.length > 1960
+          ? `${codePoints.slice(0, 1960).join("")}\n… [trimmed]`
+          : combined;
+      const { error } = await supabase.from("crm_activities").insert({
+        business_id: businessId,
+        lead_id: leadId ?? null,
+        customer_id: customerId ?? null,
+        kind: "email",
+        summary,
+        outcome: "Sent via Email (confirmed by user)",
+        done_at: new Date().toISOString(),
+      });
+      if (error) {
+        toast.error(`Couldn't log email activity: ${error.message}`);
+        return;
+      }
+      setPendingEmailConfirm(null);
+      void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-ai-diag", businessId] });
+      toast.success("Logged email.");
+    } finally {
+      setLoggingEmail(false);
     }
   }
 
@@ -1134,6 +1267,18 @@ export function AiPanel({
   const isStructuredPlaybook = playbookSections.length > 0;
   const waSection = playbookSections.find((s) => s.kind === "whatsapp");
   const emailSection = playbookSections.find((s) => s.kind === "email");
+  const canDirectWaFromOut =
+    !isStructuredPlaybook &&
+    ((lastCustomActionName !== null && lastCustomActionKind === "message") ||
+      (!lastCustomActionName &&
+        lastTasks.length === 1 &&
+        DIRECT_WA_SAFE_TASKS.has(lastTasks[0]!)));
+  const canDirectEmailFromOut =
+    !isStructuredPlaybook &&
+    ((lastCustomActionName !== null && lastCustomActionKind === "message") ||
+      (!lastCustomActionName &&
+        lastTasks.length === 1 &&
+        DIRECT_EMAIL_SAFE_TASKS.has(lastTasks[0]!)));
   const selectedUsesOutreach =
     activeCustomAction
       ? activeCustomAction.kind === "message" || activeCustomAction.kind === "call"
@@ -1308,7 +1453,7 @@ export function AiPanel({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {remainingQuota !== null && (
+          {remainingQuota !== null ? (
             <Badge
               variant="outline"
               className="px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground"
@@ -1316,7 +1461,15 @@ export function AiPanel({
             >
               {remainingQuota}/{CRM_AI_HOURLY_LIMIT} left
             </Badge>
-          )}
+          ) : quotaError ? (
+            <Badge
+              variant="outline"
+              className="border-warning/50 px-2 py-0.5 text-[10px] font-medium text-foreground"
+              title={quotaError}
+            >
+              Quota unavailable
+            </Badge>
+          ) : null}
           <Button
             type="button"
             size="sm"
@@ -2216,12 +2369,56 @@ export function AiPanel({
             </div>
           )}
 
+          {draftNotice && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center gap-1.5 rounded-lg border border-warning/45 bg-warning-container/60 px-3 py-2 text-xs text-foreground"
+            >
+              <Info className="size-3.5 shrink-0 text-warning" aria-hidden />
+              <span>{draftNotice}</span>
+            </div>
+          )}
+
           {pendingWaConfirm && (
             <DidYouSendItBanner
               busy={loggingWa}
               onYes={() => void confirmWhatsAppSent()}
               onNo={() => setPendingWaConfirm(null)}
             />
+          )}
+
+          {pendingEmailConfirm && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/5 px-3 py-2.5 text-xs"
+            >
+              <span className="font-medium text-foreground">
+                Did you send it in your email app?
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="hero"
+                  disabled={loggingEmail}
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => void confirmEmailSent()}
+                >
+                  {loggingEmail ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
+                  Yes, log it
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={loggingEmail}
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => setPendingEmailConfirm(null)}
+                >
+                  No
+                </Button>
+              </div>
+            </div>
           )}
 
           {isStructuredPlaybook && resultView === "preview" ? (
@@ -2231,6 +2428,8 @@ export function AiPanel({
               recipientEmail={recipientEmail}
               doNotContact={outboundBlocked}
               isDoNotContact={isDoNotContact}
+              onOpenWhatsApp={handleOpenWhatsApp}
+              onOpenEmail={handleOpenEmail}
             />
           ) : (
             <Textarea
@@ -2307,9 +2506,11 @@ export function AiPanel({
             {!isDoNotContact &&
               !dncCheckPending &&
               waDigits &&
+              (waSection || canDirectWaFromOut) &&
               out.trim() &&
               (() => {
                 const waBody = (waSection ? waSection.body : out).trim();
+                if (!waBody) return null;
                 const waUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(waBody)}`;
                 if (hasPlaceholders) {
                   return (
@@ -2355,10 +2556,12 @@ export function AiPanel({
             {!isDoNotContact &&
               !dncCheckPending &&
               recipientEmail?.trim() &&
+              (emailSection || canDirectEmailFromOut) &&
               out.trim() &&
               (() => {
                 const parts = splitEmailDraft(emailSection ? emailSection.body : out);
                 const subject = parts.subject || resultTitle;
+                if (!parts.body.trim()) return null;
                 const mailUrl = `mailto:${encodeURIComponent(recipientEmail.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(parts.body)}`;
                 if (hasPlaceholders) {
                   return (
@@ -2390,10 +2593,14 @@ export function AiPanel({
                   );
                 }
                 return (
-                  <Button asChild size="sm" variant="outline" className="h-9 text-xs font-medium">
-                    <a href={mailUrl}>
-                      <Mail className="size-3.5" /> Email
-                    </a>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-9 text-xs font-medium"
+                    onClick={() => handleOpenEmail(subject, parts.body, mailUrl)}
+                  >
+                    <Mail className="size-3.5" /> Email
                   </Button>
                 );
               })()}
@@ -2439,9 +2646,12 @@ export function AiPanel({
                 setOut("");
                 setIsManuallyEdited(false);
                 setPendingWaConfirm(null);
+                setPendingEmailConfirm(null);
                 setGenError(null);
                 setLastTasks([]);
                 setLastCustomActionName(null);
+                setLastCustomActionKind(null);
+                setDraftNotice(null);
                 setFromCache(false);
                 setFieldsUsed([]);
                 setCurrentDraftId(null);

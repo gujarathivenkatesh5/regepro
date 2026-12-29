@@ -65,11 +65,15 @@ export const deleteAffiliateLead = createServerFn({ method: "POST" })
     if (!row) throw new Error("Lead not found.");
     const { error } = await db.from("affiliate_leads").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
-    await db.from("audit_logs").insert({
+    const { error: auditErr } = await db.from("audit_logs").insert({
       actor_id: context.userId,
       action: "growth.affiliate_lead_deleted",
       details: { snapshot: row },
     });
+    if (auditErr) {
+      console.error("[affiliate-leads] audit_logs insert failed (lead deleted):", auditErr.message);
+      throw new Error(`Affiliate lead deleted, but audit log failed: ${auditErr.message}`);
+    }
     return { ok: true };
   });
 
@@ -130,12 +134,16 @@ export const deleteAttributionDecision = createServerFn({ method: "POST" })
     if (!row) throw new Error("Decision not found.");
     const { error } = await db.from("affiliate_attribution_decisions").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
-    await db.from("audit_logs").insert({
+    const { error: auditErr } = await db.from("audit_logs").insert({
       actor_id: context.userId,
       business_id: row.business_id,
       action: "growth.attribution_decision_deleted",
       details: { snapshot: row },
     });
+    if (auditErr) {
+      console.error("[affiliate-leads] audit_logs insert failed (decision deleted):", auditErr.message);
+      throw new Error(`Attribution decision deleted, but audit log failed: ${auditErr.message}`);
+    }
     return { ok: true };
   });
 
@@ -146,11 +154,15 @@ export const clearAttributionDecisions = createServerFn({ method: "POST" })
     if (!isMasterAdmin) throw new Error("Only Master Admin can clear attribution decisions.");
     const { count, error } = await db.from("affiliate_attribution_decisions").delete({ count: "exact" }).not("id", "is", null);
     if (error) throw new Error(error.message);
-    await db.from("audit_logs").insert({
+    const { error: auditErr } = await db.from("audit_logs").insert({
       actor_id: context.userId,
       action: "growth.attribution_decisions_cleared",
       details: { deleted: count ?? 0 },
     });
+    if (auditErr) {
+      console.error("[affiliate-leads] audit_logs insert failed (decisions cleared):", auditErr.message);
+      throw new Error(`Attribution decisions cleared, but audit log failed: ${auditErr.message}`);
+    }
     return { deleted: count ?? 0 };
   });
 

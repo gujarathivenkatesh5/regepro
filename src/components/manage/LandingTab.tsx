@@ -49,10 +49,16 @@ export function LandingTab({ business, services, initialTemplate }: { business: 
   }
 
   async function duplicate(p: Page) {
+    const { data: allRows, error: slugErr } = await supabase
+      .from("landing_pages")
+      .select("slug")
+      .eq("business_id", business.id);
+    if (slugErr) { toast.error(friendlyDbError(slugErr)); return; }
+    const usedSlugs = new Set((allRows ?? []).map((x) => x.slug));
     const makeSlug = (suffix: string) => `${p.slug.slice(0, Math.max(1, 60 - suffix.length)).replace(/-+$/, "")}${suffix}`;
     let slug = makeSlug("-copy");
     let n = 2;
-    while (pages.some((x) => x.slug === slug)) slug = makeSlug(`-copy-${n++}`);
+    while (usedSlugs.has(slug)) slug = makeSlug(`-copy-${n++}`);
     const { id: _id, created_at: _c, updated_at: _u, published_at: _p, ...rest } = p;
     const { error } = await supabase.from("landing_pages").insert({ ...rest, slug, title: `${p.title} (copy)`.slice(0, 120), status: "draft" });
     if (error) { toast.error(friendlyDbError(error)); return; }

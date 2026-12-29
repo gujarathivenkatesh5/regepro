@@ -6,7 +6,9 @@ import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isMasterAdmin } from "./admin-perms.server";
 import { branchSettingsSchema } from "./ai-branch-rules";
-import { isRunnableTextGenerationModel } from "./ai-hub-rules";
+import { canManageBusinessAiKeys, DEFAULT_ACCESS, isRunnableTextGenerationModel, modelAllowedForBusiness, providerAllowedForBusiness } from "./ai-hub-rules";
+import { platformAiApproved } from "./ai-discovery-rules";
+import { applyModePolicy } from "./ai-access-modes";
 import { readAllPages } from "./complete-read";
 
 const scope = z.object({ businessId: z.string().regex(BUSINESS_ID_RE) });
@@ -35,20 +37,44 @@ export const myAiBranches = createServerFn({ method: "POST" }).middleware([requi
     return { branches, keys, settings: settings.data.map((row) => ({ branchId: row.branch_id, updatedAt: row.updated_at, ...branchSettingsSchema.parse(row) })) };
   });
 
+async function loadBusinessAccess(db: Awaited<ReturnType<typeof allowed>>, businessId: string) {
+  const row = await db.from("business_ai_access").select("*").eq("business_id", businessId).maybeSingle();
+  if (row.error) throw new Error("AI permissions could not be loaded.");
+  const raw = { ...DEFAULT_ACCESS, ...(row.data ?? {}) };
+  const { loadModePolicy } = await import("./ai-access-policy.server");
+  const policy = await loadModePolicy(db as never, businessId);
+  return applyModePolicy({ ...raw, allow_platform: platformAiApproved(raw) }, policy.enabled);
+}
+
 export const saveAiBranch = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => scope.extend({ branchId: z.string().uuid(), settings: branchSettingsSchema.nullable() }).parse(data))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await allowed(context, data.businessId);
+    const bizAccess = await loadBusinessAccess(db, data.businessId);
+    if (!master && !canManageBusinessAiKeys(bizAccess)) {
+      throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
+    }
     const branch = await db.from("branches").select("id").eq("id", data.branchId).eq("business_id", data.businessId).single();
     if (branch.error || !branch.data) throw new Error("Branch access denied.");
     if (data.settings) {
+      const { scopedModelRows } = await import("./ai-model-runs.server");
       for (const route of Object.values(data.settings.routes)) {
         for (const [provider, model] of [[route.provider_id, route.model], [route.backup_provider_id, route.backup_model]]) {
           if (!provider) continue;
+          if (!master && (!providerAllowedForBusiness(bizAccess, provider) || !modelAllowedForBusiness(bizAccess, model ?? ""))) {
+            throw new Error("Choose a permitted provider and a tested text-generation model.");
+          }
           // Same rule as owner routes: connectable platform providers are allowed (business keys are tested); own gateways must be active.
           const p = await db.from("ai_providers").select("id, business_owned, business_id, active").eq("id", provider).eq("catalogue_only", false).is("deleted_at", null).single();
-          const m = await db.from("ai_models").select("id, status, model_type, test_status").eq("provider_id", provider).eq("model_id", model ?? "").eq("status", "enabled").single();
-          if (p.error || m.error || !p.data || (p.data.business_owned && (p.data.business_id !== data.businessId || !p.data.active)) || !m.data || !isRunnableTextGenerationModel(m.data)) throw new Error("Choose a permitted provider and a tested text-generation model.");
+          const m = await db.from("ai_models").select("id, provider_id, model_id, status, model_type, test_status").eq("provider_id", provider).eq("model_id", model ?? "").eq("status", "enabled").single();
+          if (p.error || m.error || !p.data || (p.data.business_owned && (p.data.business_id !== data.businessId || !p.data.active)) || !m.data) {
+            throw new Error("Choose a permitted provider and a tested text-generation model.");
+          }
+          const [scoped] = await scopedModelRows(db, [m.data], data.businessId);
+          if (!scoped || !isRunnableTextGenerationModel(scoped)) {
+            throw new Error("Choose a permitted provider and a tested text-generation model.");
+          }
         }
       }
     }
@@ -62,7 +88,11 @@ export const saveAiBranch = createServerFn({ method: "POST" }).middleware([requi
 export const assignAiKeyBranches = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => scope.extend({ keyId: z.string().uuid(), branchIds: z.array(z.string().uuid()) }).parse(data))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await allowed(context, data.businessId);
+    if (!master && !canManageBusinessAiKeys(await loadBusinessAccess(db, data.businessId))) {
+      throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
+    }
     for (const id of data.branchIds) {
       const branch = await db.from("branches").select("id").eq("id", id).eq("business_id", data.businessId).single();
       if (branch.error || !branch.data) throw new Error("Branch access denied.");

@@ -30,6 +30,7 @@ import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
 import { LineItemsEditor, toItemRows, toLineItems, type ItemRow } from "./LineItems";
 import { has, StatusBadge, useCurrency, useProducts, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
+import { readAllPages } from "@/lib/complete-read";
 import { formatMoney } from "@/lib/crm-rules";
 import { isLowStock, lineTotals, stockValue } from "@/lib/ops-rules";
 import {
@@ -439,13 +440,16 @@ export function StockScreen({ businessId }: ModuleProps) {
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["stock", businessId],
     queryFn: async () => {
-      const [m, p, w, lv] = await Promise.all([
-        db
-          .from("stock_movements")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(500),
+      const [moves, p, w, lv] = await Promise.all([
+        readAllPages((from, to) =>
+          db
+            .from("stock_movements")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .order("id")
+            .range(from, to),
+        ),
         db
           .from("products")
           .select("id, name, unit, stock_qty, reorder_level, track_stock")
@@ -453,12 +457,11 @@ export function StockScreen({ businessId }: ModuleProps) {
         db.from("warehouses").select("id, name").eq("business_id", businessId),
         db.from("stock_levels").select("*").eq("business_id", businessId),
       ]);
-      if (m.error) throw m.error;
       if (p.error) throw p.error;
       if (w.error) throw w.error;
       if (lv.error) throw lv.error;
       return {
-        moves: (m.data ?? []) as Row[],
+        moves: moves as Row[],
         products: (p.data ?? []) as Row[],
         wh: (w.data ?? []) as Row[],
         levels: (lv.data ?? []) as Row[],
@@ -537,11 +540,7 @@ export function StockScreen({ businessId }: ModuleProps) {
       )}
       <SectionCard
         title="Stock ledger"
-        description={
-          data.moves.length >= 500
-            ? "Showing latest 500 movements. Movements cannot be edited or deleted — record a correcting adjustment instead."
-            : "Movements cannot be edited or deleted — record a correcting adjustment instead."
-        }
+        description="Movements cannot be edited or deleted — record a correcting adjustment instead."
       >
         {data.moves.length === 0 ? (
           <div className="rounded-lg border border-border/70 bg-surface-alt px-4 py-8 text-center text-sm text-muted-foreground">
@@ -665,20 +664,22 @@ export function PurchaseOrdersScreen({ businessId, perms }: ModuleProps) {
     queryKey: key,
     queryFn: async () => {
       const [po, sup, wh] = await Promise.all([
-        db
-          .from("purchase_orders")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(2000),
+        readAllPages((from, to) =>
+          db
+            .from("purchase_orders")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .order("id")
+            .range(from, to),
+        ),
         db.from("suppliers").select("id, name").eq("business_id", businessId).order("name"),
         db.from("warehouses").select("id, name").eq("business_id", businessId).order("name"),
       ]);
-      if (po.error) throw po.error;
       if (sup.error) throw sup.error;
       if (wh.error) throw wh.error;
       return {
-        po: (po.data ?? []) as Po[],
+        po: po as Po[],
         sup: (sup.data ?? []) as { id: string; name: string }[],
         wh: (wh.data ?? []) as { id: string; name: string }[],
       };

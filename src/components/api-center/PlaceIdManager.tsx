@@ -73,7 +73,10 @@ export function PlaceIdManager({ businessId }: { businessId: string }) {
       if (u.same_business) parts.push(`already saved ${u.same_business} time(s) for this business`);
       if (u.other_businesses) parts.push(`also used by ${u.other_businesses} of your other business(es)`);
       setDup(parts.length ? `Duplicate: ${parts.join("; ")}.` : "");
-    } catch { /* duplicate check is advisory */ }
+    } catch (e) {
+      console.error("[PlaceIdManager] duplicate check failed:", e);
+      setDup(`Could not check for duplicates right now: ${e instanceof Error ? e.message : "unknown error"}.`);
+    }
   };
 
   const addRecord = async (input: { placeId: string; label: string; branchId: string; address: string; lat: number | null; lng: number | null; mapsUrl: string; isPrimary: boolean }, thenVerify = false) => {

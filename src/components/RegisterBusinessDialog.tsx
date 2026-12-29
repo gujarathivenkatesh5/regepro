@@ -46,18 +46,25 @@ export function RegisterBusinessDialog({ label = "Register a business", selected
         _name: name.trim(), _city: city.trim(), _phone: phone.trim(), _business_type: type,
       });
       if (error || !id) throw new Error(error?.message ?? "Couldn't register the business");
+      const warnings: string[] = [];
       if (place) {
-        // Picked location fills the rest of the address once; failure here never blocks registration.
+        // Picked location fills the rest of the address once; failure here is surfaced to the owner.
         const loc = await supabase.from("businesses").update({
           country: place.country, state: place.state, district: place.district || null, postal_code: place.postalCode,
           address: place.address, latitude: place.latitude, longitude: place.longitude, ...(place.timezone ? { timezone: place.timezone } : {}),
         }).eq("id", id);
-        if (loc.error) console.error("Location details not saved", loc.error.message);
+        if (loc.error) {
+          console.error("Location details not saved", loc.error.message);
+          warnings.push(`Location details could not be saved (${loc.error.message}).`);
+        }
       }
       const services = getDefaultServices(type).map((s, i) => ({ business_id: id, name: s.name, emoji: s.emoji, position: i }));
       if (services.length) {
         const sv = await supabase.from("business_services").insert(services);
-        if (sv.error) console.error("Default services not added", sv.error.message);
+        if (sv.error) {
+          console.error("Default services not added", sv.error.message);
+          warnings.push(`Starter services could not be added (${sv.error.message}).`);
+        }
       }
       const { data: u } = await supabase.auth.getUser();
       const ref = referralFor(u.user?.user_metadata?.["ref_code"]);
@@ -66,7 +73,11 @@ export function RegisterBusinessDialog({ label = "Register a business", selected
         clearReferral(window.localStorage);
       }
       await qc.invalidateQueries({ queryKey: ["portfolio"] });
-      toast.success("Business submitted — waiting for admin approval before going live");
+      if (warnings.length > 0) {
+        toast.warning(`Business submitted for admin approval, with items to complete in Setup: ${warnings.join(" ")}`);
+      } else {
+        toast.success("Business submitted — waiting for admin approval before going live");
+      }
       setOpen(false);
       navigate({
         to: "/manage/$businessId", params: { businessId: id },

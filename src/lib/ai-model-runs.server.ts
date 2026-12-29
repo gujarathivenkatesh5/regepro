@@ -36,8 +36,8 @@ export async function latestModelRun(db: Db, actor: string, businessId: string |
 }
 async function eligible(db: Db, businessId: string | null, providerId: string | null) {
   const scope = businessId ? "business" : "platform";
-  const keys = await readAllPages<RunKey>((from, to) => {
-    let q = db.from("ai_provider_keys").select("id,provider_id,active,priority,allowed_models").eq("scope", scope).eq("active", true).order("id");
+  const keys = await readAllPages<RunKey & { rotated_at?: string | null }>((from, to) => {
+    let q = db.from("ai_provider_keys").select("id,provider_id,active,priority,allowed_models,rotated_at").eq("scope", scope).eq("active", true).order("id");
     q = businessId ? q.eq("business_id", businessId) : q.is("business_id", null);
     if (providerId) q = q.eq("provider_id", providerId);
     return q.range(from, to);
@@ -64,15 +64,16 @@ export async function stepModelRun(db: Db, actor: string, businessId: string | n
   if (j.next_offset === j.items.length) {
     const [{ models, keys }, tests] = await Promise.all([
       eligible(db, businessId, j.provider_id),
-      readAllPages<{ key_id: string; model_id: string; test_status: string }>((from, to) => {
-        let q = db.from("ai_model_key_tests").select("key_id,model_id,test_status").eq("scope", businessId ? "business" : "platform").order("key_id").order("model_id");
+      readAllPages<{ key_id: string; model_id: string; test_status: string; key_version: string | null }>((from, to) => {
+        let q = db.from("ai_model_key_tests").select("key_id,model_id,test_status,key_version").eq("scope", businessId ? "business" : "platform").order("key_id").order("model_id");
         q = businessId ? q.eq("business_id", businessId) : q.is("business_id", null);
         return q.range(from, to);
       }),
     ]);
     const eligibleItems = modelRunItems(models, keys, access);
-    // Assignment uses only successful results for exact model/key pairs in this run, not another tenant or stale shared flags.
-    const successful = new Set(tests.filter((t) => t.test_status === "ok").map((t) => `${t.model_id}:${t.key_id}`));
+    const keyVersions = new Map(keys.map((k) => [k.id, k.rotated_at ?? null]));
+    // Assignment uses only successful results for exact model/key/version pairs in this run, not another tenant or stale shared flags.
+    const successful = new Set(tests.filter((t) => t.test_status === "ok" && keyVersions.has(t.key_id) && (t.key_version ?? null) === keyVersions.get(t.key_id)).map((t) => `${t.model_id}:${t.key_id}`));
     const snapshot = new Set(j.items.map((i) => `${i.model_id}:${i.key_id}`));
     const ids = new Set(eligibleItems.filter((i) => successful.has(`${i.model_id}:${i.key_id}`) && snapshot.has(`${i.model_id}:${i.key_id}`)).map((i) => i.model_id));
     const working = models.filter((m) => ids.has(m.id) && isRunnableTextGenerationModel({ ...m, test_status: "ok" })).sort((a, b) => a.model_id.localeCompare(b.model_id));
@@ -107,20 +108,20 @@ export async function stepModelRun(db: Db, actor: string, businessId: string | n
 export async function scopedModelRows<T extends { id?: string; provider_id: string; model_id: string; test_status?: string; test_error?: string | null; last_tested_at?: string | null }>(db: Db, models: T[], businessId: string | null): Promise<T[]> {
   if (!models.length) return models;
   const [tests, keys] = await Promise.all([
-    readAllPages<{ key_id: string; model_id: string; test_status: string; test_error: string | null; tested_at: string | null }>((from, to) => {
-      let q = db.from("ai_model_key_tests").select("key_id,model_id,test_status,test_error,tested_at").eq("scope", businessId ? "business" : "platform").order("key_id").order("model_id");
+    readAllPages<{ key_id: string; model_id: string; test_status: string; test_error: string | null; tested_at: string | null; key_version: string | null }>((from, to) => {
+      let q = db.from("ai_model_key_tests").select("key_id,model_id,test_status,test_error,tested_at,key_version").eq("scope", businessId ? "business" : "platform").order("key_id").order("model_id");
       q = businessId ? q.eq("business_id", businessId) : q.is("business_id", null);
       return q.range(from, to);
     }),
-    readAllPages<{ id: string }>((from, to) => {
-      let q = db.from("ai_provider_keys").select("id").eq("scope", businessId ? "business" : "platform").eq("active", true).order("id");
+    readAllPages<{ id: string; rotated_at: string | null }>((from, to) => {
+      let q = db.from("ai_provider_keys").select("id,rotated_at").eq("scope", businessId ? "business" : "platform").eq("active", true).order("id");
       q = businessId ? q.eq("business_id", businessId) : q.is("business_id", null);
       return q.range(from, to);
     }),
   ]);
-  const active = new Set(keys.map((k) => k.id));
+  const keyVersions = new Map(keys.map((k) => [k.id, k.rotated_at ?? null]));
   return models.map((m) => {
-    const matches = tests.filter((t) => t.model_id === m.id && active.has(t.key_id)).sort((a, b) => (a.test_status === "ok" ? -1 : 0) - (b.test_status === "ok" ? -1 : 0) || (b.tested_at ?? "").localeCompare(a.tested_at ?? ""));
+    const matches = tests.filter((t) => t.model_id === m.id && keyVersions.has(t.key_id) && (t.key_version ?? null) === keyVersions.get(t.key_id)).sort((a, b) => (a.test_status === "ok" ? -1 : 0) - (b.test_status === "ok" ? -1 : 0) || (b.tested_at ?? "").localeCompare(a.tested_at ?? ""));
     const test = matches[0];
     return { ...m, test_status: test?.test_status ?? "untested", test_error: test?.test_error ?? null, last_tested_at: test?.tested_at ?? null };
   });

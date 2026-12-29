@@ -160,10 +160,22 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
 
   return (
     <div className="grid gap-6">
-      {(billingError || plansError) && (
+      {(billingError || plansError || sub.isError) && (
         <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
-          <span>Billing details could not be loaded cleanly.</span>
-          <Button size="sm" variant="outline" onClick={() => { void refetchBilling(); void refetchPlans(); }}>
+          <span>
+            {sub.isError && !billingError && !plansError
+              ? "Subscription eligibility could not be checked right now, so purchase buttons are paused. Please retry."
+              : "Billing details could not be loaded cleanly."}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              void refetchBilling();
+              void refetchPlans();
+              void sub.refetch();
+            }}
+          >
             Retry
           </Button>
         </div>
@@ -236,7 +248,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
               <div className="mt-auto grid gap-2 pt-4">
                 {(() => {
                   const e = sub.data?.perPlan.find((x) => x.planId === p.id);
-                  if (!e) return sub.isLoading ? <p className="text-xs text-muted-foreground">Checking your plan…</p> : null;
+                  if (!e) return sub.isLoading ? <p className="text-xs text-muted-foreground">Checking your plan…</p> : sub.isError ? <p className="text-xs text-destructive">Couldn&apos;t check plan eligibility. Use Retry above.</p> : null;
                   if (e.ok) return e.kind === "upgrade" ? <p className="text-xs text-muted-foreground">Upgrade from {planName(sub.data?.currentPlan ?? "")} — starts now.</p> : e.kind === "renewal" ? <p className="text-xs text-muted-foreground">Renew your current plan.</p> : null;
                   if (e.reason === "current_plan") return <><Button variant="secondary" disabled>Current Plan</Button><p className="text-xs text-muted-foreground">You are already subscribed to this plan{sub.data?.paidUntil ? `. Renewal opens 7 days before ${new Date(sub.data.paidUntil).toLocaleDateString("en-IN", { dateStyle: "medium" })}.` : "."}</p></>;
                   if (e.reason === "downgrade") return <><p className="text-sm font-medium">Downgrade Not Available for Immediate Purchase</p>

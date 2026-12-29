@@ -166,16 +166,18 @@ export function generatePromotionCodes(opts: {
   return [...out];
 }
 
-export function formatDiscountLabel(type: DiscountType, value: number): string {
+export function formatDiscountLabel(type: DiscountType, value: number, currency?: string, locale?: string): string {
   if (type === "percent") return `${value}% off`;
   if (type === "free_service") return "Free service";
   if (type === "bogo") return "Buy 1 Get 1";
-  const rupees = (value / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
-  if (type === "cashback") return `₹${rupees} cashback`;
-  if (type === "wallet_credit") return `₹${rupees} wallet credit`;
-  if (type === "upgrade") return `₹${rupees} upgrade credit`;
-  if (type === "bundle") return `₹${rupees} bundle off`;
-  return `₹${rupees} off`;
+  const cur = (currency || "INR").trim().toUpperCase();
+  const loc = (locale || "en-IN").trim() || "en-IN";
+  const formatted = new Intl.NumberFormat(loc, { style: "currency", currency: cur, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(value / 100);
+  if (type === "cashback") return `${formatted} cashback`;
+  if (type === "wallet_credit") return `${formatted} wallet credit`;
+  if (type === "upgrade") return `${formatted} upgrade credit`;
+  if (type === "bundle") return `${formatted} bundle off`;
+  return `${formatted} off`;
 }
 
 export function promotionsToCsv(rows: readonly Record<string, unknown>[]): string {

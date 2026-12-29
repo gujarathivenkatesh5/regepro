@@ -38,6 +38,14 @@ describe("wallet-passbook helpers", () => {
       code: "STAMP123",
       hintedKind: "stamp",
     });
+    expect(extractPassCodeAndKind("https://reviewgeniepro.in/spin/SPIN1234")).toEqual({
+      code: "SPIN1234",
+      hintedKind: "spin",
+    });
+    expect(extractPassCodeAndKind("/challenge/CHAL5678?src=qr")).toEqual({
+      code: "CHAL5678",
+      hintedKind: "challenge",
+    });
     expect(extractPassCodeAndKind("  7kq2-xwpa  ")).toEqual({ code: "7KQ2XWPA" });
     expect(extractPassCodeAndKind("no")).toBeNull();
   });
@@ -67,9 +75,14 @@ describe("wallet-passbook helpers", () => {
     expect(passRoutePath("pack", "pack1234")).toBe("/visit-pack/PACK1234");
     expect(passRoutePath("voucher", "vouch50")).toBe("/my-voucher/VOUCH50");
     expect(passRoutePath("account", "bal9999")).toBe("/loyalty-card/BAL9999");
+    expect(passRoutePath("spin", "spin1234")).toBe("/spin/SPIN1234");
+    expect(passRoutePath("challenge", "chal5678")).toBe("/challenge/CHAL5678");
+    savePassEntry("user-1", { kind: "spin", code: "spin1234", title: "Wheel", businessName: "Cafe Y", subtitle: "2/3 visits" }, store);
+    savePassEntry("user-1", { kind: "challenge", code: "chal5678", title: "7-Day", businessName: "Gym Z", subtitle: "3/7 days" }, store);
+    expect(readSavedPasses("user-1", store).map((p) => p.kind)).toEqual(["challenge", "spin", "voucher", "pack"]);
 
     const after = removeSavedPassEntry("user-1", "pack", "PACK1234", store);
-    expect(after.map((p) => p.code)).toEqual(["VOUCH50"]);
+    expect(after.map((p) => p.code)).toEqual(["CHAL5678", "SPIN1234", "VOUCH50"]);
   });
 
   it("filters stamp cards by business, status, and search query", () => {

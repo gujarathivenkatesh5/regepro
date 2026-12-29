@@ -4,9 +4,11 @@ import { CARD_TYPES, readStampDraft, STAMP_DEFAULTS, STAMP_STEPS, stampStepProbl
 const filled = { ...STAMP_DEFAULTS, name: "Coffee card", reward: "1 free coffee" };
 
 describe("card wizard", () => {
-  it("offers all eight card types; the wizard creates stamp cards and visit packs", () => {
-    expect(CARD_TYPES.map((c) => c.id)).toEqual(["stamp", "points", "prepaid", "membership", "visit_pack", "coupon", "gift", "rewards"]);
+  it("offers all ten card types; stamp and visit packs use the wizard and live balance/coupon types link directly", () => {
+    expect(CARD_TYPES.map((c) => c.id)).toEqual(["stamp", "points", "prepaid", "membership", "visit_pack", "coupon", "gift", "rewards", "cashback", "custom"]);
     expect(CARD_TYPES.filter((c) => c.availability === "ready").map((c) => c.id)).toEqual(["stamp", "visit_pack"]);
+    expect(CARD_TYPES.filter((c) => c.availability === "live").map((c) => c.id)).toEqual(["prepaid", "membership", "coupon", "gift", "rewards", "cashback", "custom"]);
+    expect(CARD_TYPES.some((c) => c.availability === "soon")).toBe(false);
   });
 
   it("defaults to 10 stamps, no friend bonus, and is publishable once name and reward are typed", () => {

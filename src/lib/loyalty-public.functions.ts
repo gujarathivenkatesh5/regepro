@@ -52,6 +52,7 @@ export type PublicStampCard = {
   program_id: string; ref_code: string; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; friends_joined: number; friends_rewarded: number; in_wallet: boolean; frozen?: boolean;
   stamp_style?: "ink_seal" | "badge" | "postage"; bg_pattern?: "none" | "rings" | "grid" | "dots" | "stripes" | "waves"; treat_at?: number | null; treat?: string | null; double_days?: number[]; allow_phone_redeem?: boolean;
   icon?: string; shape?: "circle" | "square" | "none"; watermark?: boolean; palette_json?: Record<string, string>; cover_image_url?: string; terms_text?: string; expire_after_days?: number;
+  business_timezone?: string;
   business_theme?: BusinessThemeChoice | null;
 };
 
@@ -89,14 +90,22 @@ export const getStampCard = createServerFn({ method: "GET" })
     if (error) { console.error("loyalty_card_public", error.message); return null; }
     const card = (row as PublicStampCard | null) ?? null;
     if (!card) return null;
+    card.allow_phone_redeem = false;
     try {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { asUntypedDb } = await import("./untyped-db");
-      const { data: enh } = await asUntypedDb(supabaseAdmin)
-        .from("loyalty_card_enhancements")
-        .select("treat_at, treat, double_days, stamp_style, bg_pattern, allow_phone_redeem, icon, shape, watermark, palette_json, cover_image_url, terms_text, expire_after_days")
-        .eq("program_id", card.program_id)
-        .maybeSingle();
+      const [{ data: enh }, { data: progRow }] = await Promise.all([
+        asUntypedDb(supabaseAdmin)
+          .from("loyalty_card_enhancements")
+          .select("treat_at, treat, double_days, stamp_style, bg_pattern, allow_phone_redeem, icon, shape, watermark, palette_json, cover_image_url, terms_text, expire_after_days")
+          .eq("program_id", card.program_id)
+          .maybeSingle(),
+        supabaseAdmin
+          .from("loyalty_programs")
+          .select("business_id")
+          .eq("id", card.program_id)
+          .maybeSingle(),
+      ]);
       if (enh) {
         const e = enh as Record<string, unknown>;
         card.treat_at = (e["treat_at"] as number | null | undefined) ?? null;
@@ -104,7 +113,7 @@ export const getStampCard = createServerFn({ method: "GET" })
         card.double_days = Array.isArray(e["double_days"]) ? (e["double_days"] as number[]) : [];
         card.stamp_style = (e["stamp_style"] as PublicStampCard["stamp_style"]) ?? "ink_seal";
         card.bg_pattern = (e["bg_pattern"] as PublicStampCard["bg_pattern"]) ?? "none";
-        card.allow_phone_redeem = e["allow_phone_redeem"] !== false;
+        card.allow_phone_redeem = e["allow_phone_redeem"] === true;
         if (typeof e["icon"] === "string") card.icon = e["icon"];
         if (e["shape"] === "circle" || e["shape"] === "square" || e["shape"] === "none") card.shape = e["shape"];
         if (typeof e["watermark"] === "boolean") card.watermark = e["watermark"];
@@ -112,6 +121,14 @@ export const getStampCard = createServerFn({ method: "GET" })
         if (typeof e["cover_image_url"] === "string") card.cover_image_url = e["cover_image_url"];
         if (typeof e["terms_text"] === "string") card.terms_text = e["terms_text"];
         if (typeof e["expire_after_days"] === "number") card.expire_after_days = e["expire_after_days"];
+      }
+      if (progRow?.business_id) {
+        const { data: biz } = await supabaseAdmin
+          .from("businesses")
+          .select("timezone, country")
+          .eq("id", progRow.business_id)
+          .maybeSingle();
+        card.business_timezone = (biz?.timezone?.trim() || countryLocale(biz?.country).timezone);
       }
     } catch {
       // Non-fatal: card still renders cleanly with defaults if enhancement row isn't created yet.
@@ -125,7 +142,7 @@ export const joinStampCard = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({
     programId: z.string().uuid(),
     name: z.string().trim().min(1).max(80),
-    phone: z.string().trim().min(10).max(20),
+    phone: z.string().trim().max(20).optional().default(""),
     ref: z.string().trim().regex(/^[A-Za-z0-9]{4,12}$/).optional(),
     src: z.string().trim().max(40).optional(),
     email: z.string().trim().max(255).refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "Invalid email").optional(),
@@ -135,98 +152,251 @@ export const joinStampCard = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ code: string } | { error: string }> => {
     const { getRequestIP } = await import("@tanstack/react-start/server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { asUntypedDb } = await import("./untyped-db");
+    const udb = asUntypedDb(supabaseAdmin);
     const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
     const visitor = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`loyalty-join:${ip}`)))).map((v) => v.toString(16).padStart(2, "0")).join("");
     const allowed = await supabaseAdmin.rpc("bulk_qr_allow", { _visitor: visitor, _action: "loyalty-join", _limit: 10, _minutes: 10 });
     if (allowed.error) return { error: "unavailable" };
     if (!allowed.data) return { error: "limited" };
-    const { data: code, error } = await supabaseAdmin.rpc("loyalty_enroll_ref", { _program_id: data.programId, _name: data.name, _phone: data.phone, _ref: data.ref ?? "" });
-    if (error || typeof code !== "string") {
-      if (error?.message.includes("loyalty_stamp_cards_disabled")) return { error: "program_unavailable" };
-      // "already_joined" gets the same neutral answer as other refusals so the form never reveals who has a card.
-      if (error?.message.includes("already_joined")) return { error: "join_unconfirmed" };
-      const known = ["program_unavailable", "invalid_name", "invalid_phone"].find((k) => error?.message.includes(k));
-      if (!known) console.error("loyalty_enroll", error?.message);
-      return { error: known ?? "join_unconfirmed" };
+
+    const { data: prog, error: progErr } = await supabaseAdmin
+      .from("loyalty_programs")
+      .select("business_id, stamps_required, active, card_type, referral_enabled, referral_monthly_limit")
+      .eq("id", data.programId)
+      .maybeSingle();
+    if (progErr) { console.error("joinStampCard program lookup failed", progErr.message); return { error: "unavailable" }; }
+    if (!prog?.business_id || prog.active !== true || (prog.card_type && prog.card_type !== "stamp")) {
+      return { error: "program_unavailable" };
     }
-    try {
-      const { asUntypedDb } = await import("./untyped-db");
-      const udb = asUntypedDb(supabaseAdmin);
-      const { data: prog, error: progErr } = await supabaseAdmin.from("loyalty_programs").select("business_id, stamps_required").eq("id", data.programId).maybeSingle();
-      if (progErr) console.error("joinStampCard program lookup failed", progErr.message);
-      if (prog?.business_id) {
-        // Save optional email/birthday/extra-question answers
-        if (data.email || data.birthday || (data.answers && Object.keys(data.answers).length > 0)) {
-          const { error: ansErr } = await udb.from("loyalty_card_join_answers").upsert(
-            {
-              business_id: prog.business_id,
-              program_id: data.programId,
-              card_code: code,
-              email: data.email ?? "",
-              birthday: data.birthday ?? "",
-              answers_json: data.answers ?? {},
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "program_id,card_code" },
-          );
-          if (ansErr) console.error("joinStampCard answers upsert failed", ansErr.message);
+
+    const { data: listed, error: listedErr } = await supabaseAdmin.rpc("business_publicly_listed", { _business_id: prog.business_id });
+    if (listedErr || listed !== true) return { error: "program_unavailable" };
+
+    const { data: enh, error: enhErr } = await udb
+      .from<{
+        welcome_bonus?: number;
+        phone_mode?: "required" | "optional" | "hidden";
+        email_mode?: "required" | "optional" | "hidden";
+        birthday_mode?: "optional" | "hidden";
+        extra_questions_json?: PublicJoinQuestion[];
+      }>("loyalty_card_enhancements")
+      .select("welcome_bonus, phone_mode, email_mode, birthday_mode, extra_questions_json")
+      .eq("program_id", data.programId)
+      .maybeSingle();
+    if (enhErr) console.error("joinStampCard enhancements lookup failed", enhErr.message);
+
+    const phoneMode = enh?.phone_mode ?? "required";
+    const emailMode = enh?.email_mode ?? "optional";
+    const birthdayMode = enh?.birthday_mode ?? "optional";
+    const extraQuestions = Array.isArray(enh?.extra_questions_json) ? enh.extra_questions_json : [];
+    const cleanPhone = phoneMode === "hidden" ? "" : data.phone.trim();
+    const cleanEmail = emailMode === "hidden" ? "" : (data.email?.trim() ?? "");
+    const cleanBirthday = birthdayMode === "hidden" ? "" : (data.birthday?.trim() ?? "");
+    const digits = cleanPhone.replace(/\D/g, "");
+
+    if (phoneMode === "required") {
+      if (digits.length < 10 || digits.length > 15) return { error: "invalid_phone" };
+    } else if (cleanPhone && (digits.length < 10 || digits.length > 15)) {
+      return { error: "invalid_phone" };
+    }
+    if (emailMode === "required" && (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))) {
+      return { error: "invalid_email" };
+    }
+    const sanitizedAnswers: Record<string, string> = {};
+    for (const q of extraQuestions) {
+      const val = (data.answers?.[q.label] ?? "").trim();
+      if (q.required && !val) return { error: "missing_required_answer" };
+      if (val && q.type === "choice") {
+        const opts = q.options.split(",").map((s) => s.trim()).filter(Boolean);
+        if (opts.length > 0 && !opts.includes(val)) return { error: "invalid_answer" };
+      }
+      if (val) sanitizedAnswers[q.label] = val;
+    }
+
+    let code = "";
+    if (digits.length >= 10) {
+      const { data: rpcCode, error } = await supabaseAdmin.rpc("loyalty_enroll_ref", { _program_id: data.programId, _name: data.name, _phone: cleanPhone, _ref: data.ref ?? "" });
+      if (error || typeof rpcCode !== "string") {
+        if (error?.message.includes("loyalty_stamp_cards_disabled")) return { error: "program_unavailable" };
+        // "already_joined" gets the same neutral answer as other refusals so the form never reveals who has a card.
+        if (error?.message.includes("already_joined")) return { error: "join_unconfirmed" };
+        const known = ["program_unavailable", "invalid_name", "invalid_phone"].find((k) => error?.message.includes(k));
+        if (!known) console.error("loyalty_enroll", error?.message);
+        return { error: known ?? "join_unconfirmed" };
+      }
+      code = rpcCode;
+    } else {
+      // phone_mode is "optional" (left blank) or "hidden": enroll without requiring a mobile number.
+      const limitsRes = await supabaseAdmin.rpc("loyalty_limits_for", { _business_id: prog.business_id });
+      const limits = limitsRes.data as { stamp_cards_enabled?: boolean; referrals_enabled?: boolean; max_referrals_per_month?: number; max_referrals_per_customer?: number } | null;
+      if (limitsRes.error || limits?.stamp_cards_enabled === false) return { error: "program_unavailable" };
+      const syntheticKey = cleanEmail
+        ? `nophone:${Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${data.programId}:${cleanEmail.toLowerCase()}`)))).map((v) => v.toString(16).padStart(2, "0")).join("").slice(0, 16)}`
+        : `nophone:${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      if (cleanEmail) {
+        const dup = await supabaseAdmin.from("loyalty_cards").select("id").eq("program_id", data.programId).eq("phone_key", syntheticKey).maybeSingle();
+        if (dup.error) { console.error("joinStampCard email dup check failed", dup.error.message); return { error: "join_unconfirmed" }; }
+        if (dup.data) return { error: "join_unconfirmed" };
+      }
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      let createdCardId = "";
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const bytes = crypto.getRandomValues(new Uint8Array(8));
+        const candidate = Array.from(bytes, (b) => alphabet[b % alphabet.length]!).join("");
+        const ins = await supabaseAdmin
+          .from("loyalty_cards")
+          .insert({
+            program_id: data.programId,
+            business_id: prog.business_id,
+            name: data.name,
+            phone: "",
+            phone_key: syntheticKey,
+            code: candidate,
+          })
+          .select("id, code")
+          .single();
+        if (!ins.error && ins.data) {
+          createdCardId = ins.data.id;
+          code = ins.data.code;
+          break;
         }
-        // Grant one-time welcome bonus stamps on brand-new cards (CAS guarded on total_stamps === 0)
-        const { data: enh, error: enhErr } = await udb
-          .from<{ welcome_bonus?: number }>("loyalty_card_enhancements")
-          .select("welcome_bonus")
+        if (ins.error?.code !== "23505") {
+          console.error("joinStampCard phoneless insert failed", ins.error?.message);
+          return { error: "join_unconfirmed" };
+        }
+      }
+      if (!code || !createdCardId) return { error: "join_unconfirmed" };
+      const { error: enrollEvErr } = await supabaseAdmin.from("loyalty_card_events").insert({
+        card_id: createdCardId,
+        business_id: prog.business_id,
+        kind: "enroll",
+        amount: 0,
+        note: cleanEmail ? "Joined with email" : "Joined without phone",
+      });
+      if (enrollEvErr) console.error("joinStampCard phoneless enroll event failed", enrollEvErr.message);
+
+      if (data.ref && prog.referral_enabled && limits?.referrals_enabled !== false) {
+        const monthly = Math.min(Number(prog.referral_monthly_limit ?? 10), Number(limits?.max_referrals_per_month ?? 100));
+        const perCustomer = Number(limits?.max_referrals_per_customer ?? 0);
+        const { data: refCard } = await supabaseAdmin
+          .from("loyalty_cards")
+          .select("id")
           .eq("program_id", data.programId)
+          .eq("ref_code", data.ref.toUpperCase())
           .maybeSingle();
-        if (enhErr) console.error("joinStampCard enhancements lookup failed", enhErr.message);
-        const bonus = Math.min(50, Math.max(0, Number(enh?.welcome_bonus ?? 0)));
-        if (bonus > 0) {
-          const required = Math.max(1, Number((prog as { stamps_required?: number }).stamps_required ?? 10));
-          const bonusRewards = Math.floor(bonus / required);
-          const bonusStamps = bonus % required;
-          const { data: cardRow, error: cardErr } = await supabaseAdmin
-            .from("loyalty_cards")
-            .select("id, total_stamps")
-            .eq("code", code)
-            .eq("business_id", prog.business_id)
-            .maybeSingle();
-          if (cardErr) console.error("joinStampCard card lookup failed", cardErr.message);
-          if (cardRow && Number(cardRow.total_stamps ?? 0) === 0) {
-            const { data: updated, error: updErr } = await supabaseAdmin
+        if (refCard?.id && refCard.id !== createdCardId) {
+          const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
+          const [recentRes, lifeRes] = await Promise.all([
+            supabaseAdmin.from("loyalty_referrals").select("id", { count: "exact", head: true }).eq("referrer_card_id", refCard.id).neq("status", "rejected").gt("created_at", monthAgo),
+            supabaseAdmin.from("loyalty_referrals").select("id", { count: "exact", head: true }).eq("referrer_card_id", refCard.id).neq("status", "rejected"),
+          ]);
+          const recent = recentRes.count ?? 0;
+          const lifetime = lifeRes.count ?? 0;
+          if (recent >= monthly) {
+            await supabaseAdmin.from("loyalty_referrals").insert({ program_id: data.programId, business_id: prog.business_id, referrer_card_id: refCard.id, referred_card_id: createdCardId, status: "rejected", reject_reason: "monthly_limit" });
+          } else if (perCustomer > 0 && lifetime >= perCustomer) {
+            await supabaseAdmin.from("loyalty_referrals").insert({ program_id: data.programId, business_id: prog.business_id, referrer_card_id: refCard.id, referred_card_id: createdCardId, status: "rejected", reject_reason: "lifetime_limit" });
+          } else {
+            await supabaseAdmin.from("loyalty_referrals").insert({ program_id: data.programId, business_id: prog.business_id, referrer_card_id: refCard.id, referred_card_id: createdCardId });
+          }
+        }
+      }
+    }
+
+    try {
+      // Save optional email/birthday/extra-question answers
+      if (cleanEmail || cleanBirthday || Object.keys(sanitizedAnswers).length > 0) {
+        const { error: ansErr } = await udb.from("loyalty_card_join_answers").upsert(
+          {
+            business_id: prog.business_id,
+            program_id: data.programId,
+            card_code: code,
+            email: cleanEmail,
+            birthday: cleanBirthday,
+            answers_json: sanitizedAnswers,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "program_id,card_code" },
+        );
+        if (ansErr) console.error("joinStampCard answers upsert failed", ansErr.message);
+      }
+      // Grant one-time welcome bonus stamps on brand-new cards (capped by loyalty_limits_for & CAS guarded on total_stamps === 0)
+      const rawBonus = Math.max(0, Number(enh?.welcome_bonus ?? 0));
+      if (rawBonus > 0) {
+        const limitsRes = await supabaseAdmin.rpc("loyalty_limits_for", { _business_id: prog.business_id });
+        const limits = limitsRes.data as { stamp_cards_enabled?: boolean; max_stamps_per_action?: number } | null;
+        if (limitsRes.error) {
+          console.error("joinStampCard loyalty_limits_for failed", limitsRes.error.message);
+        } else if (limits?.stamp_cards_enabled !== false) {
+          const maxPerAction = Math.max(0, Math.min(50, Number(limits?.max_stamps_per_action ?? 10)));
+          const bonus = Math.min(maxPerAction, rawBonus);
+          if (bonus > 0) {
+            const required = Math.max(1, Number((prog as { stamps_required?: number }).stamps_required ?? 10));
+            const bonusRewards = Math.floor(bonus / required);
+            const bonusStamps = bonus % required;
+            const { data: cardRow, error: cardErr } = await supabaseAdmin
               .from("loyalty_cards")
-              .update({
-                stamps: bonusStamps,
-                total_stamps: bonus,
-                ...(bonusRewards > 0 ? { rewards_available: bonusRewards } : {}),
-              })
-              .eq("id", cardRow.id)
+              .select("id, total_stamps")
+              .eq("code", code)
               .eq("business_id", prog.business_id)
-              .eq("total_stamps", 0)
-              .select("id")
               .maybeSingle();
-            if (updErr) console.error("joinStampCard welcome bonus failed", updErr.message);
-            if (updated?.id) {
-              const { error: evErr } = await supabaseAdmin.from("loyalty_card_events").insert({
-                business_id: prog.business_id,
-                card_id: cardRow.id,
-                kind: "bonus",
-                amount: bonus,
-                note: "Welcome bonus stamps",
-              });
-              if (evErr) console.error("joinStampCard welcome bonus event failed", evErr.message);
+            if (cardErr) console.error("joinStampCard card lookup failed", cardErr.message);
+            if (cardRow && Number(cardRow.total_stamps ?? 0) === 0) {
+              const { data: updated, error: updErr } = await supabaseAdmin
+                .from("loyalty_cards")
+                .update({
+                  stamps: bonusStamps,
+                  total_stamps: bonus,
+                  ...(bonusRewards > 0 ? { rewards_available: bonusRewards } : {}),
+                })
+                .eq("id", cardRow.id)
+                .eq("business_id", prog.business_id)
+                .eq("total_stamps", 0)
+                .select("id")
+                .maybeSingle();
+              if (updErr) console.error("joinStampCard welcome bonus failed", updErr.message);
+              if (updated?.id) {
+                const { error: evErr } = await supabaseAdmin.from("loyalty_card_events").insert({
+                  business_id: prog.business_id,
+                  card_id: cardRow.id,
+                  kind: "stamp",
+                  amount: bonus,
+                  note: "Welcome bonus",
+                });
+                if (evErr) {
+                  console.error("joinStampCard welcome bonus event failed", evErr.message);
+                  await supabaseAdmin
+                    .from("loyalty_cards")
+                    .update({ stamps: 0, total_stamps: 0, rewards_available: 0 })
+                    .eq("id", cardRow.id)
+                    .eq("business_id", prog.business_id)
+                    .eq("total_stamps", bonus);
+                } else if (bonusRewards > 0) {
+                  const { error: rwErr } = await supabaseAdmin.from("loyalty_card_events").insert({
+                    business_id: prog.business_id,
+                    card_id: cardRow.id,
+                    kind: "reward",
+                    amount: bonusRewards,
+                    note: "Welcome bonus reward",
+                  });
+                  if (rwErr) console.error("joinStampCard welcome reward event failed", rwErr.message);
+                }
+              }
             }
           }
         }
-        const cleanSrc = (data.src ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
-        const { error: trackErr } = await supabaseAdmin.rpc("track_loyalty_share_event" as never, {
-          _business_id: prog.business_id,
-          _event: "joined",
-          _program_id: data.programId,
-          _channel: data.ref ? "referral" : (cleanSrc || "direct"),
-          _source: cleanSrc || (data.ref ? "referral" : "direct"),
-          _visitor_hash: visitor,
-        } as never);
-        if (trackErr) console.error("joinStampCard track event failed", trackErr.message);
       }
+      const cleanSrc = (data.src ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
+      const { error: trackErr } = await supabaseAdmin.rpc("track_loyalty_share_event" as never, {
+        _business_id: prog.business_id,
+        _event: "joined",
+        _program_id: data.programId,
+        _channel: data.ref ? "referral" : (cleanSrc || "direct"),
+        _source: cleanSrc || (data.ref ? "referral" : "direct"),
+        _visitor_hash: visitor,
+      } as never);
+      if (trackErr) console.error("joinStampCard track event failed", trackErr.message);
     } catch (e) {
       // Non-fatal: never block card enrollment if bonus/answers/analytics fail.
       console.error("joinStampCard post-enroll error", e instanceof Error ? e.message : String(e));
@@ -266,6 +436,8 @@ export const recordLoyaltyShareEvent = createServerFn({ method: "POST" })
       bizId = p?.business_id ?? "";
     }
     if (!bizId) return { ok: false };
+    const { data: listed, error: listedErr } = await supabaseAdmin.rpc("business_publicly_listed", { _business_id: bizId });
+    if (listedErr || listed !== true) return { ok: false };
     const cleanChan = data.channel.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
     const cleanSrc = data.source.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
     const r = await supabaseAdmin.rpc("track_loyalty_share_event" as never, {

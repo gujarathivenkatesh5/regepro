@@ -14,7 +14,11 @@ export async function gbpFetch<T>(_path: string, _init: { method?: string; body?
 
 /** Pulls Google reviews into review_inbox for one business using that business's OWN Google connection
  * and the location its owner selected. Works with the owner's client or the admin client (scheduled job). */
-export async function syncBusinessGoogle(sb: Sb, businessId: string): Promise<{ added: number; updated: number; hasMore: boolean }> {
+export async function syncBusinessGoogle(
+  sb: Sb,
+  businessId: string,
+  opts?: { pageToken?: string | undefined },
+): Promise<{ added: number; updated: number; hasMore: boolean; nextPageToken: string | null }> {
   const { ownerGoogle } = await import("./social/owner-google.server");
   const g = await ownerGoogle(businessId);
   if (!g.locationRef) throw new Error("Choose your Google location under Integrations & Social Media → Connected accounts first.");
@@ -45,6 +49,7 @@ export async function syncBusinessGoogle(sb: Sb, businessId: string): Promise<{ 
     if (credErr) console.error("Failed to update Google sync status:", credErr.message);
   };
   let added = 0, updated = 0, hasMore = false;
+  let page: string | undefined = opts?.pageToken?.trim() || undefined;
   try {
     const existingRows = await readAllPages((from, to) =>
       sb
@@ -58,7 +63,6 @@ export async function syncBusinessGoogle(sb: Sb, businessId: string): Promise<{ 
     );
     const existing = new Map(existingRows.map((r) => [r.external_id!, r]));
     const seenNew = new Set<string>();
-    let page: string | undefined;
     for (let i = 0; i < SYNC_MAX_PAGES; i++) {
       const res = await g.fetch<{ reviews?: GoogleReview[]; nextPageToken?: string }>(`/my_business/v4/${g.locationRef}/reviews?pageSize=50${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`);
       const fresh = [];
@@ -98,5 +102,5 @@ export async function syncBusinessGoogle(sb: Sb, businessId: string): Promise<{ 
     await mark({ sync_error: (e instanceof Error ? e.message : "Sync failed").slice(0, 500) });
     throw e;
   }
-  return { added, updated, hasMore };
+  return { added, updated, hasMore, nextPageToken: page ?? null };
 }

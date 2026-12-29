@@ -33,19 +33,30 @@ export const deleteNfcChip = createServerFn({ method: "POST" })
     const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
     const { data: existing, error: findErr } = await db
       .from("nfc_chips")
-      .select("id, label, chip_uid, status, business_id")
+      .select("id, label, chip_uid, status, business_id, smart_code_id")
       .eq("id", data.chipId)
       .maybeSingle();
     if (findErr) throw new Error(findErr.message);
     if (!existing) throw new Error("NFC chip not found.");
-    await db.from("nfc_encoding_logs").delete().eq("chip_id", data.chipId);
+    if (existing.status === "locked") {
+      throw new Error("Locked NFC chips cannot be deleted.");
+    }
+    if (existing.smart_code_id != null) {
+      throw new Error("Unlink this NFC chip from its smart code before deleting it.");
+    }
+    const { error: logDelErr } = await db.from("nfc_encoding_logs").delete().eq("chip_id", data.chipId);
+    if (logDelErr) throw new Error(`Couldn't remove NFC encoding logs: ${logDelErr.message}`);
     const { error: delErr } = await db.from("nfc_chips").delete().eq("id", data.chipId);
     if (delErr) throw new Error(delErr.message);
-    await db.from("audit_logs").insert({
+    const { error: auditErr } = await db.from("audit_logs").insert({
       actor_id: context.userId,
       business_id: existing.business_id,
       action: "nfc_chip.deleted",
       details: { chip: existing.id, label: existing.label, status: existing.status, chip_uid: existing.chip_uid },
     });
+    if (auditErr) {
+      console.error("[smart-connect] audit_logs insert failed after deleting chip:", auditErr.message);
+      throw new Error(`NFC chip deleted, but audit log failed: ${auditErr.message}`);
+    }
     return { ok: true };
   });

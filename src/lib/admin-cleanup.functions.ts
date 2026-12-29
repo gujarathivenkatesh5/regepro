@@ -108,26 +108,24 @@ export const clearPlatformActivityLogs = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireMaster(context as AdminCtx);
+    if (data.mode === "all") {
+      throw new Error(
+        "Audit logs cannot be wiped completely. Choose a bounded retention window (30 or 90 days).",
+      );
+    }
     const cutoff =
       data.mode === "older_than_30d"
         ? new Date(Date.now() - 30 * 86_400_000).toISOString()
-        : data.mode === "older_than_90d"
-          ? new Date(Date.now() - 90 * 86_400_000).toISOString()
-          : null;
+        : new Date(Date.now() - 90 * 86_400_000).toISOString();
     let deleted = 0;
 
     if (pgConfigured()) {
       const sql = getPg();
-      const rows = cutoff
-        ? ((await sql`DELETE FROM public.audit_logs WHERE created_at < ${cutoff}::timestamptz RETURNING id`) as unknown as Array<{ id: string }>)
-        : ((await sql`DELETE FROM public.audit_logs RETURNING id`) as unknown as Array<{ id: string }>);
+      const rows = (await sql`DELETE FROM public.audit_logs WHERE created_at < ${cutoff}::timestamptz RETURNING id`) as unknown as Array<{ id: string }>;
       deleted = rows.length;
     } else {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const q = cutoff
-        ? supabaseAdmin.from("audit_logs").delete({ count: "exact" }).lt("created_at", cutoff)
-        : supabaseAdmin.from("audit_logs").delete({ count: "exact" }).not("id", "is", null);
-      const res = await q;
+      const res = await supabaseAdmin.from("audit_logs").delete({ count: "exact" }).lt("created_at", cutoff);
       if (res.error) throw new Error(res.error.message);
       deleted = res.count ?? 0;
     }

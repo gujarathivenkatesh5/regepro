@@ -8,10 +8,22 @@ import { supabase } from "@/integrations/supabase/client";
 /** Business owner: approve, decline or remove agencies/enterprises that asked to manage this business. */
 export function OrgLinksCard({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
-  const { data = [] } = useQuery({
+  const { data = [], error, refetch } = useQuery({
     queryKey: ["org-links", businessId],
-    queryFn: async () => { const { data, error } = await supabase.rpc("business_org_links", { _business_id: businessId }); if (error) return []; return data ?? []; },
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("business_org_links", { _business_id: businessId });
+      if (error) throw error;
+      return data ?? [];
+    },
   });
+  if (error) {
+    return (
+      <section role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-4 text-sm">
+        <span>{error instanceof Error ? error.message : "Could not load linked agencies and enterprises."}</span>
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+      </section>
+    );
+  }
   if (!data.length) return null;
   const act = async (p: PromiseLike<{ error: { message: string } | null }>, ok: string) => { const { error } = await p; if (error) toast.error(error.message); else { toast.success(ok); await qc.invalidateQueries({ queryKey: ["org-links", businessId] }); } };
   return (

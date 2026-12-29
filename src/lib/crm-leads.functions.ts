@@ -174,13 +174,47 @@ async function writeAudit(
   }
 }
 
+function extractAllContactPairs(
+  phone: string | null | undefined,
+  email: string | null | undefined,
+  custom?: unknown,
+): { phone?: string; email?: string }[] {
+  const out: { phone?: string; email?: string }[] = [];
+  if (phone || email) out.push({ ...(phone ? { phone } : {}), ...(email ? { email } : {}) });
+  const obj =
+    custom && typeof custom === "object" && !Array.isArray(custom)
+      ? (custom as Record<string, unknown>)
+      : null;
+  const contacts = obj && Array.isArray(obj["contacts"]) ? obj["contacts"] : [];
+  for (const item of contacts) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const val = typeof rec["value"] === "string" ? rec["value"].trim() : "";
+    if (!val) continue;
+    const ch = typeof rec["channel"] === "string" ? rec["channel"] : "phone";
+    if (ch === "email") out.push({ email: val });
+    else out.push({ phone: val });
+  }
+  return out;
+}
+
+async function hashDncKeysForContacts(
+  businessId: string,
+  contacts: readonly { phone?: string | null | undefined; email?: string | null | undefined }[],
+): Promise<string[]> {
+  const rawKeys = new Set<string>();
+  for (const c of contacts) {
+    for (const k of normalizeDncMatchKeys(c.phone, c.email)) rawKeys.add(k);
+  }
+  return Promise.all([...rawKeys].map((k) => sha256Hex(`${businessId}:${k}`)));
+}
+
 async function hashDncKeys(
   businessId: string,
   phone: string | null | undefined,
   email: string | null | undefined,
 ): Promise<string[]> {
-  const raw = normalizeDncMatchKeys(phone, email);
-  return Promise.all(raw.map((k) => sha256Hex(`${businessId}:${k}`)));
+  return hashDncKeysForContacts(businessId, [{ phone, email }]);
 }
 
 /** Records hashed phone/email DNC holds in `audit_logs` so deleting & re-adding a lead never clears DNC (C.8). */
@@ -202,7 +236,10 @@ async function recordDncHoldIfApplicable(opts: {
     readLeadDncFlag(opts.lead.custom).active ||
     opts.linkedCustomerStatus === "do_not_contact";
   if (!isDnc) return false;
-  const hashes = await hashDncKeys(opts.businessId, opts.lead.phone, opts.lead.email);
+  const hashes = await hashDncKeysForContacts(
+    opts.businessId,
+    extractAllContactPairs(opts.lead.phone, opts.lead.email, opts.lead.custom),
+  );
   if (!hashes.length) return false;
   const { error } = await supabaseAdmin.from("audit_logs").insert({
     actor_id: opts.actorId,
@@ -220,26 +257,23 @@ async function recordDncHoldIfApplicable(opts: {
   return true;
 }
 
-/** Checks both historical `crm.lead.dnc_hold` hashes and live `customers.status = 'do_not_contact'`. */
+/** Checks both historical `crm.lead.dnc_hold` hashes and live DNC customers/leads (primary + custom.contacts). */
 export async function findDncMatchedHashes(
   businessId: string,
   contacts: readonly { phone?: string | null | undefined; email?: string | null | undefined }[],
 ): Promise<Set<string>> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const allHashes = new Set<string>();
-  const targetPks = new Set<string>();
-  const targetEmails = new Set<string>();
+  const rawKeys = new Set<string>();
   for (const c of contacts) {
-    for (const h of await hashDncKeys(businessId, c.phone, c.email)) allHashes.add(h);
-    const pk = phoneKey(c.phone ?? "");
-    if (pk.length >= 7) targetPks.add(pk);
-    const em = (c.email ?? "").trim().toLowerCase();
-    if (em) targetEmails.add(em);
+    for (const k of normalizeDncMatchKeys(c.phone, c.email)) rawKeys.add(k);
   }
   const matched = new Set<string>();
-  if (!allHashes.size && !targetPks.size && !targetEmails.size) return matched;
+  if (!rawKeys.size) return matched;
 
-  const [auditRows, dncCustomers, liveDncLeads] = await Promise.all([
+  const [hashedEntries, auditRows, dncCustomers, liveDncLeads] = await Promise.all([
+    Promise.all(
+      [...rawKeys].map(async (k) => [k, await sha256Hex(`${businessId}:${k}`)] as const),
+    ),
     readAllPages<{ details: Json }>((from, to) =>
       supabaseAdmin
         .from("audit_logs")
@@ -267,6 +301,9 @@ export async function findDncMatchedHashes(
     ).then((rows) => rows.filter((l) => !isDeletedLead(l) && readLeadDncFlag(l.custom).active)),
   ]);
 
+  const rawToHash = new Map<string, string>(hashedEntries);
+  const allHashes = new Set<string>(rawToHash.values());
+
   for (const row of auditRows) {
     const det = row.details && typeof row.details === "object" && !Array.isArray(row.details)
       ? (row.details as Record<string, unknown>)
@@ -276,18 +313,20 @@ export async function findDncMatchedHashes(
       if (typeof h === "string" && allHashes.has(h)) matched.add(h);
     }
   }
-  for (const cust of dncCustomers) {
-    const custHashes = await hashDncKeys(businessId, cust.phone, cust.email);
-    for (const h of custHashes) {
-      if (allHashes.has(h)) matched.add(h);
+  const collectMatches = (
+    rows: readonly { phone: string; email: string; custom: Json }[],
+  ) => {
+    for (const row of rows) {
+      for (const pair of extractAllContactPairs(row.phone, row.email, row.custom)) {
+        for (const k of normalizeDncMatchKeys(pair.phone, pair.email)) {
+          const h = rawToHash.get(k);
+          if (h) matched.add(h);
+        }
+      }
     }
-  }
-  for (const lead of liveDncLeads) {
-    const leadHashes = await hashDncKeys(businessId, lead.phone, lead.email);
-    for (const h of leadHashes) {
-      if (allHashes.has(h)) matched.add(h);
-    }
-  }
+  };
+  collectMatches(dncCustomers);
+  collectMatches(liveDncLeads);
   return matched;
 }
 
@@ -295,8 +334,12 @@ export async function isContactBlockedByDncHistory(
   businessId: string,
   phone: string | null | undefined,
   email: string | null | undefined,
+  custom?: unknown,
 ): Promise<boolean> {
-  const matched = await findDncMatchedHashes(businessId, [{ phone, email }]);
+  const matched = await findDncMatchedHashes(
+    businessId,
+    extractAllContactPairs(phone, email, custom),
+  );
   return matched.size > 0;
 }
 
@@ -469,7 +512,12 @@ export const restoreLeads = createServerFn({ method: "POST" })
       try {
         let nextCustom = clearLeadDeletedCustom(lead.custom);
         // Never allow restore to clear a historical DNC hold (C.8).
-        const blocked = await isContactBlockedByDncHistory(data.businessId, lead.phone, lead.email);
+        const blocked = await isContactBlockedByDncHistory(
+          data.businessId,
+          lead.phone,
+          lead.email,
+          lead.custom,
+        );
         if (blocked && !readLeadDncFlag(nextCustom).active) {
           nextCustom = markLeadDncCustom(nextCustom, "Do Not Contact preserved on restore");
         }
@@ -697,9 +745,18 @@ export const checkDncMatches = createServerFn({ method: "POST" })
             z.object({
               phone: z.string().max(40).optional(),
               email: z.string().max(260).optional(),
+              extraContacts: z
+                .array(
+                  z.object({
+                    phone: z.string().max(40).optional(),
+                    email: z.string().max(260).optional(),
+                  }),
+                )
+                .max(50)
+                .optional(),
             }),
           )
-          .max(200),
+          .max(2000),
       })
       .parse(d),
   )
@@ -708,12 +765,31 @@ export const checkDncMatches = createServerFn({ method: "POST" })
     if (!access.canViewAll && !access.canOwn) {
       throw new Error("You don't have CRM access in this business.");
     }
-    const matched = await findDncMatchedHashes(data.businessId, data.contacts);
+    const expanded: { phone?: string; email?: string }[] = [];
+    const perRowPairs: { phone?: string; email?: string }[][] = data.contacts.map((c) => {
+      const pairs: { phone?: string; email?: string }[] = [
+        ...(c.phone || c.email ? [{ ...(c.phone ? { phone: c.phone } : {}), ...(c.email ? { email: c.email } : {}) }] : []),
+        ...(c.extraContacts ?? []).map((ec) => ({
+          ...(ec.phone ? { phone: ec.phone } : {}),
+          ...(ec.email ? { email: ec.email } : {}),
+        })),
+      ];
+      expanded.push(...pairs);
+      return pairs;
+    });
+    const matched = await findDncMatchedHashes(data.businessId, expanded);
     const blockedIndices: number[] = [];
-    for (let i = 0; i < data.contacts.length; i++) {
-      const c = data.contacts[i]!;
-      const hashes = await hashDncKeys(data.businessId, c.phone, c.email);
-      if (hashes.some((h) => matched.has(h))) blockedIndices.push(i);
+    if (matched.size > 0) {
+      const rowFlags = await Promise.all(
+        perRowPairs.map(async (pairs) => {
+          if (!pairs.length) return false;
+          const hashes = await hashDncKeysForContacts(data.businessId, pairs);
+          return hashes.some((h) => matched.has(h));
+        }),
+      );
+      rowFlags.forEach((blocked, idx) => {
+        if (blocked) blockedIndices.push(idx);
+      });
     }
     return { blockedIndices };
   });
@@ -902,7 +978,7 @@ export const saveLeadEntityConfirm = createServerFn({ method: "POST" })
         : b2b?.contactPerson !== undefined
           ? b2b.contactPerson
           : existingEnt.contactPerson;
-    const mergedCustom = mergeLeadEntityCustom(rec.custom, {
+    const mergedCustom: Record<string, unknown> = mergeLeadEntityCustom(rec.custom, {
       entityType: data.entityType !== undefined ? data.entityType : existingEnt.entityType,
       businessName: resolvedBizName,
       businessCategory: resolvedCat,
@@ -920,10 +996,19 @@ export const saveLeadEntityConfirm = createServerFn({ method: "POST" })
       setExtra("visits", b2c.visits);
       setExtra("loyalty", b2c.loyalty);
     }
+    const setListExtra = (key: string, val: string | undefined) => {
+      if (val === undefined) return;
+      const items = val
+        .split(/[,;|]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (items.length) mergedCustom[key] = [...new Set(items)];
+      else delete mergedCustom[key];
+    };
     if (b2b) {
       setExtra("subcategory", b2b.subcategory);
-      setExtra("products", b2b.products);
-      setExtra("services", b2b.services);
+      setListExtra("products", b2b.products);
+      setListExtra("services", b2b.services);
       setExtra("role", b2b.role);
       setExtra("decision_maker", b2b.decisionMaker);
       setExtra("website", b2b.website);
@@ -1063,7 +1148,7 @@ export async function appendDraftToRecordServer(opts: {
   table: "leads" | "customers";
   recordId: string;
   entry: LeadDraftEntry;
-}): Promise<void> {
+}): Promise<{ saved: boolean; error?: string }> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data: rec, error } = await asUntypedDb(supabaseAdmin)
     .from<Record<string, unknown>>(opts.table)
@@ -1071,7 +1156,10 @@ export async function appendDraftToRecordServer(opts: {
     .eq("id", opts.recordId)
     .eq("business_id", opts.businessId)
     .maybeSingle();
-  if (error || !rec || (opts.table === "leads" && isDeletedLead(rec as { custom?: unknown }))) return;
+  if (error) return { saved: false, error: error.message };
+  if (!rec || (opts.table === "leads" && isDeletedLead(rec as { custom?: unknown }))) {
+    return { saved: false, error: "Record was not found or was deleted." };
+  }
   const entry = {
     ...opts.entry,
     recordUpdatedAt:
@@ -1079,18 +1167,20 @@ export async function appendDraftToRecordServer(opts: {
       computeLeadContentRevision(rec as Parameters<typeof computeLeadContentRevision>[0]),
   };
   const nextCustom = appendLeadDraftHistory(rec["custom"], entry);
-  await asUntypedDb(supabaseAdmin)
+  const { error: updErr } = await asUntypedDb(supabaseAdmin)
     .from(opts.table)
     .update({ custom: nextCustom as NonNullable<Json> })
     .eq("id", opts.recordId)
     .eq("business_id", opts.businessId);
+  if (updErr) return { saved: false, error: updErr.message };
+  return { saved: true };
 }
 
 export async function appendDraftToLeadServer(opts: {
   businessId: string;
   leadId: string;
   entry: LeadDraftEntry;
-}): Promise<void> {
+}): Promise<{ saved: boolean; error?: string }> {
   return appendDraftToRecordServer({
     businessId: opts.businessId,
     table: "leads",
@@ -1113,7 +1203,7 @@ async function readFeatureJsonRow(businessId: string, feature: string): Promise<
     .eq("business_id", businessId)
     .eq("feature", feature)
     .maybeSingle();
-  if (error) return "";
+  if (error) throw new Error(`Couldn't load ${feature}: ${error.message}`);
   return data?.instructions ?? "";
 }
 
@@ -1295,17 +1385,16 @@ export async function recordCrmAiRequestAudit(
   businessId: string,
   userId: string,
   taskLabel: string,
-): Promise<void> {
+): Promise<{ ok: boolean; error?: string }> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  await supabaseAdmin
-    .from("audit_logs")
-    .insert({
-      actor_id: userId,
-      business_id: businessId,
-      action: "crm.ai.request",
-      details: { task: taskLabel.slice(0, 80) } as NonNullable<Json>,
-    })
-    .then(() => {}, () => {});
+  const { error } = await supabaseAdmin.from("audit_logs").insert({
+    actor_id: userId,
+    business_id: businessId,
+    action: "crm.ai.request",
+    details: { task: taskLabel.slice(0, 80) } as NonNullable<Json>,
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
 
 export async function readCrmAiQuotaCount(userId: string): Promise<{
@@ -1325,7 +1414,8 @@ export async function readCrmAiQuotaCount(userId: string): Promise<{
     .eq("actor_id", userId)
     .eq("action", "crm.ai.request")
     .gte("created_at", since);
-  const used = error ? 0 : Math.min(CRM_AI_HOURLY_LIMIT, count ?? 0);
+  if (error) throw new Error(`Couldn't verify CRM AI quota usage: ${error.message}`);
+  const used = Math.min(CRM_AI_HOURLY_LIMIT, count ?? 0);
   return {
     limit: CRM_AI_HOURLY_LIMIT,
     used,

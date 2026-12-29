@@ -281,14 +281,34 @@ export function youtubeEmbed(url: string): string {
   return m ? `https://www.youtube-nocookie.com/embed/${m[1]}` : "";
 }
 
+function hasUnsafeImageUrlChar(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) return true;
+    const ch = s[i];
+    if (ch === ")" || ch === "'" || ch === '"' || ch === "\\") return true;
+  }
+  return /\s/.test(s);
+}
+
 export function safeImage(url: string): string {
   const v = url.trim();
-  return /^https:\/\/\S+$/i.test(v) ||
+  if (!v || hasUnsafeImageUrlChar(v)) return "";
+  if (
     /^\/api\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\?variant=[a-z]+)?$/i.test(
       v,
     )
-    ? v
-    : "";
+  ) {
+    return v;
+  }
+  try {
+    const u = new URL(v);
+    if (u.protocol !== "https:" || u.username || u.password) return "";
+    const out = u.toString();
+    return hasUnsafeImageUrlChar(out) ? "" : out;
+  } catch {
+    return "";
+  }
 }
 
 /** Allows safe https:// URLs or internal #anchor jumps only (blocks javascript: and data:). */

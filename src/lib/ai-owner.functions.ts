@@ -289,6 +289,7 @@ export const rotateMyAiKey = createServerFn({ method: "POST" }).middleware([requ
     const now = new Date().toISOString();
     const result = await saveKeyThenDiscover(async () => {
       check(await db.from("ai_provider_keys").update({ ...e, rotated_at: now, last_test_ok: null, last_test_at: null, last_success_at: null, last_error: "", active: false, discovery_status: "pending", discovery_error: null, last_discovered_at: null, discovered_model_count: 0 }).eq("id", data.keyId).eq("business_id", data.businessId).eq("scope", "business").select("id").single());
+      check(await db.from("ai_model_key_tests").delete().eq("key_id", data.keyId).eq("business_id", data.businessId).eq("scope", "business"));
       return { id: data.keyId };
     }, (saved) => discoverSavedKey(supabaseAdmin, saved.id, data.businessId));
     await audit(db, context, data.businessId, "ai_key.business_rotate", { last4: e.last4 });
@@ -302,7 +303,9 @@ export const rotateMyAiKey = createServerFn({ method: "POST" }).middleware([requ
 export const removeMyAiKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => keyRef.parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "keys"]);
+    if (!master && !canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { deleteAiKeySafely } = await import("./ai-provider-delete.server");
     await deleteAiKeySafely(supabaseAdmin as unknown as import("./untyped-db").UntypedDbClient, data.keyId, { kind: "business", businessId: data.businessId });
@@ -322,13 +325,23 @@ export const saveMyGateway = createServerFn({ method: "POST" }).middleware([requ
     const { endpointProblem } = await import("./ai/provider-registry");
     const mismatch = endpointProblem(data.protocol, data.base_url); if (mismatch) throw new Error(mismatch);
     let configChanged = false;
+    let existing: Record<string, unknown> | null = null;
     if (data.id) {
-      const existing = check(await db.from("ai_providers").select("protocol,base_url,auth_header,timeout_ms,max_retries,default_model").eq("id", data.id).eq("business_id", data.businessId).eq("business_owned", true).maybeSingle()) as Record<string, unknown> | null;
+      existing = check(await db.from("ai_providers").select("protocol,base_url,auth_header,timeout_ms,max_retries,default_model,active,verification").eq("id", data.id).eq("business_id", data.businessId).eq("business_owned", true).maybeSingle()) as Record<string, unknown> | null;
       if (!existing) throw new Error("This gateway isn't available for your business.");
       configChanged = providerConnectionChanged(existing, data as unknown as Record<string, unknown>);
     }
     const { businessId, id, ...v } = data;
-    const row = { ...v, active: false, verification: "unverified", business_id: businessId, business_owned: true, is_custom: true, catalogue_only: false };
+    const preserve = Boolean(id && existing && !configChanged);
+    const row = {
+      ...v,
+      active: preserve ? Boolean(existing?.["active"]) && data.active : false,
+      verification: preserve ? String(existing?.["verification"] ?? "unverified") : "unverified",
+      business_id: businessId,
+      business_owned: true,
+      is_custom: true,
+      catalogue_only: false,
+    };
     check(id ? await db.from("ai_providers").update({ ...row, updated_at: new Date().toISOString() }).eq("id", id).eq("business_id", businessId).eq("business_owned", true) : await db.from("ai_providers").insert(row));
     if (id && configChanged) {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -386,7 +399,11 @@ export const saveMyAiStrategy = createServerFn({ method: "POST" }).middleware([r
     const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "keys", "routes"]);
     if (!master && !canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: own AI API keys aren't enabled for this business. Request it in Settings → Access & permissions.");
-    check(await db.from("business_ai_access").update({ key_strategy: data.strategy, updated_at: new Date().toISOString() }).eq("business_id", data.businessId).select("business_id").single());
+    const existing = check(await db.from("business_ai_access").select("business_id").eq("business_id", data.businessId).maybeSingle()) as { business_id: string } | null;
+    const patch = { key_strategy: data.strategy, updated_at: new Date().toISOString() };
+    check(existing
+      ? await db.from("business_ai_access").update(patch).eq("business_id", data.businessId)
+      : await db.from("business_ai_access").insert({ business_id: data.businessId, ...patch }));
     await audit(db, context, data.businessId, "ai_strategy.business_update", { strategy: data.strategy });
     return { ok: true };
   });

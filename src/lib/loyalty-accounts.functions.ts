@@ -12,7 +12,7 @@ export const listLoyaltyAccounts = createServerFn({ method: "POST" }).middleware
       context.supabase.rpc("loyalty_can", { _business_id: data.businessId, _action: "read" }),
     ]);
     if (isMasterRes.data !== true && (allowed.error || allowed.data !== true)) throw new Error("not_allowed");
-    const q = context.supabase.from("loyalty_accounts").select("id,code,program_id,customer_id,card_type,balance,tier,expires_at,status,created_at,customer:customers(name,phone)", { count: "exact" }).eq("business_id", data.businessId).order("created_at", { ascending: false }).order("id").range(data.offset, data.offset + 49);
+    const q = context.supabase.from("loyalty_accounts").select("id,code,program_id,customer_id,card_type,balance,tier,expires_at,status,frozen_at,frozen_scope,created_at,customer:customers(name,phone)", { count: "exact" }).eq("business_id", data.businessId).order("created_at", { ascending: false }).order("id").range(data.offset, data.offset + 49);
     if (data.unlinked) q.is("customer_id", null);
     if (data.query) q.ilike("code", `%${data.query.replace(/[%_]/g, "")}%`);
     const [accounts, programs] = await Promise.all([q, context.supabase.from("loyalty_programs").select("id,name,card_type,description,reward,color,active,account_tiers,status,source_rules").eq("business_id", data.businessId).in("card_type", ["points", "prepaid", "gift", "membership", "rewards", "cashback", "custom"]).order("created_at", { ascending: false })]);
@@ -50,14 +50,29 @@ export const getLoyaltyAccount = createServerFn({ method: "GET" })
     try {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { loadPublicBusinessTheme } = await import("./public-review.server");
+      const { countryLocale } = await import("./world-locale");
       const { data: row } = await supabaseAdmin
         .from("loyalty_accounts")
         .select("business_id")
         .eq("code", data.code)
         .maybeSingle();
-      acc.business_theme = row?.business_id ? await loadPublicBusinessTheme(row.business_id) : null;
+      if (row?.business_id) {
+        const [theme, crm, biz] = await Promise.all([
+          loadPublicBusinessTheme(row.business_id),
+          supabaseAdmin.from("crm_settings").select("currency").eq("business_id", row.business_id).maybeSingle(),
+          supabaseAdmin.from("businesses").select("country").eq("id", row.business_id).maybeSingle(),
+        ]);
+        acc.business_theme = theme;
+        const saved = typeof crm.data?.currency === "string" ? crm.data.currency.trim() : "";
+        const fromCountry = biz.data?.country ? countryLocale(biz.data.country).currency : "";
+        acc.currency = (saved || fromCountry || "INR").toUpperCase();
+      } else {
+        acc.business_theme = null;
+        acc.currency = acc.currency || "INR";
+      }
     } catch {
       acc.business_theme = null;
+      acc.currency = acc.currency || "INR";
     }
     return acc;
   });

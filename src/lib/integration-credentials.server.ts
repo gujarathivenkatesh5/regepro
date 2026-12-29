@@ -4,8 +4,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { decryptSecret, encryptSecret } from "./ai-crypto";
-import { safeEndpoint } from "./ai-hub-rules";
-import { assertPublicHost } from "./ai-providers.server";
 import type { SecretField } from "./dev-shortcuts";
 
 type Admin = SupabaseClient<Database>;
@@ -40,16 +38,38 @@ type CredRow = { id: string; provider: string; endpoint: string; secrets_ciphert
 /** First usable Google Places key for a business: its own, then a linked agency's, then the platform's. */
 export async function pickPlacesCredential(admin: Admin, businessId: string): Promise<{ id: string; key: string; scope: string } | null> {
   const cols = "id, provider, endpoint, secrets_ciphertext, secrets_iv, status, revoked_at, token_expires_at, quota_limit, usage_count, scope, business_id, group_id";
-  const { data: links } = await admin.from("business_group_members").select("group_id").eq("business_id", businessId).eq("status", "active");
+  const { data: links, error: linksErr } = await admin
+    .from("business_group_members")
+    .select("group_id")
+    .eq("business_id", businessId)
+    .eq("status", "active");
+  if (linksErr) throw new Error(`Couldn't load agency links for Google Places key lookup: ${linksErr.message}`);
   const groupIds = (links ?? []).map((l) => l.group_id as string);
   const pools: { scope: string; rows: (CredRow & { scope: string })[] }[] = [];
-  const own = await admin.from("integration_credentials").select(cols).eq("provider", "google_places").eq("scope", "business").eq("business_id", businessId);
+  const own = await admin
+    .from("integration_credentials")
+    .select(cols)
+    .eq("provider", "google_places")
+    .eq("scope", "business")
+    .eq("business_id", businessId);
+  if (own.error) throw new Error(`Couldn't load business Google Places credentials: ${own.error.message}`);
   pools.push({ scope: "business", rows: (own.data ?? []) as never });
   if (groupIds.length) {
-    const ag = await admin.from("integration_credentials").select(cols).eq("provider", "google_places").eq("scope", "agency").in("group_id", groupIds);
+    const ag = await admin
+      .from("integration_credentials")
+      .select(cols)
+      .eq("provider", "google_places")
+      .eq("scope", "agency")
+      .in("group_id", groupIds);
+    if (ag.error) throw new Error(`Couldn't load agency Google Places credentials: ${ag.error.message}`);
     pools.push({ scope: "agency", rows: (ag.data ?? []) as never });
   }
-  const pf = await admin.from("integration_credentials").select(cols).eq("provider", "google_places").eq("scope", "platform");
+  const pf = await admin
+    .from("integration_credentials")
+    .select(cols)
+    .eq("provider", "google_places")
+    .eq("scope", "platform");
+  if (pf.error) throw new Error(`Couldn't load platform Google Places credentials: ${pf.error.message}`);
   pools.push({ scope: "platform", rows: (pf.data ?? []) as never });
   for (const pool of pools) {
     const usable = pool.rows
@@ -64,11 +84,25 @@ export async function pickPlacesCredential(admin: Admin, businessId: string): Pr
 }
 
 export async function recordUse(admin: Admin, credentialId: string, ok: boolean, error = ""): Promise<void> {
-  const { data } = await admin.from("integration_credentials").select("usage_count").eq("id", credentialId).maybeSingle();
-  await admin.from("integration_credentials").update({
-    usage_count: (data?.usage_count ?? 0) + 1,
-    ...(ok ? { last_success_at: new Date().toISOString(), last_error: "" } : { last_error: error.slice(0, 500) }),
-  }).eq("id", credentialId);
+  const { data, error: readErr } = await admin
+    .from("integration_credentials")
+    .select("usage_count")
+    .eq("id", credentialId)
+    .maybeSingle();
+  if (readErr) {
+    console.error("[integration-credentials] recordUse read failed:", readErr.message);
+    return;
+  }
+  const { error: updErr } = await admin
+    .from("integration_credentials")
+    .update({
+      usage_count: (data?.usage_count ?? 0) + 1,
+      ...(ok ? { last_success_at: new Date().toISOString(), last_error: "" } : { last_error: error.slice(0, 500) }),
+    })
+    .eq("id", credentialId);
+  if (updErr) {
+    console.error("[integration-credentials] recordUse update failed:", updErr.message);
+  }
 }
 
 export type GooglePlace = { placeId: string; name: string; address: string; lat: number | null; lng: number | null; mapsUrl: string };

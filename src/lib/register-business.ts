@@ -39,9 +39,10 @@ export async function createBusiness(
   metaRef?: unknown,
   applyPromo?: ApplyPromo,
   metaPromo?: unknown,
-): Promise<{ id: string; referral: string | null; promo: { mode: "redeemed" | "checkout" | "ignored"; code: string; benefit?: string; value?: number; label?: string; reason?: string } | null }> {
+): Promise<{ id: string; referral: string | null; promo: { mode: "redeemed" | "checkout" | "ignored"; code: string; benefit?: string; value?: number; label?: string; reason?: string } | null; warnings: string[] }> {
   const { data: id, error } = await supabase.rpc("register_business", { _name: b.name.trim(), _city: (b.city ?? "").trim().slice(0, 100), _phone: (b.phone ?? "").trim().slice(0, 30), _business_type: b.type });
   if (error || !id) throw new Error(error?.message ?? "Couldn't register the business");
+  const warnings: string[] = [];
   const fields = {
     owner_name: clip(b.ownerName, 120), business_email: clip(b.email, 200), whatsapp: clip(b.whatsapp, 40), website: clip(b.website, 300),
     country: clip(b.country, 80), state: clip(b.state, 80), district: clip(b.district, 80), address: clip(b.address, 400), custom_subcategory: clip(b.subcategory, 120), postal_code: clip(b.postalCode, 30), timezone: clip(b.timezone, 64),
@@ -49,9 +50,18 @@ export async function createBusiness(
   };
   // Empty optional fields are undefined and left out of the update, so they keep their defaults.
   const extra = await supabase.from("businesses").update(Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as TablesUpdate<"businesses">).eq("id", id);
-  if (extra.error) console.error("Extra business details not saved", extra.error.message);
+  if (extra.error) {
+    console.error("Extra business details not saved", extra.error.message);
+    warnings.push(`Some profile or address details could not be saved (${extra.error.message}). Please finish them in Setup.`);
+  }
   const services = getDefaultServices(b.type).map((s, i) => ({ business_id: id, name: s.name, emoji: s.emoji, position: i }));
-  if (services.length) { const sv = await supabase.from("business_services").insert(services); if (sv.error) console.error("Default services not added", sv.error.message); }
+  if (services.length) {
+    const sv = await supabase.from("business_services").insert(services);
+    if (sv.error) {
+      console.error("Default services not added", sv.error.message);
+      warnings.push(`Starter services could not be added (${sv.error.message}). You can add them in Setup.`);
+    }
+  }
   const ref = referralFor(metaRef);
   let referral: string | null = null;
   if (ref) {
@@ -77,5 +87,5 @@ export async function createBusiness(
         .catch(() => undefined);
     }
   } catch { /* storage blocked */ }
-  return { id, referral, promo };
+  return { id, referral, promo, warnings };
 }

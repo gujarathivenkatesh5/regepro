@@ -150,5 +150,49 @@ export const previewPromoCode = createServerFn({ method: "POST" })
       };
     }
 
+    const { data: promoOffer, error: promoOfferErr } = await sa
+      .from("promotion_offers")
+      .select("code, scope, kind, discount_type, discount_value, max_discount_paise, applicable_modules, status, visibility, starts_at, expires_at, max_uses, used_count, deleted_at")
+      .ilike("code", code)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (promoOfferErr) return { valid: false, code, reason: "Couldn't verify code right now. Please try again." };
+
+    if (promoOffer) {
+      if (promoOffer.scope === "business") {
+        return {
+          valid: false,
+          code: promoOffer.code,
+          reason: "This is an in-store business promotion code — claim or redeem it directly with the business instead of at signup.",
+        };
+      }
+      if (promoOffer.visibility !== "public" || promoOffer.status !== "active") {
+        return { valid: false, code: promoOffer.code, reason: "This code is not active." };
+      }
+      if (promoOffer.starts_at && Date.parse(promoOffer.starts_at) > now.getTime()) {
+        return { valid: false, code: promoOffer.code, reason: "This code is not active yet." };
+      }
+      if (promoOffer.expires_at && Date.parse(promoOffer.expires_at) <= now.getTime()) {
+        return { valid: false, code: promoOffer.code, reason: "This code has expired." };
+      }
+      if (promoOffer.max_uses !== null && promoOffer.used_count >= promoOffer.max_uses) {
+        return { valid: false, code: promoOffer.code, reason: "This code has been fully used." };
+      }
+      const mods = Array.isArray(promoOffer.applicable_modules) ? promoOffer.applicable_modules : [];
+      if (mods.length > 0 && !mods.includes("subscriptions") && !mods.includes("onboarding")) {
+        return { valid: false, code: promoOffer.code, reason: "This promotion does not apply to plan signup." };
+      }
+      const { formatDiscountLabel } = await import("./promotion-engine");
+      return {
+        valid: true,
+        code: promoOffer.code,
+        kind: promoOffer.kind === "voucher" ? "voucher" : "coupon",
+        benefit: promoOffer.discount_type,
+        label: formatDiscountLabel(promoOffer.discount_type as import("./promotion-engine").DiscountType, Number(promoOffer.discount_value)),
+        appliesAt: "checkout",
+        worksWithTrial: true,
+      };
+    }
+
     return { valid: false, code, reason: "This code doesn't exist." };
   });

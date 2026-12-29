@@ -163,7 +163,7 @@ export async function authApiKey(
       .from<RateLimitRuleRow>("api_rate_limits")
       .select("id, scope, provider, business_id, daily_limit, monthly_limit")
       .is("business_id", null)
-      .eq("provider", "public_api"),
+      .in("provider", ["public_api", "*"]),
   ]);
   if (
     (bizRulesRes.error && !isMissingTableError(bizRulesRes.error)) ||
@@ -180,8 +180,10 @@ export async function authApiKey(
   const rule =
     bizRules.find((r) => r.provider === "public_api") ??
     bizRules.find((r) => r.provider === "*") ??
-    sharedRules.find((r) => r.scope === "provider") ??
-    sharedRules.find((r) => r.scope === "global");
+    sharedRules.find((r) => r.scope === "provider" && r.provider === "public_api") ??
+    sharedRules.find((r) => r.scope === "provider" && r.provider === "*") ??
+    sharedRules.find((r) => r.scope === "global" && r.provider === "public_api") ??
+    sharedRules.find((r) => r.scope === "global" && r.provider === "*");
   if (rule) {
     if (rule.daily_limit !== null && rule.daily_limit !== undefined) {
       const daily = await publicApiRateLimit(`pubapi:day:${data.business_id}`, rule.daily_limit, 86_400);

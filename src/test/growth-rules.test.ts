@@ -197,4 +197,19 @@ describe("landing customization helpers", () => {
     expect(stat.type).toBe("stats");
     expect(stat.visible).toBe(true);
   });
+
+  it("hardens safeImage against CSS injection, credentials, whitespace, and non-https URLs", async () => {
+    const { safeImage } = await import("@/lib/landing");
+    expect(safeImage("https://cdn.example.com/hero.jpg")).toBe("https://cdn.example.com/hero.jpg");
+    expect(safeImage("/api/media/12345678-1234-1234-1234-123456789abc?variant=card")).toBe("/api/media/12345678-1234-1234-1234-123456789abc?variant=card");
+    expect(safeImage("https://cdn.example.com/a.jpg);background:red")).toBe("");
+    expect(safeImage("https://cdn.example.com/a'b.jpg")).toBe("");
+    expect(safeImage('https://cdn.example.com/a"b.jpg')).toBe("");
+    expect(safeImage("https://cdn.example.com/a\\b.jpg")).toBe("");
+    expect(safeImage("https://cdn.example.com/a b.jpg")).toBe("");
+    expect(safeImage("https://user:pass@cdn.example.com/a.jpg")).toBe("");
+    expect(safeImage("http://cdn.example.com/a.jpg")).toBe("");
+    expect(safeImage("javascript:alert(1)")).toBe("");
+    expect(safeImage("https://cdn.example.com/a\n.jpg")).toBe("");
+  });
 });

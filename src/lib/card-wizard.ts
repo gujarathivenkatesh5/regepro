@@ -2,19 +2,21 @@
 // Publishing goes through `publish_loyalty_draft` (drizzle/migrations/0198_loyalty_card_wizard_drafts.sql), whose
 // column defaults mirror STAMP_DEFAULTS. Tests: src/test/card-wizard.test.ts — change both together.
 
-export type CardTypeId = "stamp" | "points" | "prepaid" | "membership" | "visit_pack" | "coupon" | "gift" | "rewards";
-/** ready = wizard creates it; existing = set up elsewhere on this screen; soon = not built yet (never shown as working). */
-export type CardAvailability = "ready" | "existing" | "soon";
+export type CardTypeId = "stamp" | "points" | "prepaid" | "membership" | "visit_pack" | "coupon" | "gift" | "rewards" | "cashback" | "custom";
+/** ready = wizard creates it; existing = set up in Points settings; live = managed under Balance cards or Vouchers; soon = not built yet. */
+export type CardAvailability = "ready" | "existing" | "live" | "soon";
 
 export const CARD_TYPES: { id: CardTypeId; name: string; blurb: string; example: string; availability: CardAvailability }[] = [
   { id: "stamp", name: "Stamp Card", blurb: "One stamp per visit. A full card earns a reward.", example: "Buy 10 coffees, get 1 free", availability: "ready" },
   { id: "points", name: "Points Card", blurb: "Customers earn points on every paid bill.", example: "1 point for every ₹100", availability: "existing" },
-  { id: "prepaid", name: "Prepaid Balance Card", blurb: "Customers load money and spend it over time.", example: "Pay ₹2,000, spend at every visit", availability: "soon" },
-  { id: "membership", name: "Membership Card", blurb: "Member tiers with their own benefits.", example: "Gold members get 10% off", availability: "soon" },
+  { id: "prepaid", name: "Prepaid Balance Card", blurb: "Customers load money and spend it over time.", example: "Pay ₹2,000, spend at every visit", availability: "live" },
+  { id: "membership", name: "Membership Card", blurb: "Member tiers with their own benefits.", example: "Gold members get 10% off", availability: "live" },
   { id: "visit_pack", name: "Visit Pack", blurb: "Sell a set number of visits; one is used each time.", example: "5 haircuts pack", availability: "ready" },
-  { id: "coupon", name: "Coupon Card", blurb: "A discount with a unique code.", example: "₹100 off your next visit", availability: "soon" },
-  { id: "gift", name: "Gift Card", blurb: "A value someone buys for a friend.", example: "₹500 gift card", availability: "soon" },
-  { id: "rewards", name: "Rewards Card", blurb: "Several rewards to choose from.", example: "Free dessert or free drink", availability: "soon" },
+  { id: "coupon", name: "Coupon Card", blurb: "A discount with a unique code.", example: "₹100 off your next visit", availability: "live" },
+  { id: "gift", name: "Gift Card", blurb: "A value someone buys for a friend.", example: "₹500 gift card", availability: "live" },
+  { id: "rewards", name: "Rewards Card", blurb: "Several rewards to choose from.", example: "Free dessert or free drink", availability: "live" },
+  { id: "cashback", name: "Cashback Balance Card", blurb: "Return a share of each bill as spendable credit.", example: "5% cashback on every order", availability: "live" },
+  { id: "custom", name: "Custom Balance Card", blurb: "Track any custom credit, pass, or unit balance.", example: "Monthly studio credits", availability: "live" },
 ];
 
 export type StampDraft = {

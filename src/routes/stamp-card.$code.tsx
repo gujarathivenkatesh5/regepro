@@ -17,7 +17,25 @@ import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { getStampCard, recordLoyaltyShareEvent } from "@/lib/loyalty-public.functions";
 import { redeemPublicStampReward } from "@/lib/stamppass-public.functions";
-import { loadLocalCardDesign, type CardPalette, type StampPassIconId, type StampPassShape, type WalletPlatform } from "@/lib/stamppass-themes";
+import type { CardPalette, StampPassIconId, StampPassShape, WalletPlatform } from "@/lib/stamppass-themes";
+
+function weekdayInTimeZone(now: Date, timeZone?: string | null): number {
+  const tz = timeZone?.trim() || "Asia/Kolkata";
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(now);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+    const ymd = `${get("year")}-${get("month")}-${get("day")}`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return new Date(`${ymd}T00:00:00.000Z`).getUTCDay();
+  } catch {
+    // Fallback to UTC when timezone identifier is invalid.
+  }
+  return now.getUTCDay();
+}
 
 export const Route = createFileRoute("/stamp-card/$code")({
   staticData: { sitemap: false },
@@ -41,13 +59,12 @@ function CardPage() {
   const [proof, setProof] = useState<string | null>(null);
   const [platform, setPlatform] = useState<WalletPlatform>("apple");
   const [showBack, setShowBack] = useState(false);
-  const localDesign = card?.program_id ? loadLocalCardDesign(card.program_id) : {};
   const mergedPalette = (card?.palette_json && Object.keys(card.palette_json).length > 0
     ? card.palette_json
-    : localDesign.palette) as Partial<CardPalette> | undefined;
-  const resolvedIcon = (card?.icon ?? localDesign.icon) as StampPassIconId | undefined;
-  const resolvedShape = (card?.shape ?? localDesign.shape) as StampPassShape | undefined;
-  const resolvedWatermark = card?.watermark ?? (localDesign.watermark !== false);
+    : undefined) as Partial<CardPalette> | undefined;
+  const resolvedIcon = card?.icon as StampPassIconId | undefined;
+  const resolvedShape = card?.shape as StampPassShape | undefined;
+  const resolvedWatermark = card?.watermark !== false;
 
   useEffect(() => {
     setCard(initial);
@@ -81,10 +98,10 @@ function CardPage() {
   }, [card?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!card) return <Unavailable what="This card" />;
-  const isDoubleToday = Array.isArray(card.double_days) && card.double_days.includes(new Date().getDay());
+  const isDoubleToday = Array.isArray(card.double_days) && card.double_days.includes(weekdayInTimeZone(new Date(), card.business_timezone));
   const nextTreatLeft =
     card.treat_at && card.treat && card.stamps < card.treat_at ? card.treat_at - card.stamps : 0;
-  const canPhoneRedeem = card.rewards_available > 0 && card.active && !card.frozen && card.allow_phone_redeem !== false;
+  const canPhoneRedeem = card.rewards_available > 0 && card.active && !card.frozen && card.allow_phone_redeem === true;
 
   async function onRedeemOnPhone() {
     if (!card || busy || !canPhoneRedeem) return;

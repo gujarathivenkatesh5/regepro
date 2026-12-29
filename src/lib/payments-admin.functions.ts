@@ -34,18 +34,22 @@ export const paymentsMonitor = createServerFn({ method: "POST" }).middleware([re
   if (refunds.error) throw new Error(`Couldn't load refunds: ${refunds.error.message}`);
   if (events.error) throw new Error(`Couldn't load webhook events: ${events.error.message}`);
   if (ledger.error) throw new Error(`Couldn't load finance ledger: ${ledger.error.message}`);
-  const p = (pays.data ?? []);
+  const p = pays.data ?? [];
+  const refundRows = refunds.data ?? [];
+  const eventRows = events.data ?? [];
   const { financeTotals, groupNet } = await import("./finance-rules");
   const lg = (ledger.data ?? []) as import("./finance-rules").LedgerRow[];
   const warnings: string[] = [];
   if (p.length >= 500) warnings.push("Payments list is capped at the latest 500 rows.");
+  if (refundRows.length >= 100) warnings.push("Refunds list is capped at the latest 100 rows.");
+  if (eventRows.length >= 100) warnings.push("Webhook events list is capped at the latest 100 rows.");
   if (lg.length >= 20000) warnings.push("Finance ledger is capped at 20,000 rows; totals may be truncated.");
   return {
     connection: { configured, verified, verifyError, mode: keyId.startsWith("rzp_live_") ? "live" : keyId.startsWith("rzp_test_") ? "test" : "unknown" },
-    webhook: { secretSet: !!process.env["RAZORPAY_WEBHOOK_SECRET"], lastEvent: (events.data ?? [])[0]?.received_at ?? null },
+    webhook: { secretSet: !!process.env["RAZORPAY_WEBHOOK_SECRET"], lastEvent: eventRows[0]?.received_at ?? null },
     totals: financeTotals(lg, p), byDay: groupNet(lg, "day"), byMethod: groupNet(lg, "method"), byBusiness: groupNet(lg, "business").slice(0, 20),
-    payments: p, refunds: refunds.data ?? [], events: events.data ?? [],
-    truncated: { payments: p.length >= 500, ledger: lg.length >= 20000 },
+    payments: p, refunds: refundRows, events: eventRows,
+    truncated: { payments: p.length >= 500, refunds: refundRows.length >= 100, events: eventRows.length >= 100, ledger: lg.length >= 20000 },
     warnings,
   };
 });

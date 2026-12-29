@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Copy, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { readAllPages } from "@/lib/complete-read";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,15 +33,28 @@ export function ShootsTab({ businessId }: { businessId: string }) {
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["ops", "shoots", businessId],
     queryFn: async () => {
-      const [s, p, pay] = await Promise.all([
-        supabase.from("studio_shoots").select("*").eq("business_id", businessId).order("shoot_date", { ascending: true, nullsFirst: false }).limit(500),
+      const [shoots, p, payments] = await Promise.all([
+        readAllPages((from, to) =>
+          supabase
+            .from("studio_shoots")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("shoot_date", { ascending: true, nullsFirst: false })
+            .order("id")
+            .range(from, to),
+        ),
         supabase.from("studio_packages").select("*").eq("business_id", businessId).order("position").order("name"),
-        supabase.from("studio_payments").select("*").eq("business_id", businessId).limit(5000),
+        readAllPages((from, to) =>
+          supabase
+            .from("studio_payments")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
       ]);
-      if (s.error) throw s.error;
       if (p.error) throw p.error;
-      if (pay.error) throw pay.error;
-      return { shoots: s.data, packages: p.data, payments: pay.data };
+      return { shoots, packages: p.data, payments };
     },
   });
   const invalidate = () => qc.invalidateQueries({ queryKey: ["ops", "shoots", businessId] });

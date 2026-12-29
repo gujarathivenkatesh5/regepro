@@ -12,9 +12,20 @@ type Result = { verified: boolean; hrAndReceiptCleanupVerified: boolean; designA
 type Handler = (args: { data: { businessId: string; confirm: string; reason: string }; context: { userId: string; supabase: { rpc: typeof mocks.rpc } } }) => Promise<Result>;
 const args = () => ({ data: { businessId: "TEST01", confirm: "TEST01", reason: "Requested closure" }, context: { userId: "admin", supabase: { rpc: mocks.rpc } } });
 function response(value: unknown) {
+  let sliceRange: [number, number] | null = null;
   const chain: Record<string, unknown> = {};
-  for (const key of ["select", "eq"]) chain[key] = () => chain;
-  chain["then"] = (resolve: (v: unknown) => unknown) => Promise.resolve(value).then(resolve);
+  for (const key of ["select", "eq", "order"]) chain[key] = () => chain;
+  chain["range"] = (from: number, to: number) => {
+    sliceRange = [from, to];
+    return chain;
+  };
+  chain["then"] = (resolve: (v: unknown) => unknown) => {
+    if (sliceRange && value && typeof value === "object" && "data" in value && Array.isArray((value as { data: unknown }).data)) {
+      const v = value as { data: unknown[]; error: unknown; count?: number };
+      return Promise.resolve({ ...v, data: v.data.slice(sliceRange[0], sliceRange[1] + 1) }).then(resolve);
+    }
+    return Promise.resolve(value).then(resolve);
+  };
   return chain;
 }
 beforeEach(() => {

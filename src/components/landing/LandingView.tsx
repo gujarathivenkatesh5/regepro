@@ -182,7 +182,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
             style={
               bg
                 ? {
-                    backgroundImage: `url(${bg})`,
+                    backgroundImage: `url("${bg}")`,
                     backgroundSize: "cover",
                     backgroundPosition: "center",
                   }

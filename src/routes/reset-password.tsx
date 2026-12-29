@@ -144,7 +144,16 @@ function ResetPasswordPage() {
         toast.error("Couldn't save the new password. Open the link or verify a fresh code from your email.");
         return;
       }
-      await clearFlag().catch(() => undefined);
+      try {
+        await clearFlag();
+      } catch (err) {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : "Your password was saved, but clearing the temporary-password status failed. Please try again.",
+        );
+        return;
+      }
       toast.success("Password changed");
       void navigate({ to: "/dashboard", replace: true });
     } catch {

@@ -413,7 +413,7 @@ function ManagePage() {
     return () => cancelAnimationFrame(frame);
   }, [current, tab]);
   const biz = data?.business;
-  const { data: pendingPayments = [] } = useQuery({
+  const { data: pendingPayments = [], error: pendingPaymentsError } = useQuery({
     queryKey: ["pending-payments", businessId, biz?.subscription_status, biz?.paid_until],
     queryFn: async () => {
       if (!biz) return [];
@@ -435,6 +435,8 @@ function ManagePage() {
           .order("paid_at", { ascending: false })
           .limit(1),
       ]);
+      if (pendRes.error) throw new Error(`Could not load pending payments: ${pendRes.error.message}`);
+      if (paidRes.error) throw new Error(`Could not load paid payment history: ${paidRes.error.message}`);
       const latestPaidRaw = paidRes.data?.[0]?.paid_at ?? paidRes.data?.[0]?.created_at ?? null;
       const latestPaidMs = latestPaidRaw ? Date.parse(latestPaidRaw) : null;
       return filterActionablePendingPayments(biz, (pendRes.data ?? []) as PendingPaymentRow[], latestPaidMs);
@@ -766,6 +768,21 @@ function ManagePage() {
                 )}
                 {(() => {
                   if (viewing || payBannerDismissed) return null;
+                  if (pendingPaymentsError) {
+                    return (
+                      <div
+                        role="alert"
+                        className="alert-clear-error mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-sm"
+                      >
+                        <span>
+                          <b>Payment status unavailable:</b> {pendingPaymentsError instanceof Error ? pendingPaymentsError.message : "Could not check pending payments."}
+                        </span>
+                        <Button size="icon" variant="ghost" aria-label="Close payment notice" onClick={() => setPayBannerDismissed(true)}>
+                          <X className="size-4" />
+                        </Button>
+                      </div>
+                    );
+                  }
                   if (pendingPayments.length > 0) {
                     return (
                       <div

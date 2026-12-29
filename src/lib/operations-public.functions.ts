@@ -90,12 +90,19 @@ function fail(error: { message: string } | null): never {
   throw new Error(error?.message?.replace(/^.*?ERROR:\s*/, "") || "Something went wrong");
 }
 
-async function businessCard(sb: ReturnType<typeof createPublicClient>, id: string) {
-  const { data } = await sb
+async function businessCard(id: string) {
+  // anon lacks SELECT on businesses.country and businesses.deleted_at (revoked in 0009),
+  // so read only the public card fields server-side with supabaseAdmin and never return private columns.
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data, error } = await supabaseAdmin
     .from("businesses")
     .select("id, name, logo_url, location, country, phone, business_type, account_status, deleted_at")
     .eq("id", id)
     .maybeSingle();
+  if (error) {
+    console.error("[operations-public] businessCard lookup failed:", error.message);
+    return null;
+  }
   if (!data || data.deleted_at != null || ["suspended", "archived", "inactive"].includes(data.account_status)) return null;
   const cl = countryLocale((data as { country?: string }).country);
   return {
@@ -118,7 +125,7 @@ export const getPublicMenu = createServerFn({ method: "GET" })
   )
   .handler(async ({ data }) => {
     const sb = createPublicClient();
-    const business = await businessCard(sb, data.businessId);
+    const business = await businessCard(data.businessId);
     if (!business) return null;
     const { data: items, error } = await sb.rpc("public_catalog", {
       _business_id: data.businessId,
@@ -126,10 +133,13 @@ export const getPublicMenu = createServerFn({ method: "GET" })
     if (error) fail(error);
     let table: { id: string; label: string } | null = null;
     if (data.table) {
-      const { data: t } = await sb.rpc("public_table", {
+      const { data: t, error: tableErr } = await sb.rpc("public_table", {
         _business_id: data.businessId,
         _token: data.table,
       });
+      if (tableErr) {
+        console.error("[operations-public] public_table lookup failed:", tableErr.message);
+      }
       table = t?.[0] ?? null;
     }
     return {
@@ -519,8 +529,7 @@ export const getOrderStatus = createServerFn({ method: "GET" })
 export const getStayPage = createServerFn({ method: "GET" })
   .inputValidator((i: unknown) => z.object({ businessId }).parse(i))
   .handler(async ({ data }) => {
-    const sb = createPublicClient();
-    return { business: await businessCard(sb, data.businessId) };
+    return { business: await businessCard(data.businessId) };
   });
 
 export const getRoomAvailability = createServerFn({ method: "GET" })

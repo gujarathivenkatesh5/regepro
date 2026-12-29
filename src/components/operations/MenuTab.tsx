@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import QRCode from "qrcode";
 import { Loader2, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { deleteDiningTable } from "@/lib/ops-suite.functions";
 import { normalizeServiceCategory } from "@/lib/review-rules";
 import type { Database } from "@/integrations/supabase/types";
 import { Button } from "@/components/ui/button";
@@ -429,6 +431,7 @@ function ItemDialog({
 
 function TablesSection({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
+  const deleteTableFn = useServerFn(deleteDiningTable);
   const [label, setLabel] = useState("");
   const { data: tables = [] } = useQuery({
     queryKey: ["ops", "tables", businessId],
@@ -466,14 +469,21 @@ function TablesSection({ businessId }: { businessId: string }) {
   });
   const update = useMutation({
     mutationFn: async (p: { id: string; is_active?: boolean; remove?: boolean }) => {
-      const { error } = p.remove
-        ? await supabase.from("dining_tables").delete().eq("id", p.id).eq("business_id", businessId)
-        : await supabase.from("dining_tables").update({ is_active: !!p.is_active }).eq("id", p.id).eq("business_id", businessId);
+      if (p.remove) {
+        await deleteTableFn({ data: { businessId, tableId: p.id } });
+        return;
+      }
+      const { error } = await supabase
+        .from("dining_tables")
+        .update({ is_active: !!p.is_active })
+        .eq("id", p.id)
+        .eq("business_id", businessId);
       if (error) throw error;
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] });
       void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+      void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
     },
     onError: (e) => toast.error(errMsg(e)),
   });

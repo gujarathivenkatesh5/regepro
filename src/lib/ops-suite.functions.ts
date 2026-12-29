@@ -860,12 +860,14 @@ export const saveFloor = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
+        id: uuid.nullable().default(null),
         businessId: bizId,
         branchId: uuid.nullable().default(null),
         name: z.string().trim().min(1).max(80),
         sectionKind: z
           .enum(["indoor", "outdoor", "rooftop", "family", "private", "bar", "takeaway", "custom"])
           .default("indoor"),
+        active: z.boolean().optional(),
       })
       .parse(d),
   )
@@ -875,18 +877,62 @@ export const saveFloor = createServerFn({ method: "POST" })
     const db = await dbAdmin();
     await assertOpsModuleEnabled(db, data.businessId, "restaurant_pos");
     await assertTenantRef(db, "branches", data.branchId, data.businessId, "Branch", { activeOnly: true });
-    const { data: row, error } = await db
-      .from<FloorRow>("restaurant_floors")
-      .insert({
-        business_id: data.businessId,
-        branch_id: data.branchId,
-        name: data.name,
-        section_kind: data.sectionKind,
-      })
-      .select("*")
-      .single();
-    if (error || !row) throw new Error(error?.message ?? "Failed to create floor.");
-    return row;
+    const payload: Record<string, unknown> = {
+      business_id: data.businessId,
+      branch_id: data.branchId,
+      name: data.name,
+      section_kind: data.sectionKind,
+    };
+    if (data.active !== undefined) payload["active"] = data.active;
+    const res = data.id
+      ? await db
+          .from<FloorRow>("restaurant_floors")
+          .update(payload)
+          .eq("id", data.id)
+          .eq("business_id", data.businessId)
+          .select("*")
+          .single()
+      : await db
+          .from<FloorRow>("restaurant_floors")
+          .insert(payload)
+          .select("*")
+          .single();
+    if (res.error || !res.data) throw new Error(res.error?.message ?? "Failed to save floor.");
+    return res.data;
+  });
+
+export const deleteFloor = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, floorId: uuid }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    await assertBusinessCapability(data.businessId, "food_tables");
+    const db = await dbAdmin();
+    await assertOpsModuleEnabled(db, data.businessId, "restaurant_pos");
+    const linked = await db
+      .from<{ id: string }>("dining_tables")
+      .select("id")
+      .eq("business_id", data.businessId)
+      .eq("floor_id", data.floorId);
+    if (linked.error) throw new Error(`Couldn't check tables on this floor: ${linked.error.message}`);
+    const unlinkedTables = (linked.data ?? []).length;
+    if (unlinkedTables > 0) {
+      const { error: unlinkErr } = await db
+        .from("dining_tables")
+        .update({ floor_id: null, updated_at: new Date().toISOString() })
+        .eq("business_id", data.businessId)
+        .eq("floor_id", data.floorId);
+      if (unlinkErr) throw new Error(`Couldn't unlink tables from floor: ${unlinkErr.message}`);
+    }
+    const { error } = await db
+      .from("restaurant_floors")
+      .delete()
+      .eq("id", data.floorId)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true, unlinkedTables };
   });
 
 export const saveDiningTable = createServerFn({ method: "POST" })
@@ -906,6 +952,7 @@ export const saveDiningTable = createServerFn({ method: "POST" })
         posY: z.number().int().min(0).max(2000).default(0),
         assignedStaffId: uuid.nullable().default(null),
         serviceChargePct: z.number().min(0).max(25).default(0),
+        isActive: z.boolean().optional(),
       })
       .parse(d),
   )
@@ -919,7 +966,7 @@ export const saveDiningTable = createServerFn({ method: "POST" })
       assertTenantRef(db, "restaurant_floors", data.floorId, data.businessId, "Floor"),
       assertTenantRef(db, "staff_members", data.assignedStaffId, data.businessId, "Staff member", { activeOnly: true }),
     ]);
-    const payload = {
+    const payload: Record<string, unknown> = {
       business_id: data.businessId,
       branch_id: data.branchId,
       floor_id: data.floorId,
@@ -933,6 +980,7 @@ export const saveDiningTable = createServerFn({ method: "POST" })
       service_charge_pct: data.serviceChargePct,
       updated_at: new Date().toISOString(),
     };
+    if (data.isActive !== undefined) payload["is_active"] = data.isActive;
     const res = data.id
       ? await db
           .from<DiningTableRow>("dining_tables")
@@ -942,8 +990,63 @@ export const saveDiningTable = createServerFn({ method: "POST" })
           .select("*")
           .single()
       : await db.from<DiningTableRow>("dining_tables").insert(payload).select("*").single();
-    if (res.error || !res.data) throw new Error(res.error?.message ?? "Failed to save table.");
+    if (res.error || !res.data) {
+      if ((res.error as { code?: string } | null)?.code === "23505" || /duplicate key|unique constraint/i.test(res.error?.message ?? "")) {
+        throw new Error(`A table named "${data.label}" already exists. Choose a different label.`);
+      }
+      throw new Error(res.error?.message ?? "Failed to save table.");
+    }
     return res.data;
+  });
+
+export const deleteDiningTable = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, tableId: uuid }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    await assertBusinessCapability(data.businessId, "food_tables");
+    const db = await dbAdmin();
+    await assertOpsModuleEnabled(db, data.businessId, "restaurant_pos");
+    const activeOrders = await db
+      .from<{ id: string; order_no: number; status: string }>("customer_orders")
+      .select("id, order_no, status")
+      .eq("business_id", data.businessId)
+      .eq("table_id", data.tableId)
+      .not("status", "in", '("completed","cancelled")')
+      .limit(5);
+    if (activeOrders.error) {
+      throw new Error(`Couldn't check active orders for this table: ${activeOrders.error.message}`);
+    }
+    if ((activeOrders.data ?? []).length > 0) {
+      const nos = (activeOrders.data ?? []).map((o) => `#${o.order_no}`).join(", ");
+      throw new Error(
+        `This table has active order(s) (${nos}). Complete or cancel them first, or mark the table Inactive / Out of Service.`,
+      );
+    }
+    // Unlink references cleanly while preserving completed/cancelled order history
+    const [resvUnlink, mergeUnlink] = await Promise.all([
+      db
+        .from("restaurant_reservations")
+        .update({ table_id: null, updated_at: new Date().toISOString() })
+        .eq("business_id", data.businessId)
+        .eq("table_id", data.tableId),
+      db
+        .from("dining_tables")
+        .update({ merged_into_id: null, updated_at: new Date().toISOString() })
+        .eq("business_id", data.businessId)
+        .eq("merged_into_id", data.tableId),
+    ]);
+    if (resvUnlink.error) throw new Error(`Couldn't unlink reservations: ${resvUnlink.error.message}`);
+    if (mergeUnlink.error) throw new Error(`Couldn't unlink merged tables: ${mergeUnlink.error.message}`);
+    const { error } = await db
+      .from("dining_tables")
+      .delete()
+      .eq("id", data.tableId)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
   });
 
 export const updateTableStatus = createServerFn({ method: "POST" })
@@ -1126,12 +1229,14 @@ export const saveKitchenStation = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
+        id: uuid.nullable().default(null),
         businessId: bizId,
         branchId: uuid.nullable().default(null),
         name: z.string().trim().min(1).max(60),
         stationKind: z.enum(["kot", "bot"]).default("kot"),
         targetPrepMin: z.number().int().min(1).max(180).default(15),
         printerName: z.string().trim().max(80).default(""),
+        active: z.boolean().optional(),
       })
       .parse(d),
   )
@@ -1144,20 +1249,63 @@ export const saveKitchenStation = createServerFn({ method: "POST" })
     const db = await dbAdmin();
     await assertOpsModuleEnabled(db, data.businessId, "kot_bot");
     await assertTenantRef(db, "branches", data.branchId, data.businessId, "Branch", { activeOnly: true });
-    const { data: row, error } = await db
-      .from<KitchenStationRow>("kitchen_stations")
-      .insert({
-        business_id: data.businessId,
-        branch_id: data.branchId,
-        name: data.name,
-        station_kind: data.stationKind,
-        target_prep_min: data.targetPrepMin,
-        printer_name: data.printerName,
-      })
-      .select("*")
-      .single();
-    if (error || !row) throw new Error(error?.message ?? "Failed to create station.");
-    return row;
+    const payload: Record<string, unknown> = {
+      business_id: data.businessId,
+      branch_id: data.branchId,
+      name: data.name,
+      station_kind: data.stationKind,
+      target_prep_min: data.targetPrepMin,
+      printer_name: data.printerName,
+    };
+    if (data.active !== undefined) payload["active"] = data.active;
+    const res = data.id
+      ? await db
+          .from<KitchenStationRow>("kitchen_stations")
+          .update(payload)
+          .eq("id", data.id)
+          .eq("business_id", data.businessId)
+          .select("*")
+          .single()
+      : await db
+          .from<KitchenStationRow>("kitchen_stations")
+          .insert(payload)
+          .select("*")
+          .single();
+    if (res.error || !res.data) throw new Error(res.error?.message ?? "Failed to save station.");
+    return res.data;
+  });
+
+export const deleteKitchenStation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, stationId: uuid }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    await assertOpsModuleEnabled(db, data.businessId, "kot_bot");
+    const linked = await db
+      .from<{ id: string }>("catalog_items")
+      .select("id")
+      .eq("business_id", data.businessId)
+      .eq("kot_station_id", data.stationId);
+    if (linked.error) throw new Error(`Couldn't check items on this station: ${linked.error.message}`);
+    const unlinkedItems = (linked.data ?? []).length;
+    if (unlinkedItems > 0) {
+      const { error: unlinkErr } = await db
+        .from("catalog_items")
+        .update({ kot_station_id: null, updated_at: new Date().toISOString() })
+        .eq("business_id", data.businessId)
+        .eq("kot_station_id", data.stationId);
+      if (unlinkErr) throw new Error(`Couldn't unlink menu items: ${unlinkErr.message}`);
+    }
+    const { error } = await db
+      .from("kitchen_stations")
+      .delete()
+      .eq("id", data.stationId)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true, unlinkedItems };
   });
 
 export const updateMenuItemMeta = createServerFn({ method: "POST" })
@@ -2352,12 +2500,77 @@ export const updateReservationStatus = createServerFn({ method: "POST" })
     ]);
     const db = await dbAdmin();
     await assertOpsModuleEnabled(db, data.businessId, "reservations");
+    const existing = await db
+      .from<{ id: string; table_id: string | null }>("restaurant_reservations")
+      .select("id, table_id")
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (existing.error) throw new Error(existing.error.message);
+    if (!existing.data) throw new Error("Reservation not found.");
     const { error } = await db
       .from("restaurant_reservations")
       .update({ status: data.status, updated_at: new Date().toISOString() })
       .eq("id", data.id)
       .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);
+    if (
+      existing.data.table_id &&
+      ["completed", "cancelled", "no_show"].includes(data.status)
+    ) {
+      await db
+        .from("dining_tables")
+        .update({ status: "available", updated_at: new Date().toISOString() })
+        .eq("id", existing.data.table_id)
+        .eq("business_id", data.businessId)
+        .eq("status", "reserved");
+    }
+    return { ok: true };
+  });
+
+export const deleteReservation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, id: uuid }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, [
+      "tables.manage",
+      "bookings.manage",
+      "queue.manage",
+    ]);
+    const db = await dbAdmin();
+    await assertOpsModuleEnabled(db, data.businessId, "reservations");
+    const existing = await db
+      .from<{ id: string; table_id: string | null }>("restaurant_reservations")
+      .select("id, table_id")
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (existing.error) throw new Error(existing.error.message);
+    const { error } = await db
+      .from("restaurant_reservations")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    if (existing.data?.table_id) {
+      const other = await db
+        .from<{ id: string }>("restaurant_reservations")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("table_id", existing.data.table_id)
+        .in("status", ["pending", "confirmed"])
+        .limit(1);
+      if (!other.error && (other.data ?? []).length === 0) {
+        await db
+          .from("dining_tables")
+          .update({ status: "available", updated_at: new Date().toISOString() })
+          .eq("id", existing.data.table_id)
+          .eq("business_id", data.businessId)
+          .eq("status", "reserved");
+      }
+    }
     return { ok: true };
   });
 
@@ -2437,6 +2650,28 @@ export const updateWaitlistStatus = createServerFn({ method: "POST" })
     const { error } = await db
       .from("restaurant_waitlists")
       .update(patch)
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteWaitlistEntry = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, id: uuid }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, [
+      "tables.manage",
+      "bookings.manage",
+      "queue.manage",
+    ]);
+    const db = await dbAdmin();
+    await assertOpsModuleEnabled(db, data.businessId, "reservations");
+    const { error } = await db
+      .from("restaurant_waitlists")
+      .delete()
       .eq("id", data.id)
       .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);

@@ -53,4 +53,28 @@ describe("database CHECK constraint compatibility", () => {
     }
     expect(og).not.toContain(".neq('status', 'error')");
   });
+
+  it("loads public order/stay businessCard with supabaseAdmin because anon lacks country/deleted_at grants", () => {
+    const pubOps = read("src/lib/operations-public.functions.ts");
+    const fnMatch = pubOps.match(/async function businessCard[\s\S]*?\n\}/);
+    expect(fnMatch).not.toBeNull();
+    expect(fnMatch![0]).toContain("supabaseAdmin");
+    expect(fnMatch![0]).not.toContain("createPublicClient");
+  });
+
+  it("exposes full edit and delete server functions for floors, tables, stations, reservations, and waitlist", () => {
+    const ops = read("src/lib/ops-suite.functions.ts");
+    for (const sym of [
+      "export const saveFloor",
+      "export const deleteFloor",
+      "export const saveDiningTable",
+      "export const deleteDiningTable",
+      "export const saveKitchenStation",
+      "export const deleteKitchenStation",
+      "export const deleteReservation",
+      "export const deleteWaitlistEntry",
+    ]) {
+      expect(ops).toContain(sym);
+    }
+  });
 });

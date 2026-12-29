@@ -6,8 +6,10 @@ import {
   CalendarClock,
   CheckCircle2,
   CreditCard,
+  ExternalLink,
   LayoutGrid,
   Minus,
+  Pencil,
   Plus,
   Printer,
   QrCode,
@@ -18,13 +20,28 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { SectionCard } from "@/components/manage/shared";
 import {
   addWaitlistEntry,
   closeCashShift,
   createPosOrder,
+  deleteDiningTable,
+  deleteFloor,
+  deleteKitchenStation,
+  deleteReservation,
+  deleteWaitlistEntry,
   getOpsWorkspace,
   makeOpsKey,
   openCashShift,
@@ -35,6 +52,7 @@ import {
   saveKitchenStation,
   saveReservation,
   updateMenuItemMeta,
+  updateOrderDispatchStatus,
   updateReservationStatus,
   updateTableStatus,
   updateWaitlistStatus,
@@ -66,19 +84,25 @@ export function RestaurantFloorPosPanel({
 
   const loadFn = useServerFn(getOpsWorkspace);
   const floorFn = useServerFn(saveFloor);
+  const deleteFloorFn = useServerFn(deleteFloor);
   const tableFn = useServerFn(saveDiningTable);
+  const deleteTableFn = useServerFn(deleteDiningTable);
   const tableStatusFn = useServerFn(updateTableStatus);
   const openSessionFn = useServerFn(openTableSession);
   const stationFn = useServerFn(saveKitchenStation);
+  const deleteStationFn = useServerFn(deleteKitchenStation);
   const menuMetaFn = useServerFn(updateMenuItemMeta);
   const createOrderFn = useServerFn(createPosOrder);
+  const updateOrderStatusFn = useServerFn(updateOrderDispatchStatus);
   const payFn = useServerFn(recordPosPayment);
   const openShiftFn = useServerFn(openCashShift);
   const closeShiftFn = useServerFn(closeCashShift);
   const resFn = useServerFn(saveReservation);
   const resStatusFn = useServerFn(updateReservationStatus);
+  const deleteResFn = useServerFn(deleteReservation);
   const waitFn = useServerFn(addWaitlistEntry);
   const waitStatusFn = useServerFn(updateWaitlistStatus);
+  const deleteWaitFn = useServerFn(deleteWaitlistEntry);
 
   const q = useQuery({
     queryKey: ["ops-suite", businessId],
@@ -86,9 +110,9 @@ export function RestaurantFloorPosPanel({
   });
 
   const d = q.data;
-  const floors = d?.floors ?? [];
-  const tables = d?.tables ?? [];
-  const stations = d?.stations ?? [];
+  const floors = useMemo(() => d?.floors ?? [], [d?.floors]);
+  const tables = useMemo(() => d?.tables ?? [], [d?.tables]);
+  const stations = useMemo(() => d?.stations ?? [], [d?.stations]);
   const menu = useMemo(() => d?.menu ?? [], [d?.menu]);
   const orders = d?.orders ?? [];
   const openShift = (d?.cashShifts ?? []).find((s) => s.status === "open") ?? null;
@@ -96,14 +120,68 @@ export function RestaurantFloorPosPanel({
   // Floor & table form
   const [floorName, setFloorName] = useState("");
   const [floorKind, setFloorKind] = useState<
-    "indoor" | "outdoor" | "rooftop" | "family" | "private" | "bar"
+    "indoor" | "outdoor" | "rooftop" | "family" | "private" | "bar" | "takeaway" | "custom"
   >("indoor");
+  const [floorFilter, setFloorFilter] = useState<string>("all");
   const [tblForm, setTblForm] = useState({
     label: "",
     capacity: "4",
     shape: "square" as "square" | "round" | "rect" | "combined",
     floorId: "",
   });
+
+  // Edit / Delete dialogs
+  const [editFloor, setEditFloor] = useState<{
+    id: string;
+    name: string;
+    sectionKind: "indoor" | "outdoor" | "rooftop" | "family" | "private" | "bar" | "takeaway" | "custom";
+    active: boolean;
+  } | null>(null);
+  const [editTable, setEditTable] = useState<{
+    id: string;
+    label: string;
+    capacity: string;
+    shape: "square" | "round" | "rect" | "combined";
+    floorId: string;
+    serviceChargePct: string;
+    isActive: boolean;
+  } | null>(null);
+  const [editStation, setEditStation] = useState<{
+    id: string;
+    name: string;
+    stationKind: "kot" | "bot";
+    targetPrepMin: string;
+    printerName: string;
+    active: boolean;
+  } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<
+    | { kind: "floor"; id: string; label: string; count: number }
+    | { kind: "table"; id: string; label: string }
+    | { kind: "station"; id: string; label: string }
+    | { kind: "reservation"; id: string; label: string }
+    | { kind: "waitlist"; id: string; label: string }
+    | { kind: "order"; id: string; label: string }
+    | null
+  >(null);
+
+  const floorNameMap = useMemo(() => new Map(floors.map((f) => [f.id, f.name])), [floors]);
+  const tableCountByFloor = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of tables) {
+      const k = t.floor_id ?? "__main__";
+      map.set(k, (map.get(k) ?? 0) + 1);
+    }
+    return map;
+  }, [tables]);
+  const visibleTables = useMemo(
+    () =>
+      floorFilter === "all"
+        ? tables
+        : floorFilter === "__main__"
+          ? tables.filter((t) => !t.floor_id)
+          : tables.filter((t) => t.floor_id === floorFilter),
+    [tables, floorFilter],
+  );
 
   // POS cart
   const [search, setSearch] = useState("");
@@ -267,8 +345,11 @@ export function RestaurantFloorPosPanel({
                   <option value="family">Family</option>
                   <option value="private">Private</option>
                   <option value="bar">Bar</option>
+                  <option value="takeaway">Takeaway</option>
+                  <option value="custom">Custom</option>
                 </select>
                 <Button
+                  type="button"
                   variant="hero"
                   disabled={busy || !floorName.trim()}
                   onClick={() =>
@@ -285,12 +366,72 @@ export function RestaurantFloorPosPanel({
                 </Button>
               </div>
               {floors.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {floors.map((f) => (
-                    <Badge key={f.id} variant="outline" className="capitalize">
-                      {f.name} ({f.section_kind})
-                    </Badge>
-                  ))}
+                <div className="mt-3 space-y-2">
+                  {floors.map((f) => {
+                    const count = tableCountByFloor.get(f.id) ?? 0;
+                    return (
+                      <div
+                        key={f.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-semibold text-foreground">{f.name}</span>{" "}
+                          <Badge variant="outline" className="ml-1 capitalize text-[10px]">
+                            {f.section_kind}
+                          </Badge>
+                          {!f.active && (
+                            <Badge variant="secondary" className="ml-1 text-[10px]">
+                              Hidden
+                            </Badge>
+                          )}
+                          <span className="ml-2 text-muted-foreground tabular-nums">
+                            {count} table{count === 1 ? "" : "s"}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 px-2"
+                            aria-label={`Edit floor ${f.name}`}
+                            disabled={busy}
+                            onClick={() =>
+                              setEditFloor({
+                                id: f.id,
+                                name: f.name,
+                                sectionKind: (f.section_kind as
+                                  | "indoor"
+                                  | "outdoor"
+                                  | "rooftop"
+                                  | "family"
+                                  | "private"
+                                  | "bar"
+                                  | "takeaway"
+                                  | "custom") || "indoor",
+                                active: f.active !== false,
+                              })
+                            }
+                          >
+                            <Pencil className="size-3.5" /> Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 px-2 text-destructive hover:text-destructive"
+                            aria-label={`Delete floor ${f.name}`}
+                            disabled={busy}
+                            onClick={() =>
+                              setConfirmDelete({ kind: "floor", id: f.id, label: f.name, count })
+                            }
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </SectionCard>
@@ -339,6 +480,7 @@ export function RestaurantFloorPosPanel({
                 </select>
               </div>
               <Button
+                type="button"
                 className="mt-3"
                 variant="hero"
                 disabled={busy || !tblForm.label.trim()}
@@ -365,33 +507,78 @@ export function RestaurantFloorPosPanel({
 
           <SectionCard
             title={`Live Floor Map (${d?.analytics.occupiedTables ?? 0}/${tables.length} occupied)`}
-            description="Open table sessions, change status, copy QR ordering link, or jump straight to POS billing."
+            description="Open table sessions, edit/delete tables, copy or preview QR ordering links, or jump straight to POS billing."
           >
-            {tables.length === 0 ? (
+            {tables.length > 0 && floors.length > 0 && (
+              <div className="mb-3 flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={floorFilter === "all" ? "hero" : "outline"}
+                  className="h-8 text-xs"
+                  onClick={() => setFloorFilter("all")}
+                >
+                  All floors ({tables.length})
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={floorFilter === "__main__" ? "hero" : "outline"}
+                  className="h-8 text-xs"
+                  onClick={() => setFloorFilter("__main__")}
+                >
+                  Main floor ({tableCountByFloor.get("__main__") ?? 0})
+                </Button>
+                {floors.map((f) => (
+                  <Button
+                    key={f.id}
+                    type="button"
+                    size="sm"
+                    variant={floorFilter === f.id ? "hero" : "outline"}
+                    className="h-8 text-xs"
+                    onClick={() => setFloorFilter(f.id)}
+                  >
+                    {f.name} ({tableCountByFloor.get(f.id) ?? 0})
+                  </Button>
+                ))}
+              </div>
+            )}
+            {visibleTables.length === 0 ? (
               <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                No tables yet. Create your first table above.
+                {tables.length === 0
+                  ? "No tables yet. Create your first table above."
+                  : "No tables on this floor."}
               </p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {tables.map((t) => {
+                {visibleTables.map((t) => {
                   const meta = TABLE_STATUS_META[t.status] ?? TABLE_STATUS_META.available;
                   const qrUrl = `/order/${businessId}?table=${encodeURIComponent(t.token)}`;
+                  const floorLabel = t.floor_id ? (floorNameMap.get(t.floor_id) ?? "Main floor") : "Main floor";
                   return (
                     <article
                       key={t.id}
                       className={`flex flex-col gap-2.5 rounded-2xl border p-3.5 ${
                         t.shape === "round" ? "rounded-3xl" : ""
-                      } border-border bg-card`}
+                      } ${t.is_active === false ? "border-dashed opacity-75" : "border-border"} bg-card`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="font-display text-lg font-bold">{t.label}</p>
-                          <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                            <Users className="size-3" /> {t.current_guests}/{t.capacity} · {t.shape}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-display text-lg font-bold">{t.label}</p>
+                            {t.is_active === false && (
+                              <Badge variant="secondary" className="text-[10px]">
+                                Inactive
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                            <Users className="size-3" /> {t.current_guests}/{t.capacity} · {t.shape} · {floorLabel}
+                            {Number(t.service_charge_pct) > 0 ? ` · ${t.service_charge_pct}% svc` : ""}
                           </p>
                         </div>
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.badgeClass}`}
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.badgeClass}`}
                         >
                           <span className={`size-1.5 rounded-full ${meta.dotClass}`} />
                           {meta.label}
@@ -399,6 +586,7 @@ export function RestaurantFloorPosPanel({
                       </div>
 
                       <select
+                        aria-label={`Status for ${t.label}`}
                         className="h-8 rounded-md border border-border bg-background px-2 text-xs"
                         value={t.status}
                         onChange={(e) =>
@@ -423,11 +611,13 @@ export function RestaurantFloorPosPanel({
                       </select>
 
                       <div className="flex flex-wrap gap-1.5">
-                        {t.status === "available" && (
+                        {t.status === "available" && t.is_active !== false && (
                           <Button
+                            type="button"
                             size="sm"
                             variant="outline"
                             className="h-9 text-xs"
+                            disabled={busy}
                             onClick={() =>
                               void run(
                                 () =>
@@ -446,6 +636,7 @@ export function RestaurantFloorPosPanel({
                           </Button>
                         )}
                         <Button
+                          type="button"
                           size="sm"
                           variant="hero"
                           className="h-9 text-xs"
@@ -458,6 +649,7 @@ export function RestaurantFloorPosPanel({
                           POS Order
                         </Button>
                         <Button
+                          type="button"
                           size="sm"
                           variant="outline"
                           className="h-9 text-xs"
@@ -470,6 +662,52 @@ export function RestaurantFloorPosPanel({
                           }}
                         >
                           <QrCode className="size-3" /> QR Link
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-9 text-xs"
+                          asChild
+                        >
+                          <a href={qrUrl} target="_blank" rel="noreferrer">
+                            <ExternalLink className="size-3" /> Open
+                          </a>
+                        </Button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 px-2 text-xs"
+                          disabled={busy}
+                          onClick={() =>
+                            setEditTable({
+                              id: t.id,
+                              label: t.label,
+                              capacity: String(t.capacity),
+                              shape: t.shape,
+                              floorId: t.floor_id ?? "",
+                              serviceChargePct: String(Number(t.service_charge_pct || 0)),
+                              isActive: t.is_active !== false,
+                            })
+                          }
+                        >
+                          <Pencil className="size-3.5" /> Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 px-2 text-xs text-destructive hover:text-destructive"
+                          disabled={busy}
+                          aria-label={`Delete table ${t.label}`}
+                          onClick={() =>
+                            setConfirmDelete({ kind: "table", id: t.id, label: t.label })
+                          }
+                        >
+                          <Trash2 className="size-3.5" /> Delete
                         </Button>
                       </div>
                     </article>
@@ -673,13 +911,35 @@ export function RestaurantFloorPosPanel({
                         </>
                       )}
                       <Button
+                        type="button"
                         size="sm"
                         variant="outline"
                         className="h-9 min-w-9 text-xs"
+                        aria-label={`Print order #${o.order_no}`}
                         onClick={() => window.print()}
                       >
                         <Printer className="size-3.5" />
                       </Button>
+                      {o.payment_status === "unpaid" &&
+                        !["completed", "cancelled"].includes(o.status) && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-9 px-2 text-xs text-destructive hover:text-destructive"
+                            aria-label={`Cancel order #${o.order_no}`}
+                            disabled={busy}
+                            onClick={() =>
+                              setConfirmDelete({
+                                kind: "order",
+                                id: o.id,
+                                label: `Order #${o.order_no}`,
+                              })
+                            }
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        )}
                     </div>
                   </div>
                   );
@@ -907,13 +1167,69 @@ export function RestaurantFloorPosPanel({
                 Add station
               </Button>
             </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {stations.map((s) => (
-                <Badge key={s.id} variant={s.station_kind === "bot" ? "secondary" : "outline"}>
-                  {s.name} · {s.station_kind.toUpperCase()} ({s.target_prep_min}m)
-                </Badge>
-              ))}
-            </div>
+            {stations.length > 0 && (
+              <div className="mt-3 space-y-2">
+                {stations.map((s) => (
+                  <div
+                    key={s.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-semibold text-foreground">{s.name}</span>{" "}
+                      <Badge
+                        variant={s.station_kind === "bot" ? "secondary" : "outline"}
+                        className="ml-1 text-[10px]"
+                      >
+                        {s.station_kind.toUpperCase()}
+                      </Badge>
+                      {!s.active && (
+                        <Badge variant="secondary" className="ml-1 text-[10px]">
+                          Inactive
+                        </Badge>
+                      )}
+                      <span className="ml-2 text-muted-foreground tabular-nums">
+                        {s.target_prep_min}m prep
+                        {s.printer_name ? ` · ${s.printer_name}` : ""}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 px-2"
+                        disabled={busy}
+                        onClick={() =>
+                          setEditStation({
+                            id: s.id,
+                            name: s.name,
+                            stationKind: s.station_kind,
+                            targetPrepMin: String(s.target_prep_min),
+                            printerName: s.printer_name || "",
+                            active: s.active !== false,
+                          })
+                        }
+                      >
+                        <Pencil className="size-3.5" /> Edit
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 px-2 text-destructive hover:text-destructive"
+                        disabled={busy}
+                        aria-label={`Delete station ${s.name}`}
+                        onClick={() =>
+                          setConfirmDelete({ kind: "station", id: s.id, label: s.name })
+                        }
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </SectionCard>
 
           <SectionCard
@@ -1100,36 +1416,56 @@ export function RestaurantFloorPosPanel({
                       {r.customer_phone ? `· ${r.customer_phone}` : ""}
                     </p>
                   </div>
-                  <select
-                    className="h-9 rounded border border-border bg-background px-2 text-xs"
-                    value={r.status}
-                    onChange={(e) =>
-                      void run(
-                        () =>
-                          resStatusFn({
-                            data: {
-                              businessId,
-                              id: r.id,
-                              status: e.target.value as
-                                | "pending"
-                                | "confirmed"
-                                | "seated"
-                                | "completed"
-                                | "cancelled"
-                                | "no_show",
-                            },
-                          }),
-                        "Reservation updated",
-                      )
-                    }
-                  >
-                    <option value="pending">Pending</option>
-                    <option value="confirmed">Confirmed</option>
-                    <option value="seated">Seated</option>
-                    <option value="completed">Completed</option>
-                    <option value="cancelled">Cancelled</option>
-                    <option value="no_show">No-show</option>
-                  </select>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      aria-label={`Status for reservation ${r.customer_name}`}
+                      className="h-9 rounded border border-border bg-background px-2 text-xs"
+                      value={r.status}
+                      onChange={(e) =>
+                        void run(
+                          () =>
+                            resStatusFn({
+                              data: {
+                                businessId,
+                                id: r.id,
+                                status: e.target.value as
+                                  | "pending"
+                                  | "confirmed"
+                                  | "seated"
+                                  | "completed"
+                                  | "cancelled"
+                                  | "no_show",
+                              },
+                            }),
+                          "Reservation updated",
+                        )
+                      }
+                    >
+                      <option value="pending">Pending</option>
+                      <option value="confirmed">Confirmed</option>
+                      <option value="seated">Seated</option>
+                      <option value="completed">Completed</option>
+                      <option value="cancelled">Cancelled</option>
+                      <option value="no_show">No-show</option>
+                    </select>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-9 px-2 text-destructive hover:text-destructive"
+                      aria-label={`Delete reservation for ${r.customer_name}`}
+                      disabled={busy}
+                      onClick={() =>
+                        setConfirmDelete({
+                          kind: "reservation",
+                          id: r.id,
+                          label: r.customer_name,
+                        })
+                      }
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1190,35 +1526,456 @@ export function RestaurantFloorPosPanel({
                     </p>
                     <p className="text-muted-foreground">Est. wait ~{w.estimated_wait_min} min</p>
                   </div>
-                  <select
-                    className="h-9 rounded border border-border bg-background px-2 text-xs"
-                    value={w.status}
-                    onChange={(e) =>
-                      void run(
-                        () =>
-                          waitStatusFn({
-                            data: {
-                              businessId,
-                              id: w.id,
-                              status: e.target.value as
-                                "waiting" | "notified" | "seated" | "abandoned",
-                            },
-                          }),
-                        "Waitlist updated",
-                      )
-                    }
-                  >
-                    <option value="waiting">Waiting</option>
-                    <option value="notified">Notified</option>
-                    <option value="seated">Seated</option>
-                    <option value="abandoned">Abandoned</option>
-                  </select>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      aria-label={`Status for waitlist ${w.customer_name}`}
+                      className="h-9 rounded border border-border bg-background px-2 text-xs"
+                      value={w.status}
+                      onChange={(e) =>
+                        void run(
+                          () =>
+                            waitStatusFn({
+                              data: {
+                                businessId,
+                                id: w.id,
+                                status: e.target.value as
+                                  | "waiting"
+                                  | "notified"
+                                  | "seated"
+                                  | "abandoned",
+                              },
+                            }),
+                          "Waitlist updated",
+                        )
+                      }
+                    >
+                      <option value="waiting">Waiting</option>
+                      <option value="notified">Notified</option>
+                      <option value="seated">Seated</option>
+                      <option value="abandoned">Abandoned</option>
+                    </select>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-9 px-2 text-destructive hover:text-destructive"
+                      aria-label={`Delete waitlist entry for ${w.customer_name}`}
+                      disabled={busy}
+                      onClick={() =>
+                        setConfirmDelete({
+                          kind: "waitlist",
+                          id: w.id,
+                          label: w.customer_name,
+                        })
+                      }
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
           </SectionCard>
         </div>
       )}
+
+      {/* ---------- EDIT FLOOR DIALOG ---------- */}
+      <Dialog open={editFloor !== null} onOpenChange={(o) => !o && setEditFloor(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Floor / Dining Area</DialogTitle>
+            <DialogDescription>Rename this area, change its section type, or hide it.</DialogDescription>
+          </DialogHeader>
+          {editFloor && (
+            <div className="grid gap-3 py-2">
+              <div className="grid gap-1.5">
+                <Label htmlFor="edit-floor-name">Floor name</Label>
+                <Input
+                  id="edit-floor-name"
+                  value={editFloor.name}
+                  onChange={(e) => setEditFloor({ ...editFloor, name: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="edit-floor-kind">Area type</Label>
+                <select
+                  id="edit-floor-kind"
+                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                  value={editFloor.sectionKind}
+                  onChange={(e) =>
+                    setEditFloor({
+                      ...editFloor,
+                      sectionKind: e.target.value as typeof editFloor.sectionKind,
+                    })
+                  }
+                >
+                  <option value="indoor">Indoor</option>
+                  <option value="outdoor">Outdoor</option>
+                  <option value="rooftop">Rooftop</option>
+                  <option value="family">Family</option>
+                  <option value="private">Private</option>
+                  <option value="bar">Bar</option>
+                  <option value="takeaway">Takeaway</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+              <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+                Active / visible on floor map
+                <Switch
+                  checked={editFloor.active}
+                  onCheckedChange={(v) => setEditFloor({ ...editFloor, active: v })}
+                />
+              </label>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setEditFloor(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="hero"
+              disabled={busy || !editFloor?.name.trim()}
+              onClick={() => {
+                if (!editFloor) return;
+                void run(
+                  () =>
+                    floorFn({
+                      data: {
+                        id: editFloor.id,
+                        businessId,
+                        name: editFloor.name.trim(),
+                        sectionKind: editFloor.sectionKind,
+                        active: editFloor.active,
+                      },
+                    }).then(() => setEditFloor(null)),
+                  "Floor updated",
+                );
+              }}
+            >
+              Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ---------- EDIT TABLE DIALOG ---------- */}
+      <Dialog open={editTable !== null} onOpenChange={(o) => !o && setEditTable(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Table</DialogTitle>
+            <DialogDescription>
+              Update label, capacity, floor, service charge, or active state. Existing QR links keep working.
+            </DialogDescription>
+          </DialogHeader>
+          {editTable && (
+            <div className="grid gap-3 py-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-tbl-label">Table label</Label>
+                  <Input
+                    id="edit-tbl-label"
+                    value={editTable.label}
+                    onChange={(e) => setEditTable({ ...editTable, label: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-tbl-cap">Seats</Label>
+                  <Input
+                    id="edit-tbl-cap"
+                    type="number"
+                    min={1}
+                    max={40}
+                    value={editTable.capacity}
+                    onChange={(e) => setEditTable({ ...editTable, capacity: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-tbl-shape">Shape</Label>
+                  <select
+                    id="edit-tbl-shape"
+                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    value={editTable.shape}
+                    onChange={(e) =>
+                      setEditTable({
+                        ...editTable,
+                        shape: e.target.value as typeof editTable.shape,
+                      })
+                    }
+                  >
+                    <option value="square">Square</option>
+                    <option value="round">Round</option>
+                    <option value="rect">Rectangle</option>
+                    <option value="combined">Combined</option>
+                  </select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-tbl-floor">Floor</Label>
+                  <select
+                    id="edit-tbl-floor"
+                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    value={editTable.floorId}
+                    onChange={(e) => setEditTable({ ...editTable, floorId: e.target.value })}
+                  >
+                    <option value="">Main floor</option>
+                    {floors.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="edit-tbl-svc">Service charge % (optional)</Label>
+                <Input
+                  id="edit-tbl-svc"
+                  type="number"
+                  min={0}
+                  max={25}
+                  step="0.5"
+                  value={editTable.serviceChargePct}
+                  onChange={(e) =>
+                    setEditTable({ ...editTable, serviceChargePct: e.target.value })
+                  }
+                />
+              </div>
+              <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+                Active (QR ordering enabled)
+                <Switch
+                  checked={editTable.isActive}
+                  onCheckedChange={(v) => setEditTable({ ...editTable, isActive: v })}
+                />
+              </label>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setEditTable(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="hero"
+              disabled={busy || !editTable?.label.trim()}
+              onClick={() => {
+                if (!editTable) return;
+                void run(
+                  () =>
+                    tableFn({
+                      data: {
+                        id: editTable.id,
+                        businessId,
+                        label: editTable.label.trim(),
+                        capacity: Math.max(1, Math.min(40, Number(editTable.capacity) || 4)),
+                        shape: editTable.shape,
+                        floorId: editTable.floorId || null,
+                        serviceChargePct: Math.max(
+                          0,
+                          Math.min(25, Number(editTable.serviceChargePct) || 0),
+                        ),
+                        isActive: editTable.isActive,
+                      },
+                    }).then(() => setEditTable(null)),
+                  "Table updated",
+                );
+              }}
+            >
+              Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ---------- EDIT STATION DIALOG ---------- */}
+      <Dialog open={editStation !== null} onOpenChange={(o) => !o && setEditStation(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Kitchen / Bar Station</DialogTitle>
+            <DialogDescription>
+              Update station name, KOT/BOT type, target prep time, or printer mapping.
+            </DialogDescription>
+          </DialogHeader>
+          {editStation && (
+            <div className="grid gap-3 py-2">
+              <div className="grid gap-1.5">
+                <Label htmlFor="edit-st-name">Station name</Label>
+                <Input
+                  id="edit-st-name"
+                  value={editStation.name}
+                  onChange={(e) => setEditStation({ ...editStation, name: e.target.value })}
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-st-kind">Type</Label>
+                  <select
+                    id="edit-st-kind"
+                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    value={editStation.stationKind}
+                    onChange={(e) =>
+                      setEditStation({
+                        ...editStation,
+                        stationKind: e.target.value as "kot" | "bot",
+                      })
+                    }
+                  >
+                    <option value="kot">Kitchen (KOT)</option>
+                    <option value="bot">Bar / Beverage (BOT)</option>
+                  </select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-st-min">Target prep (min)</Label>
+                  <Input
+                    id="edit-st-min"
+                    type="number"
+                    min={1}
+                    max={180}
+                    value={editStation.targetPrepMin}
+                    onChange={(e) =>
+                      setEditStation({ ...editStation, targetPrepMin: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="edit-st-printer">Printer name (optional)</Label>
+                <Input
+                  id="edit-st-printer"
+                  value={editStation.printerName}
+                  onChange={(e) =>
+                    setEditStation({ ...editStation, printerName: e.target.value })
+                  }
+                />
+              </div>
+              <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+                Active station
+                <Switch
+                  checked={editStation.active}
+                  onCheckedChange={(v) => setEditStation({ ...editStation, active: v })}
+                />
+              </label>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setEditStation(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="hero"
+              disabled={busy || !editStation?.name.trim()}
+              onClick={() => {
+                if (!editStation) return;
+                void run(
+                  () =>
+                    stationFn({
+                      data: {
+                        id: editStation.id,
+                        businessId,
+                        name: editStation.name.trim(),
+                        stationKind: editStation.stationKind,
+                        targetPrepMin: Math.max(
+                          1,
+                          Math.min(180, Number(editStation.targetPrepMin) || 15),
+                        ),
+                        printerName: editStation.printerName.trim(),
+                        active: editStation.active,
+                      },
+                    }).then(() => setEditStation(null)),
+                  "Station updated",
+                );
+              }}
+            >
+              Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ---------- DELETE / CANCEL CONFIRMATION ---------- */}
+      <ConfirmActionDialog
+        open={confirmDelete !== null}
+        onOpenChange={(o) => !o && setConfirmDelete(null)}
+        destructive
+        busy={busy}
+        title={
+          confirmDelete?.kind === "order"
+            ? `Cancel ${confirmDelete.label}?`
+            : `Delete ${confirmDelete?.label ?? ""}?`
+        }
+        description={
+          confirmDelete?.kind === "floor"
+            ? confirmDelete.count > 0
+              ? `${confirmDelete.count} table(s) on this floor will be moved to Main floor (their QR links will keep working).`
+              : "This floor / dining area will be removed."
+            : confirmDelete?.kind === "table"
+              ? "Its printed QR code will stop working. Completed order history is preserved; active orders must be closed first."
+              : confirmDelete?.kind === "station"
+                ? "Menu items assigned to this station will revert to Default Kitchen."
+                : confirmDelete?.kind === "order"
+                  ? "This cancels the order, voids pending KOT/BOT tickets, and frees the table if occupied."
+                  : "This entry will be permanently removed."
+        }
+        confirmLabel={confirmDelete?.kind === "order" ? "Cancel order" : "Delete"}
+        onConfirm={() => {
+          if (!confirmDelete) return;
+          const target = confirmDelete;
+          if (target.kind === "floor") {
+            return run(
+              () =>
+                deleteFloorFn({ data: { businessId, floorId: target.id } }).then(() => {
+                  if (floorFilter === target.id) setFloorFilter("all");
+                  setConfirmDelete(null);
+                }),
+              `Floor "${target.label}" deleted`,
+            );
+          }
+          if (target.kind === "table") {
+            return run(
+              () =>
+                deleteTableFn({ data: { businessId, tableId: target.id } }).then(() => {
+                  if (posTableId === target.id) setPosTableId("");
+                  setConfirmDelete(null);
+                }),
+              `Table "${target.label}" deleted`,
+            );
+          }
+          if (target.kind === "station") {
+            return run(
+              () =>
+                deleteStationFn({ data: { businessId, stationId: target.id } }).then(() =>
+                  setConfirmDelete(null),
+                ),
+              `Station "${target.label}" deleted`,
+            );
+          }
+          if (target.kind === "reservation") {
+            return run(
+              () =>
+                deleteResFn({ data: { businessId, id: target.id } }).then(() =>
+                  setConfirmDelete(null),
+                ),
+              `Reservation deleted`,
+            );
+          }
+          if (target.kind === "waitlist") {
+            return run(
+              () =>
+                deleteWaitFn({ data: { businessId, id: target.id } }).then(() =>
+                  setConfirmDelete(null),
+                ),
+              `Waitlist entry deleted`,
+            );
+          }
+          return run(
+            () =>
+              updateOrderStatusFn({
+                data: { businessId, orderId: target.id, status: "cancelled" },
+              }).then(() => setConfirmDelete(null)),
+            `${target.label} cancelled`,
+          );
+        }}
+      />
     </div>
   );
 }

@@ -46,7 +46,8 @@ export function BusinessModelSpeedTab({
     mutationFn: () => check({ data: { businessId } }),
     onSuccess: (r) => {
       const top = r.fastestModel ? ` · Fastest: ${r.fastestModel} (${secs(r.fastestMs)})` : "";
-      toast.success(`Checked ${r.checked} models: ${r.ok} answered, ${r.failed} failed${top}`);
+      const rem = r.partial && r.remaining > 0 ? ` · ${r.remaining} remaining (click again)` : "";
+      toast.success(`Checked ${r.checked} models: ${r.ok} answered, ${r.failed} failed${top}${rem}`);
       void qc.invalidateQueries({ queryKey: ["my-ai-speed", businessId] });
       void qc.invalidateQueries({ queryKey: ["my-ai-models", businessId] });
     },
@@ -137,7 +138,7 @@ export function BusinessModelSpeedTab({
             </Badge>
           )}
           <Badge variant="outline">
-            {winner ? (winner.scope === "business" ? "Your own key" : "Platform key") : d.mode}
+            {d.policySource === "feature" ? "Feature rule" : d.policySource === "business" ? "Custom rule" : "Platform rule"}
           </Badge>
         </div>
         {winner ? (

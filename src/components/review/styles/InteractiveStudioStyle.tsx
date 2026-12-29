@@ -19,7 +19,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, LanguagePillSelect, SelectedStaffDetails, StaffGenderBanner, StaffSpecialistToggle, StickyReviewFooter, useStaffFocus } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, scrollElementSmart, SelectedStaffDetails, StaffGenderBanner, StaffSpecialistToggle, StickyReviewFooter, useStaffFocus } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
@@ -27,7 +27,7 @@ const INITIAL_SERVICES_SHOWN = 6;
 const INITIAL_CHECKLIST_SHOWN = 6;
 
 function scrollToSection(id: string) {
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  scrollElementSmart(document.getElementById(id), 64, true);
 }
 
 export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
@@ -89,11 +89,11 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
     <section
       id="review-writer"
       className={cn(
-        "relative mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-x-clip rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
+        "relative mt-4 grid min-w-0 max-w-full scroll-mt-16 grid-cols-[minmax(0,1fr)] gap-5 overflow-x-clip rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
         surface,
       )}
     >
-      <div className="grid min-w-0 gap-3 border-b border-border/60 pb-4">
+      <div className="grid min-w-0 gap-3">
         <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
             <div className="relative">
@@ -120,32 +120,35 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
             </span>
           </div>
         </div>
-
-        <nav aria-label="Review steps" className="flex max-w-full gap-1.5 overflow-x-auto pb-0.5 overscroll-x-contain">
-          {steps.map((step) => (
-            <button
-              key={step.id}
-              type="button"
-              onClick={() => {
-                if (step.id === "team") setStaffOpen(true);
-                scrollToSection(step.target);
-              }}
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
-                step.done ? "border-primary/40 bg-primary/12 text-foreground" : "border-border/60 bg-background/50 text-muted-foreground hover:border-primary/35",
-              )}
-            >
-              <span className={cn("grid size-3.5 place-items-center rounded-full text-[9px]", step.done ? "bg-primary text-primary-foreground" : "bg-muted")} aria-hidden>
-                {step.done ? <Check className="size-2.5" strokeWidth={3} /> : ""}
-              </span>
-              {step.label}
-            </button>
-          ))}
-        </nav>
       </div>
 
+      <nav
+        aria-label="Review steps"
+        className="sticky top-0 z-20 -mx-4 -mt-2 flex max-w-[calc(100%+2rem)] gap-1.5 overflow-x-auto border-y border-border/60 bg-background/95 px-4 py-2 backdrop-blur-md overscroll-x-contain sm:-mx-6 sm:max-w-[calc(100%+3rem)] sm:px-6"
+      >
+        {steps.map((step) => (
+          <button
+            key={step.id}
+            type="button"
+            onClick={() => {
+              if (step.id === "team") setStaffOpen(true);
+              requestAnimationFrame(() => scrollToSection(step.target));
+            }}
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+              step.done ? "border-primary/40 bg-primary/12 text-foreground" : "border-border/60 bg-background/50 text-muted-foreground hover:border-primary/35",
+            )}
+          >
+            <span className={cn("grid size-3.5 place-items-center rounded-full text-[9px]", step.done ? "bg-primary text-primary-foreground" : "bg-muted")} aria-hidden>
+              {step.done ? <Check className="size-2.5" strokeWidth={3} /> : ""}
+            </span>
+            {step.label}
+          </button>
+        ))}
+      </nav>
+
       {/* Own Words + Voice Input First */}
-      <div id="rw-step-words" className="grid min-w-0 gap-3 rounded-2xl border border-primary/20 bg-surface-alt/70 p-3.5 sm:p-4">
+      <div id="rw-step-words" className="grid min-w-0 scroll-mt-20 gap-3 rounded-2xl border border-primary/20 bg-surface-alt/70 p-3.5 sm:p-4">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <Label htmlFor="st-experience" className="flex items-center gap-2 text-sm font-semibold">
             <MessageSquareText className="size-4 text-primary" aria-hidden />
@@ -183,7 +186,7 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
 
       {/* 2-Column Service Cards */}
       {services.length > 0 && (
-        <fieldset id="rw-step-services" className="grid min-w-0 gap-3">
+        <fieldset id="rw-step-services" className="grid min-w-0 scroll-mt-20 gap-3">
           <div className="flex items-baseline justify-between gap-2">
             <legend className="text-sm font-semibold">{s.copy.servicesPrompt}</legend>
             {s.serviceIds.length > 0 && <span className="text-xs font-medium text-primary tabular-nums">{s.serviceIds.length} selected</span>}
@@ -272,7 +275,7 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
       )}
 
       {(s.visibleChecklist.length > 0 || s.dynamicAspects.length > 0) && (
-        <div id="rw-step-highlights" className="grid min-w-0 gap-4">
+        <div id="rw-step-highlights" className="grid min-w-0 scroll-mt-20 gap-4">
           {s.visibleChecklist.length > 0 && (
             <fieldset className="grid gap-2.5">
               <legend className="text-sm font-semibold">How was it? (optional)</legend>
@@ -308,7 +311,7 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
         <div
           id="rw-step-team"
           className={cn(
-            "grid min-w-0 rounded-2xl border bg-card/60 transition-all",
+            "grid min-w-0 scroll-mt-20 rounded-2xl border bg-card/60 transition-all",
             staffHighlighted ? "border-primary ring-2 ring-primary/40" : "border-border/75",
           )}
         >

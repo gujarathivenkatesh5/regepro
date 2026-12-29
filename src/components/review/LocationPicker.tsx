@@ -71,7 +71,7 @@ export function LocationPicker({
       aria-labelledby="review-location-title"
       aria-invalid={error && value.kind === "none" ? true : undefined}
     >
-      <h2 id="review-location-title" className="text-center text-lg font-semibold">
+      <h2 id="review-location-title" className="scroll-mt-20 text-center text-lg font-semibold">
         Where did you purchase, visit, or receive our service?
       </h2>
       <p

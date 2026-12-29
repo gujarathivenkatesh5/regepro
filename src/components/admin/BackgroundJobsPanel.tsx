@@ -8,9 +8,10 @@ import { SectionCard } from "@/components/manage/shared";
 import { canPauseJob, describeSchedule, nextRun, runsPerDay, type RunnableJob } from "@/lib/background-jobs";
 import { listBackgroundJobs, runBackgroundJobNow, setBackgroundJobEnabled, type JobRow } from "@/lib/background-jobs.functions";
 import { LogRetentionControl } from "./LogRetentionControl";
+import { errorMessage } from "@/lib/db";
 
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : "—");
-const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Please try again.");
+const message = (e: unknown) => errorMessage(e);
 
 function duration(last: NonNullable<JobRow["last"]>) {
   if (!last.finishedAt) return "in progress";

@@ -13,13 +13,14 @@ import { BusinessIdInput } from "@/components/ids/BusinessIdInput";
 import { supabase } from "@/integrations/supabase/client";
 import { CustomerDeletePolicyPanel } from "./CustomerDeletePolicyPanel";
 import { NUMERIC_LIMITS, OVERRIDE_LIMITS, overrideProblems, settingsProblems, type LoyaltyOverride, type LoyaltySettings } from "@/lib/loyalty-limits";
+import { errorMessage } from "@/lib/db";
 
 type OverrideRow = LoyaltyOverride & { business_id: string; name: string; bid: string | null; reason: string; active: boolean; updated_at: string };
 type History = { created_at: string; action: string; business_id: string | null; details: Record<string, unknown> };
 type Data = { settings: LoyaltySettings & { updated_at: string; max_referrals_per_month: number }; overrides: OverrideRow[]; history: History[]; can_manage: boolean };
 
 const KEY = ["admin-loyalty-limits"];
-const msg = (e: unknown) => (e instanceof Error ? e.message : typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : "Couldn't save");
+const msg = (e: unknown) => errorMessage(e);
 const ACTION_LABEL: Record<string, string> = {
   "loyalty_limits.platform": "Platform limits changed",
   "loyalty_limits.override": "Business override saved",

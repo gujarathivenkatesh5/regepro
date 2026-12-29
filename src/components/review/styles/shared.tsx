@@ -438,6 +438,17 @@ export function ReviewForCard({ s }: { s: ReviewWriterState }) {
  * Handles jumping to the staff selection section across all 9 review page styles:
  * opens any collapsed section/step, scrolls smoothly to `#rw-step-team`, and applies a brief focus ring.
  */
+/** Smoothly scrolls an element into view only when it is off-screen or tucked under the top edge. */
+export function scrollElementSmart(target: Element | null | undefined, offset = 72, force = false) {
+  if (!target || typeof window === "undefined") return;
+  const rect = target.getBoundingClientRect();
+  const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+  if (!force && rect.top >= offset - 8 && rect.top <= Math.min(vh * 0.62, vh - 120)) return;
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const top = Math.max(0, rect.top + window.scrollY - offset);
+  window.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
+}
+
 export function useStaffFocus(
   signal: number | undefined,
   onReveal?: () => void,
@@ -455,7 +466,7 @@ export function useStaffFocus(
     onRevealRef.current?.();
     setHighlighted(true);
     const scrollTimer = window.setTimeout(() => {
-      document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      scrollElementSmart(document.getElementById(targetId), 76, true);
     }, 100);
     const ringTimer = window.setTimeout(() => setHighlighted(false), 1800);
     return () => {

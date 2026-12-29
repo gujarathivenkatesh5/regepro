@@ -27,7 +27,7 @@ function checked(result: { error: { message: string } | null }, step = "write") 
   }
 }
 
-export async function runModelTest(db: Db, modelRowId: string, keyId: string, opts: { businessId: string | null; scope: "platform" | "business" }): Promise<ModelTestResult> {
+export async function runModelTest(db: Db, modelRowId: string, keyId: string, opts: { businessId: string | null; scope: "platform" | "business"; timeoutMs?: number }): Promise<ModelTestResult> {
   const secret = process.env["AI_KEYS_SECRET"];
   if (!secret) throw new Error("AI keys can't be used right now (encryption secret missing).");
   const { data: m } = await db.from<TestModelRow>("ai_models").select("id, provider_id, model_id, status, model_type").eq("id", modelRowId).maybeSingle();
@@ -37,8 +37,9 @@ export async function runModelTest(db: Db, modelRowId: string, keyId: string, op
   kq = opts.scope === "business" ? kq.eq("business_id", opts.businessId) : kq.is("business_id", null);
   const { data: k } = await kq.maybeSingle();
   if (!k) throw new Error("Pick a key for this model's provider.");
-  const { data: p } = await db.from<TestProviderRow>("ai_providers").select("*").eq("id", m.provider_id).maybeSingle();
-  if (!p || p.deleted_at || p.catalogue_only || (p.business_owned && p.business_id !== opts.businessId)) throw new Error("Provider not available in this scope");
+  const { data: pRaw } = await db.from<TestProviderRow>("ai_providers").select("*").eq("id", m.provider_id).maybeSingle();
+  if (!pRaw || pRaw.deleted_at || pRaw.catalogue_only || (pRaw.business_owned && pRaw.business_id !== opts.businessId)) throw new Error("Provider not available in this scope");
+  const p: TestProviderRow = opts.timeoutMs ? { ...pRaw, timeout_ms: Math.min(pRaw.timeout_ms ?? opts.timeoutMs, opts.timeoutMs) } : pRaw;
   const { decryptSecret } = await import("./ai-crypto");
   const { providerStreamFull } = await import("./ai-providers.server");
   if (!isTestableTextModel(m)) throw new Error("Choose an approved or pending text-generation model.");

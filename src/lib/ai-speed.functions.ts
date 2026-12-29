@@ -329,17 +329,25 @@ export const runSpeedCheckNow = createServerFn({ method: "POST" }).middleware([r
   .handler(async ({ data, context }) => {
     const db = await aiAdmin(context);
     const { runSpeedChecks } = await import("./ai-speed.server");
-    const r = await runSpeedChecks(db, { limit: 24, scope: data?.scope ?? "all", concurrency: 3 });
+    const r = await runSpeedChecks(db, {
+      limit: 24,
+      scope: data?.scope ?? "all",
+      concurrency: 4,
+      perModelTimeoutMs: 12_000,
+      maxDurationMs: 38_000,
+    });
     await db.from("ai_platform_settings").update({ last_speed_check_at: r.checkedAt }).eq("id", 1);
     return r;
   });
 
-/** Business-scoped fastest model status: never leaks another tenant's keys, routes, or usage. */
+/** Business-scoped fastest model status: mirrors the effective custom policy while strictly isolating tenants. */
 export const getBusinessModelSpeed = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await aiBusinessManager(context, data.businessId);
-    const [st, baRes, ownTestsRes, platTestsRes] = await Promise.all([
+    const { resolveEffectiveAiPolicyForCall } = await import("./ai-custom-policy.server");
+    const { rankModelsCustom } = await import("./ai-custom-policy");
+    const [st, baRes, ownTestsRes, platTestsRes, policyPack] = await Promise.all([
       db
         .from("ai_platform_settings")
         .select("model_selection, speed_check_hours, last_speed_check_at, min_success_rate, hybrid_order, platform_fallback_enabled")
@@ -348,18 +356,19 @@ export const getBusinessModelSpeed = createServerFn({ method: "POST" }).middlewa
       db.from("business_ai_access").select("*").eq("business_id", data.businessId).maybeSingle(),
       db
         .from("ai_model_key_tests")
-        .select("scope, business_id, test_status, avg_latency_ms, last_latency_ms, speed_checked_at, recent_latencies, recent_ttfts, recent_outcomes, last_ttft_ms, consecutive_failures, last_success_at, last_failure_at, last_failure_kind, excluded_until, ai_models!inner(provider_id, model_id, ai_providers!inner(name))")
+        .select("scope, business_id, test_status, avg_latency_ms, last_latency_ms, speed_checked_at, recent_latencies, recent_ttfts, recent_outcomes, last_ttft_ms, consecutive_failures, last_success_at, last_failure_at, last_failure_kind, excluded_until, ai_models!inner(provider_id, model_id, price_in_per_m, price_out_per_m, ai_providers!inner(name))")
         .eq("scope", "business")
         .eq("business_id", data.businessId)
         .neq("test_status", "untested")
         .limit(200),
       db
         .from("ai_model_key_tests")
-        .select("scope, business_id, test_status, avg_latency_ms, last_latency_ms, speed_checked_at, recent_latencies, recent_ttfts, recent_outcomes, last_ttft_ms, consecutive_failures, last_success_at, last_failure_at, last_failure_kind, excluded_until, ai_models!inner(model_id, ai_providers!inner(name))")
+        .select("scope, business_id, test_status, avg_latency_ms, last_latency_ms, speed_checked_at, recent_latencies, recent_ttfts, recent_outcomes, last_ttft_ms, consecutive_failures, last_success_at, last_failure_at, last_failure_kind, excluded_until, ai_models!inner(provider_id, model_id, price_in_per_m, price_out_per_m, ai_providers!inner(name))")
         .eq("scope", "platform")
         .is("business_id", null)
         .eq("test_status", "ok")
         .limit(100),
+      resolveEffectiveAiPolicyForCall(db, data.businessId, "review"),
     ]);
     if (st.error || ownTestsRes.error) throw new Error("Speed status could not be loaded.");
     const s = (st.data ?? {}) as {
@@ -370,28 +379,58 @@ export const getBusinessModelSpeed = createServerFn({ method: "POST" }).middlewa
       hybrid_order?: string | null;
       platform_fallback_enabled?: boolean | null;
     };
+    const eff = policyPack.effective;
     const rawAccess = { ...DEFAULT_ACCESS, ...(baRes.data ?? {}) };
     const allowPlatform = platformAiApproved(rawAccess);
-    const minSuccessRate = s.min_success_rate ?? 80;
-    const selection = parseModelSelection(s.model_selection);
-    const intervalMinutes = await readConfiguredIntervalMinutes(s.speed_check_hours ?? 1, selection);
+    const minSuccessRate = eff.minSuccessRate;
+    const selection = eff.selectionMode === "manual" ? "manual" : eff.selectionMode === "fastest" ? "fastest" : "balanced";
+    const intervalMinutes = policyPack.platform.checkIntervalMinutes ?? (await readConfiguredIntervalMinutes(s.speed_check_hours ?? 1, selection));
     const mode = rawAccess.preferred_mode ?? (rawAccess.allow_byok && allowPlatform ? "hybrid" : rawAccess.allow_byok ? "byok" : "platform");
-    const hOrder = resolveHybridOrder((rawAccess as { hybrid_order?: string | null }).hybrid_order, s.hybrid_order);
+    const hOrder = resolveHybridOrder((rawAccess as { hybrid_order?: string | null }).hybrid_order, eff.fallbackOrder);
 
-    type OwnT = Parameters<typeof mapTestRow>[0] & { ai_models: { provider_id: string; model_id: string; ai_providers: { name: string } } };
-    const ownRows: SpeedRankRow[] = ((ownTestsRes.data ?? []) as OwnT[])
-      .filter((t) => providerAllowedForBusiness(rawAccess, t.ai_models.provider_id) && modelAllowedForBusiness(rawAccess, t.ai_models.model_id))
+    type FullT = Parameters<typeof mapTestRow>[0] & {
+      ai_models: { provider_id: string; model_id: string; price_in_per_m?: number | null; price_out_per_m?: number | null; ai_providers: { name: string } };
+    };
+    const pickWinner = (rawRows: FullT[]): SpeedRankRow | null => {
+      const mapped = rawRows.map((t) => mapTestRow(t, minSuccessRate));
+      if (!mapped.length) return null;
+      if (eff.selectionMode === "manual") {
+        return mapped.find((r) => r.autoEligible) ?? null;
+      }
+      const rankInput = rawRows.map((t) => ({
+        ...t,
+        provider_id: t.ai_models.provider_id,
+        model_id: t.ai_models.model_id,
+        cost_per_1k:
+          t.ai_models.price_in_per_m != null || t.ai_models.price_out_per_m != null
+            ? ((t.ai_models.price_in_per_m ?? 0) + (t.ai_models.price_out_per_m ?? 0)) / 1000
+            : null,
+      }));
+      const top = rankModelsCustom(rankInput, {
+        mode: eff.selectionMode,
+        minSuccessRate,
+        speedMetric: eff.speedMetric,
+        maxLatencyMs: eff.maxLatencyMs,
+        weights: eff.weights,
+        limit: 1,
+      })[0];
+      if (!top) return mapped.find((r) => r.autoEligible) ?? null;
+      return mapped.find((r) => r.model === top.model_id && r.autoEligible) ?? mapped.find((r) => r.autoEligible) ?? null;
+    };
+
+    const allowedOwnRaw = ((ownTestsRes.data ?? []) as FullT[]).filter(
+      (t) => providerAllowedForBusiness(rawAccess, t.ai_models.provider_id) && modelAllowedForBusiness(rawAccess, t.ai_models.model_id),
+    );
+    const ownRows: SpeedRankRow[] = allowedOwnRaw
       .map((t) => mapTestRow(t, minSuccessRate))
       .sort((a, b) => Number(b.autoEligible) - Number(a.autoEligible) || ((rowLatency(a) ?? Infinity) - (rowLatency(b) ?? Infinity)));
 
-    type PlatT = Parameters<typeof mapTestRow>[0];
-    const platRows = ((platTestsRes.data ?? []) as PlatT[])
-      .map((t) => mapTestRow(t, minSuccessRate))
-      .filter((r) => r.autoEligible)
-      .sort((a, b) => (rowLatency(a) ?? Infinity) - (rowLatency(b) ?? Infinity));
-
-    const ownWinner = ownRows.find((r) => r.autoEligible) ?? null;
-    const platWinner = allowPlatform && (mode === "platform" || (mode === "hybrid" && (s.platform_fallback_enabled ?? true))) ? (platRows[0] ?? null) : null;
+    const ownWinner = pickWinner(allowedOwnRaw);
+    const platRaw = (platTestsRes.data ?? []) as FullT[];
+    const platWinner =
+      allowPlatform && (mode === "platform" || (mode === "hybrid" && (s.platform_fallback_enabled ?? true)))
+        ? pickWinner(platRaw)
+        : null;
     const activeWinner =
       !rawAccess.ai_enabled
         ? null
@@ -401,7 +440,9 @@ export const getBusinessModelSpeed = createServerFn({ method: "POST" }).middlewa
 
     return {
       selection,
-      strictFastestOnly: selection === "fastest",
+      selectionMode: eff.selectionMode,
+      policySource: eff.source,
+      strictFastestOnly: eff.strictSingleModel && eff.selectionMode !== "manual",
       intervalMinutes,
       lastCheck: s.last_speed_check_at ?? null,
       minSuccessRate,
@@ -429,5 +470,11 @@ export const runBusinessSpeedCheckNow = createServerFn({ method: "POST" }).middl
       }
     }
     const { runSpeedChecks } = await import("./ai-speed.server");
-    return runSpeedChecks(db, { businessId: data.businessId, limit: 12, concurrency: 3 });
+    return runSpeedChecks(db, {
+      businessId: data.businessId,
+      limit: 12,
+      concurrency: 4,
+      perModelTimeoutMs: 12_000,
+      maxDurationMs: 38_000,
+    });
   });

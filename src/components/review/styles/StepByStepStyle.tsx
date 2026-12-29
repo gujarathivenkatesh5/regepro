@@ -23,7 +23,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickOptionsStrip, SelectedStaffDetails, StaffGenderBanner, StaffSpecialistToggle, useStaffFocus, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickOptionsStrip, scrollElementSmart, SelectedStaffDetails, StaffGenderBanner, StaffSpecialistToggle, useStaffFocus, WriteDraftButton } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
@@ -68,7 +68,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
     setStepDir(nextIdx >= stepIndex ? "next" : "back");
     setActiveStep(next);
     requestAnimationFrame(() => {
-      cardTopRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      scrollElementSmart(cardTopRef.current, 64);
     });
   }
 
@@ -116,7 +116,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
       id="review-writer"
       ref={cardTopRef}
       className={cn(
-        "relative mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-x-clip rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
+        "relative mt-4 grid min-w-0 max-w-full scroll-mt-16 grid-cols-[minmax(0,1fr)] gap-5 overflow-x-clip rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
         surface,
       )}
     >
@@ -341,7 +341,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
           <div
             id="rw-step-team"
             className={cn(
-              "grid min-w-0 gap-4 rounded-2xl transition-all",
+              "grid min-w-0 scroll-mt-20 gap-4 rounded-2xl transition-all",
               staffHighlighted && "ring-2 ring-primary/45 ring-offset-4 ring-offset-background",
             )}
           >

@@ -10,7 +10,7 @@ import { z } from "zod";
 import { createFileRoute, Link, notFound, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { AlertTriangle, ExternalLink, Link2, Lock, MapPin, MessageSquareLock, PenLine, Send } from "lucide-react";
+import { AlertTriangle, ArrowUp, ExternalLink, Link2, Lock, MapPin, MessageSquareLock, PenLine, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ReviewWriter, type WriterInput } from "@/components/review/ReviewWriter";
+import { scrollElementSmart } from "@/components/review/styles/shared";
 import { writerDefaults, type WriterOptions } from "@/components/review/ReviewOptions";
 import { StarPicker } from "@/components/review/StarPicker";
 import { BusinessContact } from "@/components/review/BusinessContact";
@@ -225,6 +226,13 @@ function ReviewPage() {
   const [focusStaffSignal, setFocusStaffSignal] = useState(0);
   const [rating, setRating] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [showTopButton, setShowTopButton] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setShowTopButton(window.scrollY > 360);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<GeneratedReview | null>(null);
@@ -499,7 +507,7 @@ function ReviewPage() {
       setError(null);
       requestAnimationFrame(() => {
         const target = document.getElementById("review-writer") ?? document.querySelector('[role="radiogroup"]');
-        target?.scrollIntoView({ block: "start" });
+        scrollElementSmart(target, 72, true);
         if (!rating) document.querySelector<HTMLButtonElement>('[role="radio"]')?.focus();
       });
     }
@@ -589,7 +597,7 @@ function ReviewPage() {
     }
     setPlaceError(true);
     toast.error("Please choose where you purchased, visited, or received the service.");
-    document.getElementById("review-location-title")?.scrollIntoView({ block: "center", behavior: "smooth" });
+    scrollElementSmart(document.getElementById("review-location-title"), 72, true);
     return false;
   };
   const platformNames = platforms.map((p) => p.name).filter((n, i, all) => all.indexOf(n) === i).join(", ");
@@ -610,7 +618,7 @@ function ReviewPage() {
       <section
         id="review-rating-card"
         style={{ animationDelay: "40ms" }}
-        className={`glass animate-float-in rounded-3xl border border-border/70 text-center shadow-sm transition-[padding,box-shadow] duration-200 motion-reduce:animate-none motion-reduce:transition-none ${
+        className={`glass animate-float-in scroll-mt-20 rounded-3xl border border-border/70 text-center shadow-sm transition-[padding,box-shadow] duration-200 motion-reduce:animate-none motion-reduce:transition-none ${
           rating > 0 ? "p-4 sm:p-5" : "p-5 sm:p-6"
         }`}
       >
@@ -637,7 +645,7 @@ function ReviewPage() {
                   document.getElementById("review-location-title") ??
                   document.getElementById("review-writer") ??
                   document.getElementById("fb-comments");
-                target?.scrollIntoView({ behavior: "smooth", block: "start" });
+                scrollElementSmart(target, 72);
               });
             }}
           />
@@ -647,7 +655,7 @@ function ReviewPage() {
       {needsGenderStep && rating > 0 && !genderAnswered && (
         <section
           id="review-gender-card"
-          className="glass mt-4 animate-float-in rounded-3xl p-4 text-center motion-reduce:animate-none sm:p-5"
+          className="glass mt-4 animate-float-in scroll-mt-20 rounded-3xl p-4 text-center motion-reduce:animate-none sm:p-5"
         >
           <div className="space-y-1">
             <h2 className="text-base font-semibold sm:text-lg">Which services should we show?</h2>
@@ -673,7 +681,7 @@ function ReviewPage() {
                       document.getElementById("review-location-title") ??
                       document.getElementById("review-writer") ??
                       document.getElementById("fb-comments");
-                    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    scrollElementSmart(target, 72);
                   });
                 }}
               >
@@ -845,7 +853,7 @@ function ReviewPage() {
                   setChosenAction("ai_review");
                   if (askGender && !genderAnswered) {
                     requestAnimationFrame(() => {
-                      document.getElementById("review-gender-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      scrollElementSmart(document.getElementById("review-gender-card"), 72, true);
                     });
                   }
                 }}
@@ -859,7 +867,7 @@ function ReviewPage() {
                 onClick={() => {
                   setChosenAction("private_feedback");
                   requestAnimationFrame(() => {
-                    document.getElementById("fb-comments")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    scrollElementSmart(document.getElementById("fb-comments"), 72, true);
                   });
                 }}
               >
@@ -925,6 +933,17 @@ function ReviewPage() {
           return r.text;
         }}
       />
+      {showTopButton && !dialogOpen && (
+        <button
+          type="button"
+          onClick={() => scrollElementSmart(document.getElementById("review-rating-card"), 16, true)}
+          aria-label="Back to rating and top options"
+          className="fixed right-3 bottom-[calc(8.75rem+env(safe-area-inset-bottom))] z-30 inline-flex h-10 items-center gap-1 rounded-full border border-border/80 bg-background/95 px-3 text-xs font-semibold text-foreground shadow-md backdrop-blur-md transition-all hover:border-primary/50 hover:bg-background active:scale-95 motion-reduce:transition-none lg:right-6 lg:bottom-6"
+        >
+          <ArrowUp className="size-3.5 text-primary" aria-hidden />
+          <span className="hidden sm:inline">Top</span>
+        </button>
+      )}
     </Shell>
   );
 }
@@ -992,7 +1011,7 @@ function PrivateFeedbackForm({
       )}
       <div className="grid gap-2">
         <Label htmlFor="fb-comments">Your feedback {step.minComment === 0 ? "(optional)" : ""}</Label>
-        <Textarea id="fb-comments" rows={4} maxLength={3000} value={comments} onChange={(e) => setComments(e.target.value)} />
+        <Textarea id="fb-comments" className="scroll-mt-20" rows={4} maxLength={3000} value={comments} onChange={(e) => setComments(e.target.value)} />
       </div>
       {showContact && !contactRequired && (
         <label className="flex items-start gap-3 text-sm">

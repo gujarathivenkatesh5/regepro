@@ -65,6 +65,8 @@ export type SpeedCheckSummary = {
   checked: number;
   ok: number;
   failed: number;
+  remaining: number;
+  partial: boolean;
   fastestModel: string | null;
   fastestProvider: string | null;
   fastestMs: number | null;
@@ -74,6 +76,7 @@ export type SpeedCheckSummary = {
 /**
  * Times a tiny real reply from working model/key pairs (oldest check first, bounded concurrency),
  * optionally re-checking recovered transient failures and newly enabled untested models.
+ * Stops cleanly before `maxDurationMs` so interactive button clicks never hit a 504 gateway timeout.
  */
 export async function runSpeedChecks(
   db: Db,
@@ -84,12 +87,16 @@ export async function runSpeedChecks(
     concurrency?: number;
     includeRecovered?: boolean;
     includeUntested?: boolean;
+    perModelTimeoutMs?: number;
+    maxDurationMs?: number;
   } = {},
 ): Promise<SpeedCheckSummary> {
   const batchLimit = Math.max(1, Math.min(100, opts.limit ?? 24));
   const concurrency = Math.max(1, Math.min(6, opts.concurrency ?? 3));
   const includeRecovered = opts.includeRecovered ?? true;
   const includeUntested = opts.includeUntested ?? true;
+  const maxDurationMs = opts.maxDurationMs ?? 90_000;
+  const startedAt = Date.now();
   const statuses = ["ok", ...(includeRecovered ? ["failed"] : []), ...(includeUntested ? ["untested"] : [])];
   let q = db
     .from("ai_model_key_tests")
@@ -117,16 +124,35 @@ export async function runSpeedChecks(
 
   const { runModelTest } = await import("./ai-model-test.server");
   const checkedAt = new Date().toISOString();
-  const out: SpeedCheckSummary = { checked: 0, ok: 0, failed: 0, fastestModel: null, fastestProvider: null, fastestMs: null, checkedAt };
+  const out: SpeedCheckSummary = {
+    checked: 0,
+    ok: 0,
+    failed: 0,
+    remaining: 0,
+    partial: false,
+    fastestModel: null,
+    fastestProvider: null,
+    fastestMs: null,
+    checkedAt,
+  };
 
   for (let i = 0; i < rows.length; i += concurrency) {
+    if (i > 0 && Date.now() - startedAt >= maxDurationMs) {
+      out.remaining = rows.length - i;
+      out.partial = out.remaining > 0;
+      break;
+    }
     const slice = rows.slice(i, i + concurrency);
     await Promise.all(
       slice.map(async (r) => {
         out.checked++;
         const scope = r.business_id ? ("business" as const) : ("platform" as const);
         try {
-          const res = await runModelTest(db, r.model_id, r.key_id, { businessId: r.business_id, scope });
+          const res = await runModelTest(db, r.model_id, r.key_id, {
+            businessId: r.business_id,
+            scope,
+            ...(opts.perModelTimeoutMs ? { timeoutMs: opts.perModelTimeoutMs } : {}),
+          });
           const now = new Date().toISOString();
           if (res.ok) {
             out.ok++;
@@ -151,5 +177,6 @@ export async function runSpeedChecks(
       }),
     );
   }
+  out.checkedAt = new Date().toISOString();
   return out;
 }

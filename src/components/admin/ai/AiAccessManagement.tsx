@@ -11,8 +11,9 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ACCESS_MODES, ACCESS_MODE_LABELS, ACCOUNT_LEVELS, ACCOUNT_LEVEL_LABELS, toAccessMode, type AccessMode, type AccountLevel } from "@/lib/ai-access-modes";
 import { assignBusinessAiMode, getAiAccessManagement, saveAiModeSwitch, saveDefaultHybridOrder, type BusinessAccessRow } from "@/lib/ai-access-admin.functions";
+import { errorMessage } from "@/lib/db";
 
-const err = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
+const err = (e: unknown) => errorMessage(e);
 const MODE_HINT: Record<AccessMode, string> = {
   hybrid: "Own keys and admin-managed models together, in the chosen order, with automatic backup.",
   byok: "Only the account's own API keys. Nothing is billed to the platform.",

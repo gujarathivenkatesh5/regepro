@@ -11,6 +11,7 @@ import { SectionCard } from "./shared";
 import { actOnAiBatch, aiBatchHistory, aiBatchProviders, startAiBatch, testAiBatchCandidate, uploadAiBatch } from "@/lib/ai-batch.functions";
 import { parseAiKeyImport, type ParsedAiKey } from "@/lib/ai-key-import";
 import { maskKey } from "@/lib/ai-features";
+import { sanitizeErrorText } from "@/lib/db-errors";
 
 type Preview = ParsedAiKey & { id: number; providerId: string; selected: boolean; test: "Untested" | "Connected" | "Failed"; testError?: string };
 const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-sm";
@@ -64,11 +65,11 @@ export function AiBulkImport({ businessId }: { businessId?: string }) {
               change(row.id, { test: "Connected", testError: "" });
             } else {
               failed++;
-              change(row.id, { test: "Failed", testError: ("error" in result && result.error) ? String(result.error) : "Connection failed" });
+              change(row.id, { test: "Failed", testError: ("error" in result && result.error) ? sanitizeErrorText(String(result.error)).slice(0, 140) : "Connection failed" });
             }
           } catch (e) {
             failed++;
-            change(row.id, { test: "Failed", testError: e instanceof Error ? e.message.slice(0, 140) : "Connection failed" });
+            change(row.id, { test: "Failed", testError: e instanceof Error ? sanitizeErrorText(e.message).slice(0, 140) : "Connection failed" });
           }
         }));
       }

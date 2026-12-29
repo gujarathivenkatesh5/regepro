@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, Copy, Loader2, RefreshCw, Settings2, Square } from "lucide-react";
 import { toast } from "sonner";
+import { errorMessage } from "@/lib/db";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -109,7 +110,7 @@ export function LiveWritingSettings({ prefs }: { prefs: LiveWritingPrefs }) {
   useEffect(() => setDraft(prefs), [prefs]);
   async function persist(next: LiveWritingPrefs | null) {
     try { await save({ data: { prefs: next } }); await qc.invalidateQueries({ queryKey: ["live-writing-prefs"] }); toast.success(next ? "Live writing saved" : "Back to the default style"); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); }
+    catch (e) { toast.error(errorMessage(e)); }
   }
   const toggle = (k: "cursor" | "highlight" | "autoScroll", label: string) => (
     <label className="flex items-center justify-between gap-3 text-sm">{label}<Switch checked={draft[k]} onCheckedChange={(v) => setDraft({ ...draft, [k]: v })} /></label>

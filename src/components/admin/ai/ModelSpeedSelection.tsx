@@ -21,8 +21,9 @@ import {
   type ModelSelection,
   type SpeedCheckIntervalMinutes,
 } from "@/lib/ai-health";
+import { errorMessage } from "@/lib/db";
 
-const err = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
+const err = (e: unknown) => errorMessage(e);
 const secs = (ms: number | null) => (ms != null ? `${(ms / 1000).toFixed(2)} s` : "Not measured");
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "Never");
 const HEALTH_VARIANT: Record<HealthStatus, "success" | "info" | "warning" | "destructive" | "outline"> = {
@@ -83,7 +84,8 @@ export function ModelSpeedSelection({ view = "all" }: { view?: "all" | "winners"
     mutationFn: (scope: "all" | "platform" | "business") => check({ data: { scope } }),
     onSuccess: (r) => {
       const top = r.fastestModel ? ` · Fastest: ${r.fastestModel} (${secs(r.fastestMs)})` : "";
-      toast.success(`Speed checked: ${r.ok} answered, ${r.failed} failed${top}`);
+      const rem = r.partial && r.remaining > 0 ? ` · ${r.remaining} remaining (click again)` : "";
+      toast.success(`Speed checked: ${r.ok} answered, ${r.failed} failed${top}${rem}`);
       void qc.invalidateQueries({ queryKey: ["ai-model-speed"] });
     },
     onError: (e) => toast.error(err(e)),

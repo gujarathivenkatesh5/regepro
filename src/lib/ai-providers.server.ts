@@ -5,6 +5,7 @@ import type { AiGenerationOverrides } from "./ai-task-settings";
 import { parseModelPage, responseText } from "./ai-provider-response";
 import { redactDiagnosticText } from "./ai-diagnostic-redaction";
 import { endpointProblem } from "./ai/provider-registry";
+import { AWAIT_COMPLETION_CEILING_MS, geminiThinkingConfig, openAiChatBodyParams, PROVIDER_DEFAULT_TIMEOUT_MS } from "./ai-request-compat";
 
 /** Looks up every public address before the request; Workerd does not expose arbitrary DNS pinning for fetch. */
 const DNS_RESOLVERS = [
@@ -12,12 +13,13 @@ const DNS_RESOLVERS = [
   (host: string, type: string) => `https://dns.google/resolve?name=${encodeURIComponent(host)}&type=${type}`,
 ];
 
-// Bounded in-memory cache of validated PUBLIC hostnames only (never caches private IPs or failures).
+// Bounded in-memory cache of validated PUBLIC hostnames only (never caches private IPs or unknown-host failures).
 const PUBLIC_HOST_CACHE_TTL_MS = 5 * 60_000;
+const KNOWN_FALLBACK_CACHE_TTL_MS = 2 * 60_000;
 const PUBLIC_HOST_CACHE_MAX = 256;
 const publicHostCache = new Map<string, number>();
 
-function dnsSignalWithTimeout(parent: AbortSignal | undefined, ms = 3000): { signal: AbortSignal; cleanup: () => void } {
+function dnsSignalWithTimeout(parent: AbortSignal | undefined, ms = 1500): { signal: AbortSignal; cleanup: () => void } {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(new Error("DNS lookup timeout")), ms);
   const onParent = () => ac.abort(parent?.reason);
@@ -34,22 +36,42 @@ function dnsSignalWithTimeout(parent: AbortSignal | undefined, ms = 3000): { sig
   };
 }
 
-/** One lookup service's answer, or null when that service could not be reached at all. */
+/** Queries DoH resolvers in parallel so one blocked/slow resolver never adds 3s before trying the next. */
 async function lookup(host: string, type: string, parentSignal?: AbortSignal): Promise<{ Status?: number; Answer?: { type: number; data: string }[] } | null> {
-  for (const url of DNS_RESOLVERS) {
-    const { signal, cleanup } = dnsSignalWithTimeout(parentSignal, 3000);
+  const raceAc = new AbortController();
+  const onParent = () => raceAc.abort(parentSignal?.reason);
+  if (parentSignal) {
+    if (parentSignal.aborted) raceAc.abort(parentSignal.reason);
+    else parentSignal.addEventListener("abort", onParent, { once: true });
+  }
+  const attempts = DNS_RESOLVERS.map(async (url) => {
+    const { signal, cleanup } = dnsSignalWithTimeout(raceAc.signal, 1500);
     try {
       const r = await fetch(url(host, type), { headers: { accept: "application/dns-json" }, redirect: "manual", signal });
-      if (!r.ok) continue;
+      if (!r.ok) throw new Error(`DoH HTTP ${r.status}`);
       return (await r.json()) as { Status?: number; Answer?: { type: number; data: string }[] };
-    } catch (e) {
-      if (parentSignal?.aborted) throw e;
-      // Try the next lookup service: one unreachable resolver must not block every AI call.
     } finally {
       cleanup();
     }
+  });
+  try {
+    const winner = await Promise.any(attempts);
+    raceAc.abort();
+    return winner;
+  } catch (e) {
+    if (parentSignal?.aborted) throw e;
+    return null;
+  } finally {
+    parentSignal?.removeEventListener("abort", onParent);
   }
-  return null;
+}
+
+function rememberPublicHost(key: string, ttlMs: number) {
+  if (publicHostCache.size >= PUBLIC_HOST_CACHE_MAX) {
+    const oldest = publicHostCache.keys().next().value;
+    if (oldest) publicHostCache.delete(oldest);
+  }
+  publicHostCache.set(key, Date.now() + ttlMs);
 }
 
 export async function assertPublicHost(host: string, signal?: AbortSignal): Promise<void> {
@@ -70,15 +92,14 @@ export async function assertPublicHost(host: string, signal?: AbortSignal): Prom
     }
   }
   if (foundAddress) {
-    if (publicHostCache.size >= PUBLIC_HOST_CACHE_MAX) {
-      const oldest = publicHostCache.keys().next().value;
-      if (oldest) publicHostCache.delete(oldest);
-    }
-    publicHostCache.set(key, Date.now() + PUBLIC_HOST_CACHE_TTL_MS);
+    rememberPublicHost(key, PUBLIC_HOST_CACHE_TTL_MS);
     return;
   }
   // Lookup services unreachable: official provider API hosts are public, anything else stays refused.
-  if (unreachable && isKnownProviderHost(host)) return;
+  if (unreachable && isKnownProviderHost(host)) {
+    rememberPublicHost(key, KNOWN_FALLBACK_CACHE_TTL_MS);
+    return;
+  }
   if (unreachable) throw new Error("Address check unavailable: host lookup service unreachable");
   throw new Error("Address not allowed: host has no public address");
 }
@@ -161,7 +182,8 @@ async function req(p: ProviderRow, path: string, init: RequestInit, credential: 
     else parentSignal.addEventListener("abort", onAbort, { once: true });
   }
   let timedOut = false;
-  const t = awaitCompletion ? null : setTimeout(() => { timedOut = true; ac.abort(); }, p.timeout_ms ?? 45_000);
+  const timeoutMs = awaitCompletion ? AWAIT_COMPLETION_CEILING_MS : (p.timeout_ms ?? PROVIDER_DEFAULT_TIMEOUT_MS);
+  const t = setTimeout(() => { timedOut = true; ac.abort(); }, timeoutMs);
   try {
     await assertPublicHost(safe.url.hostname, ac.signal);
     const r = await fetch(safe.url, { ...init, redirect: "manual", signal: ac.signal }).catch((e: unknown) => { throw connectionError(e, ac.signal); });
@@ -191,7 +213,8 @@ export async function providerGenerateFull(p: ProviderRow, key: string, model: s
     text = (j.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
     inTok = j.usage?.input_tokens ?? null; outTok = j.usage?.output_tokens ?? null;
   } else if (p.protocol === "gemini") {
-    const generationConfig = { ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { maxOutputTokens: generation.maxTokens } : {}), ...(generation.jsonMode ? { responseMimeType: "application/json" } : {}) };
+    const thinkingConfig = geminiThinkingConfig(model);
+    const generationConfig = { ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { maxOutputTokens: generation.maxTokens } : {}), ...(generation.jsonMode ? { responseMimeType: "application/json" } : {}), ...(thinkingConfig ? { thinkingConfig } : {}) };
     const j = (await req(p, cleanPath(p.chat_path, `/models/${encodeURIComponent(model)}:generateContent`), { method: "POST", headers: h, body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents: [{ role: "user", parts: [{ text: input }] }], ...(Object.keys(generationConfig).length ? { generationConfig } : {}) }), ...signalOption }, key, awaitCompletion)) as { modelVersion?: string; candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } };
     rawResponse = j; if (j.modelVersion) actualModel = j.modelVersion;
     const candidate = j.candidates?.[0];
@@ -200,7 +223,8 @@ export async function providerGenerateFull(p: ProviderRow, key: string, model: s
     inTok = j.usageMetadata?.promptTokenCount ?? null; outTok = j.usageMetadata?.candidatesTokenCount ?? null;
   } else {
     const messages = [...(sys ? [{ role: "system", content: sys }] : []), { role: "user", content: input }];
-    const j = (await req(p, cleanPath(p.chat_path, "/chat/completions"), { method: "POST", headers: h, body: JSON.stringify({ model, ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { max_tokens: generation.maxTokens } : {}), ...(generation.jsonMode ? { response_format: { type: "json_object" } } : {}), messages }), ...signalOption }, key, awaitCompletion)) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+    const compatParams = openAiChatBodyParams({ model, temperature: generation.temperature, maxTokens: generation.maxTokens });
+    const j = (await req(p, cleanPath(p.chat_path, "/chat/completions"), { method: "POST", headers: h, body: JSON.stringify({ model, ...compatParams, ...(generation.jsonMode ? { response_format: { type: "json_object" } } : {}), messages }), ...signalOption }, key, awaitCompletion)) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
     rawResponse = j; if (j.model) actualModel = j.model;
     if (j.choices?.[0]?.finish_reason === "length") throw new Error("Provider answer was truncated at its output-token limit");
     text = responseText(j.choices?.[0]?.message?.content);
@@ -263,11 +287,14 @@ export async function providerStreamFull(p: ProviderRow, key: string, model: str
     body = { model, max_tokens: generation.maxTokens ?? 4096, stream: true, ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), messages: [{ role: "user", content: input }] };
   } else if (p.protocol === "gemini") {
     path = `/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
-    const generationConfig = { ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { maxOutputTokens: generation.maxTokens } : {}) };
+    const thinkingConfig = geminiThinkingConfig(model);
+    const generationConfig = { ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { maxOutputTokens: generation.maxTokens } : {}), ...(thinkingConfig ? { thinkingConfig } : {}) };
     body = { contents: [{ role: "user", parts: [{ text: input }] }], ...(Object.keys(generationConfig).length ? { generationConfig } : {}) };
   } else {
     path = cleanPath(p.chat_path, "/chat/completions");
-    body = { model, stream: true, ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { max_tokens: generation.maxTokens } : {}), messages: [{ role: "user", content: input }] };
+    const compatParams = openAiChatBodyParams({ model, temperature: generation.temperature, maxTokens: generation.maxTokens });
+    const isOfficialOpenAi = /^https:\/\/api\.openai\.com(\/|$)/i.test(p.base_url);
+    body = { model, stream: true, ...(isOfficialOpenAi ? { stream_options: { include_usage: true } } : {}), ...compatParams, messages: [{ role: "user", content: input }] };
   }
   const safe = safeEndpoint(`${base(p.base_url)}${path}`);
   if (!safe.ok) throw new Error(`Address not allowed: ${safe.reason}`);
@@ -275,9 +302,12 @@ export async function providerStreamFull(p: ProviderRow, key: string, model: str
   const onAbort = () => ac.abort();
   if (ctl.signal) { if (ctl.signal.aborted) ac.abort(); else ctl.signal.addEventListener("abort", onAbort, { once: true }); }
   // The configured timeout covers DNS preflight and first byte; after that, 30 s of silence ends the stream.
+  // When awaitCompletion is true, keep a finite 180 s ceiling matching the proxy so dead sockets never hang forever.
   let timedOut = false;
-  let timer = ctl.awaitCompletion ? null : setTimeout(() => { timedOut = true; ac.abort(); }, p.timeout_ms ?? 45_000);
-  const idle = () => { if (ctl.awaitCompletion) return; if (timer !== null) clearTimeout(timer); timedOut = false; timer = setTimeout(() => { timedOut = true; ac.abort(); }, 30_000); };
+  const initialTimeoutMs = ctl.awaitCompletion ? AWAIT_COMPLETION_CEILING_MS : (p.timeout_ms ?? PROVIDER_DEFAULT_TIMEOUT_MS);
+  const idleTimeoutMs = ctl.awaitCompletion ? AWAIT_COMPLETION_CEILING_MS : 30_000;
+  let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => { timedOut = true; ac.abort(); }, initialTimeoutMs);
+  const idle = () => { if (timer !== null) clearTimeout(timer); timedOut = false; timer = setTimeout(() => { timedOut = true; ac.abort(); }, idleTimeoutMs); };
   let text = ""; let inTok: number | null = null; let outTok: number | null = null; let streamError = ""; let completed = false; let truncated = false;
   try {
     await assertPublicHost(safe.url.hostname, ac.signal);

@@ -1346,7 +1346,7 @@ function WalletHome({
             variant="ghost"
             size="sm"
             onClick={async () => {
-              await supabase.auth.signOut();
+              await supabase.auth.signOut({ scope: "local" });
               toast.success("Signed out");
             }}
           >

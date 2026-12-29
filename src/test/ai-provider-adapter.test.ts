@@ -6,7 +6,9 @@ const provider = (protocol: ProviderRow["protocol"], base_url: string): Provider
 function transport(body: unknown) {
   const requests: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string | URL, init?: RequestInit) => {
-    if (String(url).startsWith("https://cloudflare-dns.com")) return Response.json({ Status: 0, Answer: [{ type: 1, data: "104.18.0.1" }] });
+    if (String(url).startsWith("https://cloudflare-dns.com") || String(url).startsWith("https://dns.google")) {
+      return Response.json({ Status: 0, Answer: [{ type: 1, data: "104.18.0.1" }] });
+    }
     requests.push({ url: String(url), ...(init ? { init } : {}) });
     return Response.json(body);
   }));

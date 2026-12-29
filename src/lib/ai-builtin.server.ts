@@ -1,6 +1,7 @@
 // Provider-independent built-in AI adapter (replaces @lovable.dev/ai-gateway for self-hosted VPS runtime).
 // Supports OpenAI, Google Gemini, Anthropic, or any OpenAI-compatible endpoint via server environment variables.
 // Never logs or returns API keys.
+import { geminiThinkingConfig, openAiChatBodyParams } from "./ai-request-compat";
 
 export class GatewayError extends Error {
   constructor(
@@ -69,10 +70,10 @@ function firstNonEmpty(...names: string[]): string {
 function normalizeModelForProvider(provider: BuiltinProviderKind, requested: string | undefined, envModel: string): string {
   if (envModel) return envModel;
   const clean = (requested ?? "").trim();
-  // Map legacy Lovable gateway placeholder model names cleanly to real provider defaults.
+  // Map legacy Lovable gateway placeholder model names cleanly to real fast provider defaults.
   if (!clean || clean === "openai/gpt-6-astra" || clean === "openai/gpt-6.1-terra") {
     if (provider === "gemini") return "gemini-2.5-flash";
-    if (provider === "anthropic") return "claude-3-5-sonnet-latest";
+    if (provider === "anthropic") return "claude-haiku-4-5";
     return "gpt-4o-mini";
   }
   if (provider === "openai") {
@@ -88,7 +89,7 @@ function normalizeModelForProvider(provider: BuiltinProviderKind, requested: str
   if (provider === "anthropic") {
     if (!clean.includes("/")) return clean;
     if (clean.startsWith("anthropic/")) return clean.slice("anthropic/".length);
-    return "claude-3-5-sonnet-latest";
+    return "claude-haiku-4-5";
   }
   return clean;
 }
@@ -102,39 +103,49 @@ export function resolveBuiltinAiConfig(requestedModel?: string): BuiltinAiConfig
   const geminiKey = firstNonEmpty("GEMINI_API_KEY", "GOOGLE_AI_API_KEY");
   const anthropicKey = firstNonEmpty("ANTHROPIC_API_KEY");
 
-  if (customKey && customBase && (!forced || forced === "compatible" || forced === "custom")) {
-    return {
+  const candidates: Array<BuiltinAiConfig> = [];
+  if (customKey && customBase) {
+    candidates.push({
       provider: "compatible",
       apiKey: customKey,
       baseUrl: trimSlash(customBase),
       model: normalizeModelForProvider("compatible", requestedModel, envModel),
-    };
+    });
   }
-  if (openaiKey && (!forced || forced === "openai")) {
-    return {
+  if (openaiKey) {
+    candidates.push({
       provider: "openai",
       apiKey: openaiKey,
       baseUrl: trimSlash(process.env["OPENAI_BASE_URL"] ?? "https://api.openai.com/v1"),
       model: normalizeModelForProvider("openai", requestedModel, envModel),
-    };
+    });
   }
-  if (geminiKey && (!forced || forced === "gemini" || forced === "google")) {
-    return {
+  if (geminiKey) {
+    candidates.push({
       provider: "gemini",
       apiKey: geminiKey,
       baseUrl: trimSlash(process.env["GEMINI_BASE_URL"] ?? "https://generativelanguage.googleapis.com/v1beta"),
       model: normalizeModelForProvider("gemini", requestedModel, envModel),
-    };
+    });
   }
-  if (anthropicKey && (!forced || forced === "anthropic")) {
-    return {
+  if (anthropicKey) {
+    candidates.push({
       provider: "anthropic",
       apiKey: anthropicKey,
       baseUrl: trimSlash(process.env["ANTHROPIC_BASE_URL"] ?? "https://api.anthropic.com/v1"),
       model: normalizeModelForProvider("anthropic", requestedModel, envModel),
-    };
+    });
   }
-  return null;
+  if (!candidates.length) return null;
+  if (forced) {
+    const normalizedForced = forced === "custom" ? "compatible" : forced === "google" ? "gemini" : forced;
+    const matched = candidates.find((c) => c.provider === normalizedForced);
+    if (matched) return matched;
+    // If BUILTIN_AI_PROVIDER was left at the template default while another provider key is configured,
+    // use the configured provider instead of returning "not configured".
+    return candidates[0] ?? null;
+  }
+  return candidates[0] ?? null;
 }
 
 export function builtinAiConfigured(): boolean {
@@ -201,9 +212,10 @@ export async function generateResponse(
       503,
     );
   }
-  const { signal, cleanup } = withTimeout(options?.signal, req.timeoutMs ?? 90_000);
+  const { signal, cleanup } = withTimeout(options?.signal, req.timeoutMs ?? 45_000);
   try {
     if (config.provider === "gemini") {
+      const thinkingConfig = geminiThinkingConfig(config.model);
       const url = `${config.baseUrl}/models/${encodeURIComponent(config.model)}:generateContent`;
       const res = await fetch(url, {
         method: "POST",
@@ -213,6 +225,7 @@ export async function generateResponse(
           generationConfig: {
             ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
             ...(req.max_output_tokens !== undefined ? { maxOutputTokens: req.max_output_tokens } : {}),
+            ...(thinkingConfig ? { thinkingConfig } : {}),
           },
         }),
         redirect: "manual",
@@ -220,11 +233,11 @@ export async function generateResponse(
       });
       if (!res.ok) throw makeHttpError(res.status, await res.text(), config.apiKey);
       const data = (await res.json()) as {
-        candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }>;
+        candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
         usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
       };
       const candidate = data.candidates?.[0];
-      const text = (candidate?.content?.parts ?? []).map((p) => p.text ?? "").join("");
+      const text = (candidate?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? "").join("");
       return wrapTextResult(
         text,
         candidate?.finishReason ?? null,
@@ -269,14 +282,19 @@ export async function generateResponse(
     }
 
     // OpenAI / OpenAI-compatible Chat Completions endpoint
+    const compatParams = openAiChatBodyParams({
+      model: config.model,
+      temperature: req.temperature,
+      maxTokens: req.max_output_tokens,
+      reasoningEffort: req.reasoning?.effort,
+    });
     const res = await fetch(`${config.baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${config.apiKey}` },
       body: JSON.stringify({
         model: config.model,
         messages: [{ role: "user", content: req.input }],
-        ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
-        ...(req.max_output_tokens !== undefined ? { max_tokens: req.max_output_tokens } : {}),
+        ...compatParams,
       }),
       redirect: "manual",
       signal,
@@ -331,9 +349,10 @@ export async function* streamResponse(
       503,
     );
   }
-  const { signal, cleanup } = withTimeout(options?.signal, req.timeoutMs ?? 120_000);
+  const { signal, cleanup } = withTimeout(options?.signal, req.timeoutMs ?? 60_000);
   try {
     if (config.provider === "gemini") {
+      const thinkingConfig = geminiThinkingConfig(config.model);
       const url = `${config.baseUrl}/models/${encodeURIComponent(config.model)}:streamGenerateContent?alt=sse`;
       const res = await fetch(url, {
         method: "POST",
@@ -343,6 +362,7 @@ export async function* streamResponse(
           generationConfig: {
             ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
             ...(req.max_output_tokens !== undefined ? { maxOutputTokens: req.max_output_tokens } : {}),
+            ...(thinkingConfig ? { thinkingConfig } : {}),
           },
         }),
         redirect: "manual",
@@ -355,12 +375,21 @@ export async function* streamResponse(
       for await (const raw of parseSseLines(res.body)) {
         if (!raw || raw === "[DONE]") continue;
         let parsed: {
-          candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }>;
+          error?: { message?: string } | string;
+          promptFeedback?: { blockReason?: string };
+          candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
           usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
         };
         try { parsed = JSON.parse(raw); } catch { continue; }
+        if (parsed.error) {
+          const detail = typeof parsed.error === "string" ? parsed.error : parsed.error.message ?? "Provider stream error";
+          throw new GatewayError(detail.slice(0, 400), "provider_error", 502);
+        }
         const cand = parsed.candidates?.[0];
-        const delta = (cand?.content?.parts ?? []).map((p) => p.text ?? "").join("");
+        if (!cand && parsed.promptFeedback?.blockReason) {
+          throw new GatewayError(`Request blocked by the provider (${parsed.promptFeedback.blockReason})`, "provider_error", 400);
+        }
+        const delta = (cand?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? "").join("");
         if (delta) yield { type: "response.output_text.delta", delta };
         if (cand?.finishReason === "MAX_TOKENS") truncated = true;
         if (parsed.usageMetadata?.promptTokenCount !== undefined) inputTokens = parsed.usageMetadata.promptTokenCount;
@@ -397,11 +426,16 @@ export async function* streamResponse(
         if (!raw || raw === "[DONE]") continue;
         let parsed: {
           type?: string;
+          error?: { message?: string } | string;
           delta?: { text?: string; stop_reason?: string };
           message?: { usage?: { input_tokens?: number } };
           usage?: { output_tokens?: number };
         };
         try { parsed = JSON.parse(raw); } catch { continue; }
+        if (parsed.type === "error" || parsed.error) {
+          const detail = typeof parsed.error === "string" ? parsed.error : parsed.error?.message ?? "Provider stream error";
+          throw new GatewayError(detail.slice(0, 400), "provider_error", 502);
+        }
         if (parsed.type === "content_block_delta" && parsed.delta?.text) {
           yield { type: "response.output_text.delta", delta: parsed.delta.text };
         } else if (parsed.type === "message_start" && parsed.message?.usage?.input_tokens !== undefined) {
@@ -417,6 +451,12 @@ export async function* streamResponse(
     }
 
     // OpenAI / OpenAI-compatible streaming
+    const compatParams = openAiChatBodyParams({
+      model: config.model,
+      temperature: req.temperature,
+      maxTokens: req.max_output_tokens,
+      reasoningEffort: req.reasoning?.effort,
+    });
     const res = await fetch(`${config.baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${config.apiKey}` },
@@ -425,8 +465,7 @@ export async function* streamResponse(
         stream: true,
         ...(config.provider === "openai" ? { stream_options: { include_usage: true } } : {}),
         messages: [{ role: "user", content: req.input }],
-        ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
-        ...(req.max_output_tokens !== undefined ? { max_tokens: req.max_output_tokens } : {}),
+        ...compatParams,
       }),
       redirect: "manual",
       signal,
@@ -438,10 +477,15 @@ export async function* streamResponse(
     for await (const raw of parseSseLines(res.body)) {
       if (!raw || raw === "[DONE]") continue;
       let parsed: {
+        error?: { message?: string } | string;
         choices?: Array<{ finish_reason?: string | null; delta?: { content?: string } }>;
         usage?: { prompt_tokens?: number; completion_tokens?: number };
       };
       try { parsed = JSON.parse(raw); } catch { continue; }
+      if (parsed.error) {
+        const detail = typeof parsed.error === "string" ? parsed.error : parsed.error.message ?? "Provider stream error";
+        throw new GatewayError(detail.slice(0, 400), "provider_error", 502);
+      }
       const choice = parsed.choices?.[0];
       if (choice?.delta?.content) yield { type: "response.output_text.delta", delta: choice.delta.content };
       if (choice?.finish_reason === "length") truncated = true;

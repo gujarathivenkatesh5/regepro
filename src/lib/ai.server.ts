@@ -1,4 +1,5 @@
-import { builtinAiConfigured, generateResponse, streamResponse, GatewayError } from "./ai-builtin.server";
+import { builtinAiConfigured, generateResponse, resolveBuiltinAiConfig, streamResponse, GatewayError } from "./ai-builtin.server";
+import { friendlyGatewayErrorMessage } from "./ai-request-compat";
 import { recordModelOutcome } from "./ai-health.server";
 import { capabilityAllowedForBusiness, classifyAiError, DEFAULT_ACCESS, estimateCost, featureAllowed, isCircuitOpen, isIncompleteAiOutput, isTextGenerationModelType, isTransientAiFailure, keyQuotaExceeded, keyUsable, modelAllowedForBusiness, nextCircuitState, providerAllowedForBusiness, redactErrorText, shouldCountProviderFailure, isOwnServerNetworkFailure, slotMessage, todayKey, type BusinessAiAccess } from "./ai-hub-rules";
 import { resolveOwnKeyRoute } from "./ai-own-route.server";
@@ -36,9 +37,11 @@ async function adminDb(): Promise<Db> {
 
 /** Business limits first (switched off, feature list, monthly quota, per-minute rate). Throws a friendly message. */
 async function businessGate(db: Db, businessId: string, feature: string): Promise<BusinessAiAccess & { default_provider: string | null; default_model: string; fallback_provider: string | null; fallback_model: string; hybrid_order?: string | null; taskRuntime: AiTaskRuntimeSettings }> {
-  const [accessResult, taskResult] = await Promise.all([
+  const [accessResult, taskResult, policy, feat] = await Promise.all([
     db.from("business_ai_access").select("*").eq("business_id", businessId).maybeSingle(),
     db.from("business_ai_task_settings").select("enabled, temperature, max_tokens").eq("business_id", businessId).eq("feature", legacyTaskSettingsFeature(feature)).maybeSingle(),
+    loadModePolicy(db, businessId).catch((e: unknown) => { console.error("AI mode policy check failed", e instanceof Error ? e.message : e); throw new AiStop("AI is temporarily unavailable. Please try again later."); }),
+    db.rpc("has_feature", { _business_id: businessId, _key: "ai" }),
   ]);
   const { data, error } = accessResult;
   const { data: taskData, error: taskError } = taskResult;
@@ -50,14 +53,12 @@ async function businessGate(db: Db, businessId: string, feature: string): Promis
   const approved = { ...rawAccess, allow_platform: platformAiApproved(rawAccess) };
   // Admin's AI mode switches (business level + parent agency/enterprise). A switched-off mode stops with a clear
   // message; it never silently runs the business in a different mode.
-  const policy = await loadModePolicy(db, businessId).catch((e: unknown) => { console.error("AI mode policy check failed", e instanceof Error ? e.message : e); throw new AiStop("AI is temporarily unavailable. Please try again later."); });
   if (approved.ai_enabled) {
     const blocked = modeBlockMessage(effectiveStoredMode(approved), policy.enabled);
     if (blocked) throw new AiStop(blocked);
   }
   const access = applyModePolicy(approved, policy.enabled);
   if (!featureAllowed(access, feature)) throw new AiStop(access.ai_enabled ? "This AI feature is not included for this business." : slotMessage("disabled"));
-  const feat = await db.rpc("has_feature", { _business_id: businessId, _key: "ai" });
   if (feat.error) { console.error("AI plan check failed", feat.error.message); throw new AiStop("AI is temporarily unavailable. Please try again later."); }
   if (feat.data === false) throw new AiStop("AI is not included in this business's current plan.");
   const slot = await db.rpc("ai_take_business_slot", { _business_id: businessId });
@@ -269,9 +270,11 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   const branchId = opts.branchId ?? null;
   if (branchId) {
     if (!businessId) throw new AiStop("A branch needs its business context.");
-    const branch = await db.from("branches").select("id").eq("id", branchId).eq("business_id", businessId).maybeSingle();
+    const [branch, setting] = await Promise.all([
+      db.from("branches").select("id").eq("id", branchId).eq("business_id", businessId).maybeSingle(),
+      db.from("business_ai_branch_settings").select("key_strategy, routes").eq("business_id", businessId).eq("branch_id", branchId).maybeSingle(),
+    ]);
     if (branch.error || !branch.data) throw new AiStop("This branch does not belong to this business.");
-    const setting = await db.from("business_ai_branch_settings").select("key_strategy, routes").eq("business_id", businessId).eq("branch_id", branchId).maybeSingle();
     if (setting.error) throw new AiStop("Branch AI settings could not be loaded.");
     if (setting.data) branchSettings = branchSettingsSchema.parse(setting.data);
   }
@@ -399,7 +402,8 @@ export async function generateText(rawInput: string, effort: "low" | "medium" = 
   const prompt = applyAiTaskPreferences(input, opts.taskSettings);
   const idemKey = suppliedRequestKey ? await hashIdempotencyKey(`${opts.businessId ?? "-"}\u0000${opts.branchId ?? "-"}\u0000${task}\u0000${opts.feature ?? task}\u0000${effort}\u0000${suppliedRequestKey}\u0000${prompt}`) : null;
   const guardedDb = opts.businessId ? await adminDb() : null;
-  if (guardedDb && opts.businessId) {
+  // Avoid an extra serial RPC round-trip when there is no idempotency claim; businessGate checks task runtime directly.
+  if (idemKey && guardedDb && opts.businessId) {
     const feature = opts.feature ?? task;
     const taskFeature = legacyTaskSettingsFeature(feature);
     const { data: enabled, error } = await guardedDb.rpc("business_ai_task_enabled", { _business_id: opts.businessId, _feature: taskFeature });
@@ -470,9 +474,11 @@ async function generateUncached(input: string, effort: "low" | "medium", task: s
     });
     if (typeof routed === "string") return routed;
     info = routed;
+    const builtinConfig = resolveBuiltinAiConfig(TEXT_MODEL);
+    const resolvedBuiltinModel = builtinConfig?.model ?? TEXT_MODEL;
     if (opts.stream) {
       const hooks = opts.stream;
-      hooks.onRoute?.({ provider: "Built-in AI", model: TEXT_MODEL, streaming: true });
+      hooks.onRoute?.({ provider: builtinConfig ? `Built-in AI (${builtinConfig.provider})` : "Built-in AI", model: resolvedBuiltinModel, streaming: true });
       const controller = new AbortController();
       const parentSignal = hooks.signal;
       const onAbort = () => controller.abort();
@@ -484,7 +490,13 @@ async function generateUncached(input: string, effort: "low" | "medium", task: s
       try {
         if (parentSignal?.aborted) throw new Error("Stopped.");
         onProviderStart();
-        const events = await streamResponse({ model: TEXT_MODEL, input: prompt, reasoning: { effort }, ...(info.generation.maxTokens ? { max_output_tokens: info.generation.maxTokens } : {}) }, { signal: controller.signal, maxRetries: 0 });
+        const events = await streamResponse({
+          model: TEXT_MODEL,
+          input: prompt,
+          reasoning: { effort },
+          ...(info.generation.temperature !== undefined ? { temperature: info.generation.temperature } : {}),
+          ...(info.generation.maxTokens ? { max_output_tokens: info.generation.maxTokens } : {}),
+        }, { signal: controller.signal, maxRetries: 0 });
         for await (const ev of events) {
           const e = ev as { type?: string; delta?: string; response?: { usage?: unknown; incomplete_details?: { reason?: string } | null } };
           if (e.type === "response.output_text.delta" && e.delta) { text += e.delta; hooks.onDelta(e.delta); }
@@ -505,7 +517,7 @@ async function generateUncached(input: string, effort: "low" | "medium", task: s
         if (truncated) throw new Error("The answer reached its output-token limit. The partial text is kept; try asking for a shorter answer.");
         throw new Error(outcomeError);
       }
-      void logBuiltin(task, opts, Date.now() - t0, usage, info, requestId, null);
+      void logBuiltin(task, opts, Date.now() - t0, usage, info, requestId, null, resolvedBuiltinModel);
       return text.trim();
     }
     onProviderStart();
@@ -513,6 +525,7 @@ async function generateUncached(input: string, effort: "low" | "medium", task: s
       model: TEXT_MODEL,
       input: prompt,
       reasoning: { effort },
+      ...(info.generation.temperature !== undefined ? { temperature: info.generation.temperature } : {}),
       ...(info.generation.maxTokens ? { max_output_tokens: info.generation.maxTokens } : {}),
     });
     if (r.status !== "completed") {
@@ -529,26 +542,24 @@ async function generateUncached(input: string, effort: "low" | "medium", task: s
     }
     const text = parts.join("").trim();
     if (!text) throw new Error("The AI returned an empty answer. Please try again.");
-    void logBuiltin(task, opts, Date.now() - t0, r.usage, info, requestId, null);
+    void logBuiltin(task, opts, Date.now() - t0, r.usage, info, requestId, null, resolvedBuiltinModel);
     return text;
   } catch (e) {
-    if (info) void logBuiltin(task, opts, Date.now() - t0, null, info, requestId, redactErrorText(e instanceof Error ? e.message : String(e)));
+    if (info) void logBuiltin(task, opts, Date.now() - t0, null, info, requestId, redactErrorText(e instanceof Error ? e.message : String(e)), resolveBuiltinAiConfig(TEXT_MODEL)?.model ?? TEXT_MODEL);
     if (e instanceof GatewayError) {
       console.error("AI gateway error", e.code, e.httpStatus);
-      if (e.httpStatus === 429) throw new Error("Too many requests right now. Please wait a moment and try again.");
-      if (e.httpStatus === 402) throw new Error("AI writing is temporarily unavailable. Please try again later.");
-      throw new Error("Couldn't write the review right now. Please try again.");
+      throw new Error(friendlyGatewayErrorMessage(e.code, e.httpStatus));
     }
     throw e;
   }
 }
 
 /** Built-in AI calls are logged too (successes and failures), so usage screens show every request (cost is not known here). */
-async function logBuiltin(task: string, opts: AiCallOptions, ms: number, usage: unknown, info: BuiltinInfo, requestId: string, error: string | null) {
+async function logBuiltin(task: string, opts: AiCallOptions, ms: number, usage: unknown, info: BuiltinInfo, requestId: string, error: string | null, modelName: string = TEXT_MODEL) {
   try {
     const u = (usage ?? {}) as { input_tokens?: number; output_tokens?: number };
     const db = await adminDb();
-    await db.from("ai_call_logs").insert({ task, feature: opts.feature ?? task, provider: "Built-in AI", model: TEXT_MODEL, business_id: opts.businessId ?? null, scope: "platform",
+    await db.from("ai_call_logs").insert({ task, feature: opts.feature ?? task, provider: "Built-in AI", model: modelName, business_id: opts.businessId ?? null, scope: "platform",
       ok: !error, ms, input_tokens: u.input_tokens ?? null, output_tokens: u.output_tokens ?? null, source: "builtin", ...billingOwner("builtin", opts.businessId ?? null), fallback: info.fallback, fallback_reason: info.fallbackReason,
       request_id: requestId, ...(error ? { error: error.slice(0, 500), error_kind: classifyAiError(error) } : {}) });
   } catch (e) { console.error("built-in AI log failed", e); }

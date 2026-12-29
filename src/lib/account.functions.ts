@@ -68,7 +68,7 @@ export const signInWithIdentifier = createServerFn({ method: "POST" })
       .eq("user_id", auth.session.user.id)
       .maybeSingle();
     if (acc && tempPasswordExpired(acc.must_change_password, acc.temp_password_expires_at, new Date())) {
-      { await supabaseAdmin.auth.admin.signOut(auth.session.access_token).catch(() => undefined); throw new Error("Your temporary password has expired. Please ask your admin for a new one."); }
+      { await supabaseAdmin.auth.admin.signOut(auth.session.access_token, "local").catch(() => undefined); throw new Error("Your temporary password has expired. Please ask your admin for a new one."); }
     }
     const { data: staffLogin } = await supabaseAdmin
       .from("staff_members")
@@ -86,7 +86,7 @@ export const signInWithIdentifier = createServerFn({ method: "POST" })
       ]);
       const isPlatformAdmin = (masterRole.data?.length ?? 0) > 0 || (platformAdmin.data?.length ?? 0) > 0;
       if (!isPlatformAdmin) {
-        await supabaseAdmin.auth.admin.signOut(auth.session.access_token).catch(() => undefined);
+        await supabaseAdmin.auth.admin.signOut(auth.session.access_token, "local").catch(() => undefined);
         throw new Error("Your temporary password has expired. Please ask your manager for a new one.");
       }
     }

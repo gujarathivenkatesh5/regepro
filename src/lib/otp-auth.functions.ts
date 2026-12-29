@@ -365,7 +365,7 @@ export const verifyLoginOtp = createServerFn({ method: "POST" })
       },
     });
     if (auditErr) {
-      await supabaseAdmin.auth.admin.signOut(session.access_token).catch(() => undefined);
+      await supabaseAdmin.auth.admin.signOut(session.access_token, "local").catch(() => undefined);
       throw new Error("Could not finish starting your session. Please try again.");
     }
 

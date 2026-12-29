@@ -93,7 +93,7 @@ function InvitePage() {
                     type="button"
                     variant="outline"
                     onClick={() => {
-                      void supabase.auth.signOut().then(() => setEmail(null));
+                      void supabase.auth.signOut({ scope: "local" }).then(() => setEmail(null));
                     }}
                   >
                     Sign out

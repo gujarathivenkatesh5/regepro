@@ -89,6 +89,24 @@ describe("self-hosted built-in AI adapter", () => {
     expect(custom?.provider).toBe("compatible");
     expect(custom?.baseUrl).toBe("https://llm.example.com/v1");
     expect(custom?.model).toBe("llama-3");
+
+    // Template default BUILTIN_AI_PROVIDER=openai must not hide a configured GEMINI_API_KEY
+    delete process.env["BUILTIN_AI_API_KEY"];
+    delete process.env["BUILTIN_AI_BASE_URL"];
+    delete process.env["BUILTIN_AI_MODEL"];
+    delete process.env["OPENAI_API_KEY"];
+    process.env["BUILTIN_AI_PROVIDER"] = "openai";
+    process.env["GEMINI_API_KEY"] = "gem-fallback-123";
+    const fallbackGem = resolveBuiltinAiConfig("openai/gpt-6-astra");
+    expect(fallbackGem?.provider).toBe("gemini");
+    expect(fallbackGem?.model).toBe("gemini-2.5-flash");
+
+    // Legacy placeholder maps to active Anthropic Haiku 4.5 (not retired claude-3-5-sonnet-latest)
+    delete process.env["GEMINI_API_KEY"];
+    process.env["ANTHROPIC_API_KEY"] = "ant-fallback-123";
+    const fallbackAnt = resolveBuiltinAiConfig("openai/gpt-6-astra");
+    expect(fallbackAnt?.provider).toBe("anthropic");
+    expect(fallbackAnt?.model).toBe("claude-haiku-4-5");
   });
 
   it("exposes GatewayError metadata cleanly", () => {

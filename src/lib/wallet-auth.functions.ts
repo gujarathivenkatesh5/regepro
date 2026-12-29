@@ -97,7 +97,7 @@ export const walletSignInWithMobile = createServerFn({ method: "POST" })
       supabaseAdmin.from("staff_members").select("must_change_password, temp_password_expires_at").is("deleted_at", null).eq("login_email", loginEmail).eq("must_change_password", true).limit(1),
     ]);
     if (ownerMeta && tempPasswordExpired(ownerMeta.must_change_password, ownerMeta.temp_password_expires_at, new Date())) {
-      await supabaseAdmin.auth.admin.signOut(auth.session.access_token).catch(() => undefined);
+      await supabaseAdmin.auth.admin.signOut(auth.session.access_token, "local").catch(() => undefined);
       throw new Error("Your temporary password has expired. Please ask your admin for a new one.");
     }
     const sl = staffMeta?.[0];
@@ -108,7 +108,7 @@ export const walletSignInWithMobile = createServerFn({ method: "POST" })
       ]);
       const isPlatformAdmin = (masterRole.data?.length ?? 0) > 0 || (platformAdmin.data?.length ?? 0) > 0;
       if (!isPlatformAdmin) {
-        await supabaseAdmin.auth.admin.signOut(auth.session.access_token).catch(() => undefined);
+        await supabaseAdmin.auth.admin.signOut(auth.session.access_token, "local").catch(() => undefined);
         throw new Error("Your temporary password has expired. Please ask your manager for a new one.");
       }
     }

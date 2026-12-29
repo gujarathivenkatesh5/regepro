@@ -23,17 +23,9 @@ export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pic
   const own = keys ?? await loadOwnKeys(db, businessId);
   const providerIds = verifiedKeyProviders(own);
   if (!providerIds.length) return null;
-  const [models, providers] = await Promise.all([
+  const [models, providers, tests, activeKeys] = await Promise.all([
     readAllPages<OwnModelRef & { id: string }>((from, to) => db.from<OwnModelRef & { id: string }>("ai_models").select("id,provider_id,model_id,status,test_status,model_type").in("provider_id", providerIds).eq("status", "enabled").order("id").range(from, to)).then((data) => ({ data, error: null })),
     db.from("ai_providers").select("id, default_model, business_owned, business_id").in("id", providerIds).is("deleted_at", null),
-  ]);
-  if (models.error || providers.error) return null;
-  // Never borrow another business's own gateway.
-  const provRows = ((providers.data ?? []) as { id: string; default_model: string | null; business_owned: boolean | null; business_id: string | null }[]).filter((p) => !p.business_owned || p.business_id === businessId);
-  const providerDefaults: Record<string, string | null> = {};
-  for (const p of provRows) providerDefaults[p.id] = p.default_model;
-  const allowedIds = new Set(provRows.map((p) => p.id));
-  const [tests, activeKeys] = await Promise.all([
     readAllPages<{
       model_id: string;
       key_id: string;
@@ -72,6 +64,12 @@ export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pic
         .range(from, to),
     ),
   ]);
+  if (models.error || providers.error) return null;
+  // Never borrow another business's own gateway.
+  const provRows = ((providers.data ?? []) as { id: string; default_model: string | null; business_owned: boolean | null; business_id: string | null }[]).filter((p) => !p.business_owned || p.business_id === businessId);
+  const providerDefaults: Record<string, string | null> = {};
+  for (const p of provRows) providerDefaults[p.id] = p.default_model;
+  const allowedIds = new Set(provRows.map((p) => p.id));
   const keyVersionById = new Map(activeKeys.map((k) => [k.id, k.rotated_at ?? null]));
   const bestSpeedByModel = new Map<string, number>();
   for (const t of tests) {

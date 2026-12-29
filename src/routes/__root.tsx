@@ -10,7 +10,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { langFromPath } from "@/lib/site-i18n";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { captureReferral } from "@/lib/referral-capture";
 import { capturePromoCode } from "@/lib/promo-capture";
 import { trackAffiliateVisit } from "@/lib/affiliate-public.functions";
@@ -210,9 +210,16 @@ function RootComponent() {
     return () => navigator.serviceWorker.removeEventListener("message", onSwMessage);
   }, [queryClient]);
 
+  const lastAuthUserIdRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+      const nextUserId = session?.user.id ?? null;
+      // Supabase re-emits SIGNED_IN when tabs refocus; skip full invalidation if the active user did not change.
+      if (event === "SIGNED_IN" && lastAuthUserIdRef.current !== undefined && lastAuthUserIdRef.current === nextUserId) {
+        return;
+      }
+      lastAuthUserIdRef.current = nextUserId;
       router.invalidate();
       if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
     });

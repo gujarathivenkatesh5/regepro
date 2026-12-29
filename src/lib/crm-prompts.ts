@@ -588,42 +588,54 @@ export const CRM_SALES_FRAMEWORKS = [
 ] as const;
 export type CrmSalesFramework = (typeof CRM_SALES_FRAMEWORKS)[number]["id"];
 
+export const CRM_MARKETING_INTRO_FORMATS = [
+  { id: "broad", label: "All-purpose", hint: "Full broad-range intro for WhatsApp, brochure, website, or pitch" },
+  { id: "broadcast", label: "WhatsApp broadcast", hint: "Scannable mobile broadcast / community update" },
+  { id: "social", label: "Social post", hint: "Instagram / Facebook / LinkedIn caption + hashtags" },
+  { id: "ad_flyer", label: "Ad / flyer", hint: "Headline, subhead, core benefits, offer slot & CTA" },
+  { id: "cold_outreach", label: "Cold intro", hint: "Punchy first-touch marketing intro for new prospects" },
+  { id: "sms", label: "Short SMS", hint: "Ultra-concise intro text under ~45 words" },
+] as const;
+export type CrmMarketingIntroFormat = (typeof CRM_MARKETING_INTRO_FORMATS)[number]["id"];
+
 export const CRM_TASKS = [
   // Deep Analysis, Strategy, Coaching & Playbooks
-  { id: "full_analysis", label: "Analysis", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Executive diagnostic across every CRM attribute, vertical, SLA, and risk." },
+  { id: "full_analysis", label: "Full analysis", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Executive diagnostic across every CRM attribute, vertical, SLA, and risk." },
   { id: "battlecard", label: "Deal plan", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Winning strategy, buyer drivers, objections, and stage exit criteria." },
   { id: "competitor_analysis", label: "Competitors", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Honest differentiation vs alternatives without invented competitor claims." },
-  { id: "persuasion_playbook", label: "Trust", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Ethical urgency, scarcity, social proof, and trust-building levers." },
-  { id: "roi_value_case", label: "ROI", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Verified facts, assumptions, and editable ROI estimate framework." },
-  { id: "negotiation_closing", label: "Negotiate", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Value anchoring, concession rules, and stage-matched closing moves." },
-  { id: "retention_growth", label: "Retention", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Repeat-visit, cross-sell, loyalty, referral, or recovery playbook." },
-  { id: "sales_coaching", label: "Coaching", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Objective rep coaching on cadence, SLA discipline, and next-call tips." },
-  { id: "sequence", label: "Sequence", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Logical Day 0/2/5/10 multi-touch plan with stop rules." },
+  { id: "persuasion_playbook", label: "Build trust", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Ethical urgency, scarcity, social proof, and trust-building levers." },
+  { id: "roi_value_case", label: "ROI & value", scope: "record", group: "insights", category: "strategy", tier: "standard", hint: "Verified facts, assumptions, and editable ROI estimate framework." },
+  { id: "negotiation_closing", label: "Negotiate & close", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Value anchoring, concession rules, and stage-matched closing moves." },
+  { id: "retention_growth", label: "Retention & upsell", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Repeat-visit, cross-sell, loyalty, referral, or recovery playbook." },
+  { id: "sales_coaching", label: "Call coaching", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Objective rep coaching on cadence, SLA discipline, and next-call tips." },
+  { id: "sequence", label: "Follow-up plan", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Logical Day 0/2/5/10 multi-touch plan with stop rules." },
   { id: "summary", label: "Summary", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Crisp 6-bullet brief of who they are, stage, risks, and open items." },
   { id: "next_step", label: "Next step", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Single best next move, timing, channel, and backup options." },
-  { id: "intent", label: "Qualify", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Intent label, 0–100 qualification estimate, and open questions." },
+  { id: "intent", label: "Qualify & intent", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Intent label, 0–100 qualification estimate, and open questions." },
   { id: "objections", label: "Objections", scope: "record", group: "insights", category: "closing", tier: "standard", hint: "Likeliest hesitations paired with calm, fact-based responses." },
-  { id: "data_gaps", label: "Missing", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Missing CRM fields, why each matters, and polite questions." },
-  // Message, outreach & call drafts (draft-only; manual review before sending)
-  { id: "whatsapp_intro", label: "Intro", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Tailored intro with value points, how it works, and CTA." },
+  { id: "data_gaps", label: "Missing info", scope: "record", group: "insights", category: "strategy", tier: "light", hint: "Missing CRM fields, why each matters, and polite questions." },
+  // Message, marketing, outreach & call drafts (draft-only; manual review before sending)
+  { id: "marketing_intro", label: "Marketing intro", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "From-scratch broad-range marketing intro in 6 formats (overview, broadcast, social, ad/flyer, cold, SMS)." },
+  { id: "whatsapp_intro", label: "Lead intro", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Warm 1-to-1 introduction with value points, how it works, and CTA." },
   { id: "whatsapp_how_it_works", label: "How it works", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Simple step-by-step explanation tied to your real services." },
-  { id: "whatsapp_value", label: "Value", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Outcome-focused message matched to their vertical & enquiry." },
-  { id: "whatsapp_consent", label: "Opt-in", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Optional polite opt-in draft with easy opt-out." },
+  { id: "whatsapp_value", label: "How it helps", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Outcome-focused message matched to their vertical & enquiry." },
+  { id: "whatsapp_consent", label: "Ask permission", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Optional polite opt-in draft with easy opt-out." },
   { id: "whatsapp", label: "Follow-up", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Stage-aware follow-up tied to recent activity and quotes." },
-  { id: "whatsapp_reengage", label: "Check-in", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Zero-pressure reconnect message for quiet leads/customers." },
-  { id: "trust_social_proof", label: "Proof", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Credibility draft using verified proof or testimonial placeholders." },
-  { id: "closing_nudge", label: "Nudge", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Respectful ethical urgency nudge for open quotes or stalling deals." },
-  { id: "marketing_angle", label: "Hooks", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "3 ethical campaign hooks using real services & value placeholders." },
+  { id: "whatsapp_reengage", label: "Gentle check-in", scope: "record", group: "drafts", category: "outreach", tier: "light", hint: "Zero-pressure reconnect message for quiet leads/customers." },
+  { id: "trust_social_proof", label: "Trust & proof", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Credibility draft using verified proof or testimonial placeholders." },
+  { id: "closing_nudge", label: "Closing nudge", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "Respectful ethical urgency nudge for open quotes or stalling deals." },
+  { id: "marketing_angle", label: "Campaign hooks", scope: "record", group: "drafts", category: "outreach", tier: "standard", hint: "5 multi-channel marketing hooks (WhatsApp, social, ads, local search, email/SMS)." },
   { id: "email", label: "Email", scope: "record", group: "drafts", category: "closing", tier: "light", hint: "Subject line + tailored email body + sender sign-off." },
   { id: "proposal", label: "Proposal", scope: "record", group: "drafts", category: "closing", tier: "standard", hint: "Structured proposal outline with [add price] placeholders." },
-  { id: "call_script", label: "Opening", scope: "record", group: "drafts", category: "closing", tier: "light", hint: "Opening, 1-line intro, customisable questions, and wrap-up." },
-  { id: "call_conversation_script", label: "Full call", scope: "record", group: "drafts", category: "closing", tier: "standard", hint: "Full voice call talk-track: opening, discovery dialogue, objection branches, closing, and voicemail." },
+  { id: "call_script", label: "Opening script", scope: "record", group: "drafts", category: "closing", tier: "light", hint: "Opening, 1-line intro, customisable questions, and wrap-up." },
+  { id: "call_conversation_script", label: "Full call script", scope: "record", group: "drafts", category: "closing", tier: "standard", hint: "Full voice call talk-track: opening, discovery dialogue, objection branches, closing, and voicemail." },
   // Business scope
   { id: "pipeline", label: "Pipeline insights", scope: "business", group: "insights", category: "strategy", tier: "standard", hint: "Bottlenecks, lead-source conversion, lost causes, and weekly plan." },
 ] as const;
 export type CrmTask = (typeof CRM_TASKS)[number]["id"];
 
 const OUTREACH_DRAFT_TASKS = new Set<CrmTask>([
+  "marketing_intro",
   "whatsapp_intro",
   "whatsapp_how_it_works",
   "whatsapp_value",
@@ -877,6 +889,7 @@ export type RecordFacts = {
   customAction?: { name: string; instruction: string; kind: CrmCustomActionKind };
   gentleCheckIn?: boolean;
   shortSummary?: boolean;
+  marketingIntroFormat?: CrmMarketingIntroFormat;
   contactPerson?: string;
   customerCode?: string;
   category?: string;
@@ -1500,8 +1513,26 @@ function buildRecordAskMap(f: RecordFacts): Record<Exclude<CrmTask, "pipeline">,
       "After analysing all attributes silently, output ONLY a warm, credible message building trust and confidence tailored to their vertical/enquiry — formatted per the Decorative formatting checklist. Use ONLY verified feedback/facts on file or clear \"[add verified testimonial / customer count / certification]\" placeholders (never invent reviews or stats). End with a low-pressure CTA matching the Primary goal. Do NOT include your analysis scratchpad.",
     closing_nudge:
       "After analysing all attributes silently, output ONLY a respectful, ethical urgency nudge for moving forward on their enquiry or open quotation — formatted per the Decorative formatting checklist. Reference only real timing/slots/validity dates or \"[add real deadline/slot]\" (zero fake countdowns, pressure, or invented discounts). Do NOT include your analysis scratchpad.",
+    marketing_intro: (() => {
+      const fmt: CrmMarketingIntroFormat = f.marketingIntroFormat ?? "broad";
+      const formatGuide: Record<CrmMarketingIntroFormat, string> = {
+        broad:
+          "Format: All-purpose broad-range marketing introduction adaptable for WhatsApp, brochure, website, or pitch — structured cleanly with: (1) Attention-grabbing headline/opening tailored to their industry, city/area, or audience, (2) Who we are (real name, category, location & description), (3) Broad range of solutions/services we offer (ALL relevant real services from our profile — grouped clearly in 3–5 crisp bullets), (4) Why choose us / trust angle (verified facts only or \"[add verified rating / testimonial / certification]\"), (5) How it works (3 effortless steps), (6) Optional offer slot (\"[add optional offer or seasonal note]\" — never invent discounts), and (7) Clear multi-channel CTA (\"[add phone / WhatsApp / website / booking link]\").",
+        broadcast:
+          "Format: WhatsApp broadcast / community marketing introduction — mobile-scannable with a crisp hook, short intro of who we are, 3–5 bullet highlights across our real services, 1 trust line (real proof or placeholder), optional \"[add offer/date]\", and a 1-tap reply/booking CTA.",
+        social:
+          "Format: Social media marketing intro post (Instagram / Facebook / LinkedIn) in clean plain text (no WhatsApp *bold* asterisks) — scroll-stopping hook line, engaging brand intro covering our full range of real services, 3–5 crisp benefit bullets, clear CTA (\"[add link / DM keyword / contact]\"), plus 5–8 relevant, non-spammy hashtags.",
+        ad_flyer:
+          "Format: Ad / flyer / poster marketing intro copy in clean plain text — output labeled lines for: Headline, Subheadline, Short Brand Intro, Key Services & Benefits (4–5 crisp bullets covering our real offerings), Trust Line (\"[add real rating/years/proof]\"), Optional Offer Slot (\"[add real offer / deadline]\"), and Call To Action (\"[add phone / address / link]\").",
+        cold_outreach:
+          "Format: First-touch cold marketing intro — concise, high-clarity opener tailored directly to their vertical/need (B2B business value + 1 next step, B2C warm personal value, or neutral if unconfirmed), broad 1-line summary of our real offerings, 3 crisp value bullets, and a zero-pressure CTA.",
+        sms:
+          "Format: Ultra-short SMS / text marketing intro (max ~45 words, clean plain text, zero emojis or markdown) — brand name, core range of real services, 1 clear benefit, and \"[add phone/link]\" CTA.",
+      };
+      return `After analysing all attributes silently, write a brand-new, high-impact, broad-range MARKETING INTRODUCTION built from scratch using ONLY our real business profile, description, listed services, location, and this recipient's vertical/relationship type. Never fabricate stats, awards, years, discounts, customer counts, reviews, or prices — use clear [add ...] placeholders wherever missing.\n${formatGuide[fmt]}\nDo NOT include your analysis scratchpad or internal CRM notes/scores.`;
+    })(),
     marketing_angle:
-      "After analysing all attributes silently, write 3 distinct, ethical Marketing / Campaign Hooks tailored to our real business/services and this vertical/segment — each with: Hook Headline, Core Value Angle (trust, authentic FOMO, or ethical urgency using \"[add real offer/deadline]\" placeholders — never invent discounts/stats), Best Channel, and 1-line CTA. Follow the Decorative formatting checklist.",
+      "After analysing all attributes silently, write 5 distinct, broad-range multi-channel Marketing / Campaign Hooks tailored to our real business/services and this vertical/segment — one each for: (1) WhatsApp, (2) Instagram / Facebook / Reel, (3) Paid Ad / Flyer, (4) Google / Local Search, and (5) Email / SMS. For each include: Channel, Hook Headline, Core Value Angle (trust, authentic FOMO, or ethical urgency using \"[add real offer/deadline]\" placeholders — never invent discounts/stats), and 1-line CTA. Follow the Decorative formatting checklist.",
     sequence:
       "Design a logical 4-Step Follow-Up Sequence tailored to this record's exact stage, vertical, and preferred channel/time, following the Decorative formatting checklist strictly:\n• Touch 1 (Day 0) — ready-to-send opening message\n• Touch 2 (Day 2) — short helpful angle (how it works or matched service value)\n• Touch 3 (Day 5) — address a realistic hesitation or offer a quick next step\n• Touch 4 (Day 10) — gentle, zero-pressure close-the-loop check-in\nInclude the channel for each touch AND a clear stop rule (pause immediately if they reply or ask not to be contacted).",
     summary:
@@ -1561,7 +1592,13 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
   const decorative: readonly CrmDecorativeOption[] = f.decorative ?? DEFAULT_CRM_DECORATIVE;
   const length: CrmDraftLength = f.length ?? "balanced";
   const goal: CrmDraftGoal = f.goal ?? "auto";
-  const isWhatsapp = WHATSAPP_TASKS.has(task);
+  const isWhatsapp =
+    WHATSAPP_TASKS.has(task) ||
+    (task === "marketing_intro" &&
+      (f.marketingIntroFormat === undefined ||
+        f.marketingIntroFormat === "broad" ||
+        f.marketingIntroFormat === "broadcast" ||
+        f.marketingIntroFormat === "cold_outreach"));
   const isOutreach = OUTREACH_DRAFT_TASKS.has(task);
   const isCustomerFacing = isCustomerFacingMessageTask(f.customAction ? (f.customAction.kind === "message" || f.customAction.kind === "call" ? "whatsapp_intro" : "full_analysis") : task);
   const isDnc = isDoNotContactRecord(f);
@@ -1585,9 +1622,13 @@ export function buildRecordPrompt(task: Exclude<CrmTask, "pipeline">, f: RecordF
     return `You are a careful CRM compliance assistant for any industry.\nLanguage: ${languageInstruction(language)}${langQuality ? `\n${langQuality}` : ""}\n${RULES}\nOUTREACH PHASE = "Do not contact": Contact opted out / Do Not Contact. Compliance hold is STRICT.\n\n${intelBlock ? `${intelBlock}\n\n` : ""}All CRM Attributes & Context:\n${facts}\n\nTask: This contact is marked Do Not Contact. Do NOT draft any WhatsApp, Email, Call, Proposal, Follow-up, upsell/repeat-visit/retention plan, or marketing outreach message — not even a gentle check-in or permission ask. Output ONLY a concise compliance hold note (2–4 crisp bullet points) summarizing their recorded status and reminding the team to pause all outreach until documented consent is restored.\nReturn ready-to-use internal compliance hold text only (no preamble or meta commentary).`;
   }
 
+  const isSmsMarketing = task === "marketing_intro" && f.marketingIntroFormat === "sms";
+  const effectiveDecor: readonly CrmDecorativeOption[] = isSmsMarketing
+    ? decorative.filter((d) => d === "opt_out_line")
+    : decorative;
   const frameworkLine = frameworkInstruction(f.framework);
   const outreachExtras = isOutreach
-    ? `\n${styleInstruction(style)}\n${decorativeInstruction(decorative, isWhatsapp)}\n${lengthInstruction(length)}\n${goalInstruction(goal)}\n${frameworkLine}`
+    ? `\n${styleInstruction(style)}\n${decorativeInstruction(effectiveDecor, isWhatsapp)}${isSmsMarketing ? "\nLength target: Ultra-short SMS (~30–45 words total)." : `\n${lengthInstruction(length)}`}\n${goalInstruction(goal)}\n${frameworkLine}`
     : `\n${frameworkLine}`;
   const taskAsk = f.customAction
     ? `Custom action "${quoteInline(f.customAction.name, 60)}" (follow ONLY within honesty, safety, and Do Not Contact rules above): """${quote(sanitizeCustomActionInstruction(f.customAction.instruction), 2000)}"""`
@@ -1755,6 +1796,7 @@ export function buildCombinedRecordPrompt(
   const hasCallConversation = unique.includes("call_conversation_script");
   const hasProposal = unique.includes("proposal");
   const hasSequence = unique.includes("sequence");
+  const hasMarketingIntro = unique.includes("marketing_intro");
   const hasMarketing = unique.includes("marketing_angle");
   const closingPicked = unique.filter((t) => CLOSING_COACHING_TASKS.has(t));
 
@@ -1818,9 +1860,15 @@ export function buildCombinedRecordPrompt(
     );
   }
 
+  if (hasMarketingIntro) {
+    blueprint.push(
+      `## Marketing Introduction\nWrite ONE broad-range marketing introduction built from scratch (${f.marketingIntroFormat ?? "broad"} format) covering our real brand, full relevant service range, trust line (real proof or placeholder), 3-step how it works, optional "[add offer/date]", and multi-channel CTA.`,
+    );
+  }
+
   if (hasMarketing) {
     blueprint.push(
-      `## Marketing & Offer Hooks\nProvide 3 concise, ethical campaign hooks matched to our real services & their vertical (Headline, Core Value Angle with [add real offer/deadline] placeholders, Best Channel, 1-line CTA).`,
+      `## Marketing & Offer Hooks\nProvide 5 concise, ethical multi-channel campaign hooks (WhatsApp, Social/Reel, Paid Ad/Flyer, Google/Local Search, Email/SMS) matched to our real services & their vertical (Hook Headline, Core Value Angle with [add real offer/deadline] placeholders, 1-line CTA).`,
     );
   }
 

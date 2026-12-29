@@ -15,6 +15,7 @@ import {
   Copy,
   FileText,
   Flame,
+  Globe,
   GraduationCap,
   Handshake,
   HelpCircle,
@@ -110,6 +111,7 @@ import {
   CRM_DRAFT_STYLES,
   CRM_GOALS,
   CRM_LENGTHS,
+  CRM_MARKETING_INTRO_FORMATS,
   CRM_REFINE_MODES,
   CRM_SALES_FRAMEWORKS,
   CRM_TASKS,
@@ -121,6 +123,7 @@ import {
   type CrmDraftGoal,
   type CrmDraftLength,
   type CrmDraftStyle,
+  type CrmMarketingIntroFormat,
   type CrmRefineMode,
   type CrmSalesFramework,
   type CrmTask,
@@ -149,6 +152,7 @@ const TASK_ICONS: Record<CrmTask, IconComp> = {
   intent: Target,
   objections: HelpCircle,
   data_gaps: AlertTriangle,
+  marketing_intro: Globe,
   whatsapp_intro: Sparkles,
   whatsapp_how_it_works: BrainCircuit,
   whatsapp_value: Rocket,
@@ -381,6 +385,7 @@ export function AiPanel({
   const [customMode, setCustomMode] = useState(false);
   const [gentleCheckIn, setGentleCheckIn] = useState(false);
   const [shortSummary, setShortSummary] = useState(false);
+  const [marketingIntroFormat, setMarketingIntroFormat] = useState<CrmMarketingIntroFormat>("broad");
   const [customRequestOnce, setCustomRequestOnce] = useState("");
   const [resultView, setResultView] = useState<"preview" | "edit">("preview");
   const [busy, setBusy] = useState(false);
@@ -466,6 +471,7 @@ export function AiPanel({
     setCustomMode(false);
     setGentleCheckIn(false);
     setShortSummary(false);
+    setMarketingIntroFormat("broad");
     setCustomRequestOnce("");
     setResultView("preview");
     setAnalysisOverride(null);
@@ -663,6 +669,7 @@ export function AiPanel({
       customAct?.id ?? "",
       gentleCheckIn ? "g" : "",
       shortSummary ? "s" : "",
+      tasks.includes("marketing_intro") ? marketingIntroFormat : "",
       customRequestOnce.trim(),
       [...tasks].sort().join(","),
       language,
@@ -852,6 +859,7 @@ export function AiPanel({
           ...(customRequestOnce.trim() ? { customRequestOnce: customRequestOnce.trim() } : {}),
           ...(gentleCheckIn ? { gentleCheckIn: true } : {}),
           ...(shortSummary ? { shortSummary: true } : {}),
+          ...(tasksToRun.includes("marketing_intro") ? { marketingIntroFormat } : {}),
           style,
           decorative: effectiveDecorative,
           length,
@@ -950,6 +958,7 @@ export function AiPanel({
           ...(isOrgResolvedType(resolvedLeadType) ? { b2bExtras: b2bInputs } : {}),
           ...(gentleCheckIn ? { gentleCheckIn: true } : {}),
           ...(shortSummary ? { shortSummary: true } : {}),
+          ...(lastTasks.includes("marketing_intro") ? { marketingIntroFormat } : {}),
           ...(customRequestOnce.trim() ? { customRequestOnce: customRequestOnce.trim() } : {}),
           style,
           decorative: effectiveDecorative,
@@ -1396,15 +1405,11 @@ export function AiPanel({
         </TabsList>
 
         {AI_TABS.map((tab) => {
-          const recSet = new Set<string>(recommendations);
-          const visibleTasks = tab.tasks.filter((t) => !recSet.has(t.id));
+          const visibleTasks = tab.tasks;
           const tabCustomActions = customActions.filter((a) => a.kind === tab.id);
           return (
             <TabsContent key={tab.id} value={tab.id} className="mt-2.5">
               <div className="flex flex-wrap gap-2">
-                {visibleTasks.length === 0 && tabCustomActions.length === 0 && (
-                  <p className="text-xs text-muted-foreground">Shown in Recommended above.</p>
-                )}
                 {visibleTasks.map((t) => {
                   const taskId = t.id as CrmTask;
                   const Icon = TASK_ICONS[taskId] ?? Sparkles;
@@ -1465,6 +1470,34 @@ export function AiPanel({
                 })}
               </div>
               {/* E.3: Contextual sub-options inside tab */}
+              {tab.id === "message" && !activeCustomAction && selectedTasks.includes("marketing_intro") && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  <span className="mr-0.5 text-[11px] font-medium text-muted-foreground">
+                    Marketing intro format:
+                  </span>
+                  {CRM_MARKETING_INTRO_FORMATS.map((fmt) => {
+                    const active = marketingIntroFormat === fmt.id;
+                    return (
+                      <button
+                        key={fmt.id}
+                        type="button"
+                        disabled={busy}
+                        title={fmt.hint}
+                        aria-pressed={active}
+                        onClick={() => setMarketingIntroFormat(fmt.id)}
+                        className={cn(
+                          "inline-flex h-7 items-center rounded-lg border px-2.5 text-[11px] font-medium transition-colors disabled:opacity-50",
+                          active
+                            ? "border-primary bg-primary/15 text-primary"
+                            : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                        )}
+                      >
+                        {fmt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               {tab.id === "message" && selectedTasks.includes("whatsapp") && (
                 <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
                   <Checkbox
@@ -1555,9 +1588,11 @@ export function AiPanel({
           ) : (
             <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
               <span>
-                {selectedTasks.length > 1 && !activeCustomAction
-                  ? "Combines all selected items into one playbook (1 AI call)."
-                  : "Runs only when you click Generate."}
+                {activeCustomAction
+                  ? "Custom action — runs only when you click Generate."
+                  : selectedTasks.length > 1
+                    ? "Combines all selected items into one playbook (1 AI call)."
+                    : (CRM_TASKS.find((t) => t.id === selectedTasks[0])?.hint ?? "Runs only when you click Generate.")}
               </span>
               {missingCount > 0 && (
                 <span

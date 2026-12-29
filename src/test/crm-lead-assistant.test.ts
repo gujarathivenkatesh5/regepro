@@ -252,6 +252,10 @@ describe("CRM AI Assistant & Lead Management (A–F)", () => {
     expect(draftFormatModeForTask("call_script", false)).toBe("call");
     expect(draftFormatModeForTask("call_conversation_script", false)).toBe("call");
     expect(draftFormatModeForTask("whatsapp_intro", false)).toBe("whatsapp");
+    expect(draftFormatModeForTask("marketing_intro", false, "broadcast")).toBe("whatsapp");
+    expect(draftFormatModeForTask("marketing_intro", false, "social")).toBe("plain");
+    expect(draftFormatModeForTask("marketing_intro", false, "ad_flyer")).toBe("plain");
+    expect(draftFormatModeForTask("marketing_intro", false, "sms")).toBe("plain");
 
     const emailRefine = buildRefinePrompt({
       currentDraft: "Subject: Hi\n\nBody text.",

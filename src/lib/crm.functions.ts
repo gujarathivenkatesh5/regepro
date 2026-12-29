@@ -29,6 +29,7 @@ import {
   CRM_GOALS,
   CRM_LEGACY_CONTEXT_MAX_LEN,
   CRM_LEGACY_PROMPT_MAX_LEN,
+  CRM_MARKETING_INTRO_FORMATS,
   CRM_MAX_CALL_QUESTION_COUNT,
   CRM_PROMPT_MAX_LEN,
   CRM_REFINE_MODES,
@@ -46,6 +47,7 @@ import {
   type CrmDecorativeOption,
   type CrmDraftGoal,
   type CrmDraftStyle,
+  type CrmMarketingIntroFormat,
   type CrmRefineMode,
   type CrmSalesFramework,
   type CrmTask,
@@ -1094,6 +1096,14 @@ export const crmAssist = createServerFn({ method: "POST" })
         customActionId: z.string().max(80).optional(),
         gentleCheckIn: z.boolean().optional(),
         shortSummary: z.boolean().optional(),
+        marketingIntroFormat: z
+          .enum(
+            CRM_MARKETING_INTRO_FORMATS.map((m) => m.id) as [
+              CrmMarketingIntroFormat,
+              ...CrmMarketingIntroFormat[],
+            ],
+          )
+          .optional(),
         style: z
           .enum(CRM_DRAFT_STYLES.map((s) => s.id) as [CrmDraftStyle, ...CrmDraftStyle[]])
           .default("friendly"),
@@ -1384,6 +1394,9 @@ export const crmAssist = createServerFn({ method: "POST" })
         ...(resolvedCustomAction ? { customAction: resolvedCustomAction } : {}),
         ...(data.gentleCheckIn !== undefined ? { gentleCheckIn: data.gentleCheckIn } : {}),
         ...(data.shortSummary !== undefined ? { shortSummary: data.shortSummary } : {}),
+        ...(data.marketingIntroFormat !== undefined
+          ? { marketingIntroFormat: data.marketingIntroFormat }
+          : {}),
       };
       // Drop explicit entityType when user switched to auto and record is unclear.
       if (effectiveLeadType === "unclear") delete baseMergedFacts.entityType;
@@ -1442,7 +1455,11 @@ export const crmAssist = createServerFn({ method: "POST" })
           ? comboTasks.every((t) => isCustomerFacingMessageTask(t))
           : isCustomerFacingMessageTask(effectiveTask);
       const fieldsUsed = getRecordFieldsUsed(facts, { customerFacing: customerFacingRun });
-      const refineFormatMode = draftFormatModeForTask(effectiveTask, isRefinePlaybook);
+      const refineFormatMode = draftFormatModeForTask(
+        effectiveTask,
+        isRefinePlaybook,
+        data.marketingIntroFormat,
+      );
 
       const prompt = isRefinement
         ? buildRefinePrompt({
@@ -1473,7 +1490,16 @@ export const crmAssist = createServerFn({ method: "POST" })
           data.decorative.includes("numbered_steps") ||
           data.refineMode === "more_emojis");
 
-      const allWhatsapp = !isCombo && !isRefinePlaybook && !resolvedCustomAction && isRecordWhatsappTask(effectiveTask);
+      const allWhatsapp =
+        !isCombo &&
+        !isRefinePlaybook &&
+        !resolvedCustomAction &&
+        (isRecordWhatsappTask(effectiveTask) ||
+          (effectiveTask === "marketing_intro" &&
+            (data.marketingIntroFormat === undefined ||
+              data.marketingIntroFormat === "broad" ||
+              data.marketingIntroFormat === "broadcast" ||
+              data.marketingIntroFormat === "cold_outreach")));
       const out = cleanAiOutput(
         applyScript(
           await generateText(prompt, effort, "default", {

@@ -674,14 +674,15 @@ export const AI_TABS: readonly {
     id: "message",
     label: "Message",
     tasks: [
-      { id: "whatsapp_intro", label: "Intro", hint: "Tailored intro with value points, how it works, and CTA." },
+      { id: "marketing_intro", label: "Marketing intro", hint: "From-scratch broad-range marketing intro in 6 formats (overview, broadcast, social, ad/flyer, cold, SMS)." },
+      { id: "whatsapp_intro", label: "Lead intro", hint: "Warm 1-to-1 introduction with value points, how it works, and CTA." },
       { id: "whatsapp_how_it_works", label: "How it works", hint: "Simple step-by-step explanation tied to your real services." },
-      { id: "whatsapp_value", label: "Value", hint: "Outcome-focused message matched to their need or business." },
-      { id: "whatsapp_consent", label: "Opt-in", hint: "Optional respectful opt-in message with easy opt-out." },
-      { id: "whatsapp", label: "Follow-up", hint: "Stage-aware follow-up (includes Check-in option)." },
-      { id: "trust_social_proof", label: "Proof", hint: "Credibility draft using verified proof or placeholders." },
-      { id: "closing_nudge", label: "Nudge", hint: "Respectful nudge for open quotes or stalling deals." },
-      { id: "marketing_angle", label: "Hooks", hint: "3 ethical campaign hooks using real services." },
+      { id: "whatsapp_value", label: "How it helps", hint: "Outcome-focused message matched to their need or business." },
+      { id: "whatsapp_consent", label: "Ask permission", hint: "Optional respectful opt-in message with easy opt-out." },
+      { id: "whatsapp", label: "Follow-up", hint: "Stage-aware follow-up (includes Gentle check-in option)." },
+      { id: "trust_social_proof", label: "Trust & proof", hint: "Credibility draft using verified proof or placeholders." },
+      { id: "closing_nudge", label: "Closing nudge", hint: "Respectful nudge for open quotes or stalling deals." },
+      { id: "marketing_angle", label: "Campaign hooks", hint: "5 multi-channel marketing hooks (WhatsApp, social, ads, local search, email/SMS)." },
       { id: "email", label: "Email", hint: "Subject line + tailored email body + sender sign-off." },
       { id: "proposal", label: "Proposal", hint: "Structured proposal outline with [add price] placeholders." },
     ],
@@ -690,9 +691,9 @@ export const AI_TABS: readonly {
     id: "call",
     label: "Call",
     tasks: [
-      { id: "call_script", label: "Opening", hint: "Opening, 1-line intro, customisable questions, and wrap-up." },
-      { id: "call_conversation_script", label: "Full call", hint: "Full voice call talk-track, objections, closing, and voicemail." },
-      { id: "sales_coaching", label: "Coaching", hint: "Objective coaching on cadence, tone, and next-call tips." },
+      { id: "call_script", label: "Opening script", hint: "Opening, 1-line intro, customisable questions, and wrap-up." },
+      { id: "call_conversation_script", label: "Full call script", hint: "Full voice call talk-track, objections, closing, and voicemail." },
+      { id: "sales_coaching", label: "Call coaching", hint: "Objective coaching on cadence, tone, and next-call tips." },
     ],
   },
   {
@@ -701,11 +702,11 @@ export const AI_TABS: readonly {
     tasks: [
       { id: "battlecard", label: "Deal plan", hint: "Winning strategy, buyer drivers, objections, and exit criteria." },
       { id: "competitor_analysis", label: "Competitors", hint: "Honest differentiation vs alternatives without invented claims." },
-      { id: "persuasion_playbook", label: "Trust", hint: "Ethical urgency, scarcity, social proof, and trust-building levers." },
-      { id: "roi_value_case", label: "ROI", hint: "Verified facts, assumptions, and editable ROI framework." },
-      { id: "negotiation_closing", label: "Negotiate", hint: "Value anchoring, concession rules, and closing questions." },
-      { id: "retention_growth", label: "Retention", hint: "Repeat-visit, cross-sell, referral, or recovery playbook." },
-      { id: "sequence", label: "Sequence", hint: "Logical Day 0/2/5/10 multi-touch plan with stop rules." },
+      { id: "persuasion_playbook", label: "Build trust", hint: "Ethical urgency, scarcity, social proof, and trust-building levers." },
+      { id: "roi_value_case", label: "ROI & value", hint: "Verified facts, assumptions, and editable ROI framework." },
+      { id: "negotiation_closing", label: "Negotiate & close", hint: "Value anchoring, concession rules, and closing questions." },
+      { id: "retention_growth", label: "Retention & upsell", hint: "Repeat-visit, cross-sell, referral, or recovery playbook." },
+      { id: "sequence", label: "Follow-up plan", hint: "Logical Day 0/2/5/10 multi-touch plan with stop rules." },
       { id: "next_step", label: "Next step", hint: "Single best next move, timing, channel, and backup options." },
       { id: "objections", label: "Objections", hint: "Likeliest hesitations paired with calm, fact-based replies." },
     ],
@@ -714,9 +715,9 @@ export const AI_TABS: readonly {
     id: "analyse",
     label: "Analyse",
     tasks: [
-      { id: "full_analysis", label: "Analysis", hint: "Executive diagnostic across attributes (includes Summary short view)." },
-      { id: "intent", label: "Qualify", hint: "Intent label, 0–100 qualification estimate, and open questions." },
-      { id: "data_gaps", label: "Missing", hint: "Missing CRM fields, why each matters, and polite questions." },
+      { id: "full_analysis", label: "Full analysis", hint: "Executive diagnostic across attributes (includes Short summary option)." },
+      { id: "intent", label: "Qualify & intent", hint: "Intent label, 0–100 qualification estimate, and open questions." },
+      { id: "data_gaps", label: "Missing info", hint: "Missing CRM fields, why each matters, and polite questions." },
     ],
   },
 ] as const;
@@ -785,6 +786,7 @@ export function recommendTopActions(input: {
 /** True when a task produces customer-facing copy where internal notes/score/deal value/risk analysis must be excluded (D.13). */
 export function isCustomerFacingMessageTask(taskId: string): boolean {
   return new Set([
+    "marketing_intro",
     "whatsapp_intro",
     "whatsapp_how_it_works",
     "whatsapp_value",
@@ -806,10 +808,16 @@ export function isCustomerFacingMessageTask(taskId: string): boolean {
 export function draftFormatModeForTask(
   taskId: string,
   isPlaybook: boolean,
+  marketingIntroFormat?: string,
 ): "playbook" | "whatsapp" | "email" | "call" | "plain" {
   if (isPlaybook) return "playbook";
   if (taskId === "email") return "email";
   if (taskId === "call_script" || taskId === "call_conversation_script") return "call";
+  if (taskId === "marketing_intro") {
+    return marketingIntroFormat === "social" || marketingIntroFormat === "ad_flyer" || marketingIntroFormat === "sms"
+      ? "plain"
+      : "whatsapp";
+  }
   if (
     taskId === "whatsapp_intro" ||
     taskId === "whatsapp_how_it_works" ||

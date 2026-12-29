@@ -73,6 +73,7 @@ describe("crm-prompts", () => {
     expect(ids).toContain("battlecard");
     expect(ids).toContain("sequence");
     expect(ids).toContain("data_gaps");
+    expect(ids).toContain("marketing_intro");
     expect(ids).toContain("whatsapp_intro");
     expect(ids).toContain("whatsapp_how_it_works");
     expect(ids).toContain("whatsapp_value");
@@ -266,6 +267,43 @@ describe("crm-prompts", () => {
     expect(combinedCalls).not.toContain("## Call Opening Script");
     expect(combinedCalls).toContain("covers the Call Opening Script too");
     expect(parsePlaybookSections("## Call Conversation Script\n1. Opening")[0]?.kind).toBe("call");
+  });
+
+  it("supports broad-range marketing_intro across formats, DNC hold, and multi-section playbooks", () => {
+    const socialPrompt = buildRecordPrompt(
+      "marketing_intro",
+      { ...BASE_FACTS, marketingIntroFormat: "social" },
+      "English",
+    );
+    expect(socialPrompt).toContain("MARKETING INTRODUCTION");
+    expect(socialPrompt).toContain("Social media marketing intro post");
+    expect(socialPrompt).toContain("hashtags");
+    expect(socialPrompt).not.toContain("Decorative formatting checklist\n- Emojis: ON\n- Short headings: ON — use at most 2–3 short single-asterisk");
+
+    const flyerPrompt = buildRecordPrompt(
+      "marketing_intro",
+      { ...BASE_FACTS, marketingIntroFormat: "ad_flyer" },
+      "English",
+    );
+    expect(flyerPrompt).toContain("Ad / flyer / poster");
+
+    const dncPrompt = buildRecordPrompt(
+      "marketing_intro",
+      { ...BASE_FACTS, status: "do_not_contact", consent: "do not contact" },
+      "English",
+    );
+    expect(dncPrompt).toContain("compliance hold");
+    expect(dncPrompt).not.toContain("MARKETING INTRODUCTION");
+
+    const combo = buildCombinedRecordPrompt(
+      ["marketing_intro", "marketing_angle", "email"],
+      BASE_FACTS,
+      "English",
+    );
+    expect(combo).toContain("## Marketing Introduction");
+    expect(combo).toContain("## Marketing & Offer Hooks");
+    expect(combo).toContain("5 concise, ethical multi-channel campaign hooks");
+    expect(parsePlaybookSections("## Marketing Introduction\nHello")[0]?.kind).toBe("marketing");
   });
 
   it("includes new industry-aware sales, competitor, persuasion, ROI, coaching & closing playbooks with non-English spelling guards", () => {

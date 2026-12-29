@@ -1748,8 +1748,47 @@ export const updateAssignedLeadStatusOrNotes = createServerFn({ method: "POST" }
     if (!isManager && !isAssignedStaff) {
       throw new Error("You can only update leads assigned to you.");
     }
-    if (!isManager && (data.assigned_staff_id !== undefined || data.branch_id !== undefined)) {
+    const reassigning =
+      data.assigned_staff_id !== undefined && data.assigned_staff_id !== lead.assigned_staff_id;
+    const changingBranch =
+      data.branch_id !== undefined && data.branch_id !== lead.branch_id;
+    if (!isManager && (reassigning || changingBranch)) {
       throw new Error("Only managers can reassign leads or change branch.");
+    }
+    if (isManager && reassigning && data.assigned_staff_id) {
+      const { data: targetStaff, error: staffErr } = await supabaseAdmin
+        .from("staff_members")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("id", data.assigned_staff_id)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle();
+      if (staffErr) throw new Error(`Couldn't verify selected team member: ${staffErr.message}`);
+      if (!targetStaff) {
+        throw new Error("Selected team member is not active in this business.");
+      }
+    }
+    if (isManager && changingBranch) {
+      if (access.branchId && data.branch_id !== access.branchId) {
+        throw new Error("You can only assign leads to your branch.");
+      }
+      if (data.branch_id) {
+        const { data: targetBranch, error: branchErr } = await supabaseAdmin
+          .from("branches")
+          .select("id")
+          .eq("business_id", data.businessId)
+          .eq("id", data.branch_id)
+          .eq("is_active", true)
+          .is("deleted_at", null)
+          .is("archived_at", null)
+          .maybeSingle();
+        if (branchErr) throw new Error(`Couldn't verify branch: ${branchErr.message}`);
+        if (!targetBranch) {
+          throw new Error("Selected branch is not active in this business.");
+        }
+      }
     }
 
     const nextPhone = data.phone !== undefined ? data.phone.trim() : lead.phone;
@@ -1829,6 +1868,7 @@ export const updateAssignedLeadStatusOrNotes = createServerFn({ method: "POST" }
     if (Object.keys(patch).length === 0) {
       return { lead: { ...lead, value: Number(lead.value) } };
     }
+    patch.updated_at = nowIso;
 
     const { data: updated, error: updErr } = await supabaseAdmin
       .from("leads")
@@ -1840,6 +1880,323 @@ export const updateAssignedLeadStatusOrNotes = createServerFn({ method: "POST" }
     if (updErr) throw new Error(updErr.message);
 
     return { lead: { ...updated, value: Number(updated.value) } };
+  });
+
+export const assignLeadsToStaffServer = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        leadIds: z.array(z.string().uuid()).min(1).max(200),
+        staffId: z.string().uuid().nullable(),
+        branchId: z.string().uuid().nullable().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<BulkLeadResult> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before assigning leads.");
+    if (!access.canManage) {
+      throw new Error("Only the owner, admin, or staff with CRM Manage permission can assign leads.");
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    if (data.staffId !== null) {
+      const { data: targetStaff, error: staffErr } = await supabaseAdmin
+        .from("staff_members")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("id", data.staffId)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle();
+      if (staffErr) throw new Error(`Couldn't verify selected team member: ${staffErr.message}`);
+      if (!targetStaff) {
+        throw new Error("Selected team member is not active in this business.");
+      }
+    }
+
+    if (data.branchId !== undefined && data.branchId !== null) {
+      if (access.branchId && data.branchId !== access.branchId) {
+        throw new Error("You can only assign leads to your branch.");
+      }
+      const { data: targetBranch, error: branchErr } = await supabaseAdmin
+        .from("branches")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("id", data.branchId)
+        .eq("is_active", true)
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle();
+      if (branchErr) throw new Error(`Couldn't verify branch: ${branchErr.message}`);
+      if (!targetBranch) {
+        throw new Error("Selected branch is not active in this business.");
+      }
+    }
+
+    const uniqueIds = [...new Set(data.leadIds)];
+    const rows: {
+      id: string;
+      branch_id: string | null;
+      assigned_staff_id: string | null;
+      custom: Json;
+    }[] = [];
+    for (const chunk of chunkIds(uniqueIds, 40)) {
+      const { data: part, error } = await supabaseAdmin
+        .from("leads")
+        .select("id, branch_id, assigned_staff_id, custom")
+        .eq("business_id", data.businessId)
+        .in("id", chunk);
+      if (error) throw new Error(`Couldn't load leads for assignment: ${error.message}`);
+      rows.push(...(part ?? []));
+    }
+
+    const rowMap = new Map(rows.map((r) => [r.id, r]));
+    const eligibleIds: string[] = [];
+    const errors: { id: string; reason: string }[] = [];
+
+    for (const id of uniqueIds) {
+      const lead = rowMap.get(id);
+      if (!lead) {
+        errors.push({ id, reason: "Lead not found in this business." });
+        continue;
+      }
+      if (isDeletedLead(lead)) {
+        errors.push({ id, reason: "Restore deleted leads before assigning them." });
+        continue;
+      }
+      if (!canManageLeadBranch(access, lead.branch_id)) {
+        errors.push({ id, reason: "You don't have permission to assign leads in this branch." });
+        continue;
+      }
+      eligibleIds.push(id);
+    }
+
+    const succeededIds: string[] = [];
+    const nowIso = new Date().toISOString();
+    const patch: Database["public"]["Tables"]["leads"]["Update"] = {
+      assigned_staff_id: data.staffId,
+      updated_at: nowIso,
+      ...(data.branchId !== undefined ? { branch_id: data.branchId } : {}),
+    };
+
+    for (const chunk of chunkIds(eligibleIds, 40)) {
+      const { data: updated, error: updErr } = await supabaseAdmin
+        .from("leads")
+        .update(patch)
+        .eq("business_id", data.businessId)
+        .in("id", chunk)
+        .select("id");
+      if (updErr) {
+        for (const id of chunk) errors.push({ id, reason: updErr.message });
+        continue;
+      }
+      const updatedSet = new Set((updated ?? []).map((r) => r.id));
+      for (const id of chunk) {
+        if (updatedSet.has(id)) succeededIds.push(id);
+        else errors.push({ id, reason: "Lead could not be updated." });
+      }
+    }
+
+    if (succeededIds.length > 0) {
+      await writeAudit(data.businessId, access.userId, "crm.lead.assign", {
+        staff_id: data.staffId,
+        branch_id: data.branchId ?? null,
+        lead_ids: succeededIds,
+        count: succeededIds.length,
+        actor_email: access.userEmail,
+      });
+    }
+
+    return {
+      succeeded: succeededIds.length,
+      failed: errors.length,
+      succeededIds,
+      errors,
+    };
+  });
+
+export const listCrmDashboardFollowups = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{
+      acts: Tables<"crm_activities">[];
+      customerNames: { id: string; name: string }[];
+    }> => {
+      const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+      if (!access.canViewAll && !access.canOwn && !access.isActiveStaff) {
+        throw new Error("You don't have CRM access in this business.");
+      }
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+      const acts = await readAllPages<Tables<"crm_activities">>((from, to) =>
+        supabaseAdmin
+          .from("crm_activities")
+          .select("*")
+          .eq("business_id", data.businessId)
+          .is("done_at", null)
+          .not("due_at", "is", null)
+          .order("due_at")
+          .order("id")
+          .range(from, to),
+      );
+
+      const leadIds = [...new Set(acts.map((a) => a.lead_id).filter((x): x is string => Boolean(x)))];
+      const custIds = [
+        ...new Set(acts.map((a) => a.customer_id).filter((x): x is string => Boolean(x))),
+      ];
+
+      const leadMap = new Map<
+        string,
+        { id: string; branch_id: string | null; assigned_staff_id: string | null; custom: Json }
+      >();
+      for (const chunk of chunkIds(leadIds, 40)) {
+        const { data: rows, error } = await supabaseAdmin
+          .from("leads")
+          .select("id, branch_id, assigned_staff_id, custom")
+          .eq("business_id", data.businessId)
+          .in("id", chunk);
+        if (error) throw new Error(`Couldn't load follow-up leads: ${error.message}`);
+        for (const r of rows ?? []) leadMap.set(r.id, r);
+      }
+
+      const custMap = new Map<
+        string,
+        { id: string; name: string; branch_id: string | null; assigned_staff_id: string | null }
+      >();
+      for (const chunk of chunkIds(custIds, 40)) {
+        const { data: rows, error } = await supabaseAdmin
+          .from("customers")
+          .select("id, name, branch_id, assigned_staff_id")
+          .eq("business_id", data.businessId)
+          .in("id", chunk);
+        if (error) throw new Error(`Couldn't load follow-up customers: ${error.message}`);
+        for (const r of rows ?? []) custMap.set(r.id, r);
+      }
+
+      const visibleActs = acts.filter((a) => {
+        const assignedToCaller = Boolean(
+          access.isActiveStaff && access.staffId && a.assigned_staff_id === access.staffId,
+        );
+        if (a.lead_id) {
+          const lead = leadMap.get(a.lead_id);
+          if (!lead || isDeletedLead(lead)) return false;
+          if (access.isAdmin || access.isOwnerOrBizMgr) return true;
+          return assignedToCaller || canAccessLeadRecord(access, lead);
+        }
+        if (a.customer_id) {
+          const cust = custMap.get(a.customer_id);
+          if (!cust) return false;
+          if (access.isAdmin || access.isOwnerOrBizMgr) return true;
+          if (assignedToCaller) return true;
+          if (access.isActiveStaff && access.staffId && cust.assigned_staff_id === access.staffId) {
+            return true;
+          }
+          if (!access.canViewAll) return false;
+          return !access.branchId || !cust.branch_id || cust.branch_id === access.branchId;
+        }
+        if (access.isAdmin || access.isOwnerOrBizMgr) return true;
+        if (assignedToCaller) return true;
+        return access.canViewAll && !access.branchId;
+      });
+
+      const visibleCustIds = new Set(
+        visibleActs.map((a) => a.customer_id).filter((x): x is string => Boolean(x)),
+      );
+      const customerNames = [...custMap.values()]
+        .filter((c) => visibleCustIds.has(c.id))
+        .map((c) => ({ id: c.id, name: c.name }));
+
+      return { acts: visibleActs, customerNames };
+    },
+  );
+
+export const completeCrmFollowupServer = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().regex(BUSINESS_ID_RE),
+        activityId: z.string().uuid(),
+        outcome: z.string().max(300).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<{ id: string }> => {
+    const access = await resolveCallerAccess(context as AuthContext, data.businessId);
+    if (access.isViewAs) throw new Error("Exit View-As before updating follow-ups.");
+    if (!access.canManage && !access.canOwn && !access.isActiveStaff) {
+      throw new Error("You don't have permission to complete follow-ups.");
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: existing, error: actErr } = await supabaseAdmin
+      .from("crm_activities")
+      .select("id, lead_id, customer_id, assigned_staff_id")
+      .eq("id", data.activityId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (actErr) throw new Error(`Couldn't load follow-up: ${actErr.message}`);
+    if (!existing) {
+      throw new Error("This follow-up was already removed or you no longer have access.");
+    }
+
+    let allowed = access.isAdmin || access.isOwnerOrBizMgr;
+    if (!allowed && access.isActiveStaff && access.staffId && existing.assigned_staff_id === access.staffId) {
+      allowed = true;
+    }
+    if (!allowed && existing.lead_id) {
+      const { data: lead, error: leadErr } = await supabaseAdmin
+        .from("leads")
+        .select("id, branch_id, assigned_staff_id, custom")
+        .eq("id", existing.lead_id)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (leadErr) throw new Error(`Couldn't verify lead access: ${leadErr.message}`);
+      if (!lead || isDeletedLead(lead)) throw new Error("Lead not found.");
+      allowed = canEditLeadRecord(access, lead);
+    } else if (!allowed && existing.customer_id && access.canManage) {
+      const { data: cust, error: custErr } = await supabaseAdmin
+        .from("customers")
+        .select("id, branch_id, assigned_staff_id")
+        .eq("id", existing.customer_id)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (custErr) throw new Error(`Couldn't verify customer access: ${custErr.message}`);
+      if (!cust) throw new Error("Customer not found.");
+      allowed =
+        (Boolean(access.isActiveStaff && access.staffId && cust.assigned_staff_id === access.staffId)) ||
+        !access.branchId ||
+        !cust.branch_id ||
+        cust.branch_id === access.branchId;
+    } else if (!allowed && access.canManage) {
+      allowed = !access.branchId;
+    }
+
+    if (!allowed) {
+      throw new Error("You don't have permission to complete this follow-up.");
+    }
+
+    const { data: updated, error: updErr } = await supabaseAdmin
+      .from("crm_activities")
+      .update({
+        done_at: new Date().toISOString(),
+        outcome: (data.outcome ?? "").trim().slice(0, 300),
+      })
+      .eq("id", data.activityId)
+      .eq("business_id", data.businessId)
+      .select("id")
+      .maybeSingle();
+    if (updErr) throw new Error(updErr.message);
+    if (!updated) throw new Error("This follow-up was already removed or you no longer have access.");
+    return { id: updated.id };
   });
 
 export async function isActiveStaffAssignedToLead(

@@ -3,8 +3,10 @@ import { BUSINESS_TYPE_IDS } from "@/lib/business-types";
 import {
   addDaysYmd,
   buildMonthGrid,
+  buildWeekGrid,
   bucketForDate,
   CALENDAR_CATEGORY_META,
+  CALENDAR_SOURCE_LABELS,
   expandTeamShiftSummaries,
   expandUpcomingShiftEntries,
   filterCalendarItems,
@@ -12,7 +14,9 @@ import {
   recommendedCategoriesForBusiness,
   sortCalendarItems,
   summarizeByCategory,
+  summarizeByTeamMember,
   taskCategoryKey,
+  type CalendarSourceType,
   type RoleCalendarItem,
 } from "@/lib/calendar-tasks-rules";
 import { TASK_CATEGORIES } from "@/lib/task-rules";
@@ -34,8 +38,17 @@ function makeItem(overrides: Partial<RoleCalendarItem> = {}): RoleCalendarItem {
     status: overrides.status ?? "todo",
     overdue: overrides.overdue ?? false,
     assignedToMe: overrides.assignedToMe ?? false,
+    assigneeId: overrides.assigneeId ?? null,
     assigneeLabel: overrides.assigneeLabel ?? "Team",
+    ...(overrides.relatedStaffIds !== undefined ? { relatedStaffIds: overrides.relatedStaffIds } : {}),
+    ...(overrides.branchId !== undefined ? { branchId: overrides.branchId } : {}),
     branchLabel: overrides.branchLabel ?? "",
+    ...(overrides.customerName !== undefined ? { customerName: overrides.customerName } : {}),
+    ...(overrides.contactPhone !== undefined ? { contactPhone: overrides.contactPhone } : {}),
+    ...(overrides.contactEmail !== undefined ? { contactEmail: overrides.contactEmail } : {}),
+    ...(overrides.location !== undefined ? { location: overrides.location } : {}),
+    ...(overrides.detailNotes !== undefined ? { detailNotes: overrides.detailNotes } : {}),
+    ...(overrides.moduleLabel !== undefined ? { moduleLabel: overrides.moduleLabel } : {}),
     manageTab: overrides.manageTab ?? "tasks",
     workView: overrides.workView ?? "my_tasks",
     canToggleTask: overrides.canToggleTask ?? false,
@@ -373,5 +386,390 @@ describe("buildMonthGrid", () => {
     const feb2028 = buildMonthGrid(2028, 1);
     expect(feb2028.filter((c) => c.inMonth)).toHaveLength(29);
     expect(feb2028.some((c) => c.ymd === "2028-02-29" && c.inMonth)).toBe(true);
+  });
+});
+
+describe("CALENDAR_SOURCE_LABELS", () => {
+  it("provides a non-empty human label for every CalendarSourceType", () => {
+    const allSources: CalendarSourceType[] = [
+      "task",
+      "lead",
+      "crm_followup",
+      "customer_visit",
+      "quotation",
+      "support_ticket",
+      "invoice",
+      "recurring_billing",
+      "portal_document",
+      "order",
+      "appointment",
+      "reservation",
+      "waitlist",
+      "room_stay",
+      "shoot",
+      "service_job",
+      "asset_allocation",
+      "maintenance",
+      "warranty",
+      "document_expiry",
+      "workflow",
+      "campaign",
+      "stock_expiry",
+      "project",
+      "project_session",
+      "purchase_order",
+      "content",
+      "shift",
+      "leave",
+      "booking_block",
+      "special_day",
+      "visit_pack",
+    ];
+    expect(Object.keys(CALENDAR_SOURCE_LABELS).sort()).toEqual([...allSources].sort());
+    for (const src of allSources) {
+      expect(CALENDAR_SOURCE_LABELS[src].trim().length).toBeGreaterThan(2);
+    }
+  });
+});
+
+describe("filterCalendarItems attribution, module & rich text search", () => {
+  const today = "2026-12-28";
+  const items: RoleCalendarItem[] = [
+    makeItem({
+      id: "task-asha",
+      sourceType: "task",
+      assigneeId: "s-asha",
+      branchId: "br-main",
+      assignedToMe: true,
+      title: "Call supplier",
+      detailNotes: "Verify granite shipment timing",
+      moduleLabel: "Staff Tasks",
+    }),
+    makeItem({
+      id: "task-branch",
+      sourceType: "task",
+      assigneeId: null,
+      branchId: "br-main",
+      title: "Sanitize reception",
+      moduleLabel: "Staff Tasks",
+    }),
+    makeItem({
+      id: "task-other-branch",
+      sourceType: "task",
+      assigneeId: null,
+      branchId: "br-north",
+      title: "Check generator",
+      moduleLabel: "Staff Tasks",
+    }),
+    makeItem({
+      id: "session-multi",
+      sourceType: "project_session",
+      categoryKey: "shoots",
+      assigneeId: "s-kiran",
+      relatedStaffIds: ["s-kiran", "s-asha"],
+      branchId: "br-main",
+      title: "Sangeet coverage",
+      customerName: "Meera Nair",
+      contactPhone: "+919876543210",
+      location: "Taj West End Lawn",
+      moduleLabel: "Project Sessions",
+    }),
+    makeItem({
+      id: "visit-unassigned",
+      sourceType: "customer_visit",
+      categoryKey: "customer",
+      assigneeId: null,
+      branchId: "br-north",
+      title: "Walk-in check-in",
+      customerName: "Vikram Patel",
+      contactPhone: "9988776655",
+      moduleLabel: "Client Visits",
+    }),
+  ];
+
+  it("filters by assigneeId including __mine__, __unassigned__, relatedStaffIds, and staffBranchId inheritance", () => {
+    expect(filterCalendarItems(items, { assigneeId: "all", todayYmd: today })).toHaveLength(5);
+    expect(filterCalendarItems(items, { assigneeId: "", todayYmd: today })).toHaveLength(5);
+    expect(filterCalendarItems(items, { assigneeId: "__mine__", todayYmd: today }).map((x) => x.id)).toEqual([
+      "task-asha",
+    ]);
+    expect(filterCalendarItems(items, { assigneeId: "__unassigned__", todayYmd: today }).map((x) => x.id)).toEqual([
+      "task-other-branch",
+      "task-branch",
+      "visit-unassigned",
+    ]);
+    // Direct + relatedStaffIds + branch-task inheritance (not non-task visit even if unassigned)
+    expect(
+      filterCalendarItems(items, {
+        assigneeId: "s-asha",
+        staffBranchId: "br-main",
+        todayYmd: today,
+      }).map((x) => x.id),
+    ).toEqual(["task-asha", "session-multi", "task-branch"]);
+    // Without staffBranchId, branch-level unassigned task is not matched
+    expect(
+      filterCalendarItems(items, { assigneeId: "s-asha", todayYmd: today }).map((x) => x.id),
+    ).toEqual(["task-asha", "session-multi"]);
+    // Direct & related for Kiran
+    expect(
+      filterCalendarItems(items, { assigneeId: "s-kiran", staffBranchId: "br-north", todayYmd: today }).map(
+        (x) => x.id,
+      ),
+    ).toEqual(["task-other-branch", "session-multi"]);
+  });
+
+  it("filters by sourceType and branchId", () => {
+    expect(
+      filterCalendarItems(items, { sourceType: "project_session", todayYmd: today }).map((x) => x.id),
+    ).toEqual(["session-multi"]);
+    expect(
+      filterCalendarItems(items, { branchId: "br-north", todayYmd: today }).map((x) => x.id),
+    ).toEqual(["task-other-branch", "visit-unassigned"]);
+    expect(
+      filterCalendarItems(items, { sourceType: "task", branchId: "br-main", todayYmd: today }).map((x) => x.id),
+    ).toEqual(["task-asha", "task-branch"]);
+  });
+
+  it("matches search text across customerName, contactPhone, location, moduleLabel, and detailNotes", () => {
+    expect(filterCalendarItems(items, { search: "meera", todayYmd: today }).map((x) => x.id)).toEqual([
+      "session-multi",
+    ]);
+    expect(filterCalendarItems(items, { search: "9988776655", todayYmd: today }).map((x) => x.id)).toEqual([
+      "visit-unassigned",
+    ]);
+    expect(filterCalendarItems(items, { search: "taj west", todayYmd: today }).map((x) => x.id)).toEqual([
+      "session-multi",
+    ]);
+    expect(filterCalendarItems(items, { search: "client visits", todayYmd: today }).map((x) => x.id)).toEqual([
+      "visit-unassigned",
+    ]);
+    expect(filterCalendarItems(items, { search: "granite", todayYmd: today }).map((x) => x.id)).toEqual([
+      "task-asha",
+    ]);
+  });
+});
+
+describe("buildWeekGrid", () => {
+  it("builds Mon..Sun 7-day UTC grids across month and year boundaries", () => {
+    // 2026-12-30 is Wednesday -> Mon Dec 28, 2026 through Sun Jan 3, 2027
+    const yearCross = buildWeekGrid("2026-12-30");
+    expect(yearCross).toEqual([
+      { ymd: "2026-12-28", weekdayShort: "Mon", dayNum: 28 },
+      { ymd: "2026-12-29", weekdayShort: "Tue", dayNum: 29 },
+      { ymd: "2026-12-30", weekdayShort: "Wed", dayNum: 30 },
+      { ymd: "2026-12-31", weekdayShort: "Thu", dayNum: 31 },
+      { ymd: "2027-01-01", weekdayShort: "Fri", dayNum: 1 },
+      { ymd: "2027-01-02", weekdayShort: "Sat", dayNum: 2 },
+      { ymd: "2027-01-03", weekdayShort: "Sun", dayNum: 3 },
+    ]);
+
+    // Sunday anchor stays in the same Mon..Sun week
+    expect(buildWeekGrid("2027-01-03")).toEqual(yearCross);
+
+    // Leap-year February -> March boundary (2028-02-29 is Tuesday)
+    const leapWeek = buildWeekGrid("2028-02-29");
+    expect(leapWeek[0]).toEqual({ ymd: "2028-02-28", weekdayShort: "Mon", dayNum: 28 });
+    expect(leapWeek[1]).toEqual({ ymd: "2028-02-29", weekdayShort: "Tue", dayNum: 29 });
+    expect(leapWeek[2]).toEqual({ ymd: "2028-03-01", weekdayShort: "Wed", dayNum: 1 });
+    expect(leapWeek).toHaveLength(7);
+  });
+});
+
+describe("summarizeByTeamMember", () => {
+  const today = "2026-12-28";
+  const members = [
+    { id: "m1", name: "Asha", branchId: "b1", roleName: "Lead Coordinator" },
+    { id: "m2", name: "Kiran", branchId: "b2", roleName: "Photographer" },
+    { id: "m3", name: "Rohan", branchId: "b1" },
+  ];
+
+  it("summarizes tasks, leads, bookings, shoots, overdue, today, and appends __unassigned__ when needed", () => {
+    const items: RoleCalendarItem[] = [
+      makeItem({
+        id: "t1",
+        sourceType: "task",
+        date: "2026-12-27",
+        overdue: true,
+        assigneeId: "m1",
+        branchId: "b1",
+      }),
+      makeItem({
+        id: "l1",
+        sourceType: "lead",
+        date: "2026-12-28",
+        assigneeId: "m1",
+        branchId: "b1",
+      }),
+      makeItem({
+        id: "l2",
+        sourceType: "crm_followup",
+        date: "2026-12-29",
+        assigneeId: "m1",
+        branchId: "b1",
+      }),
+      makeItem({
+        id: "b1",
+        sourceType: "appointment",
+        date: "2026-12-28",
+        assigneeId: "m1",
+        branchId: "b1",
+      }),
+      makeItem({
+        id: "sh1",
+        sourceType: "shoot",
+        date: "2026-12-28",
+        assigneeId: "m2",
+        branchId: "b2",
+      }),
+      makeItem({
+        id: "ps1",
+        sourceType: "project_session",
+        categoryKey: "shoots",
+        date: "2026-12-30",
+        assigneeId: "m2",
+        relatedStaffIds: ["m2", "m1"],
+      }),
+      // Branch task inherited by both m1 & m3 (b1) AND also unassigned directly
+      makeItem({
+        id: "t-branch",
+        sourceType: "task",
+        date: "2026-12-28",
+        assigneeId: null,
+        branchId: "b1",
+      }),
+      // Pure unassigned booking
+      makeItem({
+        id: "bk-unassigned",
+        sourceType: "reservation",
+        date: "2026-12-26",
+        overdue: true,
+        assigneeId: null,
+        branchId: "b2",
+      }),
+    ];
+
+    const summary = summarizeByTeamMember(items, members, today);
+    expect(summary).toEqual([
+      {
+        id: "m1",
+        name: "Asha",
+        roleName: "Lead Coordinator",
+        branchId: "b1",
+        total: 6,
+        overdue: 1,
+        today: 3,
+        tasks: 2,
+        leads: 2,
+        bookings: 1,
+        shoots: 1,
+      },
+      {
+        id: "m2",
+        name: "Kiran",
+        roleName: "Photographer",
+        branchId: "b2",
+        total: 2,
+        overdue: 0,
+        today: 1,
+        tasks: 0,
+        leads: 0,
+        bookings: 0,
+        shoots: 2,
+      },
+      {
+        id: "m3",
+        name: "Rohan",
+        roleName: "",
+        branchId: "b1",
+        total: 1,
+        overdue: 0,
+        today: 1,
+        tasks: 1,
+        leads: 0,
+        bookings: 0,
+        shoots: 0,
+      },
+      {
+        id: "__unassigned__",
+        name: "Unassigned / Desk",
+        roleName: "Shared queue",
+        branchId: null,
+        total: 2,
+        overdue: 1,
+        today: 1,
+        tasks: 1,
+        leads: 0,
+        bookings: 1,
+        shoots: 0,
+      },
+    ]);
+  });
+
+  it("omits __unassigned__ when all items have an assigneeId or relatedStaffIds", () => {
+    const items: RoleCalendarItem[] = [
+      makeItem({ id: "a1", sourceType: "task", assigneeId: "m1" }),
+      makeItem({
+        id: "a2",
+        sourceType: "shift",
+        assigneeId: null,
+        relatedStaffIds: ["m2"],
+      }),
+    ];
+    const summary = summarizeByTeamMember(items, members, today);
+    expect(summary.map((x) => x.id)).toEqual(["m1", "m2", "m3"]);
+  });
+});
+
+describe("shift attribution & month-long team shift expansion", () => {
+  it("populates assigneeId, relatedStaffIds, branchId, and moduleLabel on upcoming shifts and 31-day team shifts", () => {
+    const personal = expandUpcomingShiftEntries({
+      todayYmd: "2026-12-28",
+      daysAhead: 2,
+      shift: {
+        id: "sh-1",
+        name: "Morning",
+        start_time: "09:00:00",
+        end_time: "17:00:00",
+        weekdays: [1],
+      },
+      approvedLeaveRanges: [],
+      staffId: "s-1",
+      staffName: "Asha",
+      branchId: "br-1",
+      branchLabel: "Main",
+      assignedToMe: true,
+    });
+    expect(personal).toHaveLength(1);
+    expect(personal[0]).toMatchObject({
+      assigneeId: "s-1",
+      relatedStaffIds: ["s-1"],
+      branchId: "br-1",
+      moduleLabel: "Shifts",
+    });
+
+    const team = expandTeamShiftSummaries({
+      todayYmd: "2026-12-28",
+      daysAhead: 28,
+      shifts: [
+        {
+          id: "sh-team",
+          name: "Studio",
+          start_time: "10:00:00",
+          end_time: "19:00:00",
+          weekdays: [1], // 4 Mondays in 28 days
+          branchId: "br-2",
+          branchLabel: "Studio Branch",
+          staffIds: ["s-1", "s-2"],
+        },
+      ],
+      approvedLeaves: [],
+    });
+    expect(team).toHaveLength(4);
+    expect(team[0]).toMatchObject({
+      assigneeId: null,
+      relatedStaffIds: ["s-1", "s-2"],
+      branchId: "br-2",
+      moduleLabel: "Team shifts",
+    });
   });
 });

@@ -16,6 +16,7 @@ import {
   type CalendarPriority,
   type RoleCalendarItem,
 } from "./calendar-tasks-rules";
+import { chunkIds } from "./chunk";
 import { readAllPages } from "./complete-read";
 import { isDeletedLead } from "./crm-lead-assistant";
 import { formatMoney, stageLabel } from "./crm-rules";
@@ -23,7 +24,7 @@ import { hasCapability, isModuleAllowedForIndustry } from "./industry-capabiliti
 import { classificationLabel } from "./industry-directory";
 import { sectionHidden } from "./module-catalog";
 import { localDateIn } from "./people-rules";
-import { staffStatusOptions, type TaskStatus } from "./task-rules";
+import { staffStatusOptions, TASK_CATEGORIES, type TaskStatus } from "./task-rules";
 import { asUntypedDb } from "./untyped-db";
 
 const bizIdSchema = z.string().regex(BUSINESS_ID_RE);
@@ -83,6 +84,14 @@ async function readAllPagesSafe<T>(
   }
 }
 
+export interface CalendarTeamMember {
+  id: string;
+  name: string;
+  roleName: string;
+  branchId: string | null;
+  canOwnCrm: boolean;
+}
+
 export interface RoleCalendarPayload {
   todayYmd: string;
   timezone: string;
@@ -95,6 +104,13 @@ export interface RoleCalendarPayload {
   roleLabel: string;
   roleScope: "owner" | "manager" | "branch" | "staff";
   branchLabel: string;
+  myStaffId: string | null;
+  canManage: boolean;
+  canManageTasks: boolean;
+  canManageLeads: boolean;
+  canViewCrmAll: boolean;
+  teamMembers: CalendarTeamMember[];
+  branches: { id: string; name: string }[];
   items: RoleCalendarItem[];
   warnings: string[];
 }
@@ -109,7 +125,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
     z
       .object({
         businessId: bizIdSchema,
-        daysAhead: z.number().int().min(7).max(60).default(30),
+        daysAhead: z.number().int().min(7).max(90).default(30),
       })
       .parse(d),
   )
@@ -160,7 +176,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       !canManage && staffRow?.business_roles?.scope === "branch" ? staffRow.branch_id : null;
     const staffOwnBranch = staffRow?.branch_id ?? null;
 
-    const [bizRes, capRowsRes, modAccessRes, branchesRes, deptsRes, allStaffRes] = await Promise.all([
+    const [bizRes, capRowsRes, modAccessRes, branchesRes, deptsRes, allStaffRes, allResourcesRes] = await Promise.all([
       db
         .from<{
           id: string;
@@ -182,11 +198,12 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId),
       context.supabase.rpc("business_module_access", { _business_id: data.businessId }),
       db
-        .from<{ id: string; name: string }>("branches")
-        .select("id, name")
+        .from<{ id: string; name: string; is_active?: boolean; position?: number }>("branches")
+        .select("id, name, is_active, position")
         .eq("business_id", data.businessId)
         .is("deleted_at", null)
-        .is("archived_at", null),
+        .is("archived_at", null)
+        .order("position"),
       db
         .from<{ id: string; name: string }>("departments")
         .select("id, name")
@@ -196,16 +213,31 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       db
         .from<{
           id: string;
+          user_id: string | null;
           full_name: string;
           display_name?: string | null;
           branch_id: string | null;
           shift_id: string | null;
           status: string;
           archived_at: string | null;
+          role_id: string | null;
+          business_roles?:
+            | { name?: string | null; permissions?: string[] | null }
+            | { name?: string | null; permissions?: string[] | null }[]
+            | null;
         }>("staff_members")
-        .select("id, full_name, display_name, branch_id, shift_id, status, archived_at")
+        .select("id, user_id, full_name, display_name, branch_id, shift_id, status, archived_at, role_id, business_roles(name, permissions)")
         .eq("business_id", data.businessId)
         .is("deleted_at", null),
+      db
+        .from<{
+          id: string;
+          name: string;
+          staff_id: string | null;
+          branch_id: string | null;
+        }>("resources")
+        .select("id, name, staff_id, branch_id")
+        .eq("business_id", data.businessId),
     ]);
 
     if (bizRes.error) throw new Error(bizRes.error.message);
@@ -229,7 +261,8 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
     const yesterdayYmd = addDaysYmd(todayYmd, -1);
     const apptLowerYmd = yesterdayYmd < monthStartYmd ? yesterdayYmd : monthStartYmd;
     const apptLowerIso = `${apptLowerYmd}T00:00:00Z`;
-    const thirtyDaysAgoIso = `${addDaysYmd(todayYmd, -30)}T00:00:00Z`;
+    const visitsLowerYmd = addDaysYmd(todayYmd, -14);
+    const visitsLowerIso = `${addDaysYmd(todayYmd, -15)}T00:00:00Z`;
 
     const capOverrides: Record<string, boolean> = {};
     if (!capRowsRes.error) {
@@ -243,21 +276,56 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         : undefined;
     const modOpen = (mod: string) => capAllowed(mod) && !sectionHidden(mod, modAccess);
 
-    const branchMap = new Map((branchesRes.data ?? []).map((b) => [b.id, b.name]));
+    const branchRows = branchesRes.data ?? [];
+    const branchMap = new Map(branchRows.map((b) => [b.id, b.name]));
+    const payloadBranches = branchRows
+      .filter((b) => b.is_active !== false && (!myBranchId || b.id === myBranchId))
+      .map((b) => ({ id: b.id, name: b.name }));
+
     const staffNameMap = new Map<string, string>();
     const staffBranchMap = new Map<string, string | null>();
+    const staffByUserIdMap = new Map<string, string>();
+    const staffLowerNameMap = new Map<string, string>();
     const activeShiftStaff = new Map<string, string[]>();
+    const teamMembers: CalendarTeamMember[] = [];
     for (const s of allStaffRes.data ?? []) {
-      staffNameMap.set(s.id, s.display_name || s.full_name);
+      const displayName = (s.display_name?.trim() || s.full_name).trim();
+      staffNameMap.set(s.id, displayName);
       staffBranchMap.set(s.id, s.branch_id ?? null);
-      if (s.status === "active" && !s.archived_at && s.shift_id) {
-        if (!myBranchId || s.branch_id === myBranchId) {
+      if (s.user_id) staffByUserIdMap.set(s.user_id, s.id);
+      const isActiveStaffRow = s.status === "active" && !s.archived_at;
+      if (isActiveStaffRow) {
+        staffLowerNameMap.set(displayName.toLowerCase(), s.id);
+        staffLowerNameMap.set(s.full_name.trim().toLowerCase(), s.id);
+      } else {
+        if (!staffLowerNameMap.has(displayName.toLowerCase())) {
+          staffLowerNameMap.set(displayName.toLowerCase(), s.id);
+        }
+        if (!staffLowerNameMap.has(s.full_name.trim().toLowerCase())) {
+          staffLowerNameMap.set(s.full_name.trim().toLowerCase(), s.id);
+        }
+      }
+      if (isActiveStaffRow) {
+        if (s.shift_id && (!myBranchId || s.branch_id === myBranchId)) {
           const list = activeShiftStaff.get(s.shift_id) ?? [];
           list.push(s.id);
           activeShiftStaff.set(s.shift_id, list);
         }
+        if (!myBranchId || s.branch_id === myBranchId) {
+          const br = Array.isArray(s.business_roles) ? s.business_roles[0] : s.business_roles;
+          const perms = Array.isArray(br?.permissions) ? br.permissions : [];
+          teamMembers.push({
+            id: s.id,
+            name: displayName,
+            roleName: br?.name?.trim() || "Staff",
+            branchId: s.branch_id ?? null,
+            canOwnCrm: perms.includes("crm.own") || perms.includes("crm.manage") || canManage,
+          });
+        }
       }
     }
+    teamMembers.sort((a, b) => a.name.localeCompare(b.name));
+
     const myBranchName = staffOwnBranch ? (branchMap.get(staffOwnBranch) ?? "") : "";
     const savedDepts = !deptsRes.error
       ? (deptsRes.data ?? []).map((d) => d.name.trim()).filter(Boolean)
@@ -280,15 +348,19 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       return true;
     };
 
-    // Check which optional booking resources this staff member owns directly
-    const myResourceRes = myStaffId
-      ? await db
-          .from<{ id: string }>("resources")
-          .select("id")
-          .eq("business_id", data.businessId)
-          .eq("staff_id", myStaffId)
-      : { data: [], error: null };
-    const myResourceIds = (myResourceRes.data ?? []).map((r) => r.id);
+    const resourceMap = new Map<
+      string,
+      { id: string; name: string; staff_id: string | null; branch_id: string | null }
+    >();
+    const resourceStaffMap = new Map<string, string>();
+    const myResourceIds: string[] = [];
+    for (const r of allResourcesRes.data ?? []) {
+      resourceMap.set(r.id, r);
+      if (r.staff_id) {
+        resourceStaffMap.set(r.id, r.staff_id);
+        if (myStaffId && r.staff_id === myStaffId) myResourceIds.push(r.id);
+      }
+    }
 
     const seeTasksManager = hasPerm("tasks.manage");
     const seeCrmAll = hasPerm("crm.view", "crm.manage");
@@ -348,6 +420,19 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
     const seeWorkflows = (seeWorkflowsAll || Boolean(myStaffId)) && modOpen("workflows");
     const seeAllLeaves = hasPerm("leave.approve", "shifts.manage");
     const seeTeamShifts = hasPerm("shifts.manage") && modOpen("shifts");
+    const seeCustomerVisitsAll =
+      seeCrmAll ||
+      hasPerm("loyalty.view", "loyalty.manage", "bookings.view", "bookings.manage", "pos.operate");
+    const seeCustomerVisits = seeCustomerVisitsAll || seeCrmOwn || Boolean(myStaffId);
+    const seeProjectsOrSessions = seeProjects || seeShoots || Boolean(myStaffId);
+    const seeBookingRules = seeBookings;
+    const seeWaitlist = seeReservations;
+    const seeQueue =
+      modOpen("live_queues") &&
+      modOpen("queue") &&
+      (hasPerm("queue.manage", "bookings.view", "bookings.manage") || Boolean(myStaffId));
+    const seeVisitPacks =
+      hasPerm("loyalty.view", "loyalty.manage", "crm.view", "crm.manage") && modOpen("loyalty");
 
     const tasksRes = await readAllPagesSafe<{
       id: string;
@@ -410,29 +495,43 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       myShiftRes,
       allShiftsRes,
       leavesRes,
+      customerVisitsRes,
+      projectsRes,
+      projectDaysRes,
+      projectSessionsRes,
+      bookingBlocksRes,
+      specialDaysRes,
+      waitlistsRes,
+      queueTokensRes,
+      visitPacksRes,
     ] = await Promise.all([
       seeCrmActivities
-        ? (() => {
+        ? readAllPagesSafe<{
+            id: string;
+            kind: string;
+            summary: string;
+            outcome: string;
+            due_at: string | null;
+            assigned_staff_id: string | null;
+            lead_id: string | null;
+            customer_id: string | null;
+          }>((from, to) => {
             let q = db
-              .from<{
-                id: string;
-                kind: string;
-                summary: string;
-                due_at: string | null;
-                assigned_staff_id: string | null;
-                lead_id: string | null;
-                customer_id: string | null;
-                branch_id?: string | null;
-              }>("crm_activities")
-              .select("*")
+              .from("crm_activities")
+              .select("id, kind, summary, outcome, due_at, assigned_staff_id, lead_id, customer_id")
               .eq("business_id", data.businessId)
               .is("done_at", null)
               .not("due_at", "is", null)
+              .lte("due_at", tsUpperBound)
               .order("due_at", { ascending: true })
-              .limit(400);
+              .order("id")
+              .range(from, to);
             if (!seeCrmAll && myStaffId) q = q.eq("assigned_staff_id", myStaffId);
-            return q;
-          })()
+            return q as unknown as Promise<{
+              data: never[] | null;
+              error: { message: string } | null;
+            }>;
+          })
         : Promise.resolve({ data: [], error: null }),
       seeLeads
         ? readAllPagesSafe<{
@@ -442,6 +541,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
             email: string;
             status: string;
             interest: string;
+            notes: string;
             expected_close: string | null;
             assigned_staff_id: string | null;
             branch_id: string | null;
@@ -451,7 +551,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
           }>((from, to) => {
             let q = db
               .from("leads")
-              .select("id, name, phone, email, status, interest, expected_close, assigned_staff_id, branch_id, custom, created_at, updated_at")
+              .select("id, name, phone, email, status, interest, notes, expected_close, assigned_staff_id, branch_id, custom, created_at, updated_at")
               .eq("business_id", data.businessId)
               .not("status", "in", '("won","lost")')
               .order("id")
@@ -474,8 +574,10 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               currency: string;
               assigned_staff_id: string | null;
               branch_id: string | null;
+              customer_id: string | null;
+              notes: string;
             }>("quotations")
-            .select("id, number, title, status, valid_until, total, currency, assigned_staff_id, branch_id")
+            .select("id, number, title, status, valid_until, total, currency, assigned_staff_id, branch_id, customer_id, notes")
             .eq("business_id", data.businessId)
             .in("status", ["draft", "sent"])
             .not("valid_until", "is", null)
@@ -491,9 +593,13 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
                 number: string;
                 subject: string;
                 name: string;
+                phone?: string;
+                email?: string;
+                description?: string;
                 priority: string;
                 status: string;
                 assignee_staff_id: string | null;
+                customer_id?: string | null;
                 branch_id?: string | null;
                 due_at: string | null;
                 created_at: string;
@@ -516,6 +622,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               id: string;
               number: string;
               kind: string;
+              customer_id: string | null;
               customer_name: string;
               balance: number;
               total: number;
@@ -523,8 +630,9 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               status: string;
               due_date: string | null;
               branch_id: string | null;
+              notes: string;
             }>("invoices")
-            .select("id, number, kind, customer_name, balance, total, currency, status, due_date, branch_id")
+            .select("id, number, kind, customer_id, customer_name, balance, total, currency, status, due_date, branch_id, notes")
             .eq("business_id", data.businessId)
             .in("status", ["issued", "partially_paid", "sent", "partial", "overdue", "unpaid"])
             .not("due_date", "is", null)
@@ -538,6 +646,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               id: string;
               title: string;
               customer_name: string;
+              customer_email?: string;
               amount: number;
               currency: string;
               cadence: string;
@@ -559,6 +668,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               doc_type: string;
               title: string;
               customer_name: string;
+              customer_email?: string;
               amount: number;
               currency: string;
               status: string;
@@ -580,6 +690,8 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               order_no: number;
               mode: string;
               customer_name: string;
+              customer_phone?: string | null;
+              address?: string | null;
               table_label: string;
               status: string;
               subtotal: number;
@@ -601,6 +713,10 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               id: string;
               number: string;
               customer_name: string;
+              phone?: string | null;
+              email?: string | null;
+              address?: string | null;
+              notes?: string | null;
               fulfilment: string;
               status: string;
               total: number;
@@ -618,15 +734,20 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
             id: string;
             number: string;
             customer_name: string;
+            customer_phone: string;
+            customer_email: string;
             service_name: string;
             starts_at: string;
+            ends_at: string;
+            guests: number;
+            notes: string;
             status: string;
             resource_id: string | null;
             branch_id: string | null;
           }>((from, to) =>
             db
               .from("appointments")
-              .select("id, number, customer_name, service_name, starts_at, status, resource_id, branch_id")
+              .select("id, number, customer_name, customer_phone, customer_email, service_name, starts_at, ends_at, guests, notes, status, resource_id, branch_id")
               .eq("business_id", data.businessId)
               .in("status", ["requested", "confirmed", "checked_in", "waitlist"])
               .gte("starts_at", apptLowerIso)
@@ -644,13 +765,15 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
             .from<{
               id: string;
               customer_name: string;
+              customer_phone?: string;
               reservation_date: string;
               reservation_time: string;
               party_size: number;
+              special_request?: string;
               status: string;
               branch_id: string | null;
             }>("restaurant_reservations")
-            .select("id, customer_name, reservation_date, reservation_time, party_size, status, branch_id")
+            .select("id, customer_name, customer_phone, reservation_date, reservation_time, party_size, special_request, status, branch_id")
             .eq("business_id", data.businessId)
             .in("status", ["pending", "confirmed", "seated"])
             .gte("reservation_date", yesterdayYmd)
@@ -663,9 +786,12 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
             .from<{
               id: string;
               guest_name: string;
+              guest_phone?: string;
+              guest_email?: string;
               check_in: string;
               check_out: string;
               rooms: number;
+              note?: string;
               status: string;
               branch_id?: string | null;
             }>("room_reservations")
@@ -683,9 +809,12 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               id: string;
               title: string;
               client_name: string;
+              client_phone?: string;
+              client_email?: string;
               shoot_date: string | null;
               shoot_time: string | null;
               location: string;
+              notes?: string;
               status: string;
               branch_id?: string | null;
             }>("studio_shoots")
@@ -706,10 +835,11 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               record_type: string;
               status: string;
               due_date: string | null;
+              customer_id?: string | null;
               staff_id: string | null;
               branch_id: string | null;
             }>("industry_module_records")
-            .select("id, title, industry_key, record_type, status, due_date, staff_id, branch_id")
+            .select("id, title, industry_key, record_type, status, due_date, customer_id, staff_id, branch_id")
             .eq("business_id", data.businessId)
             .in("status", ["open", "in_progress", "approved"])
             .order("due_date", { ascending: true, nullsFirst: false })
@@ -742,8 +872,9 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               expected_date: string | null;
               status: string;
               branch_id: string | null;
+              notes?: string;
             }>("purchase_orders")
-            .select("id, number, expected_date, status, branch_id")
+            .select("id, number, expected_date, status, branch_id, notes")
             .eq("business_id", data.businessId)
             .in("status", ["draft", "ordered", "partial"])
             .not("expected_date", "is", null)
@@ -759,9 +890,10 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               batch: string;
               qty: number;
               expiry_date: string | null;
+              note?: string;
               products?: { name?: string | null } | { name?: string | null }[] | null;
             }>("stock_movements")
-            .select("id, product_id, batch, qty, expiry_date, products(name)")
+            .select("id, product_id, batch, qty, expiry_date, note, products(name)")
             .eq("business_id", data.businessId)
             .not("expiry_date", "is", null)
             .gte("expiry_date", addDaysYmd(todayYmd, -7))
@@ -775,6 +907,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               id: string;
               title: string;
               channel: string;
+              caption?: string;
               scheduled_for: string | null;
               status: string;
               branch_id?: string | null;
@@ -793,6 +926,8 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               id: string;
               name: string;
               channel: string;
+              goal?: string;
+              notes?: string;
               status: string;
               start_date: string | null;
               end_date: string | null;
@@ -867,8 +1002,9 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               doc_kind: string;
               status: string;
               expires_on: string | null;
+              notes?: string;
             }>("business_documents")
-            .select("id, title, doc_kind, status, expires_on")
+            .select("id, title, doc_kind, status, expires_on, notes")
             .eq("business_id", data.businessId)
             .neq("status", "archived")
             .not("expires_on", "is", null)
@@ -963,14 +1099,200 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
           end_date: string;
           status: string;
           branch_id: string | null;
+          reason?: string;
         }>("leave_requests")
-        .select("id, staff_id, leave_type, start_date, end_date, status, branch_id")
+        .select("id, staff_id, leave_type, start_date, end_date, status, branch_id, reason")
         .eq("business_id", data.businessId)
         .eq("status", "approved")
         .gte("end_date", todayYmd)
         .lte("start_date", horizonYmd)
         .order("start_date", { ascending: true })
         .limit(150),
+      seeCustomerVisits
+        ? (() => {
+            let q = db
+              .from<{
+                id: string;
+                branch_id: string | null;
+                customer_id: string | null;
+                customer_name: string;
+                verification_method: string;
+                staff_id: string | null;
+                purchase_amount: number | null;
+                notes: string;
+                visited_at: string;
+              }>("customer_visits")
+              .select("id, branch_id, customer_id, customer_name, verification_method, staff_id, purchase_amount, notes, visited_at")
+              .eq("business_id", data.businessId)
+              .gte("visited_at", visitsLowerIso)
+              .lte("visited_at", tsUpperBound)
+              .order("visited_at", { ascending: false })
+              .limit(200);
+            if (!seeCustomerVisitsAll && myStaffId) {
+              q = q.in("staff_id", [myStaffId, userId]);
+            }
+            return q;
+          })()
+        : Promise.resolve({ data: [], error: null }),
+      seeProjectsOrSessions
+        ? db
+            .from<{
+              id: string;
+              name: string;
+              number: string;
+              status: string;
+              start_date: string | null;
+              due_date: string | null;
+              manager_staff_id: string | null;
+              customer_id: string | null;
+              description: string;
+            }>("projects")
+            .select("id, name, number, status, start_date, due_date, manager_staff_id, customer_id, description")
+            .eq("business_id", data.businessId)
+            .not("status", "in", '("completed","cancelled","archived")')
+            .order("due_date", { ascending: true, nullsFirst: false })
+            .limit(200)
+        : Promise.resolve({ data: [], error: null }),
+      seeProjectsOrSessions
+        ? db
+            .from<{
+              id: string;
+              project_id: string;
+              day_number: number;
+              day_date: string | null;
+              label: string;
+              location: string;
+              notes: string;
+            }>("universal_project_days")
+            .select("id, project_id, day_number, day_date, label, location, notes")
+            .eq("business_id", data.businessId)
+            .order("day_date", { ascending: true, nullsFirst: false })
+            .limit(300)
+        : Promise.resolve({ data: [], error: null }),
+      seeProjectsOrSessions
+        ? db
+            .from<{
+              id: string;
+              project_id: string;
+              day_id: string | null;
+              session_number: number;
+              session_name: string;
+              session_type: string;
+              start_time: string | null;
+              end_time: string | null;
+              location: string;
+              status: string;
+              assigned_staff: string[];
+              notes: string;
+            }>("universal_project_sessions")
+            .select("id, project_id, day_id, session_number, session_name, session_type, start_time, end_time, location, status, assigned_staff, notes")
+            .eq("business_id", data.businessId)
+            .not("status", "in", '("completed","cancelled","archived","done")')
+            .order("session_number", { ascending: true })
+            .limit(300)
+        : Promise.resolve({ data: [], error: null }),
+      seeBookingRules
+        ? db
+            .from<{
+              id: string;
+              starts_at: string;
+              ends_at: string;
+              reason: string;
+            }>("booking_blocks")
+            .select("id, starts_at, ends_at, reason")
+            .eq("business_id", data.businessId)
+            .gte("ends_at", apptLowerIso)
+            .lte("starts_at", tsUpperBound)
+            .order("starts_at", { ascending: true })
+            .limit(100)
+        : Promise.resolve({ data: [], error: null }),
+      seeBookingRules
+        ? db
+            .from<{
+              id: string;
+              day: string;
+              closed: boolean;
+              open_time: string | null;
+              close_time: string | null;
+              capacity: number | null;
+              note: string;
+            }>("booking_special_days")
+            .select("id, day, closed, open_time, close_time, capacity, note")
+            .eq("business_id", data.businessId)
+            .gte("day", todayYmd)
+            .lte("day", horizonYmd)
+            .order("day", { ascending: true })
+            .limit(100)
+        : Promise.resolve({ data: [], error: null }),
+      seeWaitlist
+        ? db
+            .from<{
+              id: string;
+              branch_id: string | null;
+              queue_no: number;
+              customer_name: string;
+              customer_phone: string;
+              party_size: number;
+              estimated_wait_min: number;
+              status: string;
+              joined_at: string;
+            }>("restaurant_waitlists")
+            .select("id, branch_id, queue_no, customer_name, customer_phone, party_size, estimated_wait_min, status, joined_at")
+            .eq("business_id", data.businessId)
+            .in("status", ["waiting", "notified"])
+            .order("joined_at", { ascending: true })
+            .limit(100)
+        : Promise.resolve({ data: [], error: null }),
+      seeQueue
+        ? db
+            .from<{
+              id: string;
+              counter_id: string;
+              display: string;
+              name: string;
+              phone: string;
+              served_by: string | null;
+              status: string;
+              token_date: string;
+              created_at: string;
+              called_at: string | null;
+              queue_counters?:
+                | { name?: string | null; branch_id?: string | null }
+                | { name?: string | null; branch_id?: string | null }[]
+                | null;
+            }>("queue_tokens")
+            .select("id, counter_id, display, name, phone, served_by, status, token_date, created_at, called_at, queue_counters(name, branch_id)")
+            .eq("business_id", data.businessId)
+            .eq("token_date", todayYmd)
+            .in("status", ["waiting", "called"])
+            .order("token_no", { ascending: true })
+            .limit(150)
+        : Promise.resolve({ data: [], error: null }),
+      seeVisitPacks
+        ? db
+            .from<{
+              id: string;
+              code: string;
+              customer_id: string | null;
+              expires_at: string | null;
+              name: string;
+              phone: string;
+              visits_total: number;
+              visits_used: number;
+              status: string;
+              loyalty_programs?:
+                | { name?: string | null; reward?: string | null }
+                | { name?: string | null; reward?: string | null }[]
+                | null;
+            }>("loyalty_visit_packs")
+            .select("id, code, customer_id, expires_at, name, phone, visits_total, visits_used, status, loyalty_programs(name, reward)")
+            .eq("business_id", data.businessId)
+            .eq("status", "active")
+            .not("expires_at", "is", null)
+            .lte("expires_at", tsUpperBound)
+            .order("expires_at", { ascending: true })
+            .limit(150)
+        : Promise.resolve({ data: [], error: null }),
     ]);
 
     const warnings: string[] = [];
@@ -978,6 +1300,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       warnings.push(`Module access: ${modAccessRes.error.message}`);
     }
     const optionalChecks: [string, { error?: { message: string } | null }][] = [
+      ["Resources", allResourcesRes],
       ["CRM follow-ups", crmActsRes],
       ["Leads", leadsRes],
       ["Quotations", quotesRes],
@@ -993,6 +1316,15 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       ["Photo shoots", shootsRes],
       ["Service jobs", indRes],
       ["Projects", projItemsRes],
+      ["Parent projects", projectsRes],
+      ["Project days", projectDaysRes],
+      ["Project sessions", projectSessionsRes],
+      ["Booking blocks", bookingBlocksRes],
+      ["Special days", specialDaysRes],
+      ["Dining waitlist", waitlistsRes],
+      ["Queue tokens", queueTokensRes],
+      ["Customer visits", customerVisitsRes],
+      ["Visit packs", visitPacksRes],
       ["Purchase orders", poRes],
       ["Stock expiries", stockExpiryRes],
       ["Content calendar", contentRes],
@@ -1010,6 +1342,81 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
     for (const [lbl, r] of optionalChecks) {
       if (r.error && !isMissingSchemaError(r.error)) {
         warnings.push(`${lbl}: ${r.error.message}`);
+      }
+    }
+
+    // Build lead & customer enrichment maps for CRM activities, quotes, visits, projects & visit packs
+    type LeadRef = {
+      id: string;
+      name: string;
+      phone: string;
+      email: string;
+      branch_id: string | null;
+      custom: unknown;
+    };
+    const leadById = new Map<string, LeadRef>();
+    for (const l of leadsRes.data ?? []) {
+      leadById.set(l.id, l);
+    }
+    const missingLeadIds = [
+      ...new Set(
+        (crmActsRes.data ?? [])
+          .map((a) => a.lead_id)
+          .filter((id): id is string => Boolean(id && !leadById.has(id))),
+      ),
+    ];
+    const neededCustomerIds = [
+      ...new Set(
+        [
+          ...(crmActsRes.data ?? []).map((a) => a.customer_id),
+          ...(quotesRes.data ?? []).map((q) => q.customer_id),
+          ...(ticketsRes.data ?? []).map((t) => t.customer_id),
+          ...(invoicesRes.data ?? []).map((i) => i.customer_id),
+          ...(indRes.data ?? []).map((r) => r.customer_id),
+          ...(customerVisitsRes.data ?? []).map((v) => v.customer_id),
+          ...(projectsRes.data ?? []).map((p) => p.customer_id),
+          ...(visitPacksRes.data ?? []).map((vp) => vp.customer_id),
+        ].filter((id): id is string => Boolean(id)),
+      ),
+    ];
+
+    type CustomerRef = {
+      id: string;
+      name: string;
+      phone: string;
+      email: string;
+      branch_id: string | null;
+      assigned_staff_id: string | null;
+    };
+    const customerMap = new Map<string, CustomerRef>();
+    if (missingLeadIds.length > 0 || neededCustomerIds.length > 0) {
+      const [extraLeads, extraCusts] = await Promise.all([
+        Promise.all(
+          chunkIds(missingLeadIds, 100).map((chunk) =>
+            db
+              .from<LeadRef>("leads")
+              .select("id, name, phone, email, branch_id, custom")
+              .eq("business_id", data.businessId)
+              .in("id", chunk),
+          ),
+        ),
+        Promise.all(
+          chunkIds(neededCustomerIds, 100).map((chunk) =>
+            db
+              .from<CustomerRef>("customers")
+              .select("id, name, phone, email, branch_id, assigned_staff_id")
+              .eq("business_id", data.businessId)
+              .in("id", chunk),
+          ),
+        ),
+      ]);
+      for (const r of extraLeads) {
+        if (r.error && !isMissingSchemaError(r.error)) warnings.push(`Lead lookup: ${r.error.message}`);
+        for (const row of r.data ?? []) leadById.set(row.id, row);
+      }
+      for (const r of extraCusts) {
+        if (r.error && !isMissingSchemaError(r.error)) warnings.push(`Customer lookup: ${r.error.message}`);
+        for (const row of r.data ?? []) customerMap.set(row.id, row);
       }
     }
 
@@ -1047,12 +1454,16 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: t.status,
         overdue,
         assignedToMe: assignedToMe || branchMatch,
+        assigneeId: t.assigned_to ?? null,
         assigneeLabel: t.assigned_to
           ? (staffNameMap.get(t.assigned_to) ?? "Staff")
           : t.branch_id
             ? `Branch · ${branchMap.get(t.branch_id) ?? "All"}`
             : "Unassigned",
+        branchId: t.branch_id ?? null,
         branchLabel: t.branch_id ? (branchMap.get(t.branch_id) ?? "") : "",
+        ...(t.details?.trim() ? { detailNotes: t.details.trim() } : {}),
+        moduleLabel: "Staff Tasks",
         manageTab: "tasks",
         workView: seeTasksManager ? "team_tasks" : "my_tasks",
         canToggleTask: seeTasksManager || assignedToMe || branchMatch,
@@ -1061,15 +1472,33 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
     }
 
     // 2. CRM Follow-ups (crm_activities)
-    const leadsWithPendingDue = new Set<string>();
+    const leadsWithScheduledActKey = new Set<string>();
     for (const a of crmActsRes.data ?? []) {
-      if (a.lead_id && a.due_at) leadsWithPendingDue.add(a.lead_id);
+      const linkedLead = a.lead_id ? leadById.get(a.lead_id) : undefined;
+      if (linkedLead && isDeletedLead(linkedLead)) continue;
+      const linkedCust = a.customer_id ? customerMap.get(a.customer_id) : undefined;
+      const resolvedBranchId =
+        linkedLead?.branch_id ??
+        linkedCust?.branch_id ??
+        (a.assigned_staff_id ? (staffBranchMap.get(a.assigned_staff_id) ?? null) : null);
+
       const assignedToMe = Boolean(myStaffId && a.assigned_staff_id === myStaffId);
       if (!seeCrmAll && !assignedToMe) continue;
-      if (!allowBranchScoped(a.branch_id, assignedToMe, a.assigned_staff_id)) continue;
+      if (!allowBranchScoped(resolvedBranchId, assignedToMe, a.assigned_staff_id)) continue;
       if (!a.due_at) continue;
       const dateYmd = isoDateIn(a.due_at, timezone, todayYmd);
       if (dateYmd > horizonYmd) continue;
+
+      if (a.lead_id) {
+        leadsWithScheduledActKey.add(`${a.lead_id}:${a.assigned_staff_id ?? ""}`);
+      }
+
+      const contactName = linkedLead?.name || linkedCust?.name || "";
+      const contactPhone = linkedLead?.phone || linkedCust?.phone || "";
+      const contactEmail = linkedLead?.email || linkedCust?.email || "";
+      const detailNotes = a.outcome?.trim() || a.summary?.trim() || "";
+      const kindLabel = a.kind.replace(/_/g, " ");
+
       items.push({
         id: `crm:${a.id}`,
         sourceId: a.id,
@@ -1078,14 +1507,21 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         categoryLabel: CALENDAR_CATEGORY_META.sales.label,
         date: dateYmd,
         timeLabel: isoTimeIn(a.due_at, timezone),
-        title: a.summary || `Follow-up (${a.kind.replace(/_/g, " ")})`,
-        subtitle: `CRM ${a.kind.replace(/_/g, " ")}`,
+        title: a.summary?.trim() || (contactName ? `Follow-up: ${contactName}` : `Follow-up (${kindLabel})`),
+        subtitle: `${contactName ? `${contactName} · ` : ""}CRM ${kindLabel}${a.outcome?.trim() ? ` · ${a.outcome.trim().slice(0, 60)}` : ""}`,
         priority: dateYmd < todayYmd ? "high" : "normal",
         status: "scheduled",
         overdue: dateYmd < todayYmd,
         assignedToMe,
+        assigneeId: a.assigned_staff_id ?? null,
         assigneeLabel: a.assigned_staff_id ? (staffNameMap.get(a.assigned_staff_id) ?? "Sales") : "Team",
-        branchLabel: a.branch_id ? (branchMap.get(a.branch_id) ?? "") : "",
+        branchId: resolvedBranchId,
+        branchLabel: resolvedBranchId ? (branchMap.get(resolvedBranchId) ?? "") : "",
+        ...(contactName ? { customerName: contactName } : {}),
+        ...(contactPhone ? { contactPhone } : {}),
+        ...(contactEmail ? { contactEmail } : {}),
+        ...(detailNotes ? { detailNotes } : {}),
+        moduleLabel: "CRM Follow-ups",
         manageTab: "leads",
         workView: "leads",
         canToggleTask: false,
@@ -1120,21 +1556,33 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
           status: l.status,
           overdue,
           assignedToMe,
+          assigneeId: l.assigned_staff_id ?? null,
           assigneeLabel: l.assigned_staff_id
             ? (staffNameMap.get(l.assigned_staff_id) ?? "Sales")
             : "Unassigned",
+          branchId: l.branch_id ?? null,
           branchLabel: l.branch_id ? (branchMap.get(l.branch_id) ?? "") : "",
+          ...(l.name ? { customerName: l.name } : {}),
+          ...(l.phone ? { contactPhone: l.phone } : {}),
+          ...(l.email ? { contactEmail: l.email } : {}),
+          ...(l.notes ? { detailNotes: l.notes } : {}),
+          moduleLabel: "Leads & CRM",
           manageTab: "leads",
           workView: "leads",
           canToggleTask: false,
           taskAllowedStatuses: [],
         });
-      } else if (l.assigned_staff_id && !leadsWithPendingDue.has(l.id)) {
+      } else if (
+        l.assigned_staff_id &&
+        !leadsWithScheduledActKey.has(`${l.id}:${l.assigned_staff_id}`) &&
+        !leadsWithScheduledActKey.has(`${l.id}:`)
+      ) {
         const touchStamp = l.updated_at || l.created_at;
-        if (!assignedToMe && touchStamp < thirtyDaysAgoIso) continue;
-        const untouchedMs = nowMs - Date.parse(touchStamp || "");
+        const parsedTouch = Date.parse(touchStamp || "");
+        const untouchedMs = Number.isFinite(parsedTouch) ? nowMs - parsedTouch : 0;
+        const overdue = Number.isFinite(parsedTouch) && untouchedMs > 7 * 86_400_000;
         const priority: CalendarPriority =
-          Number.isFinite(untouchedMs) && untouchedMs > 24 * 3_600_000 ? "high" : "normal";
+          Number.isFinite(parsedTouch) && untouchedMs > 24 * 3_600_000 ? "high" : "normal";
         items.push({
           id: `lead-assigned:${l.id}`,
           sourceId: l.id,
@@ -1147,10 +1595,17 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
           subtitle: leadSummary,
           priority,
           status: l.status,
-          overdue: false,
+          overdue,
           assignedToMe,
+          assigneeId: l.assigned_staff_id,
           assigneeLabel: staffNameMap.get(l.assigned_staff_id) ?? "Sales",
+          branchId: l.branch_id ?? null,
           branchLabel: l.branch_id ? (branchMap.get(l.branch_id) ?? "") : "",
+          ...(l.name ? { customerName: l.name } : {}),
+          ...(l.phone ? { contactPhone: l.phone } : {}),
+          ...(l.email ? { contactEmail: l.email } : {}),
+          ...(l.notes ? { detailNotes: l.notes } : {}),
+          moduleLabel: "Leads & CRM",
           manageTab: "leads",
           workView: "leads",
           canToggleTask: false,
@@ -1166,6 +1621,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       if (!seeCrmAll && !assignedToMe) continue;
       if (!allowBranchScoped(qt.branch_id, assignedToMe)) continue;
       const overdue = qt.valid_until < todayYmd;
+      const linkedCust = qt.customer_id ? customerMap.get(qt.customer_id) : undefined;
       items.push({
         id: `quote:${qt.id}`,
         sourceId: qt.id,
@@ -1180,8 +1636,15 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: qt.status,
         overdue,
         assignedToMe,
+        assigneeId: qt.assigned_staff_id ?? null,
         assigneeLabel: qt.assigned_staff_id ? (staffNameMap.get(qt.assigned_staff_id) ?? "Sales") : "Sales",
+        branchId: qt.branch_id ?? null,
         branchLabel: qt.branch_id ? (branchMap.get(qt.branch_id) ?? "") : "",
+        ...(linkedCust?.name ? { customerName: linkedCust.name } : {}),
+        ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
+        ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
+        ...(qt.notes ? { detailNotes: qt.notes } : {}),
+        moduleLabel: "Quotations",
         manageTab: "quotes",
         workView: "quotes",
         canToggleTask: false,
@@ -1199,6 +1662,8 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       if (dateYmd > horizonYmd) continue;
       const dueMs = tk.due_at ? Date.parse(tk.due_at) : Number.NaN;
       const overdue = Boolean(dateYmd < todayYmd || (Number.isFinite(dueMs) && dueMs < nowMs));
+      const tkBranchId =
+        tk.branch_id ?? (tk.assignee_staff_id ? (staffBranchMap.get(tk.assignee_staff_id) ?? null) : null);
       items.push({
         id: `ticket:${tk.id}`,
         sourceId: tk.id,
@@ -1213,8 +1678,15 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: tk.status,
         overdue,
         assignedToMe,
+        assigneeId: tk.assignee_staff_id ?? null,
         assigneeLabel: tk.assignee_staff_id ? (staffNameMap.get(tk.assignee_staff_id) ?? "Support") : "Support desk",
-        branchLabel: tk.branch_id ? (branchMap.get(tk.branch_id) ?? "") : "",
+        branchId: tkBranchId,
+        branchLabel: tkBranchId ? (branchMap.get(tkBranchId) ?? "") : "",
+        ...(tk.name ? { customerName: tk.name } : {}),
+        ...(tk.phone ? { contactPhone: tk.phone } : {}),
+        ...(tk.email ? { contactEmail: tk.email } : {}),
+        ...(tk.description ? { detailNotes: tk.description } : {}),
+        moduleLabel: "Support Tickets",
         manageTab: "tickets",
         workView: "tickets",
         canToggleTask: false,
@@ -1229,6 +1701,8 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       const dueAmt = Number(inv.balance ?? inv.total ?? 0);
       if (dueAmt <= 0 && inv.status === "paid") continue;
       const overdue = inv.due_date < todayYmd;
+      const linkedCust = inv.customer_id ? customerMap.get(inv.customer_id) : undefined;
+      const custName = inv.customer_name || linkedCust?.name || "";
       items.push({
         id: `invoice:${inv.id}`,
         sourceId: inv.id,
@@ -1237,14 +1711,21 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         categoryLabel: CALENDAR_CATEGORY_META.finance.label,
         date: inv.due_date,
         timeLabel: overdue ? "Overdue due date" : "Payment due",
-        title: `Invoice ${inv.number || ""} · ${inv.customer_name || "Customer"}`.trim(),
+        title: `Invoice ${inv.number || ""} · ${custName || "Customer"}`.trim(),
         subtitle: `Due ${formatMoney(dueAmt, inv.currency || "INR")} · ${inv.status.replace(/_/g, " ")}`,
         priority: overdue ? "high" : "normal",
         status: inv.status,
         overdue,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: "Finance & Billing",
+        branchId: inv.branch_id ?? null,
         branchLabel: inv.branch_id ? (branchMap.get(inv.branch_id) ?? "") : "",
+        ...(custName ? { customerName: custName } : {}),
+        ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
+        ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
+        ...(inv.notes ? { detailNotes: inv.notes } : {}),
+        moduleLabel: "Invoices",
         manageTab: "invoices",
         workView: "invoices",
         canToggleTask: false,
@@ -1270,8 +1751,13 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: rb.status,
         overdue,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: "Finance & Billing",
+        branchId: rb.branch_id ?? null,
         branchLabel: rb.branch_id ? (branchMap.get(rb.branch_id) ?? "") : "",
+        ...(rb.customer_name ? { customerName: rb.customer_name } : {}),
+        ...(rb.customer_email ? { contactEmail: rb.customer_email } : {}),
+        moduleLabel: "Recurring Billing",
         manageTab: targetTab,
         workView: targetTab,
         canToggleTask: false,
@@ -1299,8 +1785,13 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: pd.status,
         overdue,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: "Client Portal",
+        branchId: pd.branch_id ?? null,
         branchLabel: pd.branch_id ? (branchMap.get(pd.branch_id) ?? "") : "",
+        ...(pd.customer_name ? { customerName: pd.customer_name } : {}),
+        ...(pd.customer_email ? { contactEmail: pd.customer_email } : {}),
+        moduleLabel: "Client Portal",
         manageTab: "worldwide_hub",
         workView: "worldwide_hub",
         canToggleTask: false,
@@ -1336,6 +1827,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       const overdue = Boolean(sched && dateYmd < todayYmd);
       const targetTab = pickOrderTab(o.mode);
       const totalAmt = Number(o.grand_total ?? o.subtotal ?? 0);
+      const ordLoc = o.table_label ? `Table ${o.table_label}` : o.address || "";
       items.push({
         id: `order:${o.id}`,
         sourceId: o.id,
@@ -1350,8 +1842,15 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: o.status,
         overdue,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: targetTab === "kds_kot" ? "Kitchen" : targetTab === "kds_bot" ? "Bar" : targetTab === "dispatch_board" ? "Dispatch" : "Orders desk",
+        branchId: o.branch_id ?? null,
         branchLabel: o.branch_id ? (branchMap.get(o.branch_id) ?? "") : "",
+        ...(o.customer_name ? { customerName: o.customer_name } : {}),
+        ...(o.customer_phone ? { contactPhone: o.customer_phone } : {}),
+        ...(ordLoc ? { location: ordLoc } : {}),
+        ...(o.note ? { detailNotes: o.note } : {}),
+        moduleLabel: "Orders",
         manageTab: targetTab,
         workView: targetTab,
         canToggleTask: false,
@@ -1379,8 +1878,16 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: so.status,
         overdue,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: "Online store",
+        branchId: so.branch_id ?? null,
         branchLabel: so.branch_id ? (branchMap.get(so.branch_id) ?? "") : "",
+        ...(so.customer_name ? { customerName: so.customer_name } : {}),
+        ...(so.phone ? { contactPhone: so.phone } : {}),
+        ...(so.email ? { contactEmail: so.email } : {}),
+        ...(so.address ? { location: so.address } : {}),
+        ...(so.notes ? { detailNotes: so.notes } : {}),
+        moduleLabel: "Online Shop",
         manageTab: "shop",
         workView: "shop",
         canToggleTask: false,
@@ -1390,15 +1897,29 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
 
     // 8. Appointments (timezone-safe + past-due non-completed appointments)
     for (const ap of apptsRes.data ?? []) {
-      const isMine = Boolean(ap.resource_id && myResourceIds.includes(ap.resource_id));
+      const resStaffId = ap.resource_id ? (resourceStaffMap.get(ap.resource_id) ?? null) : null;
+      const resObj = ap.resource_id ? resourceMap.get(ap.resource_id) : undefined;
+      const isMine = Boolean(
+        (ap.resource_id && myResourceIds.includes(ap.resource_id)) ||
+          (myStaffId && resStaffId === myStaffId),
+      );
       if (!hasPerm("bookings.view", "bookings.manage") && !isMine) continue;
-      if (!allowBranchScoped(ap.branch_id, isMine)) continue;
+      const resolvedBranchId = ap.branch_id ?? resObj?.branch_id ?? null;
+      if (!allowBranchScoped(resolvedBranchId, isMine, resStaffId)) continue;
       const dateYmd = isoDateIn(ap.starts_at, timezone, todayYmd);
       if (dateYmd > horizonYmd) continue;
       if (dateYmd < todayYmd && !["requested", "confirmed", "checked_in"].includes(ap.status)) {
         continue;
       }
       const overdue = dateYmd < todayYmd;
+      const startHm = isoTimeIn(ap.starts_at, timezone);
+      const endHm = ap.ends_at ? isoTimeIn(ap.ends_at, timezone) : "";
+      const timeLabel =
+        endHm && endHm !== "All day" && startHm !== "All day" ? `${startHm}–${endHm}` : startHm;
+      const assigneeLabel =
+        (resStaffId ? staffNameMap.get(resStaffId) : undefined) ||
+        resObj?.name ||
+        (isMine ? "Assigned calendar" : "Bookings desk");
       items.push({
         id: `appt:${ap.id}`,
         sourceId: ap.id,
@@ -1406,15 +1927,23 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         categoryKey: "bookings",
         categoryLabel: CALENDAR_CATEGORY_META.bookings.label,
         date: dateYmd,
-        timeLabel: isoTimeIn(ap.starts_at, timezone),
+        timeLabel,
         title: `${ap.customer_name}${ap.service_name ? ` — ${ap.service_name}` : ""}`,
-        subtitle: `Appointment ${ap.number || ""}`.trim(),
+        subtitle: `Appointment ${ap.number || ""}${ap.guests > 1 ? ` · ${ap.guests} guests` : ""}`.trim(),
         priority: ap.status === "requested" || overdue ? "high" : "normal",
         status: ap.status,
         overdue,
         assignedToMe: isMine,
-        assigneeLabel: isMine ? "Assigned calendar" : "Bookings desk",
-        branchLabel: ap.branch_id ? (branchMap.get(ap.branch_id) ?? "") : "",
+        assigneeId: resStaffId,
+        assigneeLabel,
+        branchId: resolvedBranchId,
+        branchLabel: resolvedBranchId ? (branchMap.get(resolvedBranchId) ?? "") : "",
+        ...(ap.customer_name ? { customerName: ap.customer_name } : {}),
+        ...(ap.customer_phone ? { contactPhone: ap.customer_phone } : {}),
+        ...(ap.customer_email ? { contactEmail: ap.customer_email } : {}),
+        ...(resObj?.name ? { location: resObj.name } : {}),
+        ...(ap.notes ? { detailNotes: ap.notes } : {}),
+        moduleLabel: "Appointments",
         manageTab: "appointments",
         workView: "appointments",
         canToggleTask: false,
@@ -1440,8 +1969,14 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: r.status,
         overdue,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: "Floor & Host",
+        branchId: r.branch_id ?? null,
         branchLabel: r.branch_id ? (branchMap.get(r.branch_id) ?? "") : "",
+        ...(r.customer_name ? { customerName: r.customer_name } : {}),
+        ...(r.customer_phone ? { contactPhone: r.customer_phone } : {}),
+        ...(r.special_request ? { detailNotes: r.special_request } : {}),
+        moduleLabel: "Table Reservations",
         manageTab: "reservations",
         workView: "reservations",
         canToggleTask: false,
@@ -1473,8 +2008,15 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: rm.status,
         overdue,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: "Front desk",
+        branchId: rm.branch_id ?? null,
         branchLabel: rm.branch_id ? (branchMap.get(rm.branch_id) ?? "") : "",
+        ...(rm.guest_name ? { customerName: rm.guest_name } : {}),
+        ...(rm.guest_phone ? { contactPhone: rm.guest_phone } : {}),
+        ...(rm.guest_email ? { contactEmail: rm.guest_email } : {}),
+        ...(rm.note ? { detailNotes: rm.note } : {}),
+        moduleLabel: "Rooms & Stays",
         manageTab: "rooms",
         workView: "rooms",
         canToggleTask: false,
@@ -1500,8 +2042,16 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: sh.status,
         overdue: sh.shoot_date < todayYmd,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: "Studio team",
+        branchId: sh.branch_id ?? null,
         branchLabel: sh.branch_id ? (branchMap.get(sh.branch_id) ?? "") : "",
+        ...(sh.client_name ? { customerName: sh.client_name } : {}),
+        ...(sh.client_phone ? { contactPhone: sh.client_phone } : {}),
+        ...(sh.client_email ? { contactEmail: sh.client_email } : {}),
+        ...(sh.location ? { location: sh.location } : {}),
+        ...(sh.notes ? { detailNotes: sh.notes } : {}),
+        moduleLabel: "Photo Shoots",
         manageTab: "shoots",
         workView: "shoots",
         canToggleTask: false,
@@ -1539,6 +2089,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
             : modOpen("industry_tools")
               ? "industry_tools"
               : "universal_workspace";
+      const linkedCust = rec.customer_id ? customerMap.get(rec.customer_id) : undefined;
       items.push({
         id: `job:${rec.id}`,
         sourceId: rec.id,
@@ -1553,8 +2104,14 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: rec.status,
         overdue,
         assignedToMe: isMine,
+        assigneeId: rec.staff_id ?? null,
         assigneeLabel: rec.staff_id ? (staffNameMap.get(rec.staff_id) ?? "Assigned") : "Ops",
+        branchId: rec.branch_id ?? null,
         branchLabel: rec.branch_id ? (branchMap.get(rec.branch_id) ?? "") : "",
+        ...(linkedCust?.name ? { customerName: linkedCust.name } : {}),
+        ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
+        ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
+        moduleLabel: "Service & Ops",
         manageTab: targetTab,
         workView: targetTab,
         canToggleTask: false,
@@ -1568,6 +2125,8 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       const isMine = Boolean(myStaffId && pi.assignee_staff_id === myStaffId);
       if (!seeProjects && !isMine) continue;
       if (!allowBranchScoped(pi.branch_id, isMine, pi.assignee_staff_id)) continue;
+      const piBranchId =
+        pi.branch_id ?? (pi.assignee_staff_id ? (staffBranchMap.get(pi.assignee_staff_id) ?? null) : null);
       items.push({
         id: `proj:${pi.id}`,
         sourceId: pi.id,
@@ -1582,8 +2141,11 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: pi.status,
         overdue: pi.due_date < todayYmd,
         assignedToMe: isMine,
+        assigneeId: pi.assignee_staff_id ?? null,
         assigneeLabel: pi.assignee_staff_id ? (staffNameMap.get(pi.assignee_staff_id) ?? "Team") : "Project team",
-        branchLabel: pi.branch_id ? (branchMap.get(pi.branch_id) ?? "") : "",
+        branchId: piBranchId,
+        branchLabel: piBranchId ? (branchMap.get(piBranchId) ?? "") : "",
+        moduleLabel: "Project Deliverables",
         manageTab: "projects",
         workView: "projects",
         canToggleTask: false,
@@ -1609,8 +2171,12 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: po.status,
         overdue: po.expected_date < todayYmd,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: "Purchasing & Stock",
+        branchId: po.branch_id ?? null,
         branchLabel: po.branch_id ? (branchMap.get(po.branch_id) ?? "") : "",
+        ...(po.notes ? { detailNotes: po.notes } : {}),
+        moduleLabel: "Purchase Orders",
         manageTab: "purchase_orders",
         workView: "purchase_orders",
         canToggleTask: false,
@@ -1637,8 +2203,12 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: overdue ? "expired" : "expiring",
         overdue,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: "Inventory & Store",
+        branchId: null,
         branchLabel: "",
+        ...(sm.note ? { detailNotes: sm.note } : {}),
+        moduleLabel: "Inventory",
         manageTab: "stock",
         workView: "stock",
         canToggleTask: false,
@@ -1666,8 +2236,12 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: cc.status,
         overdue: dateYmd < todayYmd,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: "Marketing",
+        branchId: cc.branch_id ?? null,
         branchLabel: cc.branch_id ? (branchMap.get(cc.branch_id) ?? "") : "",
+        ...(cc.caption ? { detailNotes: cc.caption } : {}),
+        moduleLabel: "Content Calendar",
         manageTab: "content_calendar",
         workView: "content_calendar",
         canToggleTask: false,
@@ -1677,6 +2251,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
 
     for (const mc of campaignsRes.data ?? []) {
       if (myBranchId && mc.branch_id !== undefined && mc.branch_id !== myBranchId) continue;
+      const campNotes = mc.notes || mc.goal || "";
       if (mc.start_date && mc.start_date >= yesterdayYmd && mc.start_date <= horizonYmd) {
         items.push({
           id: `camp-start:${mc.id}`,
@@ -1692,8 +2267,12 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
           status: mc.status,
           overdue: mc.start_date < todayYmd && mc.status === "planned",
           assignedToMe: false,
+          assigneeId: null,
           assigneeLabel: "Marketing",
+          branchId: mc.branch_id ?? null,
           branchLabel: mc.branch_id ? (branchMap.get(mc.branch_id) ?? "") : "",
+          ...(campNotes ? { detailNotes: campNotes } : {}),
+          moduleLabel: "Campaigns",
           manageTab: "campaigns",
           workView: "campaigns",
           canToggleTask: false,
@@ -1715,8 +2294,12 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
           status: mc.status,
           overdue: false,
           assignedToMe: false,
+          assigneeId: null,
           assigneeLabel: "Marketing",
+          branchId: mc.branch_id ?? null,
           branchLabel: mc.branch_id ? (branchMap.get(mc.branch_id) ?? "") : "",
+          ...(campNotes ? { detailNotes: campNotes } : {}),
+          moduleLabel: "Campaigns",
           manageTab: "campaigns",
           workView: "campaigns",
           canToggleTask: false,
@@ -1735,6 +2318,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       if (dateYmd > horizonYmd) continue;
       const catKey: CalendarCategoryKey = alloc.shoot_id ? "shoots" : "service";
       const overdue = alloc.status === "checked_out" && dateYmd < todayYmd;
+      const allocBranchId = alloc.staff_id ? (staffBranchMap.get(alloc.staff_id) ?? null) : null;
       items.push({
         id: `alloc:${alloc.id}`,
         sourceId: alloc.id,
@@ -1749,8 +2333,11 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: alloc.status,
         overdue,
         assignedToMe,
+        assigneeId: alloc.staff_id ?? null,
         assigneeLabel: alloc.staff_id ? (staffNameMap.get(alloc.staff_id) ?? "Staff") : "Assets",
-        branchLabel: "",
+        branchId: allocBranchId,
+        branchLabel: allocBranchId ? (branchMap.get(allocBranchId) ?? "") : "",
+        moduleLabel: "Equipment",
         manageTab: "universal_workspace",
         workView: "universal_workspace",
         canToggleTask: false,
@@ -1775,8 +2362,12 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: overdue ? "overdue" : "scheduled",
         overdue,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: "Equipment & Ops",
+        branchId: null,
         branchLabel: "",
+        ...(maint.summary ? { detailNotes: maint.summary } : {}),
+        moduleLabel: "Asset Maintenance",
         manageTab: "universal_workspace",
         workView: "universal_workspace",
         canToggleTask: false,
@@ -1801,8 +2392,11 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: ast.status,
         overdue,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: "Assets & Vault",
+        branchId: null,
         branchLabel: "",
+        moduleLabel: "Asset Warranties",
         manageTab: "universal_workspace",
         workView: "universal_workspace",
         canToggleTask: false,
@@ -1827,8 +2421,12 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: doc.status,
         overdue,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: "Admin & Vault",
+        branchId: null,
         branchLabel: "",
+        ...(doc.notes ? { detailNotes: doc.notes } : {}),
+        moduleLabel: "Documents",
         manageTab: "universal_workspace",
         workView: "universal_workspace",
         canToggleTask: false,
@@ -1844,6 +2442,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       if (!allowBranchScoped(undefined, isMine, sdoc.staff_id)) continue;
       const overdue = sdoc.expires_on < todayYmd;
       const staffLabel = staffNameMap.get(sdoc.staff_id) ?? "Staff";
+      const sdocBranchId = staffBranchMap.get(sdoc.staff_id) ?? null;
       items.push({
         id: `staff-doc:${sdoc.id}`,
         sourceId: sdoc.id,
@@ -1858,8 +2457,11 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: overdue ? "expired" : "expiring",
         overdue,
         assignedToMe: isMine,
+        assigneeId: sdoc.staff_id,
         assigneeLabel: staffLabel,
-        branchLabel: staffBranchMap.get(sdoc.staff_id) ? (branchMap.get(staffBranchMap.get(sdoc.staff_id)!) ?? "") : "",
+        branchId: sdocBranchId,
+        branchLabel: sdocBranchId ? (branchMap.get(sdocBranchId) ?? "") : "",
+        moduleLabel: "HR Documents",
         manageTab: "hr_documents",
         workView: seeHrDocsManager ? "hr_documents" : "my_documents",
         canToggleTask: false,
@@ -1876,6 +2478,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       const dateYmd = isoDateIn(wf.due_at, timezone, todayYmd);
       if (dateYmd > horizonYmd) continue;
       const overdue = dateYmd < todayYmd;
+      const wfBranchId = wf.assignee_staff_id ? (staffBranchMap.get(wf.assignee_staff_id) ?? null) : null;
       items.push({
         id: `wf:${wf.id}`,
         sourceId: wf.id,
@@ -1890,8 +2493,12 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: wf.status,
         overdue,
         assignedToMe,
+        assigneeId: wf.assignee_staff_id ?? null,
         assigneeLabel: wf.assignee_staff_id ? (staffNameMap.get(wf.assignee_staff_id) ?? "Workflow") : "Workflow team",
-        branchLabel: "",
+        branchId: wfBranchId,
+        branchLabel: wfBranchId ? (branchMap.get(wfBranchId) ?? "") : "",
+        ...(wf.details ? { detailNotes: wf.details } : {}),
+        moduleLabel: "Workflows",
         manageTab: "workflows",
         workView: "workflows",
         canToggleTask: false,
@@ -1910,6 +2517,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       }
       if (!seeAllLeaves && !isMine) continue;
       if (!allowBranchScoped(lv.branch_id, isMine)) continue;
+      const lvBranchId = lv.branch_id ?? (staffBranchMap.get(lv.staff_id) ?? null);
       items.push({
         id: `leave:${lv.id}`,
         sourceId: lv.id,
@@ -1924,8 +2532,12 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         status: lv.status,
         overdue: false,
         assignedToMe: isMine,
+        assigneeId: lv.staff_id,
         assigneeLabel: staffNameMap.get(lv.staff_id) ?? "Staff",
-        branchLabel: lv.branch_id ? (branchMap.get(lv.branch_id) ?? "") : "",
+        branchId: lvBranchId,
+        branchLabel: lvBranchId ? (branchMap.get(lvBranchId) ?? "") : "",
+        ...(lv.reason ? { detailNotes: lv.reason } : {}),
+        moduleLabel: "Leave",
         manageTab: "leave",
         workView: seeAllLeaves ? "leave" : "me",
         canToggleTask: false,
@@ -1937,10 +2549,12 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       items.push(
         ...expandUpcomingShiftEntries({
           todayYmd,
-          daysAhead: Math.min(14, data.daysAhead),
+          daysAhead: Math.min(31, data.daysAhead),
           shift: myShiftRes.data,
           approvedLeaveRanges: myApprovedLeaveRanges,
+          staffId: myStaffId,
           staffName: staffRow.display_name || staffRow.full_name,
+          branchId: staffOwnBranch,
           branchLabel: myBranchName,
           assignedToMe: true,
         }),
@@ -1954,13 +2568,14 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       items.push(
         ...expandTeamShiftSummaries({
           todayYmd,
-          daysAhead: Math.min(7, data.daysAhead),
+          daysAhead: Math.min(31, data.daysAhead),
           shifts: scopedShifts.map((sh) => ({
             id: sh.id,
             name: sh.name,
             start_time: sh.start_time,
             end_time: sh.end_time,
             weekdays: sh.weekdays,
+            branchId: sh.branch_id ?? null,
             branchLabel: sh.branch_id ? (branchMap.get(sh.branch_id) ?? "") : "",
             staffIds: activeShiftStaff.get(sh.id) ?? [],
           })),
@@ -1969,14 +2584,432 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       );
     }
 
+    // 20. Client / Customer Visits
+    for (const v of customerVisitsRes.data ?? []) {
+      const visitStaffId = v.staff_id
+        ? staffNameMap.has(v.staff_id)
+          ? v.staff_id
+          : (staffByUserIdMap.get(v.staff_id) ?? null)
+        : null;
+      const isMine = Boolean(
+        (myStaffId && visitStaffId === myStaffId) || (v.staff_id && v.staff_id === userId),
+      );
+      if (!seeCustomerVisitsAll && !isMine) continue;
+      if (!allowBranchScoped(v.branch_id, isMine, visitStaffId)) continue;
+      const dateYmd = isoDateIn(v.visited_at, timezone, todayYmd);
+      if (dateYmd < visitsLowerYmd || dateYmd > horizonYmd) continue;
+      const linkedCust = v.customer_id ? customerMap.get(v.customer_id) : undefined;
+      const visitorName = v.customer_name || linkedCust?.name || "Visitor";
+      const amt = Number(v.purchase_amount ?? 0);
+      items.push({
+        id: `visit:${v.id}`,
+        sourceId: v.id,
+        sourceType: "customer_visit",
+        categoryKey: "customer",
+        categoryLabel: CALENDAR_CATEGORY_META.customer.label,
+        date: dateYmd,
+        timeLabel: isoTimeIn(v.visited_at, timezone),
+        title: `Client visit: ${visitorName}`,
+        subtitle: `${(v.verification_method || "visit").replace(/_/g, " ")}${amt > 0 ? ` · ${formatMoney(amt)}` : ""}`,
+        priority: "normal",
+        status: "visited",
+        overdue: false,
+        assignedToMe: isMine,
+        assigneeId: visitStaffId,
+        assigneeLabel: visitStaffId ? (staffNameMap.get(visitStaffId) ?? "Staff") : "Front desk",
+        branchId: v.branch_id ?? null,
+        branchLabel: v.branch_id ? (branchMap.get(v.branch_id) ?? "") : "",
+        customerName: visitorName,
+        ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
+        ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
+        ...(v.notes ? { detailNotes: v.notes } : {}),
+        moduleLabel: "Client Visits",
+        manageTab: hasPerm("loyalty.view", "loyalty.manage") ? "loyalty" : "customers",
+        workView: "customers",
+        canToggleTask: false,
+        taskAllowedStatuses: [],
+      });
+    }
+
+    // 21. Parent Projects + Multi-Day Project / Event Sessions
+    const projectMap = new Map(
+      (projectsRes.data ?? []).map((p) => [p.id, p]),
+    );
+    const projectDayMap = new Map(
+      (projectDaysRes.data ?? []).map((d) => [d.id, d]),
+    );
+    for (const p of projectsRes.data ?? []) {
+      const isMine = Boolean(myStaffId && p.manager_staff_id === myStaffId);
+      if (!seeProjects && !seeShoots && !isMine) continue;
+      if (!allowBranchScoped(undefined, isMine, p.manager_staff_id)) continue;
+      const projBranchId = p.manager_staff_id ? (staffBranchMap.get(p.manager_staff_id) ?? null) : null;
+      const linkedCust = p.customer_id ? customerMap.get(p.customer_id) : undefined;
+      const mgrLabel = p.manager_staff_id
+        ? (staffNameMap.get(p.manager_staff_id) ?? "Project lead")
+        : "Project team";
+
+      if (p.due_date && p.due_date <= horizonYmd) {
+        items.push({
+          id: `project-due:${p.id}`,
+          sourceId: p.id,
+          sourceType: "project",
+          categoryKey: "projects",
+          categoryLabel: CALENDAR_CATEGORY_META.projects.label,
+          date: p.due_date,
+          timeLabel: "Project due",
+          title: `Project due: ${p.name}${p.number ? ` (${p.number})` : ""}`,
+          subtitle: `${p.status.replace(/_/g, " ")}${linkedCust?.name ? ` · ${linkedCust.name}` : ""}`,
+          priority: p.due_date < todayYmd ? "high" : "normal",
+          status: p.status,
+          overdue: p.due_date < todayYmd,
+          assignedToMe: isMine,
+          assigneeId: p.manager_staff_id ?? null,
+          assigneeLabel: mgrLabel,
+          branchId: projBranchId,
+          branchLabel: projBranchId ? (branchMap.get(projBranchId) ?? "") : "",
+          ...(linkedCust?.name ? { customerName: linkedCust.name } : {}),
+          ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
+          ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
+          ...(p.description ? { detailNotes: p.description } : {}),
+          moduleLabel: "Projects",
+          manageTab: "projects",
+          workView: "projects",
+          canToggleTask: false,
+          taskAllowedStatuses: [],
+        });
+      }
+      if (
+        p.start_date &&
+        p.start_date >= yesterdayYmd &&
+        p.start_date <= horizonYmd &&
+        p.start_date !== p.due_date
+      ) {
+        items.push({
+          id: `project-start:${p.id}`,
+          sourceId: p.id,
+          sourceType: "project",
+          categoryKey: "projects",
+          categoryLabel: CALENDAR_CATEGORY_META.projects.label,
+          date: p.start_date,
+          timeLabel: "Project start",
+          title: `Project start: ${p.name}${p.number ? ` (${p.number})` : ""}`,
+          subtitle: `${p.status.replace(/_/g, " ")}${linkedCust?.name ? ` · ${linkedCust.name}` : ""}`,
+          priority: "normal",
+          status: p.status,
+          overdue: false,
+          assignedToMe: isMine,
+          assigneeId: p.manager_staff_id ?? null,
+          assigneeLabel: mgrLabel,
+          branchId: projBranchId,
+          branchLabel: projBranchId ? (branchMap.get(projBranchId) ?? "") : "",
+          ...(linkedCust?.name ? { customerName: linkedCust.name } : {}),
+          ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
+          ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
+          ...(p.description ? { detailNotes: p.description } : {}),
+          moduleLabel: "Projects",
+          manageTab: "projects",
+          workView: "projects",
+          canToggleTask: false,
+          taskAllowedStatuses: [],
+        });
+      }
+    }
+
+    for (const sess of projectSessionsRes.data ?? []) {
+      const parentProj = projectMap.get(sess.project_id);
+      const day = sess.day_id ? projectDayMap.get(sess.day_id) : undefined;
+      const dateYmd = day?.day_date || parentProj?.start_date || null;
+      if (!dateYmd || dateYmd > horizonYmd) continue;
+
+      const relatedStaffIds: string[] = [];
+      const seenStaff = new Set<string>();
+      for (const rawStaff of Array.isArray(sess.assigned_staff) ? sess.assigned_staff : []) {
+        const token = String(rawStaff ?? "").trim();
+        if (!token) continue;
+        const resolvedId = staffNameMap.has(token)
+          ? token
+          : (staffLowerNameMap.get(token.toLowerCase()) ?? null);
+        if (resolvedId && !seenStaff.has(resolvedId)) {
+          seenStaff.add(resolvedId);
+          relatedStaffIds.push(resolvedId);
+        }
+      }
+
+      const primaryAssigneeId = relatedStaffIds[0] ?? parentProj?.manager_staff_id ?? null;
+      const isMine = Boolean(
+        myStaffId && (relatedStaffIds.includes(myStaffId) || primaryAssigneeId === myStaffId),
+      );
+      if (!seeProjects && !seeShoots && !isMine) continue;
+
+      if (myBranchId && !isMine) {
+        const branchOk =
+          relatedStaffIds.some((id) => staffBranchMap.get(id) === myBranchId) ||
+          Boolean(
+            parentProj?.manager_staff_id &&
+              staffBranchMap.get(parentProj.manager_staff_id) === myBranchId,
+          );
+        if (!branchOk) continue;
+      }
+
+      const sessBranchId =
+        relatedStaffIds.map((id) => staffBranchMap.get(id) ?? null).find(Boolean) ??
+        (parentProj?.manager_staff_id ? (staffBranchMap.get(parentProj.manager_staff_id) ?? null) : null);
+      const isShootSession =
+        sess.session_type?.toLowerCase().includes("shoot") ||
+        (seeShoots && !seeProjects) ||
+        hasCapability(businessType, "photo_studio", capOverrides);
+      const catKey: CalendarCategoryKey = isShootSession ? "shoots" : "projects";
+      const timeLabel = sess.start_time
+        ? sess.end_time
+          ? `${sess.start_time.slice(0, 5)}–${sess.end_time.slice(0, 5)}`
+          : sess.start_time.slice(0, 5)
+        : "Session";
+      const loc = sess.location || day?.location || "";
+      const notes = sess.notes || day?.notes || "";
+      const linkedCust = parentProj?.customer_id ? customerMap.get(parentProj.customer_id) : undefined;
+      const assigneeLabel =
+        relatedStaffIds.length > 0
+          ? relatedStaffIds.map((id) => staffNameMap.get(id)).filter(Boolean).join(", ")
+          : Array.isArray(sess.assigned_staff) && sess.assigned_staff.length > 0
+            ? sess.assigned_staff.join(", ")
+            : parentProj?.manager_staff_id
+              ? (staffNameMap.get(parentProj.manager_staff_id) ?? "Project team")
+              : "Project team";
+
+      items.push({
+        id: `session:${sess.id}`,
+        sourceId: sess.id,
+        sourceType: "project_session",
+        categoryKey: catKey,
+        categoryLabel: CALENDAR_CATEGORY_META[catKey].label,
+        date: dateYmd,
+        timeLabel,
+        title: sess.session_name,
+        subtitle: `${parentProj?.name ? `${parentProj.name} · ` : ""}${day?.label ? `${day.label} · ` : ""}${sess.session_type || sess.status}`,
+        priority: dateYmd < todayYmd ? "high" : "normal",
+        status: sess.status,
+        overdue: dateYmd < todayYmd,
+        assignedToMe: isMine,
+        assigneeId: primaryAssigneeId,
+        assigneeLabel,
+        ...(relatedStaffIds.length > 0 ? { relatedStaffIds } : {}),
+        branchId: sessBranchId,
+        branchLabel: sessBranchId ? (branchMap.get(sessBranchId) ?? "") : "",
+        ...(linkedCust?.name ? { customerName: linkedCust.name } : {}),
+        ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
+        ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
+        ...(loc ? { location: loc } : {}),
+        ...(notes ? { detailNotes: notes } : {}),
+        moduleLabel: "Project Sessions",
+        manageTab: "projects",
+        workView: "projects",
+        canToggleTask: false,
+        taskAllowedStatuses: [],
+      });
+    }
+
+    // 22. Booking Blocks & Special / Holiday Days
+    for (const blk of bookingBlocksRes.data ?? []) {
+      const startYmd = isoDateIn(blk.starts_at, timezone, todayYmd);
+      const endYmd = isoDateIn(blk.ends_at, timezone, todayYmd);
+      if (endYmd < todayYmd || startYmd > horizonYmd) continue;
+      const dateYmd = startYmd < todayYmd ? todayYmd : startYmd;
+      items.push({
+        id: `booking-block:${blk.id}`,
+        sourceId: blk.id,
+        sourceType: "booking_block",
+        categoryKey: "bookings",
+        categoryLabel: CALENDAR_CATEGORY_META.bookings.label,
+        date: dateYmd,
+        timeLabel: `${isoTimeIn(blk.starts_at, timezone)}–${isoTimeIn(blk.ends_at, timezone)}`,
+        title: blk.reason ? `Blocked: ${blk.reason}` : "Blocked booking period",
+        subtitle: `Online bookings paused (${startYmd} → ${endYmd})`,
+        priority: "high",
+        status: "blocked",
+        overdue: false,
+        assignedToMe: false,
+        assigneeId: null,
+        assigneeLabel: "Bookings desk",
+        branchId: null,
+        branchLabel: "",
+        ...(blk.reason ? { detailNotes: blk.reason } : {}),
+        moduleLabel: "Blocked Times",
+        manageTab: "booking_rules",
+        workView: "appointments",
+        canToggleTask: false,
+        taskAllowedStatuses: [],
+      });
+    }
+
+    for (const sd of specialDaysRes.data ?? []) {
+      if (sd.day < todayYmd || sd.day > horizonYmd) continue;
+      const timeLabel = sd.closed
+        ? "Closed all day"
+        : sd.open_time && sd.close_time
+          ? `${sd.open_time.slice(0, 5)}–${sd.close_time.slice(0, 5)}`
+          : "Special hours";
+      items.push({
+        id: `special-day:${sd.id}`,
+        sourceId: sd.id,
+        sourceType: "special_day",
+        categoryKey: "bookings",
+        categoryLabel: CALENDAR_CATEGORY_META.bookings.label,
+        date: sd.day,
+        timeLabel,
+        title: sd.closed
+          ? `Closed: ${sd.note || "Special day"}`
+          : `Special hours${sd.note ? `: ${sd.note}` : ""}`,
+        subtitle: sd.closed
+          ? "Venue closed for bookings"
+          : sd.capacity
+            ? `Capacity ${sd.capacity} guests`
+            : "Custom booking hours",
+        priority: sd.closed ? "high" : "normal",
+        status: sd.closed ? "closed" : "special_hours",
+        overdue: false,
+        assignedToMe: false,
+        assigneeId: null,
+        assigneeLabel: "Bookings desk",
+        branchId: null,
+        branchLabel: "",
+        ...(sd.note ? { detailNotes: sd.note } : {}),
+        moduleLabel: "Special Days",
+        manageTab: "booking_rules",
+        workView: "appointments",
+        canToggleTask: false,
+        taskAllowedStatuses: [],
+      });
+    }
+
+    // 23. Dining Waitlists
+    for (const wl of waitlistsRes.data ?? []) {
+      if (!allowBranchScoped(wl.branch_id, false)) continue;
+      const dateYmd = isoDateIn(wl.joined_at, timezone, todayYmd);
+      if (dateYmd > horizonYmd) continue;
+      items.push({
+        id: `waitlist:${wl.id}`,
+        sourceId: wl.id,
+        sourceType: "waitlist",
+        categoryKey: "dining",
+        categoryLabel: CALENDAR_CATEGORY_META.dining.label,
+        date: dateYmd,
+        timeLabel: isoTimeIn(wl.joined_at, timezone),
+        title: `Waitlist #${wl.queue_no}: ${wl.customer_name} (${wl.party_size} guests)`,
+        subtitle: `${wl.status === "notified" ? "Notified" : "Waiting"} · Est. ${wl.estimated_wait_min} min`,
+        priority: wl.status === "waiting" ? "high" : "normal",
+        status: wl.status,
+        overdue: dateYmd < todayYmd,
+        assignedToMe: false,
+        assigneeId: null,
+        assigneeLabel: "Floor & Host",
+        branchId: wl.branch_id ?? null,
+        branchLabel: wl.branch_id ? (branchMap.get(wl.branch_id) ?? "") : "",
+        ...(wl.customer_name ? { customerName: wl.customer_name } : {}),
+        ...(wl.customer_phone ? { contactPhone: wl.customer_phone } : {}),
+        moduleLabel: "Dining Waitlist",
+        manageTab: "reservations",
+        workView: "reservations",
+        canToggleTask: false,
+        taskAllowedStatuses: [],
+      });
+    }
+
+    // 24. Live Queue Tokens
+    for (const qt of queueTokensRes.data ?? []) {
+      const counter = Array.isArray(qt.queue_counters) ? qt.queue_counters[0] : qt.queue_counters;
+      const qBranchId = counter?.branch_id ?? null;
+      const resolvedServedBy = qt.served_by
+        ? staffNameMap.has(qt.served_by)
+          ? qt.served_by
+          : (staffByUserIdMap.get(qt.served_by) ?? null)
+        : null;
+      const isMine = Boolean(
+        (myStaffId && resolvedServedBy === myStaffId) || (qt.served_by && qt.served_by === userId),
+      );
+      if (!allowBranchScoped(qBranchId, isMine, resolvedServedBy)) continue;
+      items.push({
+        id: `queue:${qt.id}`,
+        sourceId: qt.id,
+        sourceType: "waitlist",
+        categoryKey: "bookings",
+        categoryLabel: CALENDAR_CATEGORY_META.bookings.label,
+        date: qt.token_date,
+        timeLabel: isoTimeIn(qt.called_at ?? qt.created_at, timezone),
+        title: `Queue ${qt.display}${qt.name ? ` · ${qt.name}` : ""}`,
+        subtitle: `${counter?.name ? `${counter.name} · ` : ""}${qt.status === "called" ? "Called now" : "Waiting in queue"}`,
+        priority: qt.status === "waiting" ? "high" : "normal",
+        status: qt.status,
+        overdue: false,
+        assignedToMe: isMine,
+        assigneeId: resolvedServedBy,
+        assigneeLabel: resolvedServedBy
+          ? (staffNameMap.get(resolvedServedBy) ?? "Queue desk")
+          : counter?.name || "Queue desk",
+        branchId: qBranchId,
+        branchLabel: qBranchId ? (branchMap.get(qBranchId) ?? "") : "",
+        ...(qt.name ? { customerName: qt.name } : {}),
+        ...(qt.phone ? { contactPhone: qt.phone } : {}),
+        ...(counter?.name ? { location: counter.name } : {}),
+        moduleLabel: "Live Queue",
+        manageTab: "queue",
+        workView: "queue",
+        canToggleTask: false,
+        taskAllowedStatuses: [],
+      });
+    }
+
+    // 25. Loyalty Visit Packs Expiring
+    for (const vp of visitPacksRes.data ?? []) {
+      if (!vp.expires_at) continue;
+      const linkedCust = vp.customer_id ? customerMap.get(vp.customer_id) : undefined;
+      const vpBranchId = linkedCust?.branch_id ?? null;
+      if (myBranchId && vpBranchId && vpBranchId !== myBranchId) continue;
+      const dateYmd = isoDateIn(vp.expires_at, timezone, todayYmd);
+      if (dateYmd > horizonYmd) continue;
+      const remaining = Math.max(0, Number(vp.visits_total ?? 0) - Number(vp.visits_used ?? 0));
+      const prog = Array.isArray(vp.loyalty_programs) ? vp.loyalty_programs[0] : vp.loyalty_programs;
+      const overdue = dateYmd < todayYmd;
+      const holderName = vp.name || linkedCust?.name || vp.code;
+      const custStaffId = linkedCust?.assigned_staff_id ?? null;
+      items.push({
+        id: `visit-pack:${vp.id}`,
+        sourceId: vp.id,
+        sourceType: "visit_pack",
+        categoryKey: "customer",
+        categoryLabel: CALENDAR_CATEGORY_META.customer.label,
+        date: dateYmd,
+        timeLabel: overdue ? "Pack expired" : "Pack expiry",
+        title: `Visit pack expiry: ${holderName} (${remaining}/${vp.visits_total} left)`,
+        subtitle: `${prog?.name ? `${prog.name} · ` : ""}${vp.code}${prog?.reward ? ` · ${prog.reward}` : ""}`,
+        priority: overdue ? "high" : "normal",
+        status: overdue ? "expired" : vp.status,
+        overdue,
+        assignedToMe: Boolean(myStaffId && custStaffId === myStaffId),
+        assigneeId: custStaffId,
+        assigneeLabel: custStaffId ? (staffNameMap.get(custStaffId) ?? "Loyalty desk") : "Loyalty desk",
+        branchId: vpBranchId,
+        branchLabel: vpBranchId ? (branchMap.get(vpBranchId) ?? "") : "",
+        ...(holderName ? { customerName: holderName } : {}),
+        ...(vp.phone || linkedCust?.phone ? { contactPhone: vp.phone || linkedCust?.phone } : {}),
+        ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
+        moduleLabel: "Visit Packs",
+        manageTab: "loyalty",
+        workView: "loyalty",
+        canToggleTask: false,
+        taskAllowedStatuses: [],
+      });
+    }
+
     const activeCategorySet = new Set<CalendarCategoryKey>(
       recommendedCategoriesForBusiness(businessType, industryCategory),
     );
-    if (seeSupportAll || seeSupportOwn) activeCategorySet.add("customer");
+    if (seeSupportAll || seeSupportOwn || seeCustomerVisits || seeVisitPacks) {
+      activeCategorySet.add("customer");
+    }
     if (seeInvoices || seeBillingHub || seePortalDocs) activeCategorySet.add("finance");
     if (seeOrders || seeShopOrders) activeCategorySet.add("orders");
     if (seeLeads || seeCrmAll || seeCrmOwn || seeQuotes) activeCategorySet.add("sales");
-    if (seeBookings) activeCategorySet.add("bookings");
+    if (seeBookings || seeQueue) activeCategorySet.add("bookings");
     if (seeReservations) activeCategorySet.add("dining");
     if (seeRooms) activeCategorySet.add("hospitality");
     if (seeShoots) activeCategorySet.add("shoots");
@@ -2009,6 +3042,13 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       roleLabel,
       roleScope,
       branchLabel: myBranchName,
+      myStaffId,
+      canManage,
+      canManageTasks: seeTasksManager,
+      canManageLeads: hasPerm("crm.manage"),
+      canViewCrmAll: seeCrmAll,
+      teamMembers,
+      branches: payloadBranches,
       items: sortCalendarItems(items),
       warnings,
     };
@@ -2074,4 +3114,260 @@ export const updateCalendarTaskStatus = createServerFn({ method: "POST" })
     });
     if (rpcRes.error) throw new Error(rpcRes.error.message);
     return { ok: true };
+  });
+
+async function resolveCalendarWriteAuth(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  businessId: string,
+  requiredPerm: "tasks.manage" | "crm.manage",
+  deniedMsg: string,
+) {
+  const { data: userData, error: userErr } = await supabase.auth.getUser();
+  if (userErr || !userData?.user) throw new Error("Not authenticated.");
+  const userId = String(userData.user.id);
+
+  const [canBizRes, isAdminRes, permRes, viewAsRes, callerStaffRes] = await Promise.all([
+    supabase.rpc("can_manage_business", { _business_id: businessId }),
+    supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    supabase.rpc("has_any_business_permission", {
+      _business_id: businessId,
+      _permissions: [requiredPerm],
+    }),
+    supabase.rpc("view_as_active_for", { _business_id: businessId }),
+    supabase
+      .from("staff_members")
+      .select("id, branch_id, business_roles(scope)")
+      .eq("business_id", businessId)
+      .eq("user_id", userId)
+      .eq("status", "active")
+      .is("deleted_at", null)
+      .is("archived_at", null)
+      .maybeSingle(),
+  ]);
+  if (canBizRes.error) throw new Error(canBizRes.error.message);
+  if (isAdminRes.error) throw new Error(isAdminRes.error.message);
+  if (permRes.error) throw new Error(permRes.error.message);
+  if (viewAsRes.error) throw new Error(viewAsRes.error.message);
+  if (callerStaffRes.error) throw new Error(callerStaffRes.error.message);
+
+  const isAdmin = isAdminRes.data === true;
+  const canManage = canBizRes.data === true || isAdmin;
+  if (viewAsRes.data === true && !isAdmin) {
+    throw new Error("Exit View-As before making changes.");
+  }
+  if (!canManage && permRes.data !== true) {
+    throw new Error(deniedMsg);
+  }
+
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const db = asUntypedDb(supabaseAdmin);
+
+  const bizRes = await db
+    .from<{
+      id: string;
+      deleted_at: string | null;
+      archived_at: string | null;
+      account_status: string | null;
+    }>("businesses")
+    .select("id, deleted_at, archived_at, account_status")
+    .eq("id", businessId)
+    .maybeSingle();
+  if (bizRes.error) throw new Error(bizRes.error.message);
+  if (!bizRes.data || bizRes.data.deleted_at) {
+    throw new Error("Business not found.");
+  }
+  if (
+    !isAdmin &&
+    (bizRes.data.archived_at ||
+      bizRes.data.account_status === "suspended" ||
+      bizRes.data.account_status === "archived")
+  ) {
+    throw new Error("This business is currently suspended or archived.");
+  }
+
+  const staffRow = callerStaffRes.data as {
+    id: string;
+    branch_id: string | null;
+    business_roles?: { scope?: string | null } | { scope?: string | null }[] | null;
+  } | null;
+  const br = Array.isArray(staffRow?.business_roles)
+    ? staffRow.business_roles[0]
+    : staffRow?.business_roles;
+  const callerBranchId = !canManage && br?.scope === "branch" ? (staffRow?.branch_id ?? null) : null;
+
+  return { userId, canManage, callerBranchId, db };
+}
+
+/** Lets authorized managers reassign a task or lead to an active team member (or unassign). */
+export const reassignCalendarEntity = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizIdSchema,
+        entityType: z.enum(["task", "lead"]),
+        entityId: z.string().uuid(),
+        staffId: z.string().uuid().nullable(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const requiredPerm = data.entityType === "task" ? "tasks.manage" : "crm.manage";
+    const deniedMsg =
+      data.entityType === "task"
+        ? "You don't have permission to reassign tasks."
+        : "You don't have permission to reassign leads.";
+    const { callerBranchId, db } = await resolveCalendarWriteAuth(
+      context.supabase,
+      data.businessId,
+      requiredPerm,
+      deniedMsg,
+    );
+
+    if (data.staffId !== null) {
+      const targetStaff = await db
+        .from<{ id: string; branch_id: string | null }>("staff_members")
+        .select("id, branch_id")
+        .eq("id", data.staffId)
+        .eq("business_id", data.businessId)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle();
+      if (targetStaff.error) throw new Error(targetStaff.error.message);
+      if (!targetStaff.data) {
+        throw new Error("Selected staff member is not active in this business.");
+      }
+      if (callerBranchId && targetStaff.data.branch_id !== callerBranchId) {
+        throw new Error("You can only assign within your branch.");
+      }
+    }
+
+    if (data.entityType === "task") {
+      const existing = await db
+        .from<{ id: string; branch_id: string | null }>("staff_tasks")
+        .select("id, branch_id")
+        .eq("id", data.entityId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (existing.error) throw new Error(existing.error.message);
+      if (!existing.data) throw new Error("Task not found.");
+      if (callerBranchId && existing.data.branch_id !== callerBranchId) {
+        throw new Error("You can only reassign tasks in your branch.");
+      }
+      const { error } = await db
+        .from("staff_tasks")
+        .update({ assigned_to: data.staffId })
+        .eq("id", data.entityId)
+        .eq("business_id", data.businessId);
+      if (error) throw new Error(error.message);
+      return { ok: true };
+    }
+
+    const existingLead = await db
+      .from<{ id: string; branch_id: string | null; custom: unknown }>("leads")
+      .select("id, branch_id, custom")
+      .eq("id", data.entityId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (existingLead.error) throw new Error(existingLead.error.message);
+    if (!existingLead.data || isDeletedLead(existingLead.data)) {
+      throw new Error("Lead not found.");
+    }
+    if (callerBranchId && existingLead.data.branch_id !== callerBranchId) {
+      throw new Error("You can only reassign leads in your branch.");
+    }
+    const { error } = await db
+      .from("leads")
+      .update({ assigned_staff_id: data.staffId })
+      .eq("id", data.entityId)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+/** Creates a quick task directly from the Calendar view. */
+export const createQuickCalendarTask = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizIdSchema,
+        title: z.string().trim().min(1).max(160),
+        details: z.string().max(3000).default(""),
+        dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        assignedTo: z.string().uuid().nullable().default(null),
+        branchId: z.string().uuid().nullable().default(null),
+        category: z.string().max(40).default("general"),
+        priority: z.enum(["urgent", "high", "normal", "low"]).default("normal"),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId, callerBranchId, db } = await resolveCalendarWriteAuth(
+      context.supabase,
+      data.businessId,
+      "tasks.manage",
+      "You don't have permission to create tasks.",
+    );
+
+    if (data.branchId !== null) {
+      const branchRes = await db
+        .from<{ id: string }>("branches")
+        .select("id")
+        .eq("id", data.branchId)
+        .eq("business_id", data.businessId)
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle();
+      if (branchRes.error) throw new Error(branchRes.error.message);
+      if (!branchRes.data) throw new Error("Branch not found for this business.");
+      if (callerBranchId && data.branchId !== callerBranchId) {
+        throw new Error("You can only create tasks for your branch.");
+      }
+    }
+
+    if (data.assignedTo !== null) {
+      const staffRes = await db
+        .from<{ id: string; branch_id: string | null }>("staff_members")
+        .select("id, branch_id")
+        .eq("id", data.assignedTo)
+        .eq("business_id", data.businessId)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle();
+      if (staffRes.error) throw new Error(staffRes.error.message);
+      if (!staffRes.data) {
+        throw new Error("Selected staff member is not active in this business.");
+      }
+      if (callerBranchId && staffRes.data.branch_id !== callerBranchId) {
+        throw new Error("You can only assign tasks within your branch.");
+      }
+    }
+
+    const safeCategory = TASK_CATEGORIES.some((c) => c.value === data.category)
+      ? data.category
+      : "general";
+    const effectiveBranchId = data.branchId ?? callerBranchId;
+
+    const { data: inserted, error } = await db
+      .from<{ id: string }>("staff_tasks")
+      .insert({
+        business_id: data.businessId,
+        title: data.title,
+        details: data.details,
+        category: safeCategory,
+        priority: data.priority,
+        status: "todo",
+        due_date: data.dueDate,
+        assigned_to: data.assignedTo,
+        branch_id: effectiveBranchId,
+        created_by: userId,
+      })
+      .select("id")
+      .single();
+    if (error || !inserted) throw new Error(error?.message ?? "Failed to create task.");
+    return { id: inserted.id };
   });

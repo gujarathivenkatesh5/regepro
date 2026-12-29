@@ -31,6 +31,13 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
@@ -66,6 +73,7 @@ import {
   stripLeadInternalKeysForCustomer,
 } from "@/lib/crm-lead-assistant";
 import {
+  assignLeadsToStaffServer,
   checkDncMatches,
   listCrmLeadsBoard,
   permanentDeleteLeads,
@@ -152,6 +160,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   const softDeleteFn = useServerFn(softDeleteLeads);
   const restoreFn = useServerFn(restoreLeads);
   const permanentDeleteFn = useServerFn(permanentDeleteLeads);
+  const assignLeadsFn = useServerFn(assignLeadsToStaffServer);
   const [view, setView] = useState<"board" | "list" | "deleted">("board");
   const [confirmDeleteLead, setConfirmDeleteLead] = useState<Lead | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
@@ -249,6 +258,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
     void qc.invalidateQueries({ queryKey: ["quotations", businessId] });
     void qc.invalidateQueries({ queryKey: ["work-assigned-leads-count", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-refs", businessId] });
   };
 
   const baseRows = useMemo(() => {
@@ -344,37 +354,91 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     }
   }
 
+  async function assignSingleLead(l: Lead, staffId: string) {
+    if (!effectiveAcc.manage || busyLeadIds.has(l.id)) return;
+    if ((l.assigned_staff_id ?? NONE) === staffId) return;
+    setBusyLeadIds((prev) => {
+      const next = new Set(prev);
+      next.add(l.id);
+      return next;
+    });
+    try {
+      const res = await assignLeadsFn({
+        data: {
+          businessId,
+          leadIds: [l.id],
+          staffId: staffId === NONE ? null : staffId,
+        },
+      });
+      if (res.succeeded === 0) {
+        toast.error(res.errors[0]?.reason ?? "Couldn't assign lead.");
+        return;
+      }
+      toast.success(
+        staffId === NONE
+          ? `Unassigned ${l.name}`
+          : `Assigned ${l.name} to ${teamName(team, staffId)}`,
+      );
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBusyLeadIds((prev) => {
+        const next = new Set(prev);
+        next.delete(l.id);
+        return next;
+      });
+    }
+  }
+
   async function bulkAssign(staffId: string) {
     const ids = [...picked];
     if (!ids.length || !staffId || bulkBusy) return;
     setBulkBusy(true);
     try {
-      let count = 0;
-      for (const chunk of chunkIds(ids, 40)) {
-        const { data: updated, error } = await supabase
-          .from("leads")
-          .update({ assigned_staff_id: staffId === NONE ? null : staffId })
-          .eq("business_id", businessId)
-          .in("id", chunk)
-          .select("id");
-        if (error) {
-          toast.error(errorText(error));
-          return;
-        }
-        count += updated?.length ?? 0;
+      let succeeded = 0;
+      let failed = 0;
+      let firstErr = "";
+      const succeededSet = new Set<string>();
+      for (const chunk of chunkIds(ids, 100)) {
+        const res = await assignLeadsFn({
+          data: {
+            businessId,
+            leadIds: chunk,
+            staffId: staffId === NONE ? null : staffId,
+          },
+        });
+        succeeded += res.succeeded;
+        failed += res.failed;
+        for (const id of res.succeededIds) succeededSet.add(id);
+        if (!firstErr && res.errors[0]?.reason) firstErr = res.errors[0].reason;
       }
       const assigneeName = staffId === NONE ? "" : teamName(team, staffId);
-      toast.success(
-        staffId === NONE
-          ? count === ids.length
-            ? `Unassigned ${count} lead(s)`
-            : `Unassigned ${count} of ${ids.length} lead(s)`
-          : count === ids.length
-            ? `${count} lead(s) assigned to ${assigneeName}`
-            : `${count} of ${ids.length} lead(s) assigned to ${assigneeName}`,
-      );
-      setPicked(new Set());
+      if (succeeded === 0 && failed > 0) {
+        toast.error(firstErr || "Couldn't assign selected leads.");
+        return;
+      }
+      if (failed > 0) {
+        toast.warning(
+          staffId === NONE
+            ? `Unassigned ${succeeded} of ${ids.length} lead(s)${firstErr ? ` (${firstErr})` : ""}.`
+            : `Assigned ${succeeded} of ${ids.length} lead(s) to ${assigneeName}${firstErr ? ` (${firstErr})` : ""}.`,
+        );
+      } else {
+        toast.success(
+          staffId === NONE
+            ? `Unassigned ${succeeded} lead(s)`
+            : `${succeeded} lead(s) assigned to ${assigneeName}`,
+        );
+      }
+      setPicked((prev) => {
+        const next = new Set(prev);
+        for (const id of succeededSet) next.delete(id);
+        return next;
+      });
       refresh();
+    } catch (e) {
+      toast.error(errorText(e));
     } finally {
       setBulkBusy(false);
     }
@@ -696,6 +760,43 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
             )}
           </div>
         )}
+        {view !== "deleted" && who !== "all" && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-info-container px-3 py-2 text-xs text-foreground">
+            <div className="flex min-w-0 items-center gap-2">
+              <UserCheck className="size-3.5 shrink-0 text-primary" />
+              <span className="truncate font-medium">
+                {who === NONE
+                  ? `Unassigned leads · ${rows.length} lead${rows.length === 1 ? "" : "s"}`
+                  : `Assigned to ${teamName(team, who)} · ${rows.length} lead${rows.length === 1 ? "" : "s"}`}
+              </span>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              {who !== NONE && (effectiveAcc.manage || effectiveAcc.own) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => setOpenId("new")}
+                >
+                  <Plus className="size-3" /> New for {teamName(team, who)}
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2.5 text-xs"
+                onClick={() => {
+                  setWho("all");
+                  setListLimit(100);
+                }}
+              >
+                Clear team filter
+              </Button>
+            </div>
+          </div>
+        )}
         {view === "deleted" && effectiveAcc.manage ? (
           deletedLeads.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
@@ -896,9 +997,11 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                           team={team}
                           currency={currency}
                           canDrag={editable}
+                          canAssign={effectiveAcc.manage}
                           canDelete={effectiveAcc.manage}
                           canMarkContacted={editable && l.status === "new"}
-                          busy={busyLeadIds.has(l.id)}
+                          busy={busyLeadIds.has(l.id) || bulkBusy}
+                          onAssign={(staffId) => void assignSingleLead(l, staffId)}
                           onMarkContacted={() => void setStage(l, "contacted")}
                           onDelete={() => setConfirmDeleteLead(l)}
                           onOpen={() => setOpenId(l.id)}
@@ -1086,6 +1189,15 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                           </Button>
                         )}
                         {effectiveAcc.manage && (
+                          <LeadAssigneeSelect
+                            lead={l}
+                            team={team}
+                            disabled={isBusy || bulkBusy}
+                            onAssign={(staffId) => void assignSingleLead(l, staffId)}
+                            className="w-36"
+                          />
+                        )}
+                        {effectiveAcc.manage && (
                           <Button
                             type="button"
                             size="sm"
@@ -1137,9 +1249,10 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
 
       {(openId === "new" || openLead) && (
         <LeadDialog
-          key={openId === "new" ? `new-${businessId}` : `${businessId}-${openLead!.id}`}
+          key={openId === "new" ? `new-${businessId}-${who}` : `${businessId}-${openLead!.id}`}
           businessId={businessId}
           lead={openId === "new" ? null : openLead}
+          defaultAssignedStaffId={openId === "new" && who !== "all" && who !== NONE ? who : null}
           leads={leads}
           acc={effectiveAcc}
           myStaffId={myStaffId}
@@ -1305,14 +1418,53 @@ function ScoreBadge({ l }: { l: Lead }) {
   return <Badge variant={band === "hot" ? "default" : "outline"} title="Lead score (contact details, consent, source, interest, value, stage, age)">{band === "hot" ? "Hot" : band === "warm" ? "Warm" : "Cold"} {s}</Badge>;
 }
 
+function LeadAssigneeSelect({
+  lead,
+  team,
+  disabled,
+  onAssign,
+  className,
+}: {
+  lead: Lead;
+  team: { id: string; full_name: string }[];
+  disabled: boolean;
+  onAssign: (staffId: string) => void;
+  className?: string;
+}) {
+  const current = lead.assigned_staff_id ?? NONE;
+  const hasCurrent = current === NONE || team.some((t) => t.id === current);
+  return (
+    <Select value={current} onValueChange={onAssign} disabled={disabled}>
+      <SelectTrigger
+        aria-label={`Assign ${lead.name}`}
+        className={cn("h-8 text-xs", className)}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <SelectValue placeholder="Assign to…" />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NONE}>Unassigned</SelectItem>
+        {!hasCurrent && <SelectItem value={current}>Former staff</SelectItem>}
+        {team.map((t) => (
+          <SelectItem key={t.id} value={t.id}>
+            {t.full_name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 function LeadCard({
   l,
   team,
   currency,
   canDrag,
+  canAssign,
   canDelete,
   canMarkContacted,
   busy,
+  onAssign,
   onMarkContacted,
   onDelete,
   onOpen,
@@ -1323,9 +1475,11 @@ function LeadCard({
   team: { id: string; full_name: string }[];
   currency: string;
   canDrag: boolean;
+  canAssign: boolean;
   canDelete: boolean;
   canMarkContacted: boolean;
   busy: boolean;
+  onAssign: (staffId: string) => void;
   onMarkContacted: () => void;
   onDelete: () => void;
   onOpen: () => void;
@@ -1377,8 +1531,17 @@ function LeadCard({
             <span className="max-w-[110px] truncate text-muted-foreground">{teamName(team, l.assigned_staff_id)}</span>
           </div>
         </button>
-        {(canMarkContacted || canDelete) && (
-          <div className="mt-2 flex items-center gap-1.5">
+        {(canMarkContacted || canAssign || canDelete) && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {canAssign && (
+              <LeadAssigneeSelect
+                lead={l}
+                team={team}
+                disabled={busy}
+                onAssign={onAssign}
+                className="min-w-[115px] flex-1"
+              />
+            )}
             {canMarkContacted && (
               <Button
                 type="button"
@@ -1386,7 +1549,7 @@ function LeadCard({
                 variant="outline"
                 disabled={busy}
                 onClick={onMarkContacted}
-                className="h-8 flex-1 text-xs"
+                className={cn("h-8 text-xs", !canAssign && "flex-1")}
               >
                 {busy ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
                 Mark contacted
@@ -1430,7 +1593,7 @@ type LeadFormState = {
   consent: boolean;
 };
 
-function initialLeadForm(lead: Lead | null): LeadFormState {
+function initialLeadForm(lead: Lead | null, defaultAssignedStaffId?: string | null): LeadFormState {
   const ent = readLeadEntityInfo(lead?.custom);
   return {
     entity_type: ent.entityType || NONE,
@@ -1445,14 +1608,14 @@ function initialLeadForm(lead: Lead | null): LeadFormState {
     value: lead ? String(lead.value || "") : "",
     expected_close: lead?.expected_close ?? "",
     source: lead?.source ?? "manual",
-    assigned: lead?.assigned_staff_id ?? NONE,
+    assigned: lead?.assigned_staff_id ?? (defaultAssignedStaffId || NONE),
     branch: lead?.branch_id ?? NONE,
     consent: lead?.consent ?? false,
   };
 }
 
-function LeadDialog({ businessId, lead, leads, acc, myStaffId, busyStage, pageName, onClose, onSaved, onStage }: {
-  businessId: string; lead: Lead | null; leads: Lead[]; acc: ReturnType<typeof crmAccess>; myStaffId: string | null; busyStage: boolean; pageName: (id: string | null) => string;
+function LeadDialog({ businessId, lead, defaultAssignedStaffId = null, leads, acc, myStaffId, busyStage, pageName, onClose, onSaved, onStage }: {
+  businessId: string; lead: Lead | null; defaultAssignedStaffId?: string | null; leads: Lead[]; acc: ReturnType<typeof crmAccess>; myStaffId: string | null; busyStage: boolean; pageName: (id: string | null) => string;
   onClose: () => void; onSaved: () => void; onStage: (l: Lead, s: string) => Promise<boolean>;
 }) {
   const refs = useCrmRefs(businessId);
@@ -1461,8 +1624,8 @@ function LeadDialog({ businessId, lead, leads, acc, myStaffId, busyStage, pageNa
   const updateAssignedFn = useServerFn(updateAssignedLeadStatusOrNotes);
   const team = refs.data?.team ?? [];
   const branches = refs.data?.branches ?? [];
-  const [f, setF] = useState<LeadFormState>(() => initialLeadForm(lead));
-  const [savedSnapshot, setSavedSnapshot] = useState<string>(() => JSON.stringify(initialLeadForm(lead)));
+  const [f, setF] = useState<LeadFormState>(() => initialLeadForm(lead, defaultAssignedStaffId));
+  const [savedSnapshot, setSavedSnapshot] = useState<string>(() => JSON.stringify(initialLeadForm(lead, defaultAssignedStaffId)));
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -1539,7 +1702,7 @@ function LeadDialog({ businessId, lead, leads, acc, myStaffId, busyStage, pageNa
     };
     setBusy(true);
     try {
-      if (lead && !acc.manage) {
+      if (lead) {
         await updateAssignedFn({
           data: {
             businessId,
@@ -1557,48 +1720,55 @@ function LeadDialog({ businessId, lead, leads, acc, myStaffId, busyStage, pageNa
             businessName: f.business_name,
             businessCategory: f.business_category,
             contactPerson: f.contact_person,
+            ...(acc.manage
+              ? {
+                  assigned_staff_id: f.assigned === NONE ? null : f.assigned,
+                  branch_id: f.branch === NONE ? null : f.branch,
+                }
+              : {}),
           },
         });
-        toast.success("Saved");
+        const nextAssigned = acc.manage ? (f.assigned === NONE ? null : f.assigned) : lead.assigned_staff_id;
+        const assignedChanged = Boolean(acc.manage && nextAssigned !== lead.assigned_staff_id);
+        if (assignedChanged && nextAssigned) {
+          toast.success(`Saved and assigned to ${teamName(team, nextAssigned)}`);
+        } else if (assignedChanged && !nextAssigned) {
+          toast.success("Saved and unassigned");
+        } else {
+          toast.success("Saved");
+        }
         setSavedSnapshot(JSON.stringify(f));
         onSaved();
         return;
       }
       let nextCustom = values.custom;
       let nextConsent = values.consent;
-      if (!lead) {
-        // C.8: Preserve historical Do Not Contact holds even after deleting and re-adding a lead.
-        try {
-          const dncRes = await checkDncFn({
-            data: { businessId, contacts: [{ phone: values.phone, email: values.email }] },
-          });
-          if (dncRes.blockedIndices.length > 0) {
-            nextCustom = markLeadDncCustom(nextCustom, "Do Not Contact preserved from previous record") as NonNullable<Json>;
-            nextConsent = false;
-            toast.warning("This contact was previously marked Do Not Contact — the hold has been kept active.");
-          }
-        } catch (err) {
-          toast.error(`Couldn't check Do Not Contact history: ${errorText(err)}`);
-          return;
+      // C.8: Preserve historical Do Not Contact holds even after deleting and re-adding a lead.
+      try {
+        const dncRes = await checkDncFn({
+          data: { businessId, contacts: [{ phone: values.phone, email: values.email }] },
+        });
+        if (dncRes.blockedIndices.length > 0) {
+          nextCustom = markLeadDncCustom(nextCustom, "Do Not Contact preserved from previous record") as NonNullable<Json>;
+          nextConsent = false;
+          toast.warning("This contact was previously marked Do Not Contact — the hold has been kept active.");
         }
+      } catch (err) {
+        toast.error(`Couldn't check Do Not Contact history: ${errorText(err)}`);
+        return;
       }
-      const res = lead
-        ? await supabase.from("leads").update(values).eq("id", lead.id).eq("business_id", businessId)
-        : await supabase.from("leads").insert({ ...values, consent: nextConsent, custom: nextCustom, business_id: businessId });
+      const res = await supabase.from("leads").insert({ ...values, consent: nextConsent, custom: nextCustom, business_id: businessId });
       if (res.error) { toast.error(res.error.message); return; }
       const assignedId = acc.manage && f.assigned !== NONE ? f.assigned : null;
-      const assignedChanged = Boolean(lead && assignedId && assignedId !== lead.assigned_staff_id);
       const assigneeName = assignedId ? teamName(team, assignedId) : "";
-      if (!lead && assignedId) {
+      if (assignedId) {
         toast.success(`Lead added and assigned to ${assigneeName}`);
-      } else if (assignedChanged) {
-        toast.success(`Saved and assigned to ${assigneeName}`);
       } else {
-        toast.success(lead ? "Saved" : "Lead added");
+        toast.success("Lead added");
       }
       setSavedSnapshot(JSON.stringify(f));
       onSaved();
-      if (!lead) onClose();
+      onClose();
     } catch (err) {
       toast.error(errorText(err));
     } finally {
@@ -1882,8 +2052,36 @@ function LeadDialog({ businessId, lead, leads, acc, myStaffId, busyStage, pageNa
       <div className="grid gap-1.5"><Label htmlFor="ld-value">Deal value</Label><Input id="ld-value" inputMode="decimal" disabled={!canEdit} value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} /></div>
       <div className="grid gap-1.5"><Label htmlFor="ld-close">Expected close</Label><Input id="ld-close" type="date" disabled={!canEdit} value={f.expected_close} onChange={(e) => setF({ ...f, expected_close: e.target.value })} /></div>
       <SimpleSelect id="ld-source" label="Source" disabled={!canEdit} value={f.source} onChange={(v) => setF({ ...f, source: v })} options={[...new Set([f.source, ...LEAD_SOURCES])].map((s) => ({ value: s, label: sourceLabel(s) }))} />
-      {acc.manage && <SimpleSelect id="ld-assign" label="Assigned to" value={f.assigned} onChange={(v) => setF({ ...f, assigned: v })} options={[{ value: NONE, label: refs.data?.autoAssign && !lead ? "Automatic (round robin)" : "Nobody" }, ...team.map((t) => ({ value: t.id, label: t.full_name }))]} />}
-      {acc.manage && branches.length > 0 && <SimpleSelect id="ld-branch" label="Branch" value={f.branch} onChange={(v) => setF({ ...f, branch: v })} options={[{ value: NONE, label: "Any branch" }, ...branches.map((b) => ({ value: b.id, label: b.name }))]} />}
+      {acc.manage && (
+        <SimpleSelect
+          id="ld-assign"
+          label="Assigned to"
+          value={f.assigned}
+          onChange={(v) => setF({ ...f, assigned: v })}
+          options={[
+            { value: NONE, label: refs.data?.autoAssign && !lead ? "Automatic (round robin)" : "Nobody" },
+            ...(lead?.assigned_staff_id && !team.some((t) => t.id === lead.assigned_staff_id)
+              ? [{ value: lead.assigned_staff_id, label: "Inactive staff" }]
+              : []),
+            ...team.map((t) => ({ value: t.id, label: t.full_name })),
+          ]}
+        />
+      )}
+      {acc.manage && (branches.length > 0 || Boolean(lead?.branch_id)) && (
+        <SimpleSelect
+          id="ld-branch"
+          label="Branch"
+          value={f.branch}
+          onChange={(v) => setF({ ...f, branch: v })}
+          options={[
+            { value: NONE, label: "Any branch" },
+            ...(lead?.branch_id && !branches.some((b) => b.id === lead.branch_id)
+              ? [{ value: lead.branch_id, label: "Inactive branch" }]
+              : []),
+            ...branches.map((b) => ({ value: b.id, label: b.name })),
+          ]}
+        />
+      )}
       <label className="flex items-center gap-2 self-end text-sm"><Checkbox checked={f.consent} disabled={!canEdit} onCheckedChange={(c) => setF({ ...f, consent: !!c })} /> Agreed to be contacted</label>
       <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="ld-notes">Notes</Label><Textarea id="ld-notes" rows={3} maxLength={2000} disabled={!canEdit} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
       {dups.length > 0 && <p className="rounded-lg bg-warning/15 p-2 text-sm sm:col-span-2">Possible duplicate: same phone or email as {dups.slice(0, 3).join(", ")}.</p>}
@@ -2032,8 +2230,8 @@ function LeadDialog({ businessId, lead, leads, acc, myStaffId, busyStage, pageNa
             const action = pendingDiscard;
             setPendingDiscard(null);
             if (!action) return;
-            setF(initialLeadForm(lead));
-            setSavedSnapshot(JSON.stringify(initialLeadForm(lead)));
+            setF(initialLeadForm(lead, defaultAssignedStaffId));
+            setSavedSnapshot(JSON.stringify(initialLeadForm(lead, defaultAssignedStaffId)));
             if (action.kind === "close") {
               onClose();
             } else if (action.kind === "convert") {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { AlertTriangle, CalendarClock, Check, Loader2 } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, Loader2, UserCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,11 +13,17 @@ import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { isDeletedLead } from "@/lib/crm-lead-assistant";
-import { listCrmLeadsBoard } from "@/lib/crm-leads.functions";
+import {
+  completeCrmFollowupServer,
+  listCrmDashboardFollowups,
+  listCrmLeadsBoard,
+} from "@/lib/crm-leads.functions";
 import { readAllPages } from "@/lib/complete-read";
 import { ALL_COUNTRY_OPTIONS } from "@/lib/world-locale";
 import type { PermissionSet } from "@/lib/people-rules";
 import { activityLabel, followUpBucket, formatMoney, isOpen, localDateYmd, pipelineValue, roundMoney, stageLabel, targetProgress } from "@/lib/crm-rules";
+import { cn } from "@/lib/utils";
+import { errorText } from "@/components/people/usePeopleRefs";
 import { CustomerDeletePolicySetting } from "./CustomerDeletePolicySetting";
 import { CrmCustomPromptCard } from "./CrmCustomPromptCard";
 import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
@@ -48,26 +54,15 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
   const acc = crmAccess(perms);
   const refs = useCrmRefs(businessId);
   const boardFn = useServerFn(listCrmLeadsBoard);
+  const followupsFn = useServerFn(listCrmDashboardFollowups);
+  const completeFollowupFn = useServerFn(completeCrmFollowupServer);
   const timezone = refs.data?.timezone;
   const month = localDateYmd(new Date(), timezone).slice(0, 7);
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["crm-followups", businessId, month],
     queryFn: async () => {
-      const [acts, boardRes, customers, quotes, targets] = await Promise.all([
-        readAllPages<Tables<"crm_activities">>((from, to) =>
-          supabase
-            .from("crm_activities")
-            .select("*")
-            .eq("business_id", businessId)
-            .is("done_at", null)
-            .not("due_at", "is", null)
-            .order("due_at")
-            .order("id")
-            .range(from, to),
-        ).catch((err) => {
-          if (!acc.seeAll || isPermissionDeniedError(err)) return [] as Tables<"crm_activities">[];
-          throw err;
-        }),
+      const [followupsRes, boardRes, customers, quotes, targets] = await Promise.all([
+        followupsFn({ data: { businessId } }),
         boardFn({ data: { businessId } }),
         readAllPages<{ id: string; name: string }>((from, to) =>
           supabase
@@ -112,17 +107,34 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
       const activeLeadIds = new Set(activeLeads.map((l) => l.id));
       const deletedLeadIdSet = new Set(allLeads.filter((l) => isDeletedLead(l)).map((l) => l.id));
       return {
-        acts: acts.filter((a) => !a.lead_id || activeLeadIds.has(a.lead_id) || !deletedLeadIdSet.has(a.lead_id)),
+        acts: followupsRes.acts.filter(
+          (a) => !a.lead_id || activeLeadIds.has(a.lead_id) || !deletedLeadIdSet.has(a.lead_id),
+        ),
+        customerNames: followupsRes.customerNames,
         leads: activeLeads.map((l) => ({ ...l, value: Number(l.value) })),
         customers,
         quotes,
         targets,
         myStaffId: boardRes.myStaffId,
+        isManager: boardRes.isManager,
+        seeAll: boardRes.seeAll,
+        hasOwnPerm: boardRes.hasOwnPerm,
       };
     },
   });
+  const effectiveAcc = useMemo(
+    () => ({
+      ...acc,
+      manage: acc.manage || Boolean(data?.isManager),
+      seeAll: acc.seeAll || Boolean(data?.seeAll),
+      own: acc.own || Boolean(data?.hasOwnPerm),
+    }),
+    [acc, data?.isManager, data?.seeAll, data?.hasOwnPerm],
+  );
   const resolvedStaffId = myStaffId ?? data?.myStaffId ?? null;
-  const [mine, setMine] = useState(!!resolvedStaffId && !acc.seeAll);
+  const [selectedStaff, setSelectedStaff] = useState<string>(() =>
+    resolvedStaffId && !effectiveAcc.seeAll ? "__mine__" : "all",
+  );
   const [bucketLimits, setBucketLimits] = useState<Record<string, number>>({});
   const [showAllStale, setShowAllStale] = useState(false);
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
@@ -133,14 +145,19 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
   useEffect(() => {
     setCompleting(null);
     setOutcomeText("");
-    setMine(!!resolvedStaffId && !acc.seeAll);
+    setSelectedStaff(resolvedStaffId && !effectiveAcc.seeAll ? "__mine__" : "all");
     setBucketLimits({});
     setShowAllStale(false);
     setBusyIds(new Set());
     setSettingsBusy(false);
-  }, [businessId, resolvedStaffId, acc.seeAll]);
+  }, [businessId, resolvedStaffId, effectiveAcc.seeAll]);
 
-  const customerMap = useMemo(() => new Map((data?.customers ?? []).map((c) => [c.id, c.name])), [data?.customers]);
+  const customerMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of data?.customerNames ?? []) map.set(c.id, c.name);
+    for (const c of data?.customers ?? []) map.set(c.id, c.name);
+    return map;
+  }, [data?.customerNames, data?.customers]);
   const leadMap = useMemo(() => new Map((data?.leads ?? []).map((l) => [l.id, l.name])), [data?.leads]);
 
   const refresh = () => {
@@ -153,32 +170,29 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
     void qc.invalidateQueries({ queryKey: ["quotations", businessId] });
     void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
     void qc.invalidateQueries({ queryKey: ["work-assigned-leads-count", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-refs", businessId] });
   };
 
   async function confirmDone() {
     if (!completing || busyIds.has(completing.id)) return;
     const targetId = completing.id;
+    const targetLabel = completing.label;
     setBusyIds((prev) => new Set(prev).add(targetId));
     try {
-      const { data: updated, error } = await supabase
-        .from("crm_activities")
-        .update({ done_at: new Date().toISOString(), outcome: outcomeText.trim().slice(0, 300) })
-        .eq("id", targetId)
-        .eq("business_id", businessId)
-        .select("id");
-      if (error) {
-        toast.error(error.message);
-      } else if (!updated?.length) {
-        toast.error("This follow-up was already removed or you no longer have access.");
-        setCompleting(null);
-        setOutcomeText("");
-        refresh();
-      } else {
-        toast.success(`Marked "${completing.label}" done`);
-        setCompleting(null);
-        setOutcomeText("");
-        refresh();
-      }
+      await completeFollowupFn({
+        data: {
+          businessId,
+          activityId: targetId,
+          outcome: outcomeText.trim().slice(0, 300),
+        },
+      });
+      toast.success(`Marked "${targetLabel}" done`);
+      setCompleting(null);
+      setOutcomeText("");
+      refresh();
+    } catch (err) {
+      toast.error(errorText(err));
+      refresh();
     } finally {
       setBusyIds((prev) => {
         const next = new Set(prev);
@@ -248,26 +262,123 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
   const { team, currency } = refs.data;
   const now = new Date();
   const today = localDateYmd(now, refs.data.timezone);
-  const acts = data.acts.filter((a) => !mine || a.assigned_staff_id === resolvedStaffId);
+  const matchesStaff = (assignedId: string | null | undefined) => {
+    if (selectedStaff === "all") return true;
+    if (selectedStaff === "__unassigned__") return !assignedId;
+    if (selectedStaff === "__mine__") return Boolean(resolvedStaffId) && assignedId === resolvedStaffId;
+    return assignedId === selectedStaff;
+  };
+  const filteredLeads = data.leads.filter((l) => matchesStaff(l.assigned_staff_id));
+  const acts = data.acts.filter((a) => matchesStaff(a.assigned_staff_id));
   const bucket = (b: string) => acts.filter((a) => followUpBucket(a, now, today) === b);
   const whom = (a: { lead_id: string | null; customer_id: string | null }) =>
     (a.customer_id ? customerMap.get(a.customer_id) : undefined) ??
     (a.lead_id ? leadMap.get(a.lead_id) : undefined) ??
     "—";
-  const pv = pipelineValue(data.leads);
-  const wonMonth = data.leads.filter((l) => l.status === "won" && l.won_at?.slice(0, 7) === month);
+  const pv = pipelineValue(filteredLeads);
+  const openCount = filteredLeads.filter((l) => isOpen(l.status)).length;
+  const wonMonth = filteredLeads.filter((l) => l.status === "won" && l.won_at?.slice(0, 7) === month);
   const wonValue = wonMonth.reduce((a, l) => a + l.value, 0);
-  const myWon = resolvedStaffId ? wonMonth.filter((l) => l.assigned_staff_id === resolvedStaffId).reduce((a, l) => a + l.value, 0) : 0;
+  const myWon = resolvedStaffId
+    ? data.leads
+        .filter((l) => l.status === "won" && l.won_at?.slice(0, 7) === month && l.assigned_staff_id === resolvedStaffId)
+        .reduce((a, l) => a + l.value, 0)
+    : 0;
   const bizTarget = Number(data.targets.find((t) => !t.staff_id)?.amount ?? 0);
   const myTarget = Number(data.targets.find((t) => t.staff_id === resolvedStaffId)?.amount ?? 0);
-  const stale = data.leads.filter((l) => isOpen(l.status) && now.getTime() - Date.parse(l.stage_changed_at) > 14 * 86_400_000);
+  const selectedTargetId =
+    selectedStaff === "__mine__"
+      ? resolvedStaffId
+      : selectedStaff !== "all" && selectedStaff !== "__unassigned__"
+        ? selectedStaff
+        : null;
+  const selectedTarget = selectedTargetId
+    ? Number(data.targets.find((t) => t.staff_id === selectedTargetId)?.amount ?? 0)
+    : 0;
+  const activeWonTarget = selectedStaff === "all" ? bizTarget : selectedTarget;
+  const stale = filteredLeads.filter((l) => isOpen(l.status) && now.getTime() - Date.parse(l.stage_changed_at) > 14 * 86_400_000);
+
+  const staffSelectValue =
+    selectedStaff === "all" ||
+    selectedStaff === "__mine__" ||
+    selectedStaff === "__unassigned__" ||
+    team.some((t) => t.id === selectedStaff)
+      ? selectedStaff
+      : "all";
+  const selectedStaffLabel =
+    selectedStaff === "__mine__"
+      ? "Only mine"
+      : selectedStaff === "__unassigned__"
+        ? "Unassigned"
+        : selectedStaff !== "all"
+          ? teamName(team, selectedStaff)
+          : "All team members";
+
+  const unassignedOpen = data.leads.filter((l) => isOpen(l.status) && !l.assigned_staff_id).length;
+  const unassignedOpenValue = data.leads
+    .filter((l) => isOpen(l.status) && !l.assigned_staff_id)
+    .reduce((sum, l) => sum + l.value, 0);
+  const unassignedOverdue = data.acts.filter(
+    (a) => !a.assigned_staff_id && followUpBucket(a, now, today) === "overdue",
+  ).length;
+  const unassignedDueSoon = data.acts.filter((a) => {
+    if (a.assigned_staff_id) return false;
+    const b = followUpBucket(a, now, today);
+    return b === "today" || b === "upcoming";
+  }).length;
+  const hasUnassignedWorkload = unassignedOpen > 0 || unassignedOverdue > 0 || unassignedDueSoon > 0;
 
   return (
     <div className="grid min-w-0 gap-4 [&>*]:min-w-0">
+      {effectiveAcc.seeAll && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <UserCheck className="size-3.5 text-primary" /> Team view
+            </span>
+            <SimpleSelect
+              id="crm-dash-staff"
+              value={staffSelectValue}
+              onChange={setSelectedStaff}
+              className="w-52"
+              options={[
+                { value: "all", label: "All team members" },
+                ...(resolvedStaffId ? [{ value: "__mine__", label: "Only mine" }] : []),
+                { value: "__unassigned__", label: "Unassigned" },
+                ...team.filter((t) => t.id !== resolvedStaffId).map((t) => ({ value: t.id, label: t.full_name })),
+              ]}
+            />
+            {resolvedStaffId && (
+              <Button
+                type="button"
+                size="sm"
+                variant={selectedStaff === "__mine__" ? "secondary" : "outline"}
+                onClick={() => setSelectedStaff((v) => (v === "__mine__" ? "all" : "__mine__"))}
+              >
+                {selectedStaff === "__mine__" ? "Showing mine" : "Only mine"}
+              </Button>
+            )}
+          </div>
+          {selectedStaff !== "all" && (
+            <div className="flex items-center gap-2">
+              <Badge variant="info">{selectedStaffLabel}</Badge>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2 text-xs"
+                onClick={() => setSelectedStaff("all")}
+              >
+                Clear
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Overdue follow-ups" value={bucket("overdue").length} hint={`${bucket("today").length} due today`} />
-        <Stat label="Open pipeline" value={formatMoney(pv.open, currency)} hint={`Forecast ${formatMoney(pv.weighted, currency)}`} />
-        <Stat label="Won this month" value={formatMoney(wonValue, currency)} hint={bizTarget ? `${targetProgress(wonValue, bizTarget)}% of ${formatMoney(bizTarget, currency)} target` : `${wonMonth.length} deal(s)`} />
+        <Stat label="Open pipeline" value={formatMoney(pv.open, currency)} hint={`${openCount} open · Forecast ${formatMoney(pv.weighted, currency)}`} />
+        <Stat label="Won this month" value={formatMoney(wonValue, currency)} hint={activeWonTarget ? `${targetProgress(wonValue, activeWonTarget)}% of ${formatMoney(activeWonTarget, currency)} target` : `${wonMonth.length} deal(s)`} />
         <button
           type="button"
           onClick={() => onGo("quotes")}
@@ -277,6 +388,89 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
           <Stat label="Quotes waiting" value={data.quotes.length} hint={formatQuoteTotals(data.quotes, currency)} />
         </button>
       </div>
+      {effectiveAcc.seeAll && team.length > 0 && (
+        <SectionCard
+          title="Team lead & follow-up workload"
+          description="Open leads and pending follow-ups by team member. Click anyone to filter this overview."
+        >
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {team.map((t) => {
+              const memberOpen = data.leads.filter((l) => isOpen(l.status) && l.assigned_staff_id === t.id);
+              const memberOpenValue = memberOpen.reduce((sum, l) => sum + l.value, 0);
+              const memberOverdue = data.acts.filter(
+                (a) => a.assigned_staff_id === t.id && followUpBucket(a, now, today) === "overdue",
+              ).length;
+              const memberDueSoon = data.acts.filter((a) => {
+                if (a.assigned_staff_id !== t.id) return false;
+                const b = followUpBucket(a, now, today);
+                return b === "today" || b === "upcoming";
+              }).length;
+              const isSelected =
+                selectedStaff === t.id || (Boolean(resolvedStaffId) && t.id === resolvedStaffId && selectedStaff === "__mine__");
+              const targetSelection = resolvedStaffId && t.id === resolvedStaffId ? "__mine__" : t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSelectedStaff((cur) => (cur === targetSelection ? "all" : targetSelection))}
+                  className={cn(
+                    "flex min-w-0 flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isSelected ? "border-primary bg-primary/5 ring-1 ring-primary/30" : "border-border bg-card",
+                  )}
+                >
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <span className="truncate text-sm font-medium text-foreground">{t.full_name}</span>
+                    {resolvedStaffId && t.id === resolvedStaffId && (
+                      <Badge variant="outline" className="shrink-0 text-[10px]">You</Badge>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                    <span>{memberOpen.length} open</span>
+                    {memberOpenValue > 0 && <span>· {formatMoney(memberOpenValue, currency)}</span>}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {memberOverdue > 0 && (
+                      <Badge variant="destructive" className="tabular-nums">{memberOverdue} overdue</Badge>
+                    )}
+                    <Badge variant="outline" className="tabular-nums">
+                      {memberDueSoon} upcoming
+                    </Badge>
+                  </div>
+                </button>
+              );
+            })}
+            {hasUnassignedWorkload && (
+              <button
+                type="button"
+                onClick={() => setSelectedStaff((cur) => (cur === "__unassigned__" ? "all" : "__unassigned__"))}
+                className={cn(
+                  "flex min-w-0 flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  selectedStaff === "__unassigned__"
+                    ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+                    : "border-border bg-card",
+                )}
+              >
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <span className="truncate text-sm font-medium text-foreground">Unassigned</span>
+                  <Badge variant="outline" className="shrink-0 text-[10px]">Needs owner</Badge>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                  <span>{unassignedOpen} open</span>
+                  {unassignedOpenValue > 0 && <span>· {formatMoney(unassignedOpenValue, currency)}</span>}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {unassignedOverdue > 0 && (
+                    <Badge variant="destructive" className="tabular-nums">{unassignedOverdue} overdue</Badge>
+                  )}
+                  <Badge variant="outline" className="tabular-nums">
+                    {unassignedDueSoon} upcoming
+                  </Badge>
+                </div>
+              </button>
+            )}
+          </div>
+        </SectionCard>
+      )}
       {resolvedStaffId && myTarget > 0 && (
         <SectionCard title="My target this month">
           <div className="h-3 overflow-hidden rounded-full bg-secondary"><div className="h-full bg-primary" style={{ width: `${Math.min(100, targetProgress(myWon, myTarget))}%` }} /></div>
@@ -286,7 +480,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
       <SectionCard
         title="Follow-ups"
         description="Calls, messages and meetings you planned. Overdue ones are shown first."
-        actions={resolvedStaffId && acc.seeAll ? <Button type="button" size="sm" variant={mine ? "secondary" : "ghost"} onClick={() => setMine(!mine)}>{mine ? "Showing mine" : "Show only mine"}</Button> : undefined}
+        actions={resolvedStaffId && effectiveAcc.seeAll ? <Button type="button" size="sm" variant={selectedStaff === "__mine__" ? "secondary" : "ghost"} onClick={() => setSelectedStaff((v) => (v === "__mine__" ? "all" : "__mine__"))}>{selectedStaff === "__mine__" ? "Showing mine" : "Only mine"}</Button> : undefined}
       >
         {acts.length === 0 ? <p className="text-sm text-muted-foreground">Nothing planned. Schedule follow-ups from a lead or customer.</p> : (
           <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3">
@@ -367,7 +561,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
         </SectionCard>
       )}
       <CrmCustomPromptCard businessId={businessId} />
-      {acc.manage && (
+      {effectiveAcc.manage && (
         <SectionCard title="Sales settings">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="flex items-start gap-3 text-sm">

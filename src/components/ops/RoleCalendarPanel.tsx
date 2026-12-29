@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -7,41 +7,71 @@ import {
   Building2,
   Calendar as CalendarIcon,
   CalendarDays,
+  CalendarRange,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
+  Eye,
   Layers,
   ListTodo,
+  Loader2,
+  Mail,
+  MapPin,
+  Phone,
+  Plus,
   RefreshCw,
   Search,
+  User,
   UserCheck,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { SectionCard, SimpleSelect } from "@/components/manage/shared";
 import { getBusinessType } from "@/lib/business-types";
 import {
   AGENDA_BUCKET_LABELS,
   CALENDAR_CATEGORY_META,
+  CALENDAR_SOURCE_LABELS,
+  addDaysYmd,
   buildMonthGrid,
+  buildWeekGrid,
   bucketForDate,
   filterCalendarItems,
   recommendedCategoriesForBusiness,
   summarizeByCategory,
+  summarizeByTeamMember,
   type CalendarAgendaBucket,
   type CalendarCategoryKey,
+  type CalendarSourceType,
   type RoleCalendarItem,
 } from "@/lib/calendar-tasks-rules";
 import {
+  createQuickCalendarTask,
   getRoleUpcomingCalendar,
+  reassignCalendarEntity,
   updateCalendarTaskStatus,
 } from "@/lib/calendar-tasks.functions";
 import { can, type PermissionSet } from "@/lib/people-rules";
+import { TASK_CATEGORIES, TASK_PRIORITIES, type TaskPriority } from "@/lib/task-rules";
 import { cn } from "@/lib/utils";
 
 const LazyResourcesScreen = lazy(() =>
@@ -51,8 +81,8 @@ const LazyResourcesScreen = lazy(() =>
 const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const PRIORITY_BADGE: Record<string, string> = {
-  urgent: "border-destructive/50 bg-destructive/10 text-destructive",
-  high: "border-primary/40 bg-primary/10 text-primary",
+  urgent: "border-destructive/50 bg-destructive-container text-destructive",
+  high: "border-warning/50 bg-warning-container text-warning",
   normal: "border-border bg-muted text-muted-foreground",
   low: "border-border bg-background text-muted-foreground",
 };
@@ -63,6 +93,23 @@ const TASK_STATUS_LABEL: Record<string, string> = {
   done: "Done",
   approved: "Approved",
 };
+
+const UNASSIGNED = "__unassigned__";
+const MINE = "__mine__";
+const NO_BRANCH = "__none__";
+
+type CalendarViewMode = "week" | "month" | "agenda" | "categories" | "team";
+type TaskCategoryValue = (typeof TASK_CATEGORIES)[number]["value"];
+
+interface QuickTaskFormState {
+  title: string;
+  details: string;
+  dueDate: string;
+  assignedTo: string;
+  branchId: string;
+  category: TaskCategoryValue;
+  priority: TaskPriority;
+}
 
 const MONTH_LABEL_FMT = new Intl.DateTimeFormat(undefined, {
   month: "long",
@@ -89,6 +136,18 @@ function shiftMonth(year: number, month0: number, delta: number): { year: number
   };
 }
 
+function sourceDisplayLabel(item: RoleCalendarItem): string {
+  return (
+    item.moduleLabel ||
+    CALENDAR_SOURCE_LABELS[item.sourceType] ||
+    item.sourceType.replace(/_/g, " ")
+  );
+}
+
+function statusDisplayLabel(status: string): string {
+  return TASK_STATUS_LABEL[status] ?? status.replace(/_/g, " ");
+}
+
 export interface RoleCalendarPanelProps {
   businessId: string;
   perms?: PermissionSet | undefined;
@@ -101,6 +160,8 @@ export interface RoleCalendarPanelProps {
 
 export function RoleCalendarPanel({
   businessId,
+  perms,
+  myStaffId,
   compact = false,
   isStaffPortal = false,
   onNavigate,
@@ -108,16 +169,50 @@ export function RoleCalendarPanel({
   const qc = useQueryClient();
   const fetchCalendarFn = useServerFn(getRoleUpcomingCalendar);
   const updateTaskFn = useServerFn(updateCalendarTaskStatus);
+  const reassignFn = useServerFn(reassignCalendarEntity);
+  const createTaskFn = useServerFn(createQuickCalendarTask);
 
-  const [daysAhead, setDaysAhead] = useState<string>("30");
-  const [viewMode, setViewMode] = useState<"agenda" | "month" | "categories">("agenda");
+  const [daysAhead, setDaysAhead] = useState<"7" | "14" | "30" | "60" | "90">("30");
+  const [viewMode, setViewMode] = useState<CalendarViewMode>("agenda");
+  const [selectedAssignee, setSelectedAssignee] = useState<string>("all");
+  const [sourceFilter, setSourceFilter] = useState<CalendarSourceType | "all">("all");
+  const [branchFilter, setBranchFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [bucketFilter, setBucketFilter] = useState<CalendarAgendaBucket | "all">("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
   const [selectedDay, setSelectedDay] = useState<string>("");
-  const [onlyMine, setOnlyMine] = useState<boolean>(false);
   const [search, setSearch] = useState<string>("");
   const [monthCursor, setMonthCursor] = useState<{ year: number; month0: number } | null>(null);
+  const [weekAnchorYmd, setWeekAnchorYmd] = useState<string>("");
+  const [warningsOpen, setWarningsOpen] = useState<boolean>(false);
+
+  const [selectedItem, setSelectedItem] = useState<RoleCalendarItem | null>(null);
+  const [addTaskDate, setAddTaskDate] = useState<string | null>(null);
+  const [taskForm, setTaskForm] = useState<QuickTaskFormState>({
+    title: "",
+    details: "",
+    dueDate: "",
+    assignedTo: UNASSIGNED,
+    branchId: NO_BRANCH,
+    category: "general",
+    priority: "normal",
+  });
+
+  useEffect(() => {
+    setSelectedAssignee("all");
+    setSourceFilter("all");
+    setBranchFilter("all");
+    setCategoryFilter("all");
+    setBucketFilter("all");
+    setPriorityFilter("all");
+    setSelectedDay("");
+    setSearch("");
+    setMonthCursor(null);
+    setWeekAnchorYmd("");
+    setWarningsOpen(false);
+    setSelectedItem(null);
+    setAddTaskDate(null);
+  }, [businessId]);
 
   const calQ = useQuery({
     queryKey: ["role-calendar", businessId, daysAhead],
@@ -137,19 +232,145 @@ export function RoleCalendarPanel({
           status: vars.status,
         },
       }),
-    onSuccess: () => {
+    onSuccess: (_res, vars) => {
       toast.success("Task updated");
+      setSelectedItem((prev) =>
+        prev && prev.sourceId === vars.taskId && prev.sourceType === "task"
+          ? { ...prev, status: vars.status }
+          : prev,
+      );
       void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
       void qc.invalidateQueries({ queryKey: ["staff-tasks", businessId] });
+      void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Could not update task");
     },
   });
 
+  const reassignMut = useMutation({
+    mutationFn: (vars: {
+      entityType: "task" | "lead";
+      entityId: string;
+      staffId: string | null;
+      staffLabel: string;
+    }) =>
+      reassignFn({
+        data: {
+          businessId,
+          entityType: vars.entityType,
+          entityId: vars.entityId,
+          staffId: vars.staffId,
+        },
+      }),
+    onSuccess: (_res, vars) => {
+      toast.success("Assignment updated");
+      setSelectedItem((prev) =>
+        prev && prev.sourceId === vars.entityId && prev.sourceType === vars.entityType
+          ? {
+              ...prev,
+              assigneeId: vars.staffId,
+              assigneeLabel: vars.staffLabel,
+              assignedToMe: Boolean(resolvedMyStaffId && vars.staffId === resolvedMyStaffId),
+            }
+          : prev,
+      );
+      void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+      void qc.invalidateQueries({ queryKey: ["staff-tasks", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-leads-board", businessId] });
+      void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+      void qc.invalidateQueries({ queryKey: ["work-assigned-leads-count", businessId] });
+      void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not update assignment");
+    },
+  });
+
+  const createTaskMut = useMutation({
+    mutationFn: (vars: {
+      title: string;
+      details: string;
+      dueDate: string;
+      assignedTo: string | null;
+      branchId: string | null;
+      category: TaskCategoryValue;
+      priority: TaskPriority;
+    }) =>
+      createTaskFn({
+        data: {
+          businessId,
+          title: vars.title,
+          details: vars.details,
+          dueDate: vars.dueDate,
+          assignedTo: vars.assignedTo,
+          branchId: vars.branchId,
+          category: vars.category,
+          priority: vars.priority,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Scheduled task added");
+      setAddTaskDate(null);
+      void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+      void qc.invalidateQueries({ queryKey: ["staff-tasks", businessId] });
+      void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not create task");
+    },
+  });
+
   const payload = calQ.data;
   const todayYmd = payload?.todayYmd ?? new Date().toISOString().slice(0, 10);
   const allItems = useMemo(() => payload?.items ?? [], [payload?.items]);
+  const teamMembers = useMemo(() => payload?.teamMembers ?? [], [payload?.teamMembers]);
+  const branches = useMemo(() => payload?.branches ?? [], [payload?.branches]);
+  const resolvedMyStaffId = payload?.myStaffId ?? myStaffId ?? null;
+  const canManageTasks = payload?.canManageTasks ?? (perms ? can(perms, "tasks.manage") : false);
+  const canManageLeads = payload?.canManageLeads ?? (perms ? can(perms, "crm.manage") : false);
+
+  const staffNameMap = useMemo(
+    () => new Map<string, string>(teamMembers.map((m) => [m.id, m.name])),
+    [teamMembers],
+  );
+  const branchNameMap = useMemo(
+    () => new Map<string, string>(branches.map((b) => [b.id, b.name])),
+    [branches],
+  );
+
+  const onlyMine = selectedAssignee === MINE;
+
+  const selectedStaffBranchId = useMemo(() => {
+    if (
+      selectedAssignee === "all" ||
+      selectedAssignee === MINE ||
+      selectedAssignee === UNASSIGNED
+    ) {
+      return null;
+    }
+    return teamMembers.find((m) => m.id === selectedAssignee)?.branchId ?? null;
+  }, [selectedAssignee, teamMembers]);
+
+  const assigneeOptions = useMemo(() => {
+    const opts: { value: string; label: string }[] = [
+      { value: "all", label: "Everyone (Full team)" },
+    ];
+    if (resolvedMyStaffId) {
+      opts.push({ value: MINE, label: "Assigned to me" });
+    }
+    opts.push({ value: UNASSIGNED, label: "Unassigned / Whole branch" });
+    for (const m of teamMembers) {
+      opts.push({
+        value: m.id,
+        label: `${m.name}${m.roleName ? ` (${m.roleName})` : ""}`,
+      });
+    }
+    return opts;
+  }, [resolvedMyStaffId, teamMembers]);
+
+  const effectiveViewMode: CalendarViewMode =
+    viewMode === "team" && teamMembers.length === 0 ? "agenda" : viewMode;
 
   const activeMonth = useMemo(() => {
     if (monthCursor) return monthCursor;
@@ -159,7 +380,65 @@ export function RoleCalendarPanel({
     return { year: y, month0: m0 };
   }, [monthCursor, todayYmd]);
 
-  const categorySummary = useMemo(() => summarizeByCategory(allItems), [allItems]);
+  const activeWeekAnchor = weekAnchorYmd || todayYmd;
+  const weekDays = useMemo(() => buildWeekGrid(activeWeekAnchor), [activeWeekAnchor]);
+
+  const preSourceItems = useMemo(
+    () =>
+      filterCalendarItems(allItems, {
+        assigneeId: selectedAssignee,
+        staffBranchId: selectedStaffBranchId,
+        branchId: branchFilter,
+        onlyMine,
+        todayYmd,
+      }),
+    [allItems, selectedAssignee, selectedStaffBranchId, branchFilter, onlyMine, todayYmd],
+  );
+
+  const sourceSummary = useMemo(() => {
+    const map = new Map<CalendarSourceType, number>();
+    for (const it of preSourceItems) {
+      map.set(it.sourceType, (map.get(it.sourceType) ?? 0) + 1);
+    }
+    const list = [...map.entries()]
+      .map(([type, count]) => ({
+        type,
+        label: CALENDAR_SOURCE_LABELS[type] ?? type.replace(/_/g, " "),
+        count,
+      }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    if (sourceFilter !== "all" && !map.has(sourceFilter)) {
+      list.push({
+        type: sourceFilter,
+        label: CALENDAR_SOURCE_LABELS[sourceFilter] ?? sourceFilter.replace(/_/g, " "),
+        count: 0,
+      });
+    }
+    return list;
+  }, [preSourceItems, sourceFilter]);
+
+  const preCategoryItems = useMemo(
+    () =>
+      filterCalendarItems(allItems, {
+        assigneeId: selectedAssignee,
+        staffBranchId: selectedStaffBranchId,
+        sourceType: sourceFilter,
+        branchId: branchFilter,
+        onlyMine,
+        todayYmd,
+      }),
+    [
+      allItems,
+      selectedAssignee,
+      selectedStaffBranchId,
+      sourceFilter,
+      branchFilter,
+      onlyMine,
+      todayYmd,
+    ],
+  );
+
+  const categorySummary = useMemo(() => summarizeByCategory(preCategoryItems), [preCategoryItems]);
 
   const summaryMap = useMemo(
     () => new Map(categorySummary.map((c) => [c.key, c])),
@@ -167,8 +446,7 @@ export function RoleCalendarPanel({
   );
 
   const bizInfo = getBusinessType(payload?.businessType);
-  const businessLabel =
-    payload?.classification || payload?.customBusinessTypeName || bizInfo.label;
+  const businessLabel = payload?.classification || payload?.customBusinessTypeName || bizInfo.label;
 
   const activeCategories = useMemo<CalendarCategoryKey[]>(() => {
     if (payload?.activeCategories?.length) return payload.activeCategories;
@@ -184,29 +462,57 @@ export function RoleCalendarPanel({
     let overdue = 0;
     let today = 0;
     let week = 0;
-    let assigned = 0;
-    for (const it of allItems) {
+    for (const it of preCategoryItems) {
       const b = bucketForDate(it.date, todayYmd, it.overdue);
       if (b === "overdue") overdue += 1;
       else if (b === "today") today += 1;
       if (b === "today" || b === "tomorrow" || b === "this_week") week += 1;
+    }
+    let assigned = 0;
+    for (const it of allItems) {
       if (it.assignedToMe) assigned += 1;
     }
-    return { overdue, today, week, total: allItems.length, assigned };
-  }, [allItems, todayYmd]);
+    return {
+      overdue,
+      today,
+      week,
+      total: preCategoryItems.length,
+      overallTotal: allItems.length,
+      assigned,
+    };
+  }, [preCategoryItems, allItems, todayYmd]);
 
   const filteredItems = useMemo(
     () =>
       filterCalendarItems(allItems, {
         category: categoryFilter,
         bucket: compact ? "all" : bucketFilter,
-        ...(viewMode === "month" && selectedDay ? { day: selectedDay } : {}),
+        ...(effectiveViewMode === "month" && selectedDay ? { day: selectedDay } : {}),
         onlyMine,
+        assigneeId: selectedAssignee,
+        staffBranchId: selectedStaffBranchId,
+        sourceType: sourceFilter,
+        branchId: branchFilter,
         priority: priorityFilter,
         search,
         todayYmd,
       }),
-    [allItems, categoryFilter, bucketFilter, compact, viewMode, selectedDay, onlyMine, priorityFilter, search, todayYmd],
+    [
+      allItems,
+      categoryFilter,
+      compact,
+      bucketFilter,
+      effectiveViewMode,
+      selectedDay,
+      onlyMine,
+      selectedAssignee,
+      selectedStaffBranchId,
+      sourceFilter,
+      branchFilter,
+      priorityFilter,
+      search,
+      todayYmd,
+    ],
   );
 
   const groupedByBucket = useMemo(() => {
@@ -243,27 +549,212 @@ export function RoleCalendarPanel({
     [activeMonth.year, activeMonth.month0],
   );
 
-  const dayStats = useMemo(() => {
-    const map = new Map<string, { total: number; overdue: number }>();
+  const { dayStats, dayItemsMap } = useMemo(() => {
+    const stats = new Map<string, { total: number; overdue: number }>();
+    const byDay = new Map<string, RoleCalendarItem[]>();
     const preDay = filterCalendarItems(allItems, {
       category: categoryFilter,
       onlyMine,
+      assigneeId: selectedAssignee,
+      staffBranchId: selectedStaffBranchId,
+      sourceType: sourceFilter,
+      branchId: branchFilter,
       priority: priorityFilter,
       search,
       todayYmd,
     });
     for (const it of preDay) {
-      const cur = map.get(it.date) ?? { total: 0, overdue: 0 };
+      const cur = stats.get(it.date) ?? { total: 0, overdue: 0 };
       cur.total += 1;
       if (it.overdue) cur.overdue += 1;
-      map.set(it.date, cur);
+      stats.set(it.date, cur);
+      const list = byDay.get(it.date) ?? [];
+      list.push(it);
+      byDay.set(it.date, list);
     }
-    return map;
-  }, [allItems, categoryFilter, onlyMine, priorityFilter, search, todayYmd]);
+    return { dayStats: stats, dayItemsMap: byDay };
+  }, [
+    allItems,
+    categoryFilter,
+    onlyMine,
+    selectedAssignee,
+    selectedStaffBranchId,
+    sourceFilter,
+    branchFilter,
+    priorityFilter,
+    search,
+    todayYmd,
+  ]);
+
+  const selectedDayItems = useMemo(
+    () => (selectedDay ? (dayItemsMap.get(selectedDay) ?? []) : []),
+    [dayItemsMap, selectedDay],
+  );
+
+  const workloadItems = useMemo(
+    () =>
+      filterCalendarItems(allItems, {
+        category: categoryFilter,
+        bucket: bucketFilter,
+        sourceType: sourceFilter,
+        branchId: branchFilter,
+        priority: priorityFilter,
+        search,
+        todayYmd,
+      }),
+    [
+      allItems,
+      categoryFilter,
+      bucketFilter,
+      sourceFilter,
+      branchFilter,
+      priorityFilter,
+      search,
+      todayYmd,
+    ],
+  );
+
+  const teamWorkload = useMemo(
+    () => summarizeByTeamMember(workloadItems, teamMembers, todayYmd),
+    [workloadItems, teamMembers, todayYmd],
+  );
+
+  const liveSelectedItem = useMemo(() => {
+    if (!selectedItem) return null;
+    return allItems.find((i) => i.id === selectedItem.id) ?? selectedItem;
+  }, [allItems, selectedItem]);
+
+  const reassignOptions = useMemo(() => {
+    if (!liveSelectedItem) return [];
+    const sorted =
+      liveSelectedItem.sourceType === "lead"
+        ? [...teamMembers].sort(
+            (a, b) => Number(b.canOwnCrm) - Number(a.canOwnCrm) || a.name.localeCompare(b.name),
+          )
+        : teamMembers;
+    const opts: { value: string; label: string }[] = [
+      { value: UNASSIGNED, label: "Unassigned" },
+      ...sorted.map((m) => ({
+        value: m.id,
+        label:
+          liveSelectedItem.sourceType === "lead" && !m.canOwnCrm
+            ? `${m.name}${m.roleName ? ` (${m.roleName})` : ""} · non-CRM role`
+            : `${m.name}${m.roleName ? ` (${m.roleName})` : ""}`,
+      })),
+    ];
+    if (liveSelectedItem.assigneeId && !opts.some((o) => o.value === liveSelectedItem.assigneeId)) {
+      opts.push({
+        value: liveSelectedItem.assigneeId,
+        label: liveSelectedItem.assigneeLabel || "Current assignee",
+      });
+    }
+    return opts;
+  }, [liveSelectedItem, teamMembers]);
 
   const jumpToItem = (item: RoleCalendarItem) => {
     if (!onNavigate) return;
     onNavigate(isStaffPortal ? item.workView : item.manageTab);
+  };
+
+  const openAddTaskDialog = (dateYmd?: string) => {
+    const due = dateYmd || selectedDay || todayYmd;
+    const defaultAssignee =
+      selectedAssignee === MINE
+        ? (resolvedMyStaffId ?? UNASSIGNED)
+        : selectedAssignee !== "all" && selectedAssignee !== UNASSIGNED
+          ? selectedAssignee
+          : UNASSIGNED;
+    const defaultBranch =
+      branchFilter !== "all" ? branchFilter : (selectedStaffBranchId ?? NO_BRANCH);
+    const defaultCat = TASK_CATEGORIES.find((c) => c.value === categoryFilter)?.value ?? "general";
+    const defaultPri: TaskPriority =
+      priorityFilter === "urgent" ||
+      priorityFilter === "high" ||
+      priorityFilter === "normal" ||
+      priorityFilter === "low"
+        ? priorityFilter
+        : "normal";
+
+    setTaskForm({
+      title: "",
+      details: "",
+      dueDate: due,
+      assignedTo: defaultAssignee,
+      branchId: defaultBranch,
+      category: defaultCat,
+      priority: defaultPri,
+    });
+    setAddTaskDate(due);
+  };
+
+  const toggleMineFilter = () => {
+    if (!resolvedMyStaffId) return;
+    setSelectedAssignee((prev) => (prev === MINE ? "all" : MINE));
+  };
+
+  const hasActiveFilters =
+    categoryFilter !== "all" ||
+    bucketFilter !== "all" ||
+    priorityFilter !== "all" ||
+    selectedAssignee !== "all" ||
+    sourceFilter !== "all" ||
+    branchFilter !== "all" ||
+    Boolean(selectedDay) ||
+    Boolean(search);
+
+  const clearAllFilters = () => {
+    setCategoryFilter("all");
+    setBucketFilter("all");
+    setPriorityFilter("all");
+    setSelectedAssignee("all");
+    setSourceFilter("all");
+    setBranchFilter("all");
+    setSelectedDay("");
+    setSearch("");
+  };
+
+  const renderWarningsBanner = () => {
+    const warnings = payload?.warnings ?? [];
+    if (warnings.length === 0) return null;
+    return (
+      <Collapsible open={warningsOpen} onOpenChange={setWarningsOpen}>
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-warning/40 bg-warning-container/40 px-3 py-2 text-xs text-foreground"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+              <span className="font-medium">
+                {warnings.length} optional calendar source warning
+                {warnings.length === 1 ? "" : "s"}
+              </span>
+            </div>
+            <CollapsibleTrigger asChild>
+              <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs">
+                {warningsOpen ? (
+                  <>
+                    Hide <ChevronUp className="ml-1 h-3.5 w-3.5" />
+                  </>
+                ) : (
+                  <>
+                    View details <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                  </>
+                )}
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+          <CollapsibleContent className="mt-2 space-y-1 border-t border-border/60 pt-2 text-muted-foreground">
+            {warnings.map((w, idx) => (
+              <p key={`${idx}-${w.slice(0, 24)}`} className="break-words">
+                • {w}
+              </p>
+            ))}
+          </CollapsibleContent>
+        </div>
+      </Collapsible>
+    );
   };
 
   const renderProfileRequirementsBar = (maxDepts: number) => {
@@ -288,9 +779,7 @@ export function RoleCalendarPanel({
               {payload.branchLabel}
             </Badge>
           )}
-          <span className="ml-auto text-[11px] text-muted-foreground">
-            {payload.timezone}
-          </span>
+          <span className="ml-auto text-[11px] text-muted-foreground">{payload.timezone}</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -314,9 +803,7 @@ export function RoleCalendarPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-medium text-muted-foreground">
-            Category workflows:
-          </span>
+          <span className="text-[11px] font-medium text-muted-foreground">Category workflows:</span>
           {activeCategories.map((catKey) => {
             const meta = CALENDAR_CATEGORY_META[catKey];
             const stat = summaryMap.get(catKey);
@@ -331,7 +818,7 @@ export function RoleCalendarPanel({
                   active
                     ? "border-primary bg-primary text-primary-foreground"
                     : stat && stat.overdue > 0
-                      ? "border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/15"
+                      ? "border-destructive/40 bg-destructive-container/60 text-destructive hover:bg-destructive-container"
                       : stat && stat.total > 0
                         ? "border-primary/35 bg-primary/5 text-foreground hover:bg-primary/10"
                         : "border-border bg-background text-muted-foreground hover:text-foreground",
@@ -349,164 +836,37 @@ export function RoleCalendarPanel({
     );
   };
 
-  const renderMonthGridView = (compactMode: boolean) => (
-    <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
-      <div className="flex items-center justify-between">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          aria-label="Previous month"
-          onClick={() => setMonthCursor(shiftMonth(activeMonth.year, activeMonth.month0, -1))}
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </Button>
-        <p className="text-sm font-semibold">
-          {MONTH_LABEL_FMT.format(new Date(Date.UTC(activeMonth.year, activeMonth.month0, 1)))}
-        </p>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          aria-label="Next month"
-          onClick={() => setMonthCursor(shiftMonth(activeMonth.year, activeMonth.month0, 1))}
-        >
-          <ChevronRight className="h-4 w-4" />
-        </Button>
-      </div>
-      <div className="grid grid-cols-7 gap-1 text-center text-xs font-medium text-muted-foreground">
-        {WEEKDAY_LABELS.map((w) => (
-          <div key={w} className="py-1">
-            {w}
-          </div>
-        ))}
-      </div>
-      <div className="grid grid-cols-7 gap-1">
-        {monthCells.map((cell) => {
-          const st = dayStats.get(cell.ymd);
-          const isToday = cell.ymd === todayYmd;
-          const isSelected = selectedDay === cell.ymd;
-          return (
-            <button
-              key={cell.ymd}
-              type="button"
-              onClick={() => setSelectedDay(isSelected ? "" : cell.ymd)}
-              className={cn(
-                "flex flex-col items-start justify-between rounded-lg border p-1.5 text-left text-xs transition-colors",
-                compactMode ? "min-h-[44px]" : "min-h-[58px]",
-                !cell.inMonth && "opacity-45",
-                isSelected
-                  ? "border-primary bg-primary/15"
-                  : isToday
-                    ? "border-primary/60 bg-primary/5"
-                    : "border-border bg-card hover:bg-muted/50",
-              )}
-            >
-              <span className={cn("font-medium tabular-nums", isToday && "text-primary")}>
-                {Number(cell.ymd.slice(8))}
-              </span>
-              {st && (
-                <div className="flex w-full items-center justify-between gap-1">
-                  <span className="rounded bg-primary/15 px-1 text-[10px] font-semibold text-primary tabular-nums">
-                    {st.total}
-                  </span>
-                  {st.overdue > 0 && (
-                    <span
-                      className="h-2 w-2 rounded-full bg-destructive"
-                      title={`${st.overdue} overdue`}
-                    />
-                  )}
-                </div>
-              )}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  const renderViewSwitcher = (isCompactMode: boolean) => (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex flex-wrap gap-1.5">
-        <Button
-          type="button"
-          size="sm"
-          className={isCompactMode ? "h-7 px-2.5 text-xs" : undefined}
-          variant={viewMode === "agenda" ? "default" : "outline"}
-          onClick={() => {
-            setViewMode("agenda");
-            setSelectedDay("");
-          }}
-        >
-          <ListTodo className="mr-1.5 h-3.5 w-3.5" />
-          Agenda
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          className={isCompactMode ? "h-7 px-2.5 text-xs" : undefined}
-          variant={viewMode === "categories" ? "default" : "outline"}
-          onClick={() => {
-            setViewMode("categories");
-            setSelectedDay("");
-          }}
-        >
-          <Layers className="mr-1.5 h-3.5 w-3.5" />
-          Category board
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          className={isCompactMode ? "h-7 px-2.5 text-xs" : undefined}
-          variant={viewMode === "month" ? "default" : "outline"}
-          onClick={() => setViewMode("month")}
-        >
-          <CalendarIcon className="mr-1.5 h-3.5 w-3.5" />
-          Month calendar
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground tabular-nums">
-        Showing {filteredItems.length} item{filteredItems.length === 1 ? "" : "s"}
-        {selectedDay ? ` on ${formatYmdFriendly(selectedDay)}` : ""}
-      </p>
-    </div>
-  );
-
   const renderItemRow = (it: RoleCalendarItem) => {
     const quickDoneAvailable = it.canToggleTask && it.status !== "done" && it.status !== "approved";
     const isBusy = statusMut.isPending && statusMut.variables?.taskId === it.sourceId;
     const isLeadItem = it.sourceType === "lead" || it.sourceType === "crm_followup";
     const isAssignedLead = isLeadItem && it.assignedToMe;
+    const modLabel = sourceDisplayLabel(it);
     return (
       <div
         key={it.id}
         className={cn(
           "flex flex-col gap-2 rounded-xl border p-3 transition-colors sm:flex-row sm:items-center sm:justify-between",
           it.overdue
-            ? "border-destructive/40 bg-destructive/5"
+            ? "border-destructive/40 bg-destructive-container/35"
             : isAssignedLead
               ? "border-primary/45 bg-primary/5"
               : "border-border bg-card",
         )}
       >
-        <div className="min-w-0 flex-1 space-y-1">
+        <button
+          type="button"
+          onClick={() => setSelectedItem(it)}
+          className="min-w-0 flex-1 space-y-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+        >
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="outline" className="text-[11px] font-medium">
               {it.categoryLabel}
             </Badge>
-            {isLeadItem && (
-              <Badge
-                variant={isAssignedLead ? "default" : "secondary"}
-                className="gap-1 text-[11px]"
-              >
-                <UserCheck className="h-3 w-3" />
-                {isAssignedLead
-                  ? "Assigned lead"
-                  : it.sourceType === "lead"
-                    ? "Open lead"
-                    : "CRM follow-up"}
-              </Badge>
-            )}
+            <Badge variant={isAssignedLead ? "default" : "secondary"} className="gap-1 text-[11px]">
+              {isLeadItem && <UserCheck className="h-3 w-3" />}
+              {isAssignedLead ? `Assigned lead` : modLabel}
+            </Badge>
             <span
               className={cn(
                 "inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium capitalize",
@@ -531,16 +891,19 @@ export function RoleCalendarPanel({
           </div>
           <p className="font-medium text-foreground break-words">{it.title}</p>
           <p className="text-xs text-muted-foreground break-words">
+            {it.customerName ? `${it.customerName} · ` : ""}
             {it.subtitle ? `${it.subtitle} · ` : ""}
             <span>{it.assigneeLabel}</span>
+            {it.location ? ` · ${it.location}` : ""}
             {it.branchLabel ? ` · ${it.branchLabel}` : ""}
-            {` · ${TASK_STATUS_LABEL[it.status] ?? it.status.replace(/_/g, " ")}`}
+            {` · ${statusDisplayLabel(it.status)}`}
           </p>
-        </div>
+        </button>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {it.canToggleTask && it.taskAllowedStatuses.length > 1 && (
-            compact && quickDoneAvailable ? (
+          {it.canToggleTask &&
+            it.taskAllowedStatuses.length > 1 &&
+            (compact && quickDoneAvailable ? (
               <Button
                 type="button"
                 size="sm"
@@ -568,8 +931,11 @@ export function RoleCalendarPanel({
                   }))}
                 />
               </div>
-            )
-          )}
+            ))}
+          <Button type="button" size="sm" variant="outline" onClick={() => setSelectedItem(it)}>
+            <Eye className="mr-1 h-3.5 w-3.5" />
+            Details
+          </Button>
           {onNavigate && (
             <Button
               type="button"
@@ -582,6 +948,934 @@ export function RoleCalendarPanel({
             </Button>
           )}
         </div>
+      </div>
+    );
+  };
+
+  const renderWeekView = (compactMode: boolean) => {
+    const firstDay = weekDays[0];
+    const lastDay = weekDays[weekDays.length - 1];
+    const weekYmdSet = new Set(weekDays.map((d) => d.ymd));
+    const hiddenOverdue = filteredItems.filter(
+      (it) => it.overdue && !weekYmdSet.has(it.date),
+    ).length;
+    const horizonEndYmd = addDaysYmd(todayYmd, Number(daysAhead) || 30);
+    const beyondHorizon = Boolean(firstDay && firstDay.ymd > horizonEndYmd);
+
+    return (
+      <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-label="Previous week"
+              onClick={() => setWeekAnchorYmd(addDaysYmd(activeWeekAnchor, -7))}
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={activeWeekAnchor === todayYmd ? "secondary" : "outline"}
+              onClick={() => setWeekAnchorYmd("")}
+            >
+              This week
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-label="Next week"
+              onClick={() => setWeekAnchorYmd(addDaysYmd(activeWeekAnchor, 7))}
+            >
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+          <p className="text-sm font-semibold">
+            {firstDay && lastDay
+              ? `${formatYmdFriendly(firstDay.ymd)} – ${formatYmdFriendly(lastDay.ymd)}`
+              : "Week schedule"}
+          </p>
+        </div>
+
+        {hiddenOverdue > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive-container/45 px-3 py-2 text-xs text-destructive">
+            <span>
+              {hiddenOverdue} overdue item{hiddenOverdue === 1 ? "" : "s"} from earlier dates
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 text-xs"
+              onClick={() => {
+                setBucketFilter("overdue");
+                setViewMode("agenda");
+              }}
+            >
+              View overdue
+            </Button>
+          </div>
+        )}
+
+        {beyondHorizon && (
+          <p className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+            This week starts past the current {daysAhead}-day window. Increase the horizon selector
+            above to load further ahead.
+          </p>
+        )}
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-7">
+          {weekDays.map((day) => {
+            const items = dayItemsMap.get(day.ymd) ?? [];
+            const overdueCount = items.filter((it) => it.overdue).length;
+            const isToday = day.ymd === todayYmd;
+            const visibleItems = compactMode ? items.slice(0, 4) : items;
+            return (
+              <div
+                key={day.ymd}
+                className={cn(
+                  "flex min-h-[140px] flex-col gap-2 rounded-xl border p-2",
+                  isToday ? "border-primary bg-primary/5" : "border-border bg-card",
+                )}
+              >
+                <div className="flex items-center justify-between gap-1 border-b border-border/60 pb-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={cn(
+                        "text-xs font-semibold",
+                        isToday ? "text-primary" : "text-foreground",
+                      )}
+                    >
+                      {day.weekdayShort} {day.dayNum}
+                    </span>
+                    {isToday && (
+                      <Badge variant="default" className="px-1.5 py-0 text-[10px]">
+                        Today
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {overdueCount > 0 && (
+                      <span
+                        className="h-2 w-2 rounded-full bg-destructive"
+                        title={`${overdueCount} overdue`}
+                      />
+                    )}
+                    {items.length > 0 && (
+                      <Badge variant="outline" className="px-1.5 py-0 text-[10px] tabular-nums">
+                        {items.length}
+                      </Badge>
+                    )}
+                    {canManageTasks && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6"
+                        aria-label={`Schedule task on ${formatYmdFriendly(day.ymd)}`}
+                        onClick={() => openAddTaskDialog(day.ymd)}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {visibleItems.length === 0 ? (
+                  <p className="py-4 text-center text-[11px] text-muted-foreground">No items</p>
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    {visibleItems.map((it) => (
+                      <button
+                        key={it.id}
+                        type="button"
+                        onClick={() => setSelectedItem(it)}
+                        className={cn(
+                          "w-full rounded-lg border p-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          it.overdue
+                            ? "border-destructive/45 bg-destructive-container/40 hover:bg-destructive-container/70"
+                            : it.assignedToMe
+                              ? "border-primary/35 bg-primary/5 hover:bg-primary/10"
+                              : "border-border bg-surface-alt hover:bg-muted",
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-1 text-[10px] text-muted-foreground">
+                          <span className="truncate font-medium tabular-nums">{it.timeLabel}</span>
+                          <span className="truncate">{sourceDisplayLabel(it)}</span>
+                        </div>
+                        <p className="mt-0.5 line-clamp-2 font-medium text-foreground break-words">
+                          {it.title}
+                        </p>
+                        <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                          {it.customerName || it.assigneeLabel}
+                        </p>
+                      </button>
+                    ))}
+                    {compactMode && items.length > visibleItems.length && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDay(day.ymd);
+                          setViewMode("month");
+                        }}
+                        className="text-left text-[11px] font-medium text-primary hover:underline"
+                      >
+                        +{items.length - visibleItems.length} more
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  const renderExpandedDaySchedule = () => {
+    if (!selectedDay) return null;
+    return (
+      <div className="space-y-3 rounded-xl border border-primary/40 bg-card p-3 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <CalendarDays className="h-4 w-4 text-primary" />
+            <h3 className="text-sm font-semibold text-foreground">
+              Expanded day schedule · {formatYmdFriendly(selectedDay)}
+            </h3>
+            <Badge variant="secondary" className="tabular-nums">
+              {selectedDayItems.length} item{selectedDayItems.length === 1 ? "" : "s"}
+            </Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {canManageTasks && (
+              <Button
+                type="button"
+                size="sm"
+                variant="default"
+                onClick={() => openAddTaskDialog(selectedDay)}
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" />
+                Schedule task on {formatYmdFriendly(selectedDay)}
+              </Button>
+            )}
+            <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedDay("")}>
+              Clear day
+            </Button>
+          </div>
+        </div>
+
+        {selectedDayItems.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border p-5 text-center text-sm text-muted-foreground">
+            Nothing scheduled for {formatYmdFriendly(selectedDay)} under current filters.
+          </div>
+        ) : (
+          <div className="space-y-2">{selectedDayItems.map(renderItemRow)}</div>
+        )}
+      </div>
+    );
+  };
+
+  const renderMonthGridView = (compactMode: boolean) => (
+    <div className="space-y-3">
+      <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-label="Previous month"
+            onClick={() => setMonthCursor(shiftMonth(activeMonth.year, activeMonth.month0, -1))}
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <div className="flex items-center gap-2">
+            <p className="text-sm font-semibold">
+              {MONTH_LABEL_FMT.format(new Date(Date.UTC(activeMonth.year, activeMonth.month0, 1)))}
+            </p>
+            {monthCursor && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2 text-xs"
+                onClick={() => setMonthCursor(null)}
+              >
+                Today
+              </Button>
+            )}
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-label="Next month"
+            onClick={() => setMonthCursor(shiftMonth(activeMonth.year, activeMonth.month0, 1))}
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1 text-center text-xs font-medium text-muted-foreground">
+          {WEEKDAY_LABELS.map((w) => (
+            <div key={w} className="py-1">
+              {w}
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-7 gap-1">
+          {monthCells.map((cell) => {
+            const st = dayStats.get(cell.ymd);
+            const cellItems = dayItemsMap.get(cell.ymd) ?? [];
+            const isToday = cell.ymd === todayYmd;
+            const isSelected = selectedDay === cell.ymd;
+            return (
+              <div
+                key={cell.ymd}
+                className={cn(
+                  "flex flex-col gap-1 rounded-lg border p-1.5 text-left text-xs transition-colors",
+                  compactMode ? "min-h-[48px]" : "min-h-[96px]",
+                  !cell.inMonth && "opacity-45",
+                  isSelected
+                    ? "border-primary bg-primary/10"
+                    : isToday
+                      ? "border-primary/60 bg-primary/5"
+                      : "border-border bg-card",
+                )}
+              >
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
+                  aria-label={`Select ${formatYmdFriendly(cell.ymd)}${st ? `, ${st.total} items` : ""}`}
+                  onClick={() => setSelectedDay(isSelected ? "" : cell.ymd)}
+                  className="flex w-full items-center justify-between gap-1 rounded px-0.5 py-0.5 text-left hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className={cn("font-semibold tabular-nums", isToday && "text-primary")}>
+                    {Number(cell.ymd.slice(8))}
+                  </span>
+                  {st && (
+                    <span className="flex items-center gap-1">
+                      {st.overdue > 0 && (
+                        <span
+                          className="h-2 w-2 rounded-full bg-destructive"
+                          title={`${st.overdue} overdue`}
+                        />
+                      )}
+                      <span className="rounded bg-primary/15 px-1 text-[10px] font-semibold text-primary tabular-nums">
+                        {st.total}
+                      </span>
+                    </span>
+                  )}
+                </button>
+
+                {!compactMode && cellItems.length > 0 && (
+                  <div className="flex flex-col gap-1">
+                    {cellItems.slice(0, 3).map((it) => (
+                      <button
+                        key={it.id}
+                        type="button"
+                        onClick={() => setSelectedItem(it)}
+                        title={`${it.timeLabel} · ${it.title}`}
+                        className={cn(
+                          "w-full truncate rounded border px-1.5 py-0.5 text-left text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          it.overdue
+                            ? "border-destructive/40 bg-destructive-container/60 text-destructive hover:bg-destructive-container"
+                            : it.assignedToMe
+                              ? "border-primary/35 bg-primary/10 text-primary hover:bg-primary/15"
+                              : "border-border bg-surface-alt text-foreground hover:bg-muted",
+                        )}
+                      >
+                        {it.timeLabel !== "All day" ? `${it.timeLabel} ` : ""}
+                        {it.title}
+                      </button>
+                    ))}
+                    {cellItems.length > 3 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDay(cell.ymd)}
+                        className="px-1 text-left text-[10px] font-medium text-primary hover:underline"
+                      >
+                        +{cellItems.length - 3} more
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {renderExpandedDaySchedule()}
+    </div>
+  );
+
+  const renderTeamWorkloadView = () => {
+    if (teamMembers.length === 0) {
+      return (
+        <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+          No active team members found for this business.
+        </div>
+      );
+    }
+
+    return (
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {teamWorkload.map((member) => {
+          const isActive = selectedAssignee === member.id;
+          const isUnassignedBucket = member.id === UNASSIGNED;
+          const bName = member.branchId ? branchNameMap.get(member.branchId) : undefined;
+          return (
+            <button
+              key={member.id}
+              type="button"
+              onClick={() => {
+                setSelectedAssignee(member.id);
+                setSelectedDay("");
+                setViewMode("agenda");
+              }}
+              className={cn(
+                "flex flex-col gap-3 rounded-xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                isUnassignedBucket && "border-dashed",
+                isActive
+                  ? "border-primary bg-primary/10"
+                  : member.overdue > 0
+                    ? "border-destructive/35 bg-destructive-container/20 hover:border-primary/50"
+                    : isUnassignedBucket
+                      ? "border-border bg-muted/30 hover:border-primary/50"
+                      : "border-border bg-card hover:border-primary/50",
+              )}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-foreground">{member.name}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {member.roleName || "Team member"}
+                    {bName ? ` · ${bName}` : ""}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {member.overdue > 0 && (
+                    <Badge variant="destructive" className="tabular-nums">
+                      {member.overdue} overdue
+                    </Badge>
+                  )}
+                  <Badge variant={isActive ? "default" : "secondary"} className="tabular-nums">
+                    {member.total} total
+                  </Badge>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-5 gap-1.5 text-center">
+                <div className="rounded-lg border border-border/70 bg-surface-alt px-1.5 py-1">
+                  <p className="text-[10px] text-muted-foreground">Today</p>
+                  <p className="text-sm font-semibold tabular-nums">{member.today}</p>
+                </div>
+                <div className="rounded-lg border border-border/70 bg-surface-alt px-1.5 py-1">
+                  <p className="text-[10px] text-muted-foreground">Tasks</p>
+                  <p className="text-sm font-semibold tabular-nums">{member.tasks}</p>
+                </div>
+                <div className="rounded-lg border border-border/70 bg-surface-alt px-1.5 py-1">
+                  <p className="text-[10px] text-muted-foreground">Leads</p>
+                  <p className="text-sm font-semibold tabular-nums">{member.leads}</p>
+                </div>
+                <div className="rounded-lg border border-border/70 bg-surface-alt px-1.5 py-1">
+                  <p className="text-[10px] text-muted-foreground">Bookings</p>
+                  <p className="text-sm font-semibold tabular-nums">{member.bookings}</p>
+                </div>
+                <div className="rounded-lg border border-border/70 bg-surface-alt px-1.5 py-1">
+                  <p className="text-[10px] text-muted-foreground">Shoots</p>
+                  <p className="text-sm font-semibold tabular-nums">{member.shoots}</p>
+                </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderViewSwitcher = (isCompactMode: boolean) => {
+    const btnClass = isCompactMode ? "h-7 px-2.5 text-xs" : undefined;
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            className={btnClass}
+            variant={effectiveViewMode === "week" ? "default" : "outline"}
+            onClick={() => {
+              setViewMode("week");
+              setSelectedDay("");
+            }}
+          >
+            <CalendarRange className="mr-1.5 h-3.5 w-3.5" />
+            Week
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className={btnClass}
+            variant={effectiveViewMode === "month" ? "default" : "outline"}
+            onClick={() => setViewMode("month")}
+          >
+            <CalendarIcon className="mr-1.5 h-3.5 w-3.5" />
+            Month calendar
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className={btnClass}
+            variant={effectiveViewMode === "agenda" ? "default" : "outline"}
+            onClick={() => {
+              setViewMode("agenda");
+              setSelectedDay("");
+            }}
+          >
+            <ListTodo className="mr-1.5 h-3.5 w-3.5" />
+            Agenda
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className={btnClass}
+            variant={effectiveViewMode === "categories" ? "default" : "outline"}
+            onClick={() => {
+              setViewMode("categories");
+              setSelectedDay("");
+            }}
+          >
+            <Layers className="mr-1.5 h-3.5 w-3.5" />
+            Category board
+          </Button>
+          {!isCompactMode && teamMembers.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant={effectiveViewMode === "team" ? "default" : "outline"}
+              onClick={() => {
+                setViewMode("team");
+                setSelectedDay("");
+              }}
+            >
+              <Users className="mr-1.5 h-3.5 w-3.5" />
+              Team workload
+            </Button>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground tabular-nums">
+          Showing {filteredItems.length} item{filteredItems.length === 1 ? "" : "s"}
+          {selectedDay ? ` on ${formatYmdFriendly(selectedDay)}` : ""}
+        </p>
+      </div>
+    );
+  };
+
+  const renderDetailDialog = () => {
+    if (!liveSelectedItem) return null;
+    const isReassignable =
+      (liveSelectedItem.sourceType === "task" && canManageTasks) ||
+      (liveSelectedItem.sourceType === "lead" && canManageLeads);
+    const entityTypeForReassign: "task" | "lead" | null =
+      liveSelectedItem.sourceType === "task"
+        ? "task"
+        : liveSelectedItem.sourceType === "lead"
+          ? "lead"
+          : null;
+    const relatedNames = (liveSelectedItem.relatedStaffIds ?? [])
+      .map((id) => staffNameMap.get(id))
+      .filter((name): name is string => Boolean(name));
+    const notesText = liveSelectedItem.detailNotes || liveSelectedItem.subtitle;
+
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) setSelectedItem(null);
+        }}
+      >
+        <DialogContent size="lg">
+          <DialogHeader>
+            <div className="mb-1 flex flex-wrap items-center gap-1.5">
+              <Badge variant="outline">{liveSelectedItem.categoryLabel}</Badge>
+              <Badge variant="secondary">{sourceDisplayLabel(liveSelectedItem)}</Badge>
+              <span
+                className={cn(
+                  "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium capitalize",
+                  PRIORITY_BADGE[liveSelectedItem.priority] ?? PRIORITY_BADGE["normal"],
+                )}
+              >
+                {liveSelectedItem.priority}
+              </span>
+              <Badge variant="outline">{statusDisplayLabel(liveSelectedItem.status)}</Badge>
+              {liveSelectedItem.overdue && <Badge variant="destructive">Overdue</Badge>}
+            </div>
+            <DialogTitle className="break-words">{liveSelectedItem.title}</DialogTitle>
+            <DialogDescription>
+              {formatYmdFriendly(liveSelectedItem.date)} · {liveSelectedItem.timeLabel}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid gap-3 rounded-xl border border-border bg-surface-alt p-3.5 text-sm sm:grid-cols-2">
+            <div className="flex items-start gap-2">
+              <CalendarIcon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Date &amp; time</p>
+                <p className="font-medium text-foreground">
+                  {formatYmdFriendly(liveSelectedItem.date)} ({liveSelectedItem.date}) ·{" "}
+                  {liveSelectedItem.timeLabel}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2">
+              <User className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Assigned to</p>
+                <p className="font-medium text-foreground break-words">
+                  {liveSelectedItem.assigneeLabel || "Unassigned"}
+                </p>
+                {relatedNames.length > 0 && (
+                  <p className="text-xs text-muted-foreground break-words">
+                    Team: {relatedNames.join(", ")}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {liveSelectedItem.customerName && (
+              <div className="flex items-start gap-2">
+                <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <div className="min-w-0">
+                  <p className="text-xs text-muted-foreground">Customer</p>
+                  <p className="font-medium text-foreground break-words">
+                    {liveSelectedItem.customerName}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {liveSelectedItem.contactPhone && (
+              <div className="flex items-start gap-2">
+                <Phone className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <div className="min-w-0">
+                  <p className="text-xs text-muted-foreground">Phone</p>
+                  <a
+                    href={`tel:${liveSelectedItem.contactPhone.trim()}`}
+                    className="font-medium text-primary underline-offset-4 hover:underline break-all"
+                  >
+                    {liveSelectedItem.contactPhone}
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {liveSelectedItem.contactEmail && (
+              <div className="flex items-start gap-2">
+                <Mail className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <div className="min-w-0">
+                  <p className="text-xs text-muted-foreground">Email</p>
+                  <a
+                    href={`mailto:${liveSelectedItem.contactEmail.trim()}`}
+                    className="font-medium text-primary underline-offset-4 hover:underline break-all"
+                  >
+                    {liveSelectedItem.contactEmail}
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {liveSelectedItem.location && (
+              <div className="flex items-start gap-2">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <div className="min-w-0">
+                  <p className="text-xs text-muted-foreground">Location</p>
+                  <p className="font-medium text-foreground break-words">
+                    {liveSelectedItem.location}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {liveSelectedItem.branchLabel && (
+              <div className="flex items-start gap-2">
+                <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <div className="min-w-0">
+                  <p className="text-xs text-muted-foreground">Branch</p>
+                  <p className="font-medium text-foreground break-words">
+                    {liveSelectedItem.branchLabel}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {notesText && (
+            <div className="space-y-1 rounded-xl border border-border bg-background p-3 text-sm">
+              <p className="text-xs font-medium text-muted-foreground">Notes</p>
+              <p className="whitespace-pre-line break-words text-foreground">{notesText}</p>
+            </div>
+          )}
+
+          {(liveSelectedItem.canToggleTask || isReassignable) && (
+            <div className="grid gap-3 rounded-xl border border-border bg-muted/20 p-3 sm:grid-cols-2">
+              {liveSelectedItem.canToggleTask &&
+                liveSelectedItem.taskAllowedStatuses.length > 0 && (
+                  <SimpleSelect
+                    id="cal-detail-status"
+                    label="Task status"
+                    value={liveSelectedItem.status}
+                    disabled={
+                      statusMut.isPending || liveSelectedItem.taskAllowedStatuses.length <= 1
+                    }
+                    onChange={(next) =>
+                      statusMut.mutate({
+                        taskId: liveSelectedItem.sourceId,
+                        status: next as "todo" | "in_progress" | "done" | "approved",
+                      })
+                    }
+                    options={(liveSelectedItem.taskAllowedStatuses.includes(
+                      liveSelectedItem.status as "todo" | "in_progress" | "done" | "approved",
+                    )
+                      ? liveSelectedItem.taskAllowedStatuses
+                      : [
+                          liveSelectedItem.status as "todo" | "in_progress" | "done" | "approved",
+                          ...liveSelectedItem.taskAllowedStatuses,
+                        ]
+                    ).map((s) => ({
+                      value: s,
+                      label: TASK_STATUS_LABEL[s] ?? s,
+                    }))}
+                  />
+                )}
+
+              {isReassignable && entityTypeForReassign && (
+                <SimpleSelect
+                  id="cal-detail-reassign"
+                  label={
+                    entityTypeForReassign === "lead"
+                      ? "Assign / Reassign lead"
+                      : "Assign / Reassign task"
+                  }
+                  value={liveSelectedItem.assigneeId ?? UNASSIGNED}
+                  disabled={reassignMut.isPending}
+                  onChange={(next) => {
+                    const nextStaffId = next === UNASSIGNED ? null : next;
+                    const nextLabel = nextStaffId
+                      ? (staffNameMap.get(nextStaffId) ?? "Staff")
+                      : "Unassigned";
+                    reassignMut.mutate({
+                      entityType: entityTypeForReassign,
+                      entityId: liveSelectedItem.sourceId,
+                      staffId: nextStaffId,
+                      staffLabel: nextLabel,
+                    });
+                  }}
+                  options={reassignOptions}
+                />
+              )}
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setSelectedItem(null)}>
+              Close
+            </Button>
+            {onNavigate && (
+              <Button
+                type="button"
+                onClick={() => {
+                  const target = liveSelectedItem;
+                  setSelectedItem(null);
+                  jumpToItem(target);
+                }}
+              >
+                Open in module
+                <ArrowUpRight className="ml-1.5 h-4 w-4" />
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  };
+
+  const renderQuickTaskDialog = () => {
+    if (!addTaskDate || !canManageTasks) return null;
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) setAddTaskDate(null);
+        }}
+      >
+        <DialogContent size="md">
+          <DialogHeader>
+            <DialogTitle>Add scheduled task</DialogTitle>
+            <DialogDescription>
+              Create a team or branch task directly on the calendar.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form
+            className="grid gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const title = taskForm.title.trim();
+              if (!title) {
+                toast.error("Give the task a title");
+                return;
+              }
+              if (!taskForm.dueDate) {
+                toast.error("Pick a due date");
+                return;
+              }
+              createTaskMut.mutate({
+                title,
+                details: taskForm.details.trim(),
+                dueDate: taskForm.dueDate,
+                assignedTo: taskForm.assignedTo === UNASSIGNED ? null : taskForm.assignedTo,
+                branchId: taskForm.branchId === NO_BRANCH ? null : taskForm.branchId,
+                category: taskForm.category,
+                priority: taskForm.priority,
+              });
+            }}
+          >
+            <div className="grid gap-1.5">
+              <Label htmlFor="cal-new-task-title">Title</Label>
+              <Input
+                id="cal-new-task-title"
+                maxLength={160}
+                placeholder="e.g. Confirm shoot checklist or call follow-up"
+                value={taskForm.title}
+                onChange={(e) => setTaskForm((f) => ({ ...f, title: e.target.value }))}
+              />
+            </div>
+
+            <div className="grid gap-1.5">
+              <Label htmlFor="cal-new-task-details">Details</Label>
+              <Textarea
+                id="cal-new-task-details"
+                rows={3}
+                maxLength={3000}
+                placeholder="Optional instructions or context..."
+                value={taskForm.details}
+                onChange={(e) => setTaskForm((f) => ({ ...f, details: e.target.value }))}
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <Label htmlFor="cal-new-task-due">Due date</Label>
+                <Input
+                  id="cal-new-task-due"
+                  type="date"
+                  value={taskForm.dueDate}
+                  onChange={(e) => setTaskForm((f) => ({ ...f, dueDate: e.target.value }))}
+                />
+              </div>
+
+              <SimpleSelect
+                id="cal-new-task-assignee"
+                label="Assigned to"
+                value={taskForm.assignedTo}
+                onChange={(next) => setTaskForm((f) => ({ ...f, assignedTo: next }))}
+                options={[
+                  { value: UNASSIGNED, label: "Unassigned / Whole branch" },
+                  ...teamMembers.map((m) => ({
+                    value: m.id,
+                    label: `${m.name}${m.roleName ? ` (${m.roleName})` : ""}`,
+                  })),
+                ]}
+              />
+
+              <SimpleSelect
+                id="cal-new-task-cat"
+                label="Category"
+                value={taskForm.category}
+                onChange={(next) =>
+                  setTaskForm((f) => ({ ...f, category: next as TaskCategoryValue }))
+                }
+                options={TASK_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))}
+              />
+
+              <SimpleSelect
+                id="cal-new-task-pri"
+                label="Priority"
+                value={taskForm.priority}
+                onChange={(next) => setTaskForm((f) => ({ ...f, priority: next as TaskPriority }))}
+                options={TASK_PRIORITIES.map((p) => ({ value: p.value, label: p.label }))}
+              />
+            </div>
+
+            {branches.length > 0 && (
+              <SimpleSelect
+                id="cal-new-task-branch"
+                label="Branch"
+                value={taskForm.branchId}
+                onChange={(next) => setTaskForm((f) => ({ ...f, branchId: next }))}
+                options={[
+                  { value: NO_BRANCH, label: "No specific branch" },
+                  ...branches.map((b) => ({ value: b.id, label: b.name })),
+                ]}
+              />
+            )}
+
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setAddTaskDate(null)}
+                disabled={createTaskMut.isPending}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={createTaskMut.isPending}>
+                {createTaskMut.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                Save scheduled task
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    );
+  };
+
+  const renderAgendaBuckets = (emptyHint: string) => {
+    if (filteredItems.length === 0) {
+      return (
+        <div className="rounded-xl border border-dashed border-border p-8 text-center">
+          <Clock className="mx-auto mb-2 h-6 w-6 text-muted-foreground" />
+          <p className="font-medium">Nothing scheduled for this filter</p>
+          <p className="mt-1 text-sm text-muted-foreground">{emptyHint}</p>
+        </div>
+      );
+    }
+    return (
+      <div className="space-y-4">
+        {groupedByBucket.map((g) => (
+          <div key={g.bucket} className="space-y-2">
+            <div className="flex items-center gap-2">
+              <h3
+                className={cn(
+                  "text-sm font-semibold",
+                  g.bucket === "overdue" ? "text-destructive" : "text-foreground",
+                )}
+              >
+                {AGENDA_BUCKET_LABELS[g.bucket]}
+              </h3>
+              <Badge variant={g.bucket === "overdue" ? "destructive" : "outline"}>
+                {g.items.length}
+              </Badge>
+            </div>
+            <div className="space-y-2">{g.items.map(renderItemRow)}</div>
+          </div>
+        ))}
       </div>
     );
   };
@@ -604,133 +1898,246 @@ export function RoleCalendarPanel({
   }
 
   if (compact) {
-    const compactAgendaItems = filteredItems.slice(0, 6);
+    const compactAgendaItems = filteredItems.slice(0, 8);
     return (
-      <SectionCard
-        title="Upcoming Tasks & Role Calendar"
-        description={
-          payload
-            ? `${payload.roleLabel}${payload.branchLabel ? ` · ${payload.branchLabel}` : ""} · ${businessLabel}`
-            : "Category-wise tasks, follow-ups, bookings, shifts and deadlines for your role."
-        }
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              aria-label="Refresh calendar"
-              onClick={() => void calQ.refetch()}
-              disabled={calQ.isFetching}
-            >
-              <RefreshCw className={cn("h-3.5 w-3.5", calQ.isFetching && "animate-spin")} />
-            </Button>
-            {onNavigate && (
+      <>
+        <SectionCard
+          title="Upcoming Tasks & Role Calendar"
+          description={
+            payload
+              ? `${payload.roleLabel}${payload.branchLabel ? ` · ${payload.branchLabel}` : ""} · ${businessLabel}`
+              : "Category-wise tasks, follow-ups, bookings, shifts and deadlines for your role."
+          }
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
-                onClick={() => onNavigate("calendars")}
+                variant="ghost"
+                aria-label="Refresh calendar"
+                onClick={() => void calQ.refetch()}
+                disabled={calQ.isFetching}
               >
-                <CalendarDays className="mr-1.5 h-3.5 w-3.5" />
-                Open full calendar
+                <RefreshCw className={cn("h-3.5 w-3.5", calQ.isFetching && "animate-spin")} />
               </Button>
-            )}
-          </div>
-        }
-      >
-        {calQ.isLoading ? (
-          <div className="h-32 animate-pulse rounded-xl bg-muted/50" />
-        ) : (
-          <div className="space-y-3">
-            {renderProfileRequirementsBar(4)}
-
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div
-                className={cn(
-                  "rounded-xl border p-2.5",
-                  counts.overdue > 0 ? "border-destructive/40 bg-destructive/5" : "border-border bg-muted/30",
-                )}
-              >
-                <p className="text-[11px] text-muted-foreground">Overdue</p>
-                <p className={cn("text-lg font-bold tabular-nums", counts.overdue > 0 && "text-destructive")}>
-                  {counts.overdue}
-                </p>
-              </div>
-              <div className="rounded-xl border border-border bg-muted/30 p-2.5">
-                <p className="text-[11px] text-muted-foreground">Due today</p>
-                <p className="text-lg font-bold tabular-nums">{counts.today}</p>
-              </div>
-              <div className="rounded-xl border border-border bg-muted/30 p-2.5">
-                <p className="text-[11px] text-muted-foreground">Next 7 days</p>
-                <p className="text-lg font-bold tabular-nums">{counts.week}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOnlyMine((v) => !v)}
-                className={cn(
-                  "rounded-xl border p-2.5 text-left transition-colors",
-                  onlyMine ? "border-primary bg-primary/10" : "border-border bg-muted/30",
-                )}
-              >
-                <p className="text-[11px] text-muted-foreground">Assigned to me</p>
-                <p className="text-lg font-bold tabular-nums">{counts.assigned}</p>
-              </button>
-            </div>
-
-            {categorySummary.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
+              {canManageTasks && (
                 <Button
                   type="button"
                   size="sm"
-                  variant={categoryFilter === "all" ? "default" : "outline"}
-                  className="h-7 px-2.5 text-xs"
-                  onClick={() => setCategoryFilter("all")}
+                  variant="outline"
+                  onClick={() => openAddTaskDialog(todayYmd)}
                 >
-                  All ({allItems.length})
+                  <Plus className="mr-1 h-3.5 w-3.5" />
+                  Add task
                 </Button>
-                {categorySummary.slice(0, 7).map((cat) => (
+              )}
+              {onNavigate && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="hero"
+                  onClick={() => onNavigate("calendars")}
+                >
+                  <CalendarDays className="mr-1.5 h-3.5 w-3.5" />
+                  Expand full calendar
+                </Button>
+              )}
+            </div>
+          }
+        >
+          {calQ.isLoading ? (
+            <div className="h-32 animate-pulse rounded-xl bg-muted/50" />
+          ) : (
+            <div className="space-y-3">
+              {renderWarningsBanner()}
+              {renderProfileRequirementsBar(4)}
+
+              {(teamMembers.length > 0 || branches.length > 0) && (
+                <div className="flex flex-wrap items-end gap-2">
+                  {teamMembers.length > 0 && (
+                    <div className="min-w-[200px] flex-1 sm:max-w-xs">
+                      <SimpleSelect
+                        id="cal-assignee"
+                        label="Team member"
+                        value={selectedAssignee}
+                        onChange={setSelectedAssignee}
+                        options={assigneeOptions}
+                      />
+                    </div>
+                  )}
+                  {branches.length > 0 && (
+                    <div className="w-44">
+                      <SimpleSelect
+                        id="cal-branch"
+                        label="Branch"
+                        value={branchFilter}
+                        onChange={setBranchFilter}
+                        options={[
+                          { value: "all", label: "All branches" },
+                          ...branches.map((b) => ({ value: b.id, label: b.name })),
+                        ]}
+                      />
+                    </div>
+                  )}
+                  {hasActiveFilters && (
+                    <Button type="button" size="sm" variant="ghost" onClick={clearAllFilters}>
+                      Clear filters
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div
+                  className={cn(
+                    "rounded-xl border p-2.5",
+                    counts.overdue > 0
+                      ? "border-destructive/40 bg-destructive-container/35"
+                      : "border-border bg-muted/30",
+                  )}
+                >
+                  <p className="text-[11px] text-muted-foreground">Overdue</p>
+                  <p
+                    className={cn(
+                      "text-lg font-bold tabular-nums",
+                      counts.overdue > 0 && "text-destructive",
+                    )}
+                  >
+                    {counts.overdue}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-muted/30 p-2.5">
+                  <p className="text-[11px] text-muted-foreground">Due today</p>
+                  <p className="text-lg font-bold tabular-nums">{counts.today}</p>
+                </div>
+                <div className="rounded-xl border border-border bg-muted/30 p-2.5">
+                  <p className="text-[11px] text-muted-foreground">Next 7 days</p>
+                  <p className="text-lg font-bold tabular-nums">{counts.week}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={!resolvedMyStaffId}
+                  onClick={toggleMineFilter}
+                  className={cn(
+                    "rounded-xl border p-2.5 text-left transition-colors disabled:cursor-default disabled:opacity-75",
+                    onlyMine ? "border-primary bg-primary/10" : "border-border bg-muted/30",
+                  )}
+                >
+                  <p className="text-[11px] text-muted-foreground">Assigned to me</p>
+                  <p className="text-lg font-bold tabular-nums">{counts.assigned}</p>
+                </button>
+              </div>
+
+              {sourceSummary.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-muted-foreground">Modules:</span>
                   <Button
-                    key={cat.key}
                     type="button"
                     size="sm"
-                    variant={categoryFilter === cat.key ? "default" : "outline"}
+                    variant={sourceFilter === "all" ? "default" : "outline"}
                     className="h-7 px-2.5 text-xs"
-                    onClick={() => setCategoryFilter(cat.key)}
+                    onClick={() => setSourceFilter("all")}
                   >
-                    {cat.label} ({cat.total})
-                    {cat.overdue > 0 ? ` · ${cat.overdue}!` : ""}
+                    All ({preSourceItems.length})
                   </Button>
-                ))}
-              </div>
-            )}
+                  {sourceSummary.slice(0, 7).map((mod) => (
+                    <Button
+                      key={mod.type}
+                      type="button"
+                      size="sm"
+                      variant={sourceFilter === mod.type ? "default" : "outline"}
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() =>
+                        setSourceFilter((prev) => (prev === mod.type ? "all" : mod.type))
+                      }
+                    >
+                      {mod.label} ({mod.count})
+                    </Button>
+                  ))}
+                </div>
+              )}
 
-            {renderViewSwitcher(true)}
+              {categorySummary.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={categoryFilter === "all" ? "default" : "outline"}
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => setCategoryFilter("all")}
+                  >
+                    All categories ({counts.total})
+                  </Button>
+                  {categorySummary.slice(0, 7).map((cat) => (
+                    <Button
+                      key={cat.key}
+                      type="button"
+                      size="sm"
+                      variant={categoryFilter === cat.key ? "default" : "outline"}
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() =>
+                        setCategoryFilter((prev) => (prev === cat.key ? "all" : cat.key))
+                      }
+                    >
+                      {cat.label} ({cat.total}){cat.overdue > 0 ? ` · ${cat.overdue}!` : ""}
+                    </Button>
+                  ))}
+                </div>
+              )}
 
-            {viewMode === "month" && renderMonthGridView(true)}
+              {renderViewSwitcher(true)}
 
-            {filteredItems.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
-                No upcoming items match this filter for the next {daysAhead} days.
-              </p>
-            ) : viewMode === "categories" ? (
-              <div className="grid gap-3 md:grid-cols-2">
-                {groupedByCategory.slice(0, 4).map((group) => (
-                  <div key={group.key} className="space-y-2 rounded-xl border border-border bg-muted/20 p-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold">{group.label}</h3>
-                      <Badge variant="outline">{group.items.length}</Badge>
+              {effectiveViewMode === "week" ? (
+                renderWeekView(true)
+              ) : effectiveViewMode === "month" ? (
+                renderMonthGridView(true)
+              ) : filteredItems.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
+                  No upcoming items match this filter for the next {daysAhead} days.
+                </p>
+              ) : effectiveViewMode === "categories" ? (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {groupedByCategory.slice(0, 4).map((group) => (
+                    <div
+                      key={group.key}
+                      className="space-y-2 rounded-xl border border-border bg-muted/20 p-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-semibold">{group.label}</h3>
+                        <Badge variant="outline">{group.items.length}</Badge>
+                      </div>
+                      <div className="space-y-2">{group.items.slice(0, 3).map(renderItemRow)}</div>
                     </div>
-                    <div className="space-y-2">{group.items.slice(0, 3).map(renderItemRow)}</div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="space-y-2">{compactAgendaItems.map(renderItemRow)}</div>
-            )}
-          </div>
-        )}
-      </SectionCard>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {compactAgendaItems.map(renderItemRow)}
+                  {filteredItems.length > compactAgendaItems.length && onNavigate && (
+                    <div className="flex items-center justify-between rounded-xl border border-dashed border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+                      <span>
+                        Showing {compactAgendaItems.length} of {filteredItems.length} upcoming items
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs text-primary"
+                        onClick={() => onNavigate("calendars")}
+                      >
+                        View all {filteredItems.length}
+                        <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </SectionCard>
+        {renderDetailDialog()}
+        {renderQuickTaskDialog()}
+      </>
     );
   }
 
@@ -745,16 +2152,28 @@ export function RoleCalendarPanel({
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {canManageTasks && (
+              <Button
+                type="button"
+                size="sm"
+                variant="default"
+                onClick={() => openAddTaskDialog(selectedDay || todayYmd)}
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" />
+                Add scheduled task
+              </Button>
+            )}
             <div className="w-36">
               <SimpleSelect
                 id="cal-horizon"
                 value={daysAhead}
-                onChange={(v) => setDaysAhead(v)}
+                onChange={(v) => setDaysAhead(v as "7" | "14" | "30" | "60" | "90")}
                 options={[
                   { value: "7", label: "Next 7 days" },
                   { value: "14", label: "Next 14 days" },
                   { value: "30", label: "Next 30 days" },
                   { value: "60", label: "Next 60 days" },
+                  { value: "90", label: "Next 90 days" },
                 ]}
               />
             </div>
@@ -775,16 +2194,7 @@ export function RoleCalendarPanel({
           <div className="h-56 animate-pulse rounded-xl bg-muted/50" />
         ) : (
           <div className="space-y-4">
-            {(payload?.warnings?.length ?? 0) > 0 && (
-              <div className="flex items-start gap-2 rounded-xl border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                <div>
-                  <p className="font-medium text-foreground">Some optional sources reported warnings:</p>
-                  <p>{payload?.warnings.join(" · ")}</p>
-                </div>
-              </div>
-            )}
-
+            {renderWarningsBanner()}
             {renderProfileRequirementsBar(8)}
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -794,14 +2204,19 @@ export function RoleCalendarPanel({
                 className={cn(
                   "rounded-xl border p-3 text-left transition-colors",
                   bucketFilter === "overdue"
-                    ? "border-destructive bg-destructive/10"
+                    ? "border-destructive bg-destructive-container/60"
                     : counts.overdue > 0
-                      ? "border-destructive/40 bg-destructive/5"
+                      ? "border-destructive/40 bg-destructive-container/30"
                       : "border-border bg-card",
                 )}
               >
                 <p className="text-xs text-muted-foreground">Overdue</p>
-                <p className={cn("mt-1 text-2xl font-bold tabular-nums", counts.overdue > 0 && "text-destructive")}>
+                <p
+                  className={cn(
+                    "mt-1 text-2xl font-bold tabular-nums",
+                    counts.overdue > 0 && "text-destructive",
+                  )}
+                >
                   {counts.overdue}
                 </p>
               </button>
@@ -810,7 +2225,9 @@ export function RoleCalendarPanel({
                 onClick={() => setBucketFilter(bucketFilter === "today" ? "all" : "today")}
                 className={cn(
                   "rounded-xl border p-3 text-left transition-colors",
-                  bucketFilter === "today" ? "border-primary bg-primary/10" : "border-border bg-card",
+                  bucketFilter === "today"
+                    ? "border-primary bg-primary/10"
+                    : "border-border bg-card",
                 )}
               >
                 <p className="text-xs text-muted-foreground">Today</p>
@@ -821,7 +2238,9 @@ export function RoleCalendarPanel({
                 onClick={() => setBucketFilter(bucketFilter === "this_week" ? "all" : "this_week")}
                 className={cn(
                   "rounded-xl border p-3 text-left transition-colors",
-                  bucketFilter === "this_week" ? "border-primary bg-primary/10" : "border-border bg-card",
+                  bucketFilter === "this_week"
+                    ? "border-primary bg-primary/10"
+                    : "border-border bg-card",
                 )}
               >
                 <p className="text-xs text-muted-foreground">Within 7 days</p>
@@ -829,9 +2248,10 @@ export function RoleCalendarPanel({
               </button>
               <button
                 type="button"
-                onClick={() => setOnlyMine((v) => !v)}
+                disabled={!resolvedMyStaffId}
+                onClick={toggleMineFilter}
                 className={cn(
-                  "rounded-xl border p-3 text-left transition-colors",
+                  "rounded-xl border p-3 text-left transition-colors disabled:cursor-default disabled:opacity-75",
                   onlyMine ? "border-primary bg-primary/10" : "border-border bg-card",
                 )}
               >
@@ -848,7 +2268,7 @@ export function RoleCalendarPanel({
                   variant={categoryFilter === "all" ? "default" : "outline"}
                   onClick={() => setCategoryFilter("all")}
                 >
-                  All categories ({allItems.length})
+                  All categories ({counts.total})
                 </Button>
                 {categorySummary.map((cat) => (
                   <Button
@@ -856,7 +2276,9 @@ export function RoleCalendarPanel({
                     type="button"
                     size="sm"
                     variant={categoryFilter === cat.key ? "default" : "outline"}
-                    onClick={() => setCategoryFilter(cat.key)}
+                    onClick={() =>
+                      setCategoryFilter((prev) => (prev === cat.key ? "all" : cat.key))
+                    }
                   >
                     {cat.label} ({cat.total})
                     {cat.overdue > 0 && (
@@ -869,19 +2291,53 @@ export function RoleCalendarPanel({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[200px] flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search tasks, leads, invoices, orders, tickets, bookings, staff..."
-                  className="pl-9"
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
+              <div className="relative lg:col-span-4">
+                <Label htmlFor="cal-search" className="mb-1.5 block">
+                  Search
+                </Label>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="cal-search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Tasks, leads, shoots, visits, bookings, staff..."
+                    className="pl-9"
+                  />
+                </div>
+              </div>
+
+              <div className="lg:col-span-3">
+                <SimpleSelect
+                  id="cal-assignee"
+                  label="Team member"
+                  value={selectedAssignee}
+                  onChange={setSelectedAssignee}
+                  options={assigneeOptions}
                 />
               </div>
-              <div className="w-36">
+
+              <div className="lg:col-span-3">
+                <SimpleSelect
+                  id="cal-source"
+                  label="Module"
+                  value={sourceFilter}
+                  onChange={(v) => setSourceFilter(v as CalendarSourceType | "all")}
+                  options={[
+                    { value: "all", label: `All modules (${preSourceItems.length})` },
+                    ...sourceSummary.map((s) => ({
+                      value: s.type,
+                      label: `${s.label} (${s.count})`,
+                    })),
+                  ]}
+                />
+              </div>
+
+              <div className="lg:col-span-2">
                 <SimpleSelect
                   id="cal-pri"
+                  label="Priority"
                   value={priorityFilter}
                   onChange={setPriorityFilter}
                   options={[
@@ -893,82 +2349,85 @@ export function RoleCalendarPanel({
                   ]}
                 />
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant={onlyMine ? "default" : "outline"}
-                onClick={() => setOnlyMine((v) => !v)}
-              >
-                Mine only
-              </Button>
-              {(categoryFilter !== "all" || bucketFilter !== "all" || priorityFilter !== "all" || selectedDay || onlyMine || search) && (
+
+              {branches.length > 0 && (
+                <div className="lg:col-span-3">
+                  <SimpleSelect
+                    id="cal-branch"
+                    label="Branch"
+                    value={branchFilter}
+                    onChange={setBranchFilter}
+                    options={[
+                      { value: "all", label: "All branches" },
+                      ...branches.map((b) => ({ value: b.id, label: b.name })),
+                    ]}
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 lg:col-span-9">
                 <Button
                   type="button"
                   size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setCategoryFilter("all");
-                    setBucketFilter("all");
-                    setPriorityFilter("all");
-                    setSelectedDay("");
-                    setOnlyMine(false);
-                    setSearch("");
-                  }}
+                  disabled={!resolvedMyStaffId}
+                  variant={onlyMine ? "default" : "outline"}
+                  onClick={toggleMineFilter}
                 >
-                  Clear filters
+                  Mine only
                 </Button>
-              )}
+                {hasActiveFilters && (
+                  <Button type="button" size="sm" variant="ghost" onClick={clearAllFilters}>
+                    Clear filters
+                  </Button>
+                )}
+              </div>
             </div>
 
             <div className="border-t border-border pt-3">{renderViewSwitcher(false)}</div>
 
-            {viewMode === "month" && renderMonthGridView(false)}
-
-            {filteredItems.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border p-8 text-center">
-                <Clock className="mx-auto mb-2 h-6 w-6 text-muted-foreground" />
-                <p className="font-medium">Nothing scheduled for this filter</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Upcoming tasks, assigned leads, tickets, invoices, orders, bookings, shifts, and business-specific schedules will appear here automatically.
-                </p>
-              </div>
-            ) : viewMode === "categories" ? (
-              <div className="grid gap-4 md:grid-cols-2">
-                {groupedByCategory.map((group) => (
-                  <div key={group.key} className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-semibold">{group.label}</h3>
-                      <Badge variant="outline">{group.items.length}</Badge>
+            {effectiveViewMode === "team" ? (
+              renderTeamWorkloadView()
+            ) : effectiveViewMode === "week" ? (
+              renderWeekView(false)
+            ) : effectiveViewMode === "month" ? (
+              <>
+                {renderMonthGridView(false)}
+                {!selectedDay &&
+                  renderAgendaBuckets(
+                    "Click any date in the month grid above to inspect or schedule tasks on that day.",
+                  )}
+              </>
+            ) : effectiveViewMode === "categories" ? (
+              filteredItems.length === 0 ? (
+                renderAgendaBuckets(
+                  "Upcoming tasks, assigned leads, tickets, invoices, orders, bookings, shifts, and business-specific schedules will appear here automatically.",
+                )
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                  {groupedByCategory.map((group) => (
+                    <div
+                      key={group.key}
+                      className="space-y-2 rounded-xl border border-border bg-muted/20 p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-semibold">{group.label}</h3>
+                        <Badge variant="outline">{group.items.length}</Badge>
+                      </div>
+                      <div className="space-y-2">{group.items.map(renderItemRow)}</div>
                     </div>
-                    <div className="space-y-2">{group.items.map(renderItemRow)}</div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )
             ) : (
-              <div className="space-y-4">
-                {groupedByBucket.map((g) => (
-                  <div key={g.bucket} className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <h3
-                        className={cn(
-                          "text-sm font-semibold",
-                          g.bucket === "overdue" ? "text-destructive" : "text-foreground",
-                        )}
-                      >
-                        {AGENDA_BUCKET_LABELS[g.bucket]}
-                      </h3>
-                      <Badge variant={g.bucket === "overdue" ? "destructive" : "outline"}>
-                        {g.items.length}
-                      </Badge>
-                    </div>
-                    <div className="space-y-2">{g.items.map(renderItemRow)}</div>
-                  </div>
-                ))}
-              </div>
+              renderAgendaBuckets(
+                "Upcoming tasks, assigned leads, tickets, invoices, orders, bookings, shifts, and business-specific schedules will appear here automatically.",
+              )
             )}
           </div>
         )}
       </SectionCard>
+      {renderDetailDialog()}
+      {renderQuickTaskDialog()}
     </div>
   );
 }
@@ -976,12 +2435,14 @@ export function RoleCalendarPanel({
 export function RoleCalendarModuleView({
   businessId,
   perms,
+  timezone,
   myStaffId,
   isStaffPortal,
   onNavigate,
 }: {
   businessId: string;
   perms: PermissionSet;
+  timezone?: string | undefined;
   myStaffId?: string | undefined;
   isStaffPortal?: boolean | undefined;
   onNavigate?: ((target: string) => void) | undefined;
@@ -992,6 +2453,7 @@ export function RoleCalendarModuleView({
       <RoleCalendarPanel
         businessId={businessId}
         perms={perms}
+        timezone={timezone}
         myStaffId={myStaffId}
         isStaffPortal={isStaffPortal}
         onNavigate={onNavigate}
@@ -1008,6 +2470,7 @@ export function RoleCalendarModuleView({
         <RoleCalendarPanel
           businessId={businessId}
           perms={perms}
+          timezone={timezone}
           myStaffId={myStaffId}
           isStaffPortal={isStaffPortal}
           onNavigate={onNavigate}

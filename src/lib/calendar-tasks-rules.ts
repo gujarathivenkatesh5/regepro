@@ -8,6 +8,7 @@ export type CalendarSourceType =
   | "task"
   | "lead"
   | "crm_followup"
+  | "customer_visit"
   | "quotation"
   | "support_ticket"
   | "invoice"
@@ -16,6 +17,7 @@ export type CalendarSourceType =
   | "order"
   | "appointment"
   | "reservation"
+  | "waitlist"
   | "room_stay"
   | "shoot"
   | "service_job"
@@ -27,10 +29,49 @@ export type CalendarSourceType =
   | "campaign"
   | "stock_expiry"
   | "project"
+  | "project_session"
   | "purchase_order"
   | "content"
   | "shift"
-  | "leave";
+  | "leave"
+  | "booking_block"
+  | "special_day"
+  | "visit_pack";
+
+export const CALENDAR_SOURCE_LABELS: Record<CalendarSourceType, string> = {
+  task: "Staff task",
+  lead: "Lead",
+  crm_followup: "CRM follow-up",
+  customer_visit: "Client visit",
+  quotation: "Quotation",
+  support_ticket: "Support ticket",
+  invoice: "Invoice due",
+  recurring_billing: "Recurring billing",
+  portal_document: "Portal document",
+  order: "Order",
+  appointment: "Appointment",
+  reservation: "Table booking",
+  waitlist: "Waitlist & queue",
+  room_stay: "Room stay",
+  shoot: "Photo shoot",
+  service_job: "Service job",
+  asset_allocation: "Equipment booking",
+  maintenance: "Asset maintenance",
+  warranty: "Warranty expiry",
+  document_expiry: "Document expiry",
+  workflow: "Workflow item",
+  campaign: "Marketing campaign",
+  stock_expiry: "Stock expiry",
+  project: "Project milestone",
+  project_session: "Event / project session",
+  purchase_order: "Purchase order",
+  content: "Content post",
+  shift: "Work shift",
+  leave: "Staff leave",
+  booking_block: "Blocked time",
+  special_day: "Special / holiday hours",
+  visit_pack: "Visit pack expiry",
+};
 
 export type CalendarPriority = "urgent" | "high" | "normal" | "low";
 
@@ -90,8 +131,17 @@ export interface RoleCalendarItem {
   status: string;
   overdue: boolean;
   assignedToMe: boolean;
+  assigneeId: string | null;
   assigneeLabel: string;
+  relatedStaffIds?: readonly string[] | undefined;
+  branchId?: string | null | undefined;
   branchLabel: string;
+  customerName?: string | undefined;
+  contactPhone?: string | undefined;
+  contactEmail?: string | undefined;
+  location?: string | undefined;
+  detailNotes?: string | undefined;
+  moduleLabel?: string | undefined;
   /** Target tab key in Manage Business (`manage.$businessId`). */
   manageTab: string;
   /** Target view key in My Workplace (`work.$staffId`), if different. */
@@ -99,6 +149,20 @@ export interface RoleCalendarItem {
   /** True when the item is a mutable `staff_tasks` row for this user. */
   canToggleTask: boolean;
   taskAllowedStatuses: readonly ("todo" | "in_progress" | "done" | "approved")[];
+}
+
+export interface CalendarFilterOptions {
+  category?: string | undefined;
+  bucket?: CalendarAgendaBucket | "all" | undefined;
+  day?: string | undefined;
+  onlyMine?: boolean | undefined;
+  priority?: string | undefined;
+  search?: string | undefined;
+  todayYmd?: string | undefined;
+  assigneeId?: string | undefined;
+  staffBranchId?: string | null | undefined;
+  sourceType?: string | undefined;
+  branchId?: string | undefined;
 }
 
 export type CalendarAgendaBucket = "overdue" | "today" | "tomorrow" | "this_week" | "later";
@@ -148,32 +212,64 @@ export function sortCalendarItems(items: readonly RoleCalendarItem[]): RoleCalen
 
 export function filterCalendarItems(
   items: readonly RoleCalendarItem[],
-  filters: {
-    category?: string | undefined;
-    bucket?: CalendarAgendaBucket | "all" | undefined;
-    day?: string | undefined;
-    onlyMine?: boolean | undefined;
-    priority?: string | undefined;
-    search?: string | undefined;
-    todayYmd: string;
-  },
+  filters: CalendarFilterOptions,
 ): RoleCalendarItem[] {
   const q = (filters.search ?? "").trim().toLowerCase();
+  const todayYmd = filters.todayYmd ?? new Date().toISOString().slice(0, 10);
+  const assigneeFilter = filters.assigneeId;
   return sortCalendarItems(
     items.filter((it) => {
       if (filters.category && filters.category !== "all" && it.categoryKey !== filters.category) {
         return false;
       }
+      if (filters.sourceType && filters.sourceType !== "all" && it.sourceType !== filters.sourceType) {
+        return false;
+      }
+      if (filters.branchId && filters.branchId !== "all" && it.branchId !== filters.branchId) {
+        return false;
+      }
       if (filters.bucket && filters.bucket !== "all") {
-        if (bucketForDate(it.date, filters.todayYmd, it.overdue) !== filters.bucket) return false;
+        if (bucketForDate(it.date, todayYmd, it.overdue) !== filters.bucket) return false;
       }
       if (filters.day && it.date !== filters.day) return false;
       if (filters.onlyMine && !it.assignedToMe) return false;
+      if (assigneeFilter && assigneeFilter !== "all") {
+        if (assigneeFilter === "__mine__") {
+          if (!it.assignedToMe) return false;
+        } else if (assigneeFilter === "__unassigned__") {
+          if (it.assigneeId || (it.relatedStaffIds && it.relatedStaffIds.length > 0)) {
+            return false;
+          }
+        } else {
+          const matchDirect = it.assigneeId === assigneeFilter;
+          const matchRelated = Boolean(it.relatedStaffIds?.includes(assigneeFilter));
+          const matchBranchTask = Boolean(
+            filters.staffBranchId &&
+              !it.assigneeId &&
+              it.sourceType === "task" &&
+              it.branchId === filters.staffBranchId,
+          );
+          if (!matchDirect && !matchRelated && !matchBranchTask) return false;
+        }
+      }
       if (filters.priority && filters.priority !== "all" && it.priority !== filters.priority) {
         return false;
       }
       if (q) {
-        const hay = `${it.title} ${it.subtitle} ${it.categoryLabel} ${it.assigneeLabel}`.toLowerCase();
+        const hay = [
+          it.title,
+          it.subtitle,
+          it.categoryLabel,
+          it.assigneeLabel,
+          it.customerName,
+          it.contactPhone,
+          it.location,
+          it.moduleLabel,
+          it.detailNotes,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -346,7 +442,9 @@ export function expandUpcomingShiftEntries(opts: {
     weekdays: number[] | string[];
   } | null;
   approvedLeaveRanges: readonly { start_date: string; end_date: string }[];
+  staffId?: string | null | undefined;
   staffName: string;
+  branchId?: string | null | undefined;
   branchLabel: string;
   assignedToMe: boolean;
 }): RoleCalendarItem[] {
@@ -380,8 +478,12 @@ export function expandUpcomingShiftEntries(opts: {
       status: "scheduled",
       overdue: false,
       assignedToMe: opts.assignedToMe,
+      assigneeId: opts.staffId ?? null,
       assigneeLabel: opts.staffName || "Me",
+      ...(opts.staffId ? { relatedStaffIds: [opts.staffId] } : {}),
+      branchId: opts.branchId ?? null,
       branchLabel: opts.branchLabel,
+      moduleLabel: "Shifts",
       manageTab: "shifts",
       workView: "me",
       canToggleTask: false,
@@ -393,7 +495,7 @@ export function expandUpcomingShiftEntries(opts: {
 
 /**
  * Generates daily team-shift coverage summary entries for owners and `shifts.manage` managers
- * across the next `daysAhead` dates (default 7), accounting for approved staff leaves.
+ * across the next `daysAhead` dates (default 7, up to 31), accounting for approved staff leaves.
  */
 export function expandTeamShiftSummaries(opts: {
   todayYmd: string;
@@ -404,12 +506,13 @@ export function expandTeamShiftSummaries(opts: {
     start_time: string;
     end_time: string;
     weekdays: number[] | string[];
+    branchId?: string | null | undefined;
     branchLabel: string;
     staffIds: readonly string[];
   }[];
   approvedLeaves: readonly { staff_id: string; start_date: string; end_date: string }[];
 }): RoleCalendarItem[] {
-  const days = Math.max(1, Math.min(14, opts.daysAhead ?? 7));
+  const days = Math.max(1, Math.min(31, opts.daysAhead ?? 7));
   const out: RoleCalendarItem[] = [];
   for (const sh of opts.shifts) {
     const wdSet = new Set<number>(
@@ -452,8 +555,12 @@ export function expandTeamShiftSummaries(opts: {
         status: "scheduled",
         overdue: false,
         assignedToMe: false,
+        assigneeId: null,
         assigneeLabel: sh.staffIds.length > 0 ? `${scheduledCount}/${sh.staffIds.length} active` : "Roster",
+        ...(sh.staffIds.length > 0 ? { relatedStaffIds: [...sh.staffIds] } : {}),
+        branchId: sh.branchId ?? null,
         branchLabel: sh.branchLabel,
+        moduleLabel: "Team shifts",
         manageTab: "shifts",
         workView: "shifts",
         canToggleTask: false,
@@ -480,4 +587,122 @@ export function buildMonthGrid(year: number, monthIndex0: number): { ymd: string
     });
   }
   return cells;
+}
+
+const WEEKDAY_SHORT_MON = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+/** Returns 7 consecutive days (Mon..Sun) containing `anchorYmd` in UTC calendar space. */
+export function buildWeekGrid(
+  anchorYmd: string,
+): { ymd: string; weekdayShort: string; dayNum: number }[] {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((anchorYmd ?? "").trim());
+  const anchor = m
+    ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+    : new Date();
+  const monOffset = (anchor.getUTCDay() + 6) % 7; // 0=Mon..6=Sun
+  const monday = new Date(anchor.getTime() - monOffset * 86_400_000);
+  const out: { ymd: string; weekdayShort: string; dayNum: number }[] = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(monday.getTime() + i * 86_400_000);
+    out.push({
+      ymd: d.toISOString().slice(0, 10),
+      weekdayShort: WEEKDAY_SHORT_MON[i]!,
+      dayNum: d.getUTCDate(),
+    });
+  }
+  return out;
+}
+
+export interface TeamMemberWorkloadSummary {
+  id: string;
+  name: string;
+  roleName: string;
+  branchId: string | null;
+  total: number;
+  overdue: number;
+  today: number;
+  tasks: number;
+  leads: number;
+  bookings: number;
+  shoots: number;
+}
+
+function aggregateWorkload(
+  matched: readonly RoleCalendarItem[],
+  todayYmd: string,
+): Omit<TeamMemberWorkloadSummary, "id" | "name" | "roleName" | "branchId"> {
+  let overdue = 0;
+  let today = 0;
+  let tasks = 0;
+  let leads = 0;
+  let bookings = 0;
+  let shoots = 0;
+  for (const item of matched) {
+    const b = bucketForDate(item.date, todayYmd, item.overdue);
+    if (b === "overdue") overdue += 1;
+    else if (b === "today") today += 1;
+
+    if (item.sourceType === "task") tasks += 1;
+    else if (item.sourceType === "lead" || item.sourceType === "crm_followup") leads += 1;
+    else if (
+      item.sourceType === "appointment" ||
+      item.sourceType === "reservation" ||
+      item.sourceType === "room_stay" ||
+      item.sourceType === "waitlist"
+    ) {
+      bookings += 1;
+    } else if (
+      item.sourceType === "shoot" ||
+      (item.sourceType === "project_session" && item.categoryKey === "shoots")
+    ) {
+      shoots += 1;
+    }
+  }
+  return { total: matched.length, overdue, today, tasks, leads, bookings, shoots };
+}
+
+/** Summarizes calendar workload per team member (plus an `__unassigned__` bucket when present). */
+export function summarizeByTeamMember(
+  items: readonly RoleCalendarItem[],
+  members: readonly {
+    id: string;
+    name: string;
+    branchId: string | null;
+    roleName?: string | undefined;
+  }[],
+  todayYmd: string,
+): TeamMemberWorkloadSummary[] {
+  const result: TeamMemberWorkloadSummary[] = members.map((m) => {
+    const matched = items.filter(
+      (item) =>
+        item.assigneeId === m.id ||
+        Boolean(item.relatedStaffIds?.includes(m.id)) ||
+        (!item.assigneeId &&
+          item.sourceType === "task" &&
+          Boolean(m.branchId) &&
+          item.branchId === m.branchId),
+    );
+    return {
+      id: m.id,
+      name: m.name,
+      roleName: m.roleName ?? "",
+      branchId: m.branchId,
+      ...aggregateWorkload(matched, todayYmd),
+    };
+  });
+
+  const unassignedItems = items.filter(
+    (item) => !item.assigneeId && !(item.relatedStaffIds?.length),
+  );
+  if (unassignedItems.length > 0) {
+    result.push({
+      id: "__unassigned__",
+      name: "Unassigned / Desk",
+      roleName: "Shared queue",
+      branchId: null,
+      ...aggregateWorkload(unassignedItems, todayYmd),
+    });
+  }
+
+  return result;
 }

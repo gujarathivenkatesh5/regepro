@@ -54,9 +54,11 @@ function playChime() {
 export function KitchenBarDisplayPanel({
   businessId,
   defaultKind = "kot",
+  hubManaged = false,
 }: {
   businessId: string;
   defaultKind?: "kot" | "bot";
+  hubManaged?: boolean;
 }) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
@@ -70,6 +72,12 @@ export function KitchenBarDisplayPanel({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busy, setBusy] = useState<string | null>(null);
   const prevNewCountRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    prevNewCountRef.current = null;
+    setKind(defaultKind);
+    setStationFilter("all");
+  }, [defaultKind]);
 
   const loadFn = useServerFn(getOpsWorkspace);
   const advanceFn = useServerFn(advanceKotTicketStatus);
@@ -242,6 +250,7 @@ export function KitchenBarDisplayPanel({
                   <div className="flex shrink-0 items-center gap-1">
                     {itemNext && (
                       <Button
+                        type="button"
                         size="sm"
                         variant="outline"
                         className="h-9 px-2.5 text-xs capitalize"
@@ -267,6 +276,7 @@ export function KitchenBarDisplayPanel({
                     )}
                     {!done && (
                       <Button
+                        type="button"
                         size="sm"
                         variant="ghost"
                         className="size-9 text-destructive"
@@ -309,6 +319,7 @@ export function KitchenBarDisplayPanel({
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
           {next && (
             <Button
+              type="button"
               size="sm"
               variant="hero"
               className="flex-1 capitalize"
@@ -368,6 +379,7 @@ export function KitchenBarDisplayPanel({
           </Button>
           {t.status !== "served" && t.status !== "cancelled" && (
             <Button
+              type="button"
               size="sm"
               variant="ghost"
               className="text-destructive"
@@ -402,39 +414,61 @@ export function KitchenBarDisplayPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant={kind === "kot" ? "hero" : "outline"}
-            onClick={() => {
-              setKind("kot");
-              setStationFilter("all");
-            }}
-          >
-            <ChefHat className="size-4" /> Kitchen (KOT)
-          </Button>
-          <Button
-            size="sm"
-            variant={kind === "bot" ? "hero" : "outline"}
-            onClick={() => {
-              setKind("bot");
-              setStationFilter("all");
-            }}
-          >
-            <Wine className="size-4" /> Bar &amp; Drinks (BOT)
-          </Button>
-          <Button
-            size="sm"
-            variant={kind === "all" ? "hero" : "outline"}
-            onClick={() => {
-              setKind("all");
-              setStationFilter("all");
-            }}
-          >
-            All Stations
-          </Button>
+          {hubManaged ? (
+            <Button
+              type="button"
+              size="sm"
+              variant={kind === "all" ? "hero" : "outline"}
+              onClick={() => {
+                setKind((prev) => (prev === "all" ? defaultKind : "all"));
+                setStationFilter("all");
+              }}
+            >
+              {kind === "all"
+                ? "Showing all stations (KOT + BOT)"
+                : "View all stations (KOT + BOT)"}
+            </Button>
+          ) : (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant={kind === "kot" ? "hero" : "outline"}
+                onClick={() => {
+                  setKind("kot");
+                  setStationFilter("all");
+                }}
+              >
+                <ChefHat className="size-4" /> Kitchen (KOT)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={kind === "bot" ? "hero" : "outline"}
+                onClick={() => {
+                  setKind("bot");
+                  setStationFilter("all");
+                }}
+              >
+                <Wine className="size-4" /> Bar &amp; Drinks (BOT)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={kind === "all" ? "hero" : "outline"}
+                onClick={() => {
+                  setKind("all");
+                  setStationFilter("all");
+                }}
+              >
+                All Stations
+              </Button>
+            </>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
+            type="button"
             size="sm"
             variant={viewMode === "board" ? "secondary" : "outline"}
             onClick={() => setViewMode("board")}
@@ -443,6 +477,7 @@ export function KitchenBarDisplayPanel({
             <Columns3 className="size-3.5" /> Board
           </Button>
           <Button
+            type="button"
             size="sm"
             variant={viewMode === "grid" ? "secondary" : "outline"}
             onClick={() => setViewMode("grid")}
@@ -482,7 +517,7 @@ export function KitchenBarDisplayPanel({
       {q.error && (
         <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
           <span>{q.error instanceof Error ? q.error.message : "Could not load kitchen/bar tickets."}</span>
-          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
         </div>
       )}
 
@@ -499,6 +534,7 @@ export function KitchenBarDisplayPanel({
             </span>
           </div>
           <Button
+            type="button"
             size="sm"
             variant="outline"
             disabled={busy === waiterCalls[0]!.id}
@@ -550,6 +586,7 @@ export function KitchenBarDisplayPanel({
       {stations.length > 1 && (
         <div className="flex flex-wrap gap-1.5">
           <Button
+            type="button"
             size="sm"
             variant={stationFilter === "all" ? "secondary" : "ghost"}
             className="h-9 text-xs"
@@ -560,6 +597,7 @@ export function KitchenBarDisplayPanel({
           {stations.map((s) => (
             <Button
               key={s}
+              type="button"
               size="sm"
               variant={stationFilter === s ? "secondary" : "ghost"}
               className="h-9 text-xs"
@@ -572,7 +610,13 @@ export function KitchenBarDisplayPanel({
       )}
 
       <SectionCard
-        title={kind === "bot" ? "Bar Display System (BOT)" : "Live Kitchen Display System (KOT)"}
+        title={
+          kind === "all"
+            ? "Live Kitchen & Bar Display (KOT + BOT)"
+            : kind === "bot"
+              ? "Bar Display System (BOT)"
+              : "Live Kitchen Display System (KOT)"
+        }
         description="Auto-refreshes every 5 seconds. Item and ticket status sync across kitchen, bar, waiter pass, and customer orders."
         actions={
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -590,6 +634,7 @@ export function KitchenBarDisplayPanel({
             {(["active", "new", "accepted", "preparing", "ready"] as const).map((st) => (
               <Button
                 key={st}
+                type="button"
                 size="sm"
                 variant={statusFilter === st ? "secondary" : "ghost"}
                 className="h-9 text-xs capitalize"
@@ -651,9 +696,21 @@ export function KitchenBarDisplayPanel({
 }
 
 export function KotScreen(props: ModuleScreenProps) {
-  return <KitchenBarDisplayPanel businessId={props.businessId} defaultKind="kot" />;
+  return (
+    <KitchenBarDisplayPanel
+      businessId={props.businessId}
+      defaultKind="kot"
+      hubManaged={props.hubManaged ?? true}
+    />
+  );
 }
 
 export function BotScreen(props: ModuleScreenProps) {
-  return <KitchenBarDisplayPanel businessId={props.businessId} defaultKind="bot" />;
+  return (
+    <KitchenBarDisplayPanel
+      businessId={props.businessId}
+      defaultKind="bot"
+      hubManaged={props.hubManaged ?? true}
+    />
+  );
 }

@@ -15,7 +15,7 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - /var/lib/reviewgeniepro/postgres:/var/lib/postgresql/data
+      - ${POSTGRES_DATA_DIR:-/var/lib/reviewgeniepro/postgres}:/var/lib/postgresql/data
       - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
       - ./postgres/00-pre-auth-schema.sql:/docker-entrypoint-initdb.d/00-pre-auth-schema.sql:ro
     command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
@@ -155,7 +155,7 @@ services:
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
-      - /var/lib/reviewgeniepro/redis:/data
+      - ${REDIS_DATA_DIR:-/var/lib/reviewgeniepro/redis}:/data
     mem_limit: 768m
     cpus: "0.5"
     healthcheck:

@@ -216,7 +216,7 @@ function WorkPage() {
         <div className="glass space-y-3 rounded-2xl p-8 text-center">
           <h1 className="text-xl font-semibold">Couldn't load your workplace</h1>
           <p className="text-sm text-destructive">{errorText(placesError)}</p>
-          <Button size="sm" variant="outline" onClick={() => void refetchPlaces()}>
+          <Button type="button" size="sm" variant="outline" onClick={() => void refetchPlaces()}>
             Retry
           </Button>
         </div>
@@ -297,7 +297,7 @@ function WorkPage() {
     },
   ];
   const moduleTabs: { id: View; label: string; show: boolean }[] = MODULES.filter(
-    (m) => m.id !== "calendars",
+    (m) => m.id !== "calendars" && (m.id !== "reports" || !crm.reports),
   ).map((m) => ({
     id: m.id as View,
     label:
@@ -361,7 +361,7 @@ function WorkPage() {
                     : (hub.items[0]?.id ?? "me");
                   void navigate({ search: { view: target }, replace: true, resetScroll: false });
                 }}
-                className="gap-1.5"
+                className="gap-1.5 text-left"
               >
                 <RepIcon className="size-3.5 shrink-0 opacity-85" aria-hidden />
                 <span>{hub.label}</span>
@@ -440,7 +440,14 @@ function WorkPage() {
       {current === "leads" && <PipelineTab key={w.business_id} businessId={w.business_id} perms={perms} />}
       {current === "customers" && <CustomersTab key={w.business_id} businessId={w.business_id} perms={perms} />}
       {current === "quotes" && <QuotationsTab key={w.business_id} businessId={w.business_id} perms={perms} />}
-      {current === "reports" && <SalesReportsTab key={w.business_id} businessId={w.business_id} perms={perms} myStaffId={w.staff_id} />}
+      {current === "reports" && crm.reports && (
+        <SalesReportsTab
+          key={w.business_id}
+          businessId={w.business_id}
+          perms={perms}
+          myStaffId={w.staff_id}
+        />
+      )}
       {current === "calendars" && (
         <RoleCalendarPanel
           businessId={w.business_id}
@@ -511,6 +518,7 @@ function WorkPage() {
         />
       )}
       {current !== "calendars" &&
+        (current !== "reports" || !crm.reports) &&
         MODULE_IDS.has(current) &&
         (current !== "google_profile" || Boolean(googleQ.data?.configured)) &&
         capAllowed(current) &&
@@ -740,7 +748,7 @@ function MyDay({
       <SectionCard title="Today" description={`${today} · ${timezone}`}>
         <div className="space-y-2 text-sm text-destructive">
           <p>{error ? errorText(error) : "Couldn't load your attendance."}</p>
-          <Button size="sm" variant="outline" onClick={() => void refetch()}>
+          <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
             Retry
           </Button>
         </div>
@@ -794,19 +802,19 @@ function MyDay({
           </div>
           {!todayRec ? (
             <div className="flex flex-wrap gap-2">
-              <Button variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("in")}>
+              <Button type="button" variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("in")}>
                 <QrCode /> Scan attendance QR
               </Button>
-              <Button variant="outline" size="lg" disabled={busy} onClick={() => punch("in")}>
+              <Button type="button" variant="outline" size="lg" disabled={busy} onClick={() => punch("in")}>
                 {busy ? <Loader2 className="animate-spin" /> : <LogIn />} Check in
               </Button>
             </div>
           ) : !todayRec.check_out_at ? (
             <div className="flex flex-wrap gap-2">
-              <Button variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("out")}>
+              <Button type="button" variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("out")}>
                 <QrCode /> Scan QR to check out
               </Button>
-              <Button variant="glass" size="lg" disabled={busy} onClick={() => punch("out")}>
+              <Button type="button" variant="glass" size="lg" disabled={busy} onClick={() => punch("out")}>
                 {busy ? <Loader2 className="animate-spin" /> : <LogOut />} Check out
               </Button>
             </div>
@@ -846,7 +854,7 @@ function MyDay({
       <SectionCard
         title="My attendance this month"
         actions={
-          <Button size="sm" variant="ghost" onClick={() => setFixDate(today)}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setFixDate(today)}>
             Request a correction
           </Button>
         }
@@ -874,7 +882,7 @@ function MyDay({
                   {pendingFix.has(r.work_date) ? (
                     <span className="text-xs text-muted-foreground">Correction pending</span>
                   ) : (
-                    <Button size="sm" variant="ghost" onClick={() => setFixDate(r.work_date)}>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setFixDate(r.work_date)}>
                       Fix
                     </Button>
                   )}
@@ -888,7 +896,7 @@ function MyDay({
       <SectionCard
         title="My leave"
         actions={
-          <Button size="sm" variant="hero" onClick={() => setLeaveOpen(true)}>
+          <Button type="button" size="sm" variant="hero" onClick={() => setLeaveOpen(true)}>
             Request leave
           </Button>
         }
@@ -914,7 +922,7 @@ function MyDay({
                   </Badge>
                   {(l.status === "pending" ||
                     (l.status === "approved" && l.start_date > today)) && (
-                    <Button size="sm" variant="ghost" onClick={() => cancelLeave(l.id)}>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => cancelLeave(l.id)}>
                       Cancel
                     </Button>
                   )}
@@ -1051,7 +1059,7 @@ function LeaveDialog({
           </p>
         </form>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" form="leave-form" variant="hero" disabled={busy}>
@@ -1178,7 +1186,7 @@ function CorrectionDialog({
           </div>
         </form>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" form="fix-form" variant="hero" disabled={busy}>

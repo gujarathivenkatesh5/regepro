@@ -38,6 +38,17 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 COMPAT_SQL="${REPO_ROOT}/infra/vps/postgres/00-init-supabase-compat.sql"
 MIGRATIONS_DIR="${REPO_ROOT}/drizzle/migrations"
 
+sha256_file() {
+  local target="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "${target}" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "${target}" | awk '{print $1}'
+  else
+    openssl dgst -sha256 "${target}" | awk '{print $NF}'
+  fi
+}
+
 echo "[migrate] Testing database connectivity..."
 psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -c "SELECT current_database(), version();" >/dev/null
 
@@ -73,7 +84,7 @@ FAILED=0
 
 for file in "${MIGRATIONS_DIR}"/*.sql; do
   name="$(basename "${file}")"
-  checksum="$(sha256sum "${file}" | awk '{print $1}')"
+  checksum="$(sha256_file "${file}")"
 
   existing="$(psql "${DATABASE_URL}" -tAc "SELECT checksum_sha256 FROM public._vps_migration_history WHERE filename = '${name}';" 2>/dev/null || true)"
   if [[ -n "${existing}" ]]; then
@@ -91,9 +102,9 @@ for file in "${MIGRATIONS_DIR}"/*.sql; do
   fi
 
   echo "[migrate] Applying ${name}..."
-  if [[ "${HAS_PG_CRON}" != "t" ]] && grep -qiE '^\s*create\s+extension\s+(if\s+not\s+exists\s+)?pg_cron\s*;' "${file}"; then
+  if [[ "${HAS_PG_CRON}" != "t" ]] && grep -qiE '^[[:space:]]*create[[:space:]]+extension[[:space:]]+(if[[:space:]]+not[[:space:]]+exists[[:space:]]+)?pg_cron[[:space:]]*;' "${file}"; then
     RUN_OK=0
-    sed -E 's/^([[:space:]]*create[[:space:]]+extension[[:space:]]+(if[[:space:]]+not[[:space:]]+exists[[:space:]]+)?pg_cron[[:space:]]*;)/-- [vps-shim] \1/I' "${file}" \
+    sed -E 's/^([[:space:]]*[cC][rR][eE][aA][tT][eE][[:space:]]+[eE][xX][tT][eE][nN][sS][iI][oO][nN][[:space:]]+([iI][fF][[:space:]]+[nN][oO][tT][[:space:]]+[eE][xX][iI][sS][tT][sS][[:space:]]+)?[pP][gG]_[cC][rR][oO][nN][[:space:]]*;)/-- [vps-shim] \1/' "${file}" \
       | psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 --single-transaction >/dev/null || RUN_OK=$?
   else
     RUN_OK=0
@@ -201,7 +212,7 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/21-url-redi
   # into public.redirect_domains so same-domain redirects work automatically on any host.
   for raw_origin in "${APP_ORIGIN:-}" "${PUBLIC_ORIGIN:-}" "${SITE_URL:-}" "${DOMAIN:-}"; do
     [[ -z "${raw_origin}" ]] && continue
-    host="$(printf '%s' "${raw_origin}" | sed -E 's#^https?://##I; s#/.*$##; s#:[0-9]+$##; s#\.$##' | tr '[:upper:]' '[:lower:]')"
+    host="$(printf '%s' "${raw_origin}" | sed -E 's#^[hH][tT][tT][pP][sS]?://##; s#/.*$##; s#:[0-9]+$##; s#\.$##' | tr '[:upper:]' '[:lower:]')"
     [[ -z "${host}" ]] && continue
     echo "[migrate] Registering deployed redirect domain: ${host}"
     psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -v deploy_host="${host}" <<'SQL' >/dev/null

@@ -456,7 +456,6 @@ export const WORK_WORKSPACE_HUBS: readonly WorkHubDef[] = [
       "budgets",
       "advances",
       "billing",
-      "reports",
     ],
   },
   {

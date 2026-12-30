@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- ReviewGeniePro Optional Caddy v2 Reverse Proxy (Method B) for user __USER_NAME__ -->
+<!-- Note: Binding ports 80/443 on macOS requires running in /Library/LaunchDaemons (as root) or lowering net.inet.ip.portrange.reservedhigh -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>in.reviewgeniepro.caddy</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>__APP_ROOT__/current/infra/mac-mini/scripts/run-with-env.sh</string>
+    <string>__CADDY_BIN__</string>
+    <string>run</string>
+    <string>--config</string>
+    <string>__APP_ROOT__/config/Caddyfile</string>
+    <string>--adapter</string>
+    <string>caddyfile</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__APP_ROOT__/current</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>ENV_FILE</key>
+    <string>__APP_ROOT__/config/.env</string>
+    <key>APP_WORKDIR</key>
+    <string>__APP_ROOT__/current</string>
+    <key>HOME</key>
+    <string>__HOME_DIR__</string>
+    <key>PATH</key>
+    <string>__PATH_ENV__</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>ThrottleInterval</key>
+  <integer>5</integer>
+
+  <key>ExitTimeOut</key>
+  <integer>15</integer>
+
+  <key>StandardOutPath</key>
+  <string>__APP_ROOT__/logs/caddy.out.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>__APP_ROOT__/logs/caddy.err.log</string>
+</dict>
+</plist>

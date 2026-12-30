@@ -172,6 +172,7 @@ export function OrganizationsAdminPanel({
                     </Button>
                     {onOpenAccess && (
                       <Button
+                        type="button"
                         size="sm"
                         variant="ghost"
                         onClick={() => onOpenAccess(o.id, `${o.name} · ${o.public_id}`)}
@@ -180,6 +181,7 @@ export function OrganizationsAdminPanel({
                       </Button>
                     )}
                     <Button
+                      type="button"
                       size="sm"
                       variant="ghost"
                       onClick={() => {
@@ -196,6 +198,7 @@ export function OrganizationsAdminPanel({
                       <Archive /> Archive
                     </Button>
                     <Button
+                      type="button"
                       size="sm"
                       variant="ghost"
                       className="text-destructive"
@@ -214,6 +217,7 @@ export function OrganizationsAdminPanel({
                       <Trash2 /> Delete
                     </Button>
                     <Button
+                      type="button"
                       size="sm"
                       variant="ghost"
                       className="text-destructive"
@@ -249,7 +253,7 @@ export function OrganizationsAdminPanel({
             </DialogDescription>
           </DialogHeader>
           {impact.data && (
-            <div className="rounded-xl border border-border bg-muted/40 p-3 text-xs space-y-1">
+            <div className="min-w-0 max-w-full rounded-xl border border-border bg-muted/40 p-3 text-xs space-y-1">
               <p className="font-medium">Dependency impact summary</p>
               <p>
                 Linked client businesses: <strong>{impact.data.linkedBusinesses}</strong> · Team
@@ -259,10 +263,10 @@ export function OrganizationsAdminPanel({
             </div>
           )}
           {target?.mode === "soft_delete" && (
-            <div className="space-y-1.5">
+            <div className="min-w-0 max-w-full space-y-1.5">
               <Label>Linked client businesses</Label>
               <select
-                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
                 value={childAction}
                 onChange={(e) => setChildAction(e.target.value as "unlink" | "archive_children")}
               >
@@ -273,7 +277,7 @@ export function OrganizationsAdminPanel({
               </select>
             </div>
           )}
-          <div className="space-y-1.5">
+          <div className="min-w-0 max-w-full space-y-1.5">
             <Label htmlFor="org-del-reason">Reason</Label>
             <Input
               id="org-del-reason"
@@ -283,11 +287,13 @@ export function OrganizationsAdminPanel({
             />
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setTarget(null)}>
+            <Button type="button" variant="ghost" className="min-w-0 max-w-full" onClick={() => setTarget(null)}>
               Cancel
             </Button>
             <Button
+              type="button"
               variant={target?.mode === "soft_delete" ? "destructive" : "default"}
+              className="min-w-0 max-w-full"
               disabled={!reason.trim() || mut.isPending}
               onClick={() => mut.mutate()}
             >
@@ -307,7 +313,7 @@ export function OrganizationsAdminPanel({
             </DialogDescription>
           </DialogHeader>
           {impact.data && (
-            <div className="rounded-xl border border-border bg-muted/40 p-3 text-xs space-y-1">
+            <div className="min-w-0 max-w-full rounded-xl border border-border bg-muted/40 p-3 text-xs space-y-1">
               <p className="font-medium">Dependency impact summary</p>
               <p>
                 Linked client businesses (will be unlinked):{" "}
@@ -325,7 +331,7 @@ export function OrganizationsAdminPanel({
             onChange={setForceConfirm}
             label="To confirm, enter the organization ID (or its exact name):"
           />
-          <div className="space-y-1.5">
+          <div className="min-w-0 max-w-full space-y-1.5">
             <Label htmlFor="org-force-reason">Reason</Label>
             <Input
               id="org-force-reason"
@@ -335,11 +341,13 @@ export function OrganizationsAdminPanel({
             />
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setForceTarget(null)}>
+            <Button type="button" variant="ghost" className="min-w-0 max-w-full" onClick={() => setForceTarget(null)}>
               Cancel
             </Button>
             <Button
+              type="button"
               variant="destructive"
+              className="min-w-0 max-w-full"
               disabled={
                 forceMut.isPending ||
                 forceReason.trim().length < 3 ||

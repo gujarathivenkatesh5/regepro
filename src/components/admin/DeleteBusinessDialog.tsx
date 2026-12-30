@@ -64,7 +64,7 @@ export function DeleteBusinessDialog({ business, onClose }: Props) {
           <DialogDescription>Choose how. Only the last option deletes data straight away.</DialogDescription>
         </DialogHeader>
 
-        <div className="rounded-xl border p-3 text-sm">
+        <div className="min-w-0 max-w-full rounded-xl border p-3 text-sm">
           <p className="font-medium">Linked to this business</p>
           {report.isLoading ? (
             <p className="mt-2 flex items-center gap-2 text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Checking…</p>
@@ -84,27 +84,51 @@ export function DeleteBusinessDialog({ business, onClose }: Props) {
           )}
         </div>
 
-        <div className="space-y-1.5">
+        <div className="min-w-0 max-w-full space-y-1.5">
           <Label htmlFor="del-reason">Reason (kept with the record)</Label>
           <Textarea id="del-reason" maxLength={300} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Customer closed the shop" />
         </div>
 
-        <div className="space-y-2 text-sm">
-          <Button variant="glass" className="w-full justify-start" disabled={busy || business.account_status === "suspended"} onClick={() => setStatus.mutate("suspended")}>
+        <div className="min-w-0 max-w-full space-y-2 text-sm">
+          <Button
+            type="button"
+            variant="glass"
+            className="h-auto min-h-10 w-full items-start justify-start py-2.5 text-left [&_svg]:mt-0.5"
+            disabled={busy || business.account_status === "suspended"}
+            onClick={() => setStatus.mutate("suspended")}
+          >
             <Ban /> Suspend — pause everything, keep it in the list
           </Button>
-          <Button variant="glass" className="w-full justify-start" disabled={busy || business.account_status === "archived"} onClick={() => setStatus.mutate("archived")}>
+          <Button
+            type="button"
+            variant="glass"
+            className="h-auto min-h-10 w-full items-start justify-start py-2.5 text-left [&_svg]:mt-0.5"
+            disabled={busy || business.account_status === "archived"}
+            onClick={() => setStatus.mutate("archived")}
+          >
             <Archive /> Archive — keep history, stop daily use
           </Button>
-          <Button variant="destructive" className="w-full justify-start" disabled={busy} onClick={() => softDelete.mutate()}>
+          <Button
+            type="button"
+            variant="destructive"
+            className="h-auto min-h-10 w-full items-start justify-start py-2.5 text-left [&_svg]:mt-0.5"
+            disabled={busy}
+            onClick={() => softDelete.mutate()}
+          >
             {softDelete.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />} Move to Deleted items — restore within {RETENTION_DAYS} days
           </Button>
-          <Button variant="outline" className="w-full justify-start border-destructive/50 text-destructive" disabled={busy} onClick={() => setForcing(true)}>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-auto min-h-10 w-full items-start justify-start border-destructive/50 py-2.5 text-left text-destructive [&_svg]:mt-0.5"
+            disabled={busy}
+            onClick={() => setForcing(true)}
+          >
             <Trash2 /> Force delete permanently now — skip the {RETENTION_DAYS}-day window
           </Button>
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="ghost" className="min-w-0 max-w-full" onClick={onClose}>Cancel</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

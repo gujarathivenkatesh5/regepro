@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
+  ArrowLeft,
   CalendarClock,
   CheckCircle2,
   CreditCard,
@@ -71,12 +72,21 @@ import { printThermalOrder } from "@/lib/thermal-printer-client";
 
 type SubTab = "floor" | "pos" | "menu_stations" | "reservations";
 
+const SUB_TAB_LABELS: Record<SubTab, string> = {
+  floor: "Floor & Tables",
+  pos: "POS Billing",
+  menu_stations: "Menu & KOT Stations",
+  reservations: "Reservations & Waitlist",
+};
+
 export function RestaurantFloorPosPanel({
   businessId,
   initialTab = "floor",
+  hubManaged = false,
 }: {
   businessId: string;
   initialTab?: SubTab;
+  hubManaged?: boolean;
 }) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
@@ -84,6 +94,10 @@ export function RestaurantFloorPosPanel({
   const [tab, setTab] = useState<SubTab>(initialTab);
   const [busy, setBusy] = useState(false);
   const [printerOpen, setPrinterOpen] = useState(false);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   const loadFn = useServerFn(getOpsWorkspace);
   const floorFn = useServerFn(saveFloor);
@@ -299,28 +313,65 @@ export function RestaurantFloorPosPanel({
       {q.error && (
         <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
           <span>{q.error instanceof Error ? q.error.message : "Could not load floor & POS workspace."}</span>
-          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            { id: "floor", label: "Floor & Tables", icon: LayoutGrid },
-            { id: "pos", label: "POS Billing", icon: ShoppingCart },
-            { id: "menu_stations", label: "Menu & KOT Stations", icon: UtensilsCrossed },
-            { id: "reservations", label: "Reservations & Waitlist", icon: CalendarClock },
-          ] as const
-        ).map(({ id, label, icon: Icon }) => (
-          <Button
-            key={id}
-            size="sm"
-            variant={tab === id ? "hero" : "outline"}
-            onClick={() => setTab(id)}
-          >
-            <Icon className="size-4" /> {label}
-          </Button>
-        ))}
-      </div>
+      {hubManaged ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {tab !== "menu_stations" ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setTab("menu_stations")}
+              >
+                <UtensilsCrossed className="size-4" /> Prep Stations &amp; Tax Config
+              </Button>
+              {tab !== initialTab && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setTab(initialTab)}
+                >
+                  <ArrowLeft className="size-4" /> Back to {SUB_TAB_LABELS[initialTab]}
+                </Button>
+              )}
+            </>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setTab(initialTab)}
+            >
+              <ArrowLeft className="size-4" /> Back to {SUB_TAB_LABELS[initialTab]}
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              { id: "floor", label: "Floor & Tables", icon: LayoutGrid },
+              { id: "pos", label: "POS Billing", icon: ShoppingCart },
+              { id: "menu_stations", label: "Menu & KOT Stations", icon: UtensilsCrossed },
+              { id: "reservations", label: "Reservations & Waitlist", icon: CalendarClock },
+            ] as const
+          ).map(({ id, label, icon: Icon }) => (
+            <Button
+              key={id}
+              type="button"
+              size="sm"
+              variant={tab === id ? "hero" : "outline"}
+              onClick={() => setTab(id)}
+            >
+              <Icon className="size-4" /> {label}
+            </Button>
+          ))}
+        </div>
+      )}
 
       {/* ---------- FLOOR & TABLES ---------- */}
       {tab === "floor" && (
@@ -751,6 +802,7 @@ export function RestaurantFloorPosPanel({
                   <div className="flex items-center gap-2 text-xs">
                     <Badge variant="outline">Drawer open ({fmt(openShift.opening_cash)})</Badge>
                     <Button
+                      type="button"
                       size="sm"
                       variant="outline"
                       onClick={() => {
@@ -781,6 +833,7 @@ export function RestaurantFloorPosPanel({
                       onChange={(e) => setOpeningCash(e.target.value)}
                     />
                     <Button
+                      type="button"
                       size="sm"
                       variant="outline"
                       onClick={() =>
@@ -893,6 +946,7 @@ export function RestaurantFloorPosPanel({
                             <option value="credit">Credit</option>
                           </select>
                           <Button
+                            type="button"
                             size="sm"
                             variant="hero"
                             className="h-9 text-xs"
@@ -1036,6 +1090,7 @@ export function RestaurantFloorPosPanel({
                       <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
                       <div className="flex shrink-0 items-center gap-1">
                         <Button
+                          type="button"
                           size="icon"
                           variant="outline"
                           className="size-9"
@@ -1052,6 +1107,7 @@ export function RestaurantFloorPosPanel({
                         </Button>
                         <span className="w-5 text-center tabular-nums">{c.qty}</span>
                         <Button
+                          type="button"
                           size="icon"
                           variant="outline"
                           className="size-9"
@@ -1065,6 +1121,7 @@ export function RestaurantFloorPosPanel({
                           <Plus className="size-3.5" />
                         </Button>
                         <Button
+                          type="button"
                           size="icon"
                           variant="ghost"
                           className="size-9 text-destructive"
@@ -1222,6 +1279,7 @@ export function RestaurantFloorPosPanel({
                 onChange={(e) => setStForm({ ...stForm, targetMin: e.target.value })}
               />
               <Button
+                type="button"
                 variant="hero"
                 disabled={busy || !stForm.name.trim()}
                 onClick={() =>
@@ -1454,6 +1512,7 @@ export function RestaurantFloorPosPanel({
                 onChange={(e) => setResForm({ ...resForm, partySize: e.target.value })}
               />
               <Button
+                type="button"
                 variant="hero"
                 disabled={busy || !resForm.customerName.trim()}
                 onClick={() =>
@@ -1569,6 +1628,7 @@ export function RestaurantFloorPosPanel({
                 onChange={(e) => setWaitForm({ ...waitForm, partySize: e.target.value })}
               />
               <Button
+                type="button"
                 variant="hero"
                 disabled={busy || !waitForm.customerName.trim()}
                 onClick={() =>
@@ -2065,13 +2125,31 @@ export function RestaurantFloorPosPanel({
 }
 
 export function PosFloorScreen(props: ModuleScreenProps) {
-  return <RestaurantFloorPosPanel businessId={props.businessId} initialTab="floor" />;
+  return (
+    <RestaurantFloorPosPanel
+      businessId={props.businessId}
+      initialTab="floor"
+      hubManaged={props.hubManaged ?? true}
+    />
+  );
 }
 
 export function PosBillingScreen(props: ModuleScreenProps) {
-  return <RestaurantFloorPosPanel businessId={props.businessId} initialTab="pos" />;
+  return (
+    <RestaurantFloorPosPanel
+      businessId={props.businessId}
+      initialTab="pos"
+      hubManaged={props.hubManaged ?? true}
+    />
+  );
 }
 
 export function ReservationsScreen(props: ModuleScreenProps) {
-  return <RestaurantFloorPosPanel businessId={props.businessId} initialTab="reservations" />;
+  return (
+    <RestaurantFloorPosPanel
+      businessId={props.businessId}
+      initialTab="reservations"
+      hubManaged={props.hubManaged ?? true}
+    />
+  );
 }

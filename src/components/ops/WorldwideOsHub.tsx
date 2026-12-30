@@ -111,22 +111,32 @@ function downloadText(filename: string, content: string, mime: string) {
  * 4. Automation Playbooks & Embeddable Website Widgets
  * 5. Global Tax/Currency Settings & Accounting Exports (QuickBooks, Xero, Tally XML, CSV)
  */
-export function WorldwideOsHub({ businessId }: ModuleProps) {
+export function WorldwideOsHub({
+  businessId,
+  hideHeading = false,
+}: ModuleProps & { hideHeading?: boolean | undefined }) {
   return (
     <div className="space-y-4">
-      <div className="glass rounded-2xl p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 text-xl font-bold">
-              <Inbox className="size-5 text-primary" /> Inbox, portal &amp; billing
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Unified customer inbox, e-sign proposals &amp; contracts, recurring billing,
-              automation playbooks, embeddable widgets, tax regimes, and accounting exports.
-            </p>
+      {hideHeading ? (
+        <p className="text-sm text-muted-foreground">
+          Unified customer inbox, e-sign proposals &amp; contracts, recurring billing,
+          automation playbooks, embeddable widgets, tax regimes, and accounting exports.
+        </p>
+      ) : (
+        <div className="glass rounded-2xl p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-bold">
+                <Inbox className="size-5 text-primary" /> Inbox, portal &amp; billing
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Unified customer inbox, e-sign proposals &amp; contracts, recurring billing,
+                automation playbooks, embeddable widgets, tax regimes, and accounting exports.
+              </p>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <Tabs defaultValue="inbox" className="space-y-4">
         <div className="overflow-x-auto pb-1">

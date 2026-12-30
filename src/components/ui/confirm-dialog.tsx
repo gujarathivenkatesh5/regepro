@@ -57,7 +57,7 @@ export function ConfirmActionDialog({
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
         {requireReason && (
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 max-w-full gap-1.5">
             <Label htmlFor="confirm-action-reason">{reasonLabel}</Label>
             <Textarea
               id="confirm-action-reason"
@@ -69,10 +69,11 @@ export function ConfirmActionDialog({
             />
           </div>
         )}
-        <DialogFooter className="gap-2">
+        <DialogFooter className="min-w-0 max-w-full gap-2">
           <Button
             type="button"
             variant="ghost"
+            className="min-w-0 max-w-full"
             disabled={busy}
             onClick={() => onOpenChange(false)}
           >
@@ -81,6 +82,7 @@ export function ConfirmActionDialog({
           <Button
             type="button"
             variant={destructive ? "destructive" : "default"}
+            className="min-w-0 max-w-full"
             disabled={busy || !reasonOk}
             onClick={() => void onConfirm(reason.trim())}
           >

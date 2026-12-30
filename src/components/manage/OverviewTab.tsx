@@ -208,16 +208,36 @@ export function OverviewTab({
     { title: "Languages", items: topCounts(rows.map((r) => languageLabel(r.language))) },
   ];
 
+  const overviewIssues: string[] = [];
+  if (isError) {
+    overviewIssues.push(
+      `Couldn't update review statistics.${data ? " Showing the last available figures." : " Statistics unavailable."}`,
+    );
+  }
+  if (opsQuery.isError) {
+    overviewIssues.push("Couldn't load live overview stats.");
+  } else if ((opsQuery.data?.opsWarnings?.length ?? 0) > 0) {
+    overviewIssues.push(
+      `Some overview metrics couldn't load: ${opsQuery.data!.opsWarnings.join(", ")}.`,
+    );
+  }
+
   return (
     <div className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-6">
-      {(opsQuery.isError || (opsQuery.data?.opsWarnings?.length ?? 0) > 0) && (
+      {overviewIssues.length > 0 && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-          <span>
-            {opsQuery.isError
-              ? "Couldn't load live overview stats."
-              : `Some overview metrics couldn't load: ${opsQuery.data!.opsWarnings.join(", ")}.`}
-          </span>
-          <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void opsQuery.refetch()}>
+          <span>{overviewIssues.join(" ")}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            disabled={isFetching || opsQuery.isFetching}
+            onClick={() => {
+              void refetch({ cancelRefetch: false });
+              void opsQuery.refetch({ cancelRefetch: false });
+            }}
+          >
             Retry
           </Button>
         </div>
@@ -269,16 +289,16 @@ export function OverviewTab({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => onGo("qr")}>
+          <Button type="button" variant="outline" size="sm" onClick={() => onGo("qr")}>
             <QrCode className="size-4 text-primary" /> Review QR
           </Button>
-          <Button variant="outline" size="sm" onClick={() => onGo("invite")}>
+          <Button type="button" variant="outline" size="sm" onClick={() => onGo("invite")}>
             <Send className="size-4 text-primary" /> Send invite
           </Button>
-          <Button variant="outline" size="sm" onClick={() => onGo("loyalty")}>
+          <Button type="button" variant="outline" size="sm" onClick={() => onGo("loyalty")}>
             <Stamp className="size-4 text-success" /> Loyalty stamps
           </Button>
-          <Button variant="outline" size="sm" onClick={() => onGo("responses")}>
+          <Button type="button" variant="outline" size="sm" onClick={() => onGo("responses")}>
             <MessageSquarePlus className="size-4" /> Write reply
           </Button>
           <Button asChild size="sm">
@@ -303,7 +323,7 @@ export function OverviewTab({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <InstallApp />
-            <Button size="sm" onClick={() => onGo("setup")}>
+            <Button type="button" size="sm" onClick={() => onGo("setup")}>
               Add Google link <ArrowRight className="size-4" />
             </Button>
           </div>
@@ -320,13 +340,8 @@ export function OverviewTab({
           <p className="text-xs text-muted-foreground">Updates every 30 seconds while visible.</p>
         </div>
         <div className="flex items-center gap-3">
-          {isError && (
-            <p role="alert" className="text-xs text-destructive">
-              Couldn't update review statistics.{" "}
-              {data ? "Showing the last available figures." : "Statistics unavailable."}
-            </p>
-          )}
           <Button
+            type="button"
             variant="outline"
             size="sm"
             disabled={isFetching || opsQuery.isFetching}
@@ -471,7 +486,7 @@ export function OverviewTab({
                   );
                 })}
               </div>
-              <Button variant="ghost" size="sm" onClick={() => onGo("responses")}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => onGo("responses")}>
                 Open inbox
               </Button>
             </div>
@@ -493,6 +508,7 @@ export function OverviewTab({
                 Invite recent customers to share feedback and keep conversations active.
               </p>
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 className="mt-1"
@@ -531,7 +547,7 @@ export function OverviewTab({
                         ? "Needs reply"
                         : rev.reply_status || "Reviewed"}
                     </Badge>
-                    <Button variant="outline" size="sm" onClick={() => onGo("responses")}>
+                    <Button type="button" variant="outline" size="sm" onClick={() => onGo("responses")}>
                       <Sparkles className="size-3.5 text-primary" /> Draft AI reply
                     </Button>
                   </div>
@@ -547,7 +563,7 @@ export function OverviewTab({
               <Wallet className="size-4 text-primary" aria-hidden />
               <h3 className="font-semibold">Recent Loyalty Activity</h3>
             </div>
-            <Button variant="ghost" size="sm" onClick={() => onGo("loyalty")}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => onGo("loyalty")}>
               Manage
             </Button>
           </header>
@@ -561,7 +577,7 @@ export function OverviewTab({
               <p className="max-w-xs text-xs text-muted-foreground">
                 Create a stamp card, visit pack, or voucher to see live customer check-ins here.
               </p>
-              <Button variant="outline" size="sm" className="mt-1" onClick={() => onGo("loyalty")}>
+              <Button type="button" variant="outline" size="sm" className="mt-1" onClick={() => onGo("loyalty")}>
                 <Award className="size-3.5" /> Open loyalty
               </Button>
             </div>

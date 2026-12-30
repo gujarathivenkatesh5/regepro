@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- ReviewGeniePro 5-Minute Health Monitor & Auto-Healer for user __USER_NAME__ -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>in.reviewgeniepro.monitor</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__APP_ROOT__/current/infra/mac-mini/scripts/monitor-mac-mini.sh</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__APP_ROOT__/current</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>ENV_FILE</key>
+    <string>__APP_ROOT__/config/.env</string>
+    <key>BASE_DIR</key>
+    <string>__APP_ROOT__</string>
+    <key>HOME</key>
+    <string>__HOME_DIR__</string>
+    <key>PATH</key>
+    <string>__PATH_ENV__</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <false/>
+
+  <key>StartInterval</key>
+  <integer>300</integer>
+
+  <key>StandardOutPath</key>
+  <string>__APP_ROOT__/logs/monitor.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>__APP_ROOT__/logs/monitor.log</string>
+</dict>
+</plist>

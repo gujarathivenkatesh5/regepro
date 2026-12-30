@@ -43,7 +43,13 @@ function orderBadgeVariant(
 }
 
 /** Kitchen / counter board: new orders appear automatically (checks every 10 seconds). */
-export function OrdersTab({ businessId }: { businessId: string }) {
+export function OrdersTab({
+  businessId,
+  hideHeading = false,
+}: {
+  businessId: string;
+  hideHeading?: boolean;
+}) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
   const fmt = bizLocale.format;
@@ -93,8 +99,8 @@ export function OrdersTab({ businessId }: { businessId: string }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold">Orders &amp; kitchen</h2>
-          <p className="text-muted-foreground">
+          {!hideHeading && <h2 className="text-2xl font-bold">Orders &amp; kitchen</h2>}
+          <p className={hideHeading ? "text-sm text-muted-foreground" : "text-muted-foreground"}>
             Move each order along as it's prepared. Customers see the status on their phone.
           </p>
         </div>

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- ReviewGeniePro Daily Automated Backup (01:15 local time) for user __USER_NAME__ -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>in.reviewgeniepro.backup</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__APP_ROOT__/current/infra/vps/scripts/backup.sh</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__APP_ROOT__/current</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>ENV_FILE</key>
+    <string>__APP_ROOT__/config/.env</string>
+    <key>HOME</key>
+    <string>__HOME_DIR__</string>
+    <key>PATH</key>
+    <string>__PATH_ENV__</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <false/>
+
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>1</integer>
+    <key>Minute</key>
+    <integer>15</integer>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>__APP_ROOT__/logs/backup.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>__APP_ROOT__/logs/backup.log</string>
+</dict>
+</plist>

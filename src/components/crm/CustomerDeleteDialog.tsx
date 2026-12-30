@@ -68,10 +68,10 @@ export function CustomerDeleteDialog({
         {q.isLoading && <p className="text-sm text-muted-foreground">Checking loyalty cards…</p>}
         {q.error && <p role="alert" className="text-sm text-destructive">{deleteError(q.error)}</p>}
         {p && (
-          <div className="grid gap-3 text-sm">
+          <div className="grid min-w-0 max-w-full gap-3 text-sm">
             <p className={p.policy === "CASCADE_DELETE_ASSOCIATED_ACCOUNTS" || blocked ? "rounded-lg bg-destructive/10 p-3" : "rounded-lg bg-muted p-3"}>{deleteMessage(p)}</p>
             {p.active.length > 0 && (
-              <div className="grid gap-1">
+              <div className="grid min-w-0 max-w-full gap-1">
                 <p className="font-medium">Active loyalty items ({p.active.length})</p>
                 <ul className="divide-y divide-border">
                   {p.active.map((i) => {
@@ -95,8 +95,8 @@ export function CustomerDeleteDialog({
         )}
         {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
         <DialogFooter>
-          <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
-          {p && !blocked && <Button variant="destructive" disabled={busy} onClick={() => void confirm()}>{busy && <Loader2 className="animate-spin" />} Confirm delete</Button>}
+          <Button type="button" variant="ghost" className="min-w-0 max-w-full" disabled={busy} onClick={onClose}>Cancel</Button>
+          {p && !blocked && <Button type="button" variant="destructive" className="min-w-0 max-w-full" disabled={busy} onClick={() => void confirm()}>{busy && <Loader2 className="animate-spin" />} Confirm delete</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -172,7 +172,7 @@ export function BusinessAccountControl({
   const legacyEmail = legacyEmailDraft ?? data.ownerEmail;
 
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-4">
+    <div className="grid min-w-0 max-w-full grid-cols-1 gap-4">
       {/* 1. Subscription & Setup State */}
       <SectionCard
         title="Subscription & setup state"
@@ -234,14 +234,16 @@ export function BusinessAccountControl({
             />
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="mt-3 flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">
             Only “active” businesses show their public page. Demo end date applies while
             subscription is “demo”.
           </p>
           <Button
+            type="button"
             size="sm"
             variant="hero"
+            className="min-w-0 max-w-full"
             disabled={busy}
             onClick={() =>
               void run(
@@ -269,17 +271,17 @@ export function BusinessAccountControl({
         title="Plan management"
         description="Assign a standard or custom plan, set its end date, or extend, renew, or cancel it."
         actions={
-          <Button size="sm" variant="glass" onClick={() => setCustomOpen(true)}>
+          <Button type="button" size="sm" variant="glass" onClick={() => setCustomOpen(true)}>
             <Plus /> Custom plan
           </Button>
         }
       >
-        <div className="grid gap-3 sm:grid-cols-5 sm:items-end">
-          <div className="grid gap-1.5 sm:col-span-2">
+        <div className="grid min-w-0 max-w-full gap-3 sm:grid-cols-5 sm:items-end">
+          <div className="grid min-w-0 gap-1.5 sm:col-span-2">
             <Label htmlFor={`bac-plan-${businessId}`}>Plan</Label>
             <select
               id={`bac-plan-${businessId}`}
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
               value={pl.planId}
               onChange={(e) => setPlanDraft({ ...pl, planId: e.target.value })}
             >
@@ -294,7 +296,7 @@ export function BusinessAccountControl({
                 ))}
             </select>
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor={`bac-until-${businessId}`}>Ends on (optional)</Label>
             <Input
               id={`bac-until-${businessId}`}
@@ -303,11 +305,11 @@ export function BusinessAccountControl({
               onChange={(e) => setPlanDraft({ ...pl, until: e.target.value })}
             />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor={`bac-int-${businessId}`}>Billing</Label>
             <select
               id={`bac-int-${businessId}`}
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
               value={pl.interval}
               onChange={(e) =>
                 setPlanDraft({
@@ -322,7 +324,7 @@ export function BusinessAccountControl({
               <option value="none">Not billed</option>
             </select>
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor={`bac-price-${businessId}`}>Agreed price (₹)</Label>
             <Input
               id={`bac-price-${businessId}`}
@@ -332,10 +334,12 @@ export function BusinessAccountControl({
             />
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-3 flex min-w-0 max-w-full flex-wrap gap-2">
           <Button
+            type="button"
             size="sm"
             variant="hero"
+            className="min-w-0 max-w-full"
             disabled={busy}
             onClick={() =>
               void run(
@@ -359,8 +363,10 @@ export function BusinessAccountControl({
           {a && (
             <>
               <Button
+                type="button"
                 size="sm"
                 variant="glass"
+                className="min-w-0 max-w-full"
                 disabled={busy}
                 onClick={() =>
                   void run(
@@ -372,8 +378,10 @@ export function BusinessAccountControl({
                 <CalendarPlus /> +1 month
               </Button>
               <Button
+                type="button"
                 size="sm"
                 variant="glass"
+                className="min-w-0 max-w-full"
                 disabled={busy}
                 onClick={() =>
                   void run(
@@ -385,8 +393,10 @@ export function BusinessAccountControl({
                 <CalendarPlus /> +12 months
               </Button>
               <Button
+                type="button"
                 size="sm"
                 variant="glass"
+                className="min-w-0 max-w-full"
                 disabled={busy}
                 onClick={() =>
                   void run(
@@ -398,9 +408,10 @@ export function BusinessAccountControl({
                 <RotateCcw /> Renew from today
               </Button>
               <Button
+                type="button"
                 size="sm"
                 variant="ghost"
-                className="text-destructive"
+                className="min-w-0 max-w-full text-destructive"
                 disabled={busy}
                 onClick={() => {
                   if (
@@ -433,9 +444,9 @@ export function BusinessAccountControl({
       >
         {shown && <PasswordOnce {...shown} businessId={businessId} />}
         {isMasterAdmin ? (
-          <div className="grid gap-3">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="grid gap-1.5">
+          <div className="grid min-w-0 max-w-full gap-3">
+            <div className="grid min-w-0 gap-3 sm:grid-cols-3">
+              <div className="grid min-w-0 gap-1.5">
                 <Label htmlFor={`bac-ow-name-${businessId}`}>Owner full name</Label>
                 <Input
                   id={`bac-ow-name-${businessId}`}
@@ -444,7 +455,7 @@ export function BusinessAccountControl({
                   onChange={(e) => setOwnerDraft({ ...ow, fullName: e.target.value })}
                 />
               </div>
-              <div className="grid gap-1.5">
+              <div className="grid min-w-0 gap-1.5">
                 <Label htmlFor={`bac-ow-email-${businessId}`}>Login email</Label>
                 <Input
                   id={`bac-ow-email-${businessId}`}
@@ -455,7 +466,7 @@ export function BusinessAccountControl({
                   onChange={(e) => setOwnerDraft({ ...ow, email: e.target.value })}
                 />
               </div>
-              <div className="grid gap-1.5">
+              <div className="grid min-w-0 gap-1.5">
                 <Label htmlFor={`bac-ow-mobile-${businessId}`}>Login mobile number</Label>
                 <Input
                   id={`bac-ow-mobile-${businessId}`}
@@ -469,7 +480,7 @@ export function BusinessAccountControl({
             </div>
 
             {!account && (
-              <div className="grid gap-1.5 sm:max-w-sm">
+              <div className="grid min-w-0 gap-1.5 sm:max-w-sm">
                 <Label htmlFor={`bac-ow-pw-${businessId}`}>Initial password</Label>
                 <Input
                   id={`bac-ow-pw-${businessId}`}
@@ -493,7 +504,7 @@ export function BusinessAccountControl({
               </label>
             )}
             {account && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm">
+              <div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm">
                 <span>
                   Password:{" "}
                   {account.must_change_password
@@ -512,13 +523,15 @@ export function BusinessAccountControl({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2">
               {account ? (
                 <>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex min-w-0 max-w-full flex-wrap gap-2">
                     <Button
+                      type="button"
                       size="sm"
                       variant="glass"
+                      className="min-w-0 max-w-full"
                       disabled={busy}
                       onClick={() =>
                         void run(async () => {
@@ -541,8 +554,10 @@ export function BusinessAccountControl({
                       <KeyRound /> Reset password
                     </Button>
                     <Button
+                      type="button"
                       size="sm"
                       variant="ghost"
+                      className="min-w-0 max-w-full"
                       disabled={busy}
                       onClick={() =>
                         confirmRemove
@@ -558,8 +573,10 @@ export function BusinessAccountControl({
                     </Button>
                   </div>
                   <Button
+                    type="button"
                     size="sm"
                     variant="hero"
+                    className="min-w-0 max-w-full"
                     disabled={busy}
                     onClick={() =>
                       void run(
@@ -573,18 +590,20 @@ export function BusinessAccountControl({
                 </>
               ) : (
                 <>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                     <Input
                       aria-label="Link existing owner email only"
-                      className="h-9 w-60"
+                      className="h-9 w-full min-w-0 max-w-full sm:w-60"
                       type="email"
                       placeholder="Link email only (no password)"
                       value={legacyEmail}
                       onChange={(e) => setLegacyEmailDraft(e.target.value)}
                     />
                     <Button
+                      type="button"
                       size="sm"
                       variant="outline"
+                      className="min-w-0 max-w-full"
                       disabled={busy}
                       onClick={() => {
                         const e = legacyEmail.trim().toLowerCase();
@@ -613,8 +632,10 @@ export function BusinessAccountControl({
                     </Button>
                   </div>
                   <Button
+                    type="button"
                     size="sm"
                     variant="hero"
+                    className="min-w-0 max-w-full"
                     disabled={busy || shown !== null}
                     onClick={() =>
                       void run(async () => {
@@ -704,14 +725,14 @@ export function BusinessControlDialog({
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="glass max-h-[90dvh] max-w-4xl overflow-y-auto">
-        <DialogHeader className="flex flex-row flex-wrap items-start justify-between gap-2 pr-6">
-          <div>
+        <DialogHeader className="flex min-w-0 max-w-full flex-row flex-wrap items-start justify-between gap-2 pr-8 text-left">
+          <div className="min-w-0 max-w-full">
             <DialogTitle>{businessName || `Business #${businessId}`}</DialogTitle>
             <DialogDescription>
               Manage subscription, setup state, plan, and owner login in one place.
             </DialogDescription>
           </div>
-          <Button asChild size="sm" variant="outline">
+          <Button asChild size="sm" variant="outline" className="min-w-0 max-w-full">
             <Link to="/admin/business/$businessId" params={{ businessId }}>
               <ExternalLink /> Full page &amp; history
             </Link>

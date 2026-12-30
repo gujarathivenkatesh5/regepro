@@ -34,6 +34,30 @@ alert_failure() {
 
 trap 'alert_failure "Backup script exited unexpectedly at line $LINENO"' ERR
 
+sha256_hash_dir() {
+  local dir="$1"
+  (
+    cd "${dir}"
+    local files=()
+    local f
+    for f in *; do
+      [[ -f "${f}" && "${f}" != "SHA256SUMS" ]] && files+=("${f}")
+    done
+    if [[ ${#files[@]} -eq 0 ]]; then
+      : > SHA256SUMS
+      return 0
+    fi
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum "${files[@]}" > SHA256SUMS
+    elif command -v shasum >/dev/null 2>&1; then
+      shasum -a 256 "${files[@]}" > SHA256SUMS
+    else
+      echo "ERROR: Neither sha256sum nor shasum found." >&2
+      return 1
+    fi
+  )
+}
+
 mkdir -p "${DEST}"
 chmod 700 "${DEST}"
 
@@ -69,7 +93,7 @@ if [[ -n "${BACKUP_PASSPHRASE:-}" ]] && command -v gpg >/dev/null 2>&1 && [[ -f 
 fi
 
 echo "[backup] 5/5 Writing SHA-256 checksums..."
-(cd "${DEST}" && sha256sum * > SHA256SUMS)
+sha256_hash_dir "${DEST}"
 
 # Optional off-server upload (CRITICAL for true disaster recovery!)
 if [[ -n "${BACKUP_RCLONE_REMOTE:-}" ]]; then

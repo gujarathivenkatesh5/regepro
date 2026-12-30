@@ -28,7 +28,7 @@ export function WorkspaceHubBar({
   if (items.length <= 1 && !title) return null;
 
   return (
-    <div className="mb-5 rounded-2xl border border-border bg-card/80 p-3 shadow-xs">
+    <div className="mb-5 min-w-0 max-w-full rounded-2xl border border-border bg-card/80 p-3 shadow-xs">
       {(title || rightSlot) && (
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="min-w-0">
@@ -57,14 +57,14 @@ export function WorkspaceHubBar({
                 aria-selected={active}
                 onClick={() => onSelect(item.id)}
                 className={cn(
-                  "inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors",
+                  "inline-flex min-h-9 max-w-full flex-wrap items-center gap-1.5 rounded-xl border px-3 py-1.5 text-left text-xs font-medium transition-colors",
                   active
                     ? "border-primary bg-primary text-primary-foreground shadow-xs"
                     : "border-border bg-background/70 text-foreground hover:bg-muted",
                 )}
               >
                 <ItemIcon className="size-3.5 shrink-0 opacity-85" aria-hidden />
-                <span>{item.label}</span>
+                <span className="min-w-0 break-words">{item.label}</span>
                 {item.badge !== undefined && (
                   <span
                     className={cn(

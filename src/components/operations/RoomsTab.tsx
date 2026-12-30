@@ -37,7 +37,13 @@ import { MediaUploader } from "@/components/media/MediaUploader";
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** Room types, 14-day availability and reservations / enquiries. */
-export function RoomsTab({ businessId }: { businessId: string }) {
+export function RoomsTab({
+  businessId,
+  hideHeading = false,
+}: {
+  businessId: string;
+  hideHeading?: boolean;
+}) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
   const fmt = bizLocale.format;
@@ -62,7 +68,7 @@ export function RoomsTab({ businessId }: { businessId: string }) {
     onSuccess: invalidate,
     onError: (e) => toast.error(errMsg(e)),
   });
-  if (error) return <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>Could not load rooms and reservations.</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
+  if (error) return <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>Could not load rooms and reservations.</span><Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (isLoading || !data) return <p className="text-muted-foreground">Loading…</p>;
   const days = Array.from({ length: 14 }, (_, i) =>
     new Date(Date.parse(`${from}T00:00:00Z`) + i * 86400000).toISOString().slice(0, 10),
@@ -76,8 +82,8 @@ export function RoomsTab({ businessId }: { businessId: string }) {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-2xl font-bold">Rooms &amp; reservations</h2>
-        <p className="text-muted-foreground">
+        {!hideHeading && <h2 className="text-2xl font-bold">Rooms &amp; reservations</h2>}
+        <p className={hideHeading ? "text-sm text-muted-foreground" : "text-muted-foreground"}>
           Guests check free rooms and send enquiries. Rooms are held only once you confirm.
         </p>
       </div>
@@ -133,6 +139,7 @@ export function RoomsTab({ businessId }: { businessId: string }) {
           <p className="text-lg font-semibold">Reservations &amp; enquiries</p>
           <div className="flex gap-2">
             <Button
+              type="button"
               size="sm"
               variant={filter === "open" ? "hero" : "glass"}
               onClick={() => setFilter("open")}
@@ -140,6 +147,7 @@ export function RoomsTab({ businessId }: { businessId: string }) {
               Current &amp; upcoming
             </Button>
             <Button
+              type="button"
               size="sm"
               variant={filter === "all" ? "hero" : "glass"}
               onClick={() => setFilter("all")}
@@ -147,6 +155,7 @@ export function RoomsTab({ businessId }: { businessId: string }) {
               All
             </Button>
             <Button
+              type="button"
               size="sm"
               variant="glass"
               disabled={!data.types.length}
@@ -338,6 +347,7 @@ function RoomTypes({
             />
           </div>
           <Button
+            type="button"
             variant="hero"
             disabled={!f.name.trim() || add.isPending}
             onClick={() => add.mutate()}
@@ -409,6 +419,7 @@ function RoomTypes({
                     aria-label={`${t.name} bookable`}
                   />
                   <Button
+                    type="button"
                     size="sm"
                     variant="ghost"
                     aria-label="Delete"
@@ -581,10 +592,11 @@ function AddReservation({
           )}
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button
+            type="button"
             variant="hero"
             disabled={!f.name.trim() || nights(f.checkIn, f.checkOut) <= 0 || save.isPending}
             onClick={() => save.mutate()}

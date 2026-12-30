@@ -92,12 +92,12 @@ export function ForceDeleteBusinessDialog({ business, onClose, onDone }: Props) 
         ) : report.error ? (
           <p className="text-sm text-destructive">Could not load linked records: {errorMessage(report.error)}</p>
         ) : s ? (
-          <div className="space-y-2 rounded-xl border p-3 text-sm">
+          <div className="min-w-0 max-w-full space-y-2 rounded-xl border p-3 text-sm">
             {protectedRows.length > 0 && (
               <p role="alert" className="flex gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-destructive"><AlertTriangle className="size-4 shrink-0" /> Permanent deletion is blocked: customers still hold {protectedRows.map((r) => `${r.count} ${r.label.toLowerCase()}`).join(", ")}. Deleting would wipe their balances and history. Keep it archived in Deleted items, or close out the customer items below once they are settled.</p>
             )}
             {protectedRows.length > 0 && (
-              <div className="space-y-2 rounded-lg border p-2">
+              <div className="min-w-0 max-w-full space-y-2 rounded-lg border p-2">
                 <p className="font-medium">Close out customer loyalty items</p>
                 <p className="text-xs text-muted-foreground">Use this only after each customer's balance or benefit has been settled (refunded, honoured or agreed). A full copy of every card, balance, customer name and phone, transaction history and wallet pass ID is kept permanently in closed-out records that only the main admin can read. Then the cards stop working and permanent deletion can go ahead.</p>
                 {!business.deletedAt ? (
@@ -107,7 +107,7 @@ export function ForceDeleteBusinessDialog({ business, onClose, onDone }: Props) 
                     <Label htmlFor="closeout-reason">How were the customers settled?</Label>
                     <Textarea id="closeout-reason" rows={2} maxLength={500} value={closeReason} onChange={(e) => setCloseReason(e.target.value)} placeholder="e.g. Gift card balance refunded in cash on 14 Dec" />
                     <label className="flex items-start gap-2 text-xs"><Checkbox checked={settled} onCheckedChange={(v) => setSettled(v === true)} aria-label="Customer benefits are settled" /> I confirm these customers' balances and benefits have been settled. Their cards will stop working.</label>
-                    <Button variant="outline" size="sm" className="w-full" disabled={!!closeBlocked || closeOut.isPending} title={closeBlocked ?? undefined} onClick={() => closeOut.mutate()}>
+                    <Button type="button" variant="outline" size="sm" className="min-w-0 w-full max-w-full py-2" disabled={!!closeBlocked || closeOut.isPending} title={closeBlocked ?? undefined} onClick={() => closeOut.mutate()}>
                       {closeOut.isPending ? <Loader2 className="animate-spin" /> : <ShieldCheck />} Close out customer loyalty items
                     </Button>
                     {closeBlocked && <p className="text-xs text-muted-foreground">{closeBlocked}</p>}
@@ -124,14 +124,14 @@ export function ForceDeleteBusinessDialog({ business, onClose, onDone }: Props) 
             <p className="flex gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4 shrink-0" /> Always kept: {ALWAYS_KEPT.join(", ").toLowerCase()}. Printed QR codes become retired codes. ID {business.id}{business.publicId ? ` and ${business.publicId}` : ""} are never reused.</p>
           </div>
         ) : null}
-        <div className="space-y-1.5">
+        <div className="min-w-0 max-w-full space-y-1.5">
           <Label htmlFor="force-reason">Reason (kept in the deletion record)</Label>
           <Textarea id="force-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Owner asked for immediate erasure" />
         </div>
         <ConfirmIdInput id="force-confirm" expected={business.id} value={typed} onChange={setTyped} label="To confirm, enter the business ID:" />
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="destructive" disabled={!!blocked || !report.data || !!report.error || hold.data === undefined || !!hold.error || hold.isLoading || mut.isPending} title={blocked ?? undefined} onClick={() => mut.mutate()}>
+          <Button type="button" variant="ghost" className="min-w-0 max-w-full" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="destructive" className="min-w-0 max-w-full" disabled={!!blocked || !report.data || !!report.error || hold.data === undefined || !!hold.error || hold.isLoading || mut.isPending} title={blocked ?? undefined} onClick={() => mut.mutate()}>
             {mut.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />} Force delete permanently now
           </Button>
         </DialogFooter>

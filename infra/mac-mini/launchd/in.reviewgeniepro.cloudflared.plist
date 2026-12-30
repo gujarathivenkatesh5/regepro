@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- ReviewGeniePro Optional Cloudflare Tunnel Daemon (Method A) for user __USER_NAME__ -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>in.reviewgeniepro.cloudflared</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>__APP_ROOT__/current/infra/mac-mini/scripts/run-with-env.sh</string>
+    <string>__CLOUDFLARED_BIN__</string>
+    <string>tunnel</string>
+    <string>--no-autoupdate</string>
+    <string>run</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__APP_ROOT__/current</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>ENV_FILE</key>
+    <string>__APP_ROOT__/config/.env</string>
+    <key>APP_WORKDIR</key>
+    <string>__APP_ROOT__/current</string>
+    <key>HOME</key>
+    <string>__HOME_DIR__</string>
+    <key>PATH</key>
+    <string>__PATH_ENV__</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+
+  <key>ExitTimeOut</key>
+  <integer>20</integer>
+
+  <key>StandardOutPath</key>
+  <string>__APP_ROOT__/logs/cloudflared.out.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>__APP_ROOT__/logs/cloudflared.err.log</string>
+</dict>
+</plist>

@@ -27,12 +27,81 @@ fi
 
 STORAGE_ROOT="${STORAGE_ROOT:-/var/lib/reviewgeniepro/storage}"
 
+sha256_verify_sums() {
+  local dir="$1"
+  (
+    cd "${dir}"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum -c SHA256SUMS
+    elif command -v shasum >/dev/null 2>&1; then
+      shasum -a 256 -c SHA256SUMS
+    else
+      echo "ERROR: Neither sha256sum nor shasum found." >&2
+      return 1
+    fi
+  )
+}
+
+launchd_target_and_dir() {
+  if [[ "${EUID}" -eq 0 && -f "/Library/LaunchDaemons/in.reviewgeniepro.web.plist" ]]; then
+    echo "system:/Library/LaunchDaemons"
+  else
+    echo "gui/$(id -u):${HOME}/Library/LaunchAgents"
+  fi
+}
+
+stop_app_services() {
+  if [[ "$(uname -s)" != "Darwin" ]] && command -v systemctl >/dev/null 2>&1; then
+    local svc
+    for svc in reviewgeniepro-web reviewgeniepro-worker; do
+      if systemctl cat "${svc}.service" >/dev/null 2>&1 && systemctl is-active --quiet "${svc}"; then
+        systemctl stop "${svc}"
+      fi
+    done
+  elif [[ "${MAC_MINI_LAUNCHD:-false}" == "true" || "$(uname -s)" == "Darwin" ]]; then
+    local meta domain_target label
+    meta="$(launchd_target_and_dir)"
+    domain_target="${meta%%:*}"
+    for label in in.reviewgeniepro.web in.reviewgeniepro.worker; do
+      if launchctl print "${domain_target}/${label}" >/dev/null 2>&1; then
+        launchctl bootout "${domain_target}/${label}"
+      fi
+    done
+  fi
+}
+
+start_app_services() {
+  if [[ "$(uname -s)" != "Darwin" ]] && command -v systemctl >/dev/null 2>&1; then
+    local svc
+    for svc in reviewgeniepro-web reviewgeniepro-worker; do
+      if systemctl cat "${svc}.service" >/dev/null 2>&1; then
+        systemctl start "${svc}"
+      fi
+    done
+  elif [[ "${MAC_MINI_LAUNCHD:-false}" == "true" || "$(uname -s)" == "Darwin" ]]; then
+    local meta domain_target plist_dir label plist_path
+    meta="$(launchd_target_and_dir)"
+    domain_target="${meta%%:*}"
+    plist_dir="${meta#*:}"
+    for label in in.reviewgeniepro.web in.reviewgeniepro.worker; do
+      plist_path="${plist_dir}/${label}.plist"
+      if [[ -f "${plist_path}" ]]; then
+        if launchctl print "${domain_target}/${label}" >/dev/null 2>&1; then
+          launchctl kickstart -k "${domain_target}/${label}"
+        else
+          launchctl bootstrap "${domain_target}" "${plist_path}"
+        fi
+      fi
+    done
+  fi
+}
+
 echo "[restore] 1/4 Verifying backup checksums (SHA256SUMS required)..."
 if [[ ! -f "${BACKUP_DIR}/SHA256SUMS" ]]; then
   echo "ERROR: SHA256SUMS missing in ${BACKUP_DIR}. Aborting restore for safety." >&2
   exit 1
 fi
-(cd "${BACKUP_DIR}" && sha256sum -c SHA256SUMS)
+sha256_verify_sums "${BACKUP_DIR}"
 
 echo "[restore] 2/4 Checking PostgreSQL archive integrity..."
 pg_restore --list "${BACKUP_DIR}/database.dump" >/dev/null
@@ -46,7 +115,7 @@ if [[ "${CONFIRM}" != "--confirm-restore" ]]; then
 fi
 
 echo "[restore] 3/4 Restoring PostgreSQL database (clean, single transaction, preserving privileges)..."
-systemctl stop reviewgeniepro-web reviewgeniepro-worker 2>/dev/null || true
+stop_app_services
 
 pg_restore \
   --dbname="${DATABASE_URL}" \
@@ -65,9 +134,11 @@ if [[ -f "${BACKUP_DIR}/storage.tar.gz" ]]; then
   fi
   mv "${STAGE_DIR}/${BASE_NAME}" "${STORAGE_ROOT}"
   rmdir "${STAGE_DIR}"
-  chown -R rgp:rgp "${STORAGE_ROOT}" 2>/dev/null || true
+  if [[ "$(uname -s)" != "Darwin" ]] && id -u rgp >/dev/null 2>&1; then
+    chown -R rgp:rgp "${STORAGE_ROOT}"
+  fi
 fi
 
 echo "[restore] Restarting services..."
-systemctl start reviewgeniepro-web reviewgeniepro-worker 2>/dev/null || true
+start_app_services
 echo "[restore] Complete. Run verify-db.sh and check /api/health!"

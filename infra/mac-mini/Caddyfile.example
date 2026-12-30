@@ -1,0 +1,187 @@
+# =============================================================================
+# Caddy v2 Production Configuration for ReviewGeniePro on Mac mini
+#
+# Method B (Direct Fiber / Static IP + Router Port Forwarding 80 & 443):
+#   - Caddy automatically provisions & renews Let's Encrypt HTTPS certificates.
+#   - Copy to $HOME/reviewgeniepro/config/Caddyfile (or /opt/homebrew/etc/Caddyfile).
+#   - Note on macOS ports 80/443: non-root users cannot bind <1024 unless Caddy
+#     runs as a /Library/LaunchDaemons root service or `sysctl net.inet.ip.portrange.reservedhigh=0`.
+#
+# Method A (Cloudflare Tunnel — Recommended):
+#   - Keep `in.reviewgeniepro.gateway.plist` (local-gateway.mjs on 127.0.0.1:8080) running.
+#   - Point Cloudflare Tunnel path rules:
+#       /rest/v1/*, /auth/v1/*, /storage/v1/* -> http://127.0.0.1:8080
+#       catch-all (everything else)           -> http://127.0.0.1:3000
+#   - OR optionally uncomment the internal `:8888` Caddy block below and route
+#     all Cloudflare Tunnel traffic to `http://127.0.0.1:8888` for unified routing.
+# =============================================================================
+
+{
+	admin 127.0.0.1:2019
+}
+
+# Canonical www -> apex redirect (Method B direct TLS)
+www.{$APP_DOMAIN:reviewgeniepro.in} {
+	redir https://{$APP_DOMAIN:reviewgeniepro.in}{uri} permanent
+}
+
+# Main HTTPS server (Method B direct TLS via Let's Encrypt)
+{$APP_DOMAIN:reviewgeniepro.in} {
+	# Match 20 MB upload limit + multipart overhead
+	request_body {
+		max_size 22MB
+	}
+
+	encode zstd gzip
+
+	# Security headers (mirrors Nginx production config)
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), geolocation=(self), microphone=(self), clipboard-read=(self), clipboard-write=(self), screen-wake-lock=(self), accelerometer=(self), gyroscope=(self), magnetometer=(self), fullscreen=(self)"
+		-Server
+	}
+
+	# Block internal cron & auth-email endpoints from external clients
+	@internal_blocked {
+		path /api/public/jobs/* /lovable/email/auth/*
+		not remote_ip 127.0.0.1 ::1
+	}
+	handle @internal_blocked {
+		respond "Forbidden" 403
+	}
+
+	# Deny dotfiles except ACME well-known paths
+	@dotfiles {
+		path /.*
+		not path /.well-known/*
+	}
+	handle @dotfiles {
+		respond "Not Found" 404
+	}
+
+	# PostgREST API (/rest/v1/* -> 127.0.0.1:3001 with /rest/v1 prefix stripped)
+	handle_path /rest/v1/* {
+		reverse_proxy 127.0.0.1:3001
+	}
+
+	# GoTrue Auth API (/auth/v1/* -> 127.0.0.1:9999 with /auth/v1 prefix stripped)
+	handle_path /auth/v1/* {
+		reverse_proxy 127.0.0.1:9999
+	}
+
+	# Storage API (/storage/v1/* -> Node web app, keeping /storage/v1 prefix)
+	handle /storage/v1/* {
+		reverse_proxy 127.0.0.1:3000 {
+			transport http {
+				response_header_timeout 120s
+			}
+		}
+	}
+
+	# SSE streaming AI endpoints (disable buffering, flush immediately)
+	@sse_streams path /api/ai/review-reply-stream /api/public/review-stream
+	handle @sse_streams {
+		reverse_proxy 127.0.0.1:3000 {
+			flush_interval -1
+			transport http {
+				response_header_timeout 180s
+			}
+		}
+	}
+
+	# Service workers must never be cached stale (instant Web Push & PWA updates)
+	@service_workers path /sw.js /push-sw.js
+	handle @service_workers {
+		header Cache-Control "no-cache, no-store, must-revalidate"
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	# Immutable hashed static assets
+	handle /assets/* {
+		header Cache-Control "public, max-age=2592000, immutable"
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	# Health check (lightweight, uncached)
+	handle /api/health {
+		header Cache-Control "no-store"
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	# Everything else -> TanStack Start Node.js server
+	handle {
+		reverse_proxy 127.0.0.1:3000 {
+			transport http {
+				response_header_timeout 120s
+			}
+		}
+	}
+}
+
+# -----------------------------------------------------------------------------
+# OPTIONAL: Internal Loopback Gateway (:8080) inside Caddy
+# -----------------------------------------------------------------------------
+# By default on Mac mini, `in.reviewgeniepro.gateway.plist` runs
+# `infra/local/local-gateway.mjs` on 127.0.0.1:8080 so SUPABASE_URL=http://127.0.0.1:8080
+# works identically in both Cloudflare Tunnel (Method A) and Caddy (Method B) setups.
+#
+# If you prefer Caddy to serve 127.0.0.1:8080 INSTEAD of local-gateway.mjs:
+#   1. Unload `in.reviewgeniepro.gateway` (`launchctl bootout gui/$(id -u)/in.reviewgeniepro.gateway`)
+#   2. Uncomment the block below and reload Caddy (`caddy reload --config ...`)
+#
+# http://127.0.0.1:8080 {
+# 	request_body {
+# 		max_size 22MB
+# 	}
+# 	handle_path /rest/v1/* {
+# 		reverse_proxy 127.0.0.1:3001
+# 	}
+# 	handle_path /auth/v1/* {
+# 		reverse_proxy 127.0.0.1:9999
+# 	}
+# 	handle /storage/v1/* {
+# 		reverse_proxy 127.0.0.1:3000
+# 	}
+# 	handle {
+# 		respond `{"error":"Not found"}` 404
+# 	}
+# }
+#
+# -----------------------------------------------------------------------------
+# OPTIONAL: Single-Origin HTTP Bridge for Cloudflare Tunnel (:8888)
+# -----------------------------------------------------------------------------
+# If using Method A (Cloudflare Tunnel) and you want ONE catch-all tunnel rule
+# (`http://127.0.0.1:8888`) instead of multiple path rules in Cloudflare Zero Trust:
+# uncomment this block, run Caddy on :8888 (unprivileged port, no root needed!),
+# and set your Cloudflare WAF rule to block `/api/public/jobs/*` & `/lovable/email/auth/*`.
+#
+# http://127.0.0.1:8888 {
+# 	request_body {
+# 		max_size 22MB
+# 	}
+# 	@cf_internal_blocked path /api/public/jobs/* /lovable/email/auth/*
+# 	handle @cf_internal_blocked {
+# 		respond "Forbidden" 403
+# 	}
+# 	handle_path /rest/v1/* {
+# 		reverse_proxy 127.0.0.1:3001
+# 	}
+# 	handle_path /auth/v1/* {
+# 		reverse_proxy 127.0.0.1:9999
+# 	}
+# 	handle /storage/v1/* {
+# 		reverse_proxy 127.0.0.1:3000
+# 	}
+# 	@sse_streams path /api/ai/review-reply-stream /api/public/review-stream
+# 	handle @sse_streams {
+# 		reverse_proxy 127.0.0.1:3000 {
+# 			flush_interval -1
+# 		}
+# 	}
+# 	handle {
+# 		reverse_proxy 127.0.0.1:3000
+# 	}
+# }

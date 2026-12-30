@@ -364,6 +364,7 @@ function ManagePage() {
     data,
     isLoading: dataLoading,
     error,
+    refetch,
   } = useQuery({
     queryKey: ["manage", businessId, viewing],
     queryFn: async () => {
@@ -768,7 +769,17 @@ function ManagePage() {
                   Managing it is paused. Please contact your ReviewGeniePro admin.
                 </p>
               </div>
-            ) : error || !data?.business || !data.allowed ? (
+            ) : error ? (
+              <div role="alert" className="rounded-xl border border-border bg-card p-8 text-center">
+                <h1 className="text-xl font-semibold">Couldn&apos;t load this business</h1>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {error instanceof Error ? error.message : "Please try again."}
+                </p>
+                <Button type="button" size="sm" variant="outline" className="mt-4" onClick={() => void refetch()}>
+                  Retry
+                </Button>
+              </div>
+            ) : !data?.business || !data.allowed ? (
               <div className="rounded-xl border border-border bg-card p-8 text-center">
                 <h1 className="text-xl font-semibold">You don't have access to this business</h1>
                 <p className="mt-2 text-sm text-muted-foreground">
@@ -804,7 +815,7 @@ function ManagePage() {
                           <Link to="/admin" search={{ tab: "businesses" }}>Review in Admin</Link>
                         </Button>
                       )}
-                      <Button size="icon" variant="ghost" aria-label="Close approval notice" onClick={() => setApprovalBannerDismissed(true)}>
+                      <Button type="button" size="icon" variant="ghost" aria-label="Close approval notice" onClick={() => setApprovalBannerDismissed(true)}>
                         <X className="size-4" />
                       </Button>
                     </div>
@@ -821,7 +832,7 @@ function ManagePage() {
                         <span>
                           <b>Payment status unavailable:</b> {pendingPaymentsError instanceof Error ? pendingPaymentsError.message : "Could not check pending payments."}
                         </span>
-                        <Button size="icon" variant="ghost" aria-label="Close payment notice" onClick={() => setPayBannerDismissed(true)}>
+                        <Button type="button" size="icon" variant="ghost" aria-label="Close payment notice" onClick={() => setPayBannerDismissed(true)}>
                           <X className="size-4" />
                         </Button>
                       </div>
@@ -846,21 +857,21 @@ function ManagePage() {
                               <Button asChild size="sm" variant="outline">
                                 <Link to="/admin" search={{ tab: "finance" }}>Payments &amp; Renewals</Link>
                               </Button>
-                              <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                              <Button type="button" size="sm" variant="outline" onClick={() => go("plan")}>
                                 Open billing
                               </Button>
                             </>
                           ) : (
                             <>
-                              <Button size="sm" onClick={() => setQuickPayOpen(true)}>
+                              <Button type="button" size="sm" onClick={() => setQuickPayOpen(true)}>
                                 Complete payment
                               </Button>
-                              <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                              <Button type="button" size="sm" variant="outline" onClick={() => go("plan")}>
                                 View plans
                               </Button>
                             </>
                           )}
-                          <Button size="icon" variant="ghost" aria-label="Close payment notice" onClick={() => setPayBannerDismissed(true)}>
+                          <Button type="button" size="icon" variant="ghost" aria-label="Close payment notice" onClick={() => setPayBannerDismissed(true)}>
                             <X className="size-4" />
                           </Button>
                         </div>
@@ -880,20 +891,20 @@ function ManagePage() {
                         </span>
                         <div className="flex flex-wrap items-center gap-2">
                           {isAdmin ? (
-                            <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                            <Button type="button" size="sm" variant="outline" onClick={() => go("plan")}>
                               Open billing
                             </Button>
                           ) : (
                             <>
-                              <Button size="sm" variant="destructive" onClick={() => setQuickPayOpen(true)}>
+                              <Button type="button" size="sm" variant="destructive" onClick={() => setQuickPayOpen(true)}>
                                 Pay now
                               </Button>
-                              <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                              <Button type="button" size="sm" variant="outline" onClick={() => go("plan")}>
                                 View plans
                               </Button>
                             </>
                           )}
-                          <Button size="icon" variant="ghost" aria-label="Close payment notice" onClick={() => setPayBannerDismissed(true)}>
+                          <Button type="button" size="icon" variant="ghost" aria-label="Close payment notice" onClick={() => setPayBannerDismissed(true)}>
                             <X className="size-4" />
                           </Button>
                         </div>
@@ -923,20 +934,20 @@ function ManagePage() {
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
                         {isAdmin ? (
-                          <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                          <Button type="button" size="sm" variant="outline" onClick={() => go("plan")}>
                             Open billing
                           </Button>
                         ) : (
                           <>
-                            <Button size="sm" variant={expired ? "destructive" : "default"} onClick={() => setQuickPayOpen(true)}>
+                            <Button type="button" size="sm" variant={expired ? "destructive" : "default"} onClick={() => setQuickPayOpen(true)}>
                               Pay now
                             </Button>
-                            <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                            <Button type="button" size="sm" variant="outline" onClick={() => go("plan")}>
                               View plans
                             </Button>
                           </>
                         )}
-                        <Button size="icon" variant="ghost" aria-label="Close trial notice" onClick={() => setPayBannerDismissed(true)}>
+                        <Button type="button" size="icon" variant="ghost" aria-label="Close trial notice" onClick={() => setPayBannerDismissed(true)}>
                           <X className="size-4" />
                         </Button>
                       </div>
@@ -1042,7 +1053,7 @@ function ManagePage() {
                       businesses (for example, restaurant KOT/BOT/tables are restricted to food
                       &amp; hospitality operations).
                     </p>
-                    <Button size="sm" variant="hero" onClick={() => go("industry_setup" as Tab)}>
+                    <Button type="button" size="sm" variant="hero" onClick={() => go("industry_setup" as Tab)}>
                       Open Industry &amp; Module Setup
                     </Button>
                   </div>
@@ -1222,9 +1233,9 @@ function ManagePage() {
                         businessType={data.business.business_type ?? ""}
                       />
                     )}
-                    {current === "orders" && <OrdersTab businessId={businessId} />}
-                    {current === "rooms" && <RoomsTab businessId={businessId} />}
-                    {current === "shoots" && <ShootsTab businessId={businessId} />}
+                    {current === "orders" && <OrdersTab businessId={businessId} hideHeading />}
+                    {current === "rooms" && <RoomsTab businessId={businessId} hideHeading />}
+                    {current === "shoots" && <ShootsTab businessId={businessId} hideHeading />}
                     {current === "shifts" && (
                       <ShiftsTab
                         businessId={businessId}
@@ -1241,6 +1252,7 @@ function ManagePage() {
                           businessId={businessId}
                           perms={OWNER}
                           timezone={data.business.timezone}
+                          hideHeading={current === "worldwide_hub"}
                           onNavigate={(t) => go(t as Tab)}
                         />
                       )}

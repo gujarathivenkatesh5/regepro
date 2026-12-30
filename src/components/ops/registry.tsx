@@ -8,6 +8,8 @@ import { can, type Permission, type PermissionSet } from "@/lib/people-rules";
 export type ModuleScreenProps = ModuleProps & {
   myStaffId?: string | undefined;
   onNavigate?: ((tab: string) => void) | undefined;
+  hubManaged?: boolean | undefined;
+  hideHeading?: boolean | undefined;
 };
 type Screen = LazyExoticComponent<ComponentType<ModuleScreenProps>>;
 export type ModuleDef = {
@@ -19,8 +21,19 @@ export type ModuleDef = {
   everyone?: boolean;
 };
 
-function load<T extends Record<string, unknown>>(imp: () => Promise<T>, name: keyof T): Screen {
-  return lazy(() => imp().then((m) => ({ default: m[name] as ComponentType<ModuleScreenProps> })));
+function load<T extends Record<string, unknown>>(
+  imp: () => Promise<T>,
+  name: keyof T,
+  extraProps?: Partial<ModuleScreenProps>,
+): Screen {
+  return lazy(() =>
+    imp().then((m) => ({
+      default: function LoadedModuleScreen(props: ModuleScreenProps) {
+        const Comp = m[name] as ComponentType<ModuleScreenProps>;
+        return <Comp {...extraProps} {...props} />;
+      },
+    })),
+  );
 }
 const fin = () => import("./FinanceScreens");
 const inv = () => import("./InventoryScreens");
@@ -77,28 +90,28 @@ export const MODULES: ModuleDef[] = [
     label: "Floor & tables",
     group: "Operations",
     view: ["tables.manage", "bookings.view", "bookings.manage", "finance.manage"],
-    screen: load(posFloor, "PosFloorScreen"),
+    screen: load(posFloor, "PosFloorScreen", { hubManaged: true }),
   },
   {
     id: "pos_billing",
     label: "POS billing",
     group: "Operations",
     view: ["pos.operate", "finance.view", "finance.manage", "bookings.manage"],
-    screen: load(posFloor, "PosBillingScreen"),
+    screen: load(posFloor, "PosBillingScreen", { hubManaged: true }),
   },
   {
     id: "kds_kot",
     label: "Kitchen display (KOT)",
     group: "Operations",
     view: ["kitchen.manage", "orders.manage", "bookings.view", "bookings.manage", "queue.manage"],
-    screen: load(kds, "KotScreen"),
+    screen: load(kds, "KotScreen", { hubManaged: true }),
   },
   {
     id: "kds_bot",
     label: "Bar display (BOT)",
     group: "Operations",
     view: ["bar.manage", "orders.manage", "bookings.view", "bookings.manage", "queue.manage"],
-    screen: load(kds, "BotScreen"),
+    screen: load(kds, "BotScreen", { hubManaged: true }),
   },
   {
     id: "runner_pass",
@@ -122,7 +135,12 @@ export const MODULES: ModuleDef[] = [
     screen: lazy(() =>
       ordersMod().then((m) => ({
         default: function OrdersScreenWrapper(props: ModuleScreenProps) {
-          return <m.OrdersTab businessId={props.businessId} />;
+          return (
+            <m.OrdersTab
+              businessId={props.businessId}
+              {...(props.hideHeading !== undefined ? { hideHeading: props.hideHeading } : {})}
+            />
+          );
         },
       })),
     ),
@@ -135,7 +153,12 @@ export const MODULES: ModuleDef[] = [
     screen: lazy(() =>
       roomsMod().then((m) => ({
         default: function RoomsScreenWrapper(props: ModuleScreenProps) {
-          return <m.RoomsTab businessId={props.businessId} />;
+          return (
+            <m.RoomsTab
+              businessId={props.businessId}
+              {...(props.hideHeading !== undefined ? { hideHeading: props.hideHeading } : {})}
+            />
+          );
         },
       })),
     ),
@@ -155,7 +178,12 @@ export const MODULES: ModuleDef[] = [
     screen: lazy(() =>
       shootsMod().then((m) => ({
         default: function ShootsScreenWrapper(props: ModuleScreenProps) {
-          return <m.ShootsTab businessId={props.businessId} />;
+          return (
+            <m.ShootsTab
+              businessId={props.businessId}
+              {...(props.hideHeading !== undefined ? { hideHeading: props.hideHeading } : {})}
+            />
+          );
         },
       })),
     ),
@@ -172,7 +200,7 @@ export const MODULES: ModuleDef[] = [
     label: "Reservations & waitlist",
     group: "Operations",
     view: ["tables.manage", "bookings.view", "bookings.manage", "queue.manage"],
-    screen: load(posFloor, "ReservationsScreen"),
+    screen: load(posFloor, "ReservationsScreen", { hubManaged: true }),
   },
   {
     id: "recipes_reports",

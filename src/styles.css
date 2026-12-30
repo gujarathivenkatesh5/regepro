@@ -586,10 +586,32 @@
     max-width: 100%;
   }
 
-  html, body {
+  html {
     max-width: 100%;
+    min-height: 100%;
+    min-height: 100dvh;
+    background-color: var(--color-background);
     overflow-x: clip;
     overscroll-behavior-x: none;
+  }
+
+  body {
+    max-width: 100%;
+    min-height: 100%;
+    min-height: 100dvh;
+    margin: 0;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  @media (display-mode: standalone) {
+    html, body {
+      overscroll-behavior-y: contain;
+    }
   }
 
   div.overflow-x-auto:has(> table),
@@ -598,15 +620,6 @@
     min-width: 0;
     overscroll-behavior-x: contain;
     contain: layout;
-  }
-
-  body {
-    background-color: var(--color-background);
-    color: var(--color-foreground);
-    font-family: var(--font-sans);
-    -webkit-font-smoothing: antialiased;
-    padding-left: env(safe-area-inset-left, 0px);
-    padding-right: env(safe-area-inset-right, 0px);
   }
 
   /* Prevent Leaflet map panes (z-index 400-800) from overlapping popovers, dialogs, and buttons */

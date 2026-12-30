@@ -2864,7 +2864,7 @@ export function SetupTab({
       </Section>
 
       {/* Clean Sticky Save Bar */}
-      <div className="glass sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border px-4 py-3 shadow-lg lg:bottom-0">
+      <div className="glass sticky bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border px-4 py-3 shadow-lg lg:bottom-0">
         <div className="min-w-0 space-y-1 text-xs sm:text-sm">
           {missingEssentials.length > 0 ? (
             <p className="font-medium text-destructive">Required: {missingEssentials.join(", ")}</p>

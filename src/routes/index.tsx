@@ -44,10 +44,10 @@ function Landing() {
   const { user } = useSession();
   const { numbers } = useBrand();
   return (
-    <div className="min-h-screen">
+    <div className="min-h-dvh bg-background">
       <SiteHeader />
 
-      <main className="mx-auto max-w-6xl px-4 pb-24">
+      <main className="mx-auto max-w-6xl pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
         <section className="grid items-center gap-12 py-16 md:grid-cols-[1.1fr_0.9fr] md:py-24">
           <div className="animate-rise">
             <p className="mb-4 inline-flex items-center gap-2 rounded-pill border border-border bg-card px-3 py-1 text-xs text-muted-foreground">

@@ -1822,7 +1822,7 @@ function WalletHome({
     return (
       <div className="min-h-dvh bg-background">
         <AppHeader />
-        <main className="mx-auto max-w-4xl pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6">{content}</main>
+        <main className="mx-auto max-w-4xl pt-6 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6">{content}</main>
       </div>
     );
   }

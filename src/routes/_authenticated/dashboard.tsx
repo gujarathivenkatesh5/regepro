@@ -247,9 +247,9 @@ function Dashboard() {
   );
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-dvh bg-background">
       <AppHeader />
-      <main className="mx-auto max-w-[1360px] px-4 py-6 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-[1360px] pt-6 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))] sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-[28px] font-normal leading-9 tracking-tight text-foreground">My businesses</h1>

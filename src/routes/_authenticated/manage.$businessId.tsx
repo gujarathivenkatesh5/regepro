@@ -1346,7 +1346,7 @@ function ManagePage() {
       </div>
       <nav
         aria-label="Quick mobile navigation"
-        className="print:hidden fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-alt pt-2 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] lg:hidden"
+        className="print:hidden fixed inset-x-0 bottom-0 z-30 transform-gpu border-t border-border bg-surface-alt pt-1.5 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] shadow-[0_12px_0_0_var(--color-surface-alt)] lg:hidden"
       >
         <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
           {(
@@ -1368,14 +1368,14 @@ function ManagePage() {
                 onClick={() => go(id as Tab)}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex min-h-10 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors duration-150",
+                  "flex min-h-10 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-medium transition-colors duration-150",
                   active
                     ? "bg-accent text-accent-foreground"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <Icon className="size-4" aria-hidden />
-                <span>{label}</span>
+                <Icon className="size-4 shrink-0" aria-hidden />
+                <span className="max-w-full truncate leading-tight">{label}</span>
               </button>
             );
           })}

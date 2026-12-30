@@ -97,7 +97,7 @@ export function DeleteBusinessDialog({ business, onClose }: Props) {
             disabled={busy || business.account_status === "suspended"}
             onClick={() => setStatus.mutate("suspended")}
           >
-            <Ban /> Suspend — pause everything, keep it in the list
+            <Ban /> <span className="min-w-0 flex-1 whitespace-normal break-words">Suspend — pause everything, keep it in the list</span>
           </Button>
           <Button
             type="button"
@@ -106,7 +106,7 @@ export function DeleteBusinessDialog({ business, onClose }: Props) {
             disabled={busy || business.account_status === "archived"}
             onClick={() => setStatus.mutate("archived")}
           >
-            <Archive /> Archive — keep history, stop daily use
+            <Archive /> <span className="min-w-0 flex-1 whitespace-normal break-words">Archive — keep history, stop daily use</span>
           </Button>
           <Button
             type="button"
@@ -115,7 +115,7 @@ export function DeleteBusinessDialog({ business, onClose }: Props) {
             disabled={busy}
             onClick={() => softDelete.mutate()}
           >
-            {softDelete.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />} Move to Deleted items — restore within {RETENTION_DAYS} days
+            {softDelete.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />} <span className="min-w-0 flex-1 whitespace-normal break-words">Move to Deleted items — restore within {RETENTION_DAYS} days</span>
           </Button>
           <Button
             type="button"
@@ -124,7 +124,7 @@ export function DeleteBusinessDialog({ business, onClose }: Props) {
             disabled={busy}
             onClick={() => setForcing(true)}
           >
-            <Trash2 /> Force delete permanently now — skip the {RETENTION_DAYS}-day window
+            <Trash2 /> <span className="min-w-0 flex-1 whitespace-normal break-words">Force delete permanently now — skip the {RETENTION_DAYS}-day window</span>
           </Button>
         </div>
         <DialogFooter>

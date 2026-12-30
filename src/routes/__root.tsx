@@ -33,7 +33,7 @@ import appCss from "../styles.css?url";
 function NotFoundComponent() {
   const { user } = useSession();
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="flex min-h-dvh items-center justify-center bg-background pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
         <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
@@ -79,9 +79,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-dvh bg-background">
       <CloudStatusBanner />
-      <div className="flex min-h-[80vh] items-center justify-center px-4">
+      <div className="flex min-h-[80dvh] items-center justify-center pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
         <div className="max-w-md text-center">
           <h1 className="text-xl font-semibold tracking-tight text-foreground">
             This page didn't load
@@ -121,7 +121,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { name: "theme-color", content: "#1C2AC8" },
+      { name: "color-scheme", content: "dark light" },
+      { name: "theme-color", content: "#12131B" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
@@ -293,7 +294,11 @@ function ThemedToaster() {
       closeButton
       theme={resolved}
       offset={{ bottom: "5.5rem", right: "1.5rem" }}
-      mobileOffset={{ bottom: "5.5rem", left: "0.75rem", right: "0.75rem" }}
+      mobileOffset={{
+        bottom: "calc(5.25rem + env(safe-area-inset-bottom, 0px))",
+        left: "max(0.75rem, env(safe-area-inset-left, 0px))",
+        right: "max(0.75rem, env(safe-area-inset-right, 0px))",
+      }}
     />
   );
 }

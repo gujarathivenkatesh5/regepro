@@ -10,7 +10,7 @@
   "orientation": "any",
   "prefer_related_applications": false,
   "categories": ["business", "productivity"],
-  "theme_color": "#1C2AC8",
+  "theme_color": "#12131B",
   "background_color": "#12131B",
   "icons": [
     { "src": "/favicon.svg?v=5", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },

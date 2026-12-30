@@ -46,8 +46,8 @@ function OrganizationsPage() {
     } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
   }
   return (
-    <div className="min-h-screen"><AppHeader />
-      <main className="mx-auto grid max-w-5xl gap-6 px-4 py-8">
+    <div className="min-h-dvh bg-background"><AppHeader />
+      <main className="mx-auto grid max-w-5xl gap-6 pt-8 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))]">
         <div><h1 className="text-3xl font-bold">Agencies & enterprises</h1><p className="text-muted-foreground">An agency manages client businesses once each owner approves. An enterprise runs many locations with departments and regional managers.</p></div>
         <Tabs value={tab} onValueChange={setTab} className="grid gap-4">
           <div className="overflow-x-auto pb-1">

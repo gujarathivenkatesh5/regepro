@@ -145,9 +145,9 @@ function ApiCenterPage() {
   const active: Tab = isAdmin && rawActive === "accounts" ? "oauth" : rawActive;
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-dvh bg-background">
       <AppHeader />
-      <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
+      <main className="mx-auto max-w-6xl space-y-4 pt-6 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))]">
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>

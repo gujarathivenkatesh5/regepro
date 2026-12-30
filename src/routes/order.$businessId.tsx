@@ -1172,7 +1172,7 @@ function OrderPage() {
             </div>
           )}
           {count > 0 && (
-            <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] px-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] backdrop-blur">
+            <div className="fixed inset-x-0 bottom-0 z-30 transform-gpu border-t border-border bg-background/95 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] shadow-[0_12px_0_0_var(--color-background)] backdrop-blur">
               <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
                 <p className="font-semibold tabular-nums">
                   {count} item{count > 1 ? "s" : ""} · {money(total)}

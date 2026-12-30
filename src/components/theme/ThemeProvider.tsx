@@ -50,6 +50,18 @@ function applyToDocument(a: Appearance, bt?: BusinessThemeChoice | null): "light
   for (const name of appliedVarNames) if (!(name in vars)) root.style.removeProperty(name);
   for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
   appliedVarNames = Object.keys(vars);
+  // Keep standalone PWA status-bar / notch backdrop synced seamlessly with active surface colour.
+  const computedBg =
+    (typeof window !== "undefined" ? getComputedStyle(root).backgroundColor : "") ||
+    (mode === "dark" ? "#12131B" : "#FBF8FF");
+  root.style.backgroundColor = computedBg;
+  const metaTheme =
+    typeof document !== "undefined"
+      ? document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+      : null;
+  if (metaTheme) {
+    metaTheme.setAttribute("content", mode === "dark" ? "#12131B" : "#FFFFFF");
+  }
   return mode;
 }
 

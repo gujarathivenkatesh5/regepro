@@ -122,7 +122,7 @@ export function SiteHeader() {
   return (
     <>
       <BrandAnnouncement />
-      <header className={cn("mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4", (!settings.announcement_enabled || !settings.announcement.trim()) && "pt-[env(safe-area-inset-top,0px)]")}>
+      <header className={cn("mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:gap-3 sm:px-4", (!settings.announcement_enabled || !settings.announcement.trim()) && "pt-[env(safe-area-inset-top,0px)]")}>
         <Brand small />
         <nav aria-label="Site navigation" className="flex min-w-0 shrink-0 items-center gap-1">
           <div className="hidden items-center gap-0.5 xl:flex">
@@ -248,7 +248,7 @@ export function BrandFloatingContact() {
           </a>
         )}
       </div>
-      <div className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 gap-2 border-t border-border bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-40 transform-gpu grid grid-cols-2 gap-2 border-t border-border bg-card pt-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_12px_0_0_var(--color-card)] md:hidden">
         {numbers.call && (
           <a href={telHref(numbers.call)} onClick={() => trackBrand("call_click")} aria-label={`Call ${displayPhone(numbers.call)}`} className={`flex min-w-0 items-center justify-center gap-1.5 rounded-xl bg-brand px-2.5 py-3 text-[13px] font-semibold text-primary-foreground tabular-nums ${numbers.whatsapp ? "" : "col-span-2"}`}>
             <Phone className="size-4 shrink-0" /> <span className="truncate"><span className="hidden min-[430px]:inline">Call {displayPhone(numbers.call)}</span><span className="min-[430px]:hidden">Call us</span></span>

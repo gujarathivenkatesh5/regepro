@@ -638,7 +638,7 @@ function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh">
       <AppHeader />
-      <main className="mx-auto max-w-5xl pt-6 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(3rem+env(safe-area-inset-bottom,0px))]">
+      <main className="mx-auto max-w-5xl pt-6 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))]">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <Button asChild variant="ghost" size="sm" className="-ml-2">
             <Link to="/work">

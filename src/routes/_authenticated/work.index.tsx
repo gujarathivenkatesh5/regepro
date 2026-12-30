@@ -29,9 +29,9 @@ function WorkList() {
   const showAdmin = !!access && hasAnyAdminAccess(access);
   const { data = [], isLoading } = useWorkplaces();
   return (
-    <div className="min-h-screen">
+    <div className="min-h-dvh bg-background">
       <AppHeader />
-      <main className="mx-auto max-w-3xl px-4 py-8">
+      <main className="mx-auto max-w-3xl pt-8 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))]">
         {showAdmin && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-primary/25 bg-primary/[0.06] px-4 py-2.5 text-sm">
             <span className="font-medium text-foreground">

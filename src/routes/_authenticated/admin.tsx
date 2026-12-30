@@ -407,15 +407,15 @@ function AdminPage() {
 
   if (roleLoading)
     return (
-      <div className="min-h-screen">
+      <div className="min-h-dvh bg-background">
         <AppHeader />
       </div>
     );
   if (accessError) {
     return (
-      <div className="min-h-screen">
+      <div className="min-h-dvh bg-background">
         <AppHeader />
-        <main className="mx-auto max-w-xl px-4 py-16 text-center">
+        <main className="mx-auto max-w-xl py-16 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(3rem+env(safe-area-inset-bottom,0px))] text-center">
           <h1 className="text-2xl font-bold">Could not verify admin access</h1>
           <p className="mt-2 text-muted-foreground">
             {accessError instanceof Error ? accessError.message : "Please check your connection and try again."}
@@ -429,9 +429,9 @@ function AdminPage() {
   }
   if (!access || !hasAnyAdminAccess(access)) {
     return (
-      <div className="min-h-screen">
+      <div className="min-h-dvh bg-background">
         <AppHeader />
-        <main className="mx-auto max-w-xl px-4 py-16 text-center">
+        <main className="mx-auto max-w-xl py-16 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(3rem+env(safe-area-inset-bottom,0px))] text-center">
           <h1 className="text-2xl font-bold">Admins only</h1>
           <p className="mt-2 text-muted-foreground">This page is for the ReviewGeniePro admin.</p>
         </main>
@@ -497,7 +497,7 @@ function AdminPage() {
   ].slice(0, 6);
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-background">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-background">
       <AppHeader />
       <Tabs
         value={activeTab}
@@ -509,7 +509,7 @@ function AdminPage() {
       >
         <aside
           aria-label="Admin sections"
-          className="w-full shrink-0 border-b border-sidebar-border bg-sidebar p-4 text-sidebar-foreground lg:sticky lg:top-[var(--app-header-h,4rem)] lg:h-[calc(100dvh-var(--app-header-h,4rem))] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r"
+          className="w-full shrink-0 border-b border-sidebar-border bg-sidebar py-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] text-sidebar-foreground lg:sticky lg:top-[var(--app-header-h,4rem)] lg:h-[calc(100dvh-var(--app-header-h,4rem))] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:pb-[max(1rem,env(safe-area-inset-bottom))]"
         >
           <div className="relative mb-4">
             <Search
@@ -781,7 +781,7 @@ function AdminPage() {
             </details>
           )}
         </aside>
-        <main className="min-w-0 max-w-full flex-1 overflow-x-clip p-5 sm:p-6 lg:p-8">
+        <main className="min-w-0 max-w-full flex-1 overflow-x-clip pt-5 pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[calc(3rem+env(safe-area-inset-bottom,0px))] sm:pt-6 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] lg:p-8 lg:pr-[max(2rem,env(safe-area-inset-right))] lg:pb-[max(2rem,env(safe-area-inset-bottom))]">
           <div className="mx-auto max-w-[1360px] space-y-6">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="flex flex-col gap-1">

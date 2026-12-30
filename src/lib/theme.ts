@@ -447,7 +447,7 @@ export function contrastWarning(custom: CustomColors): string | null {
 }
 
 /** Tiny script run in <head> before the page paints, so a saved theme never flashes the wrong colours. */
-export const THEME_BOOT_SCRIPT = `(function(){try{var d=document.documentElement,s=JSON.parse(localStorage.getItem(${JSON.stringify(BOOT_KEY)})||"null"),m=s&&s.mode||${JSON.stringify(DEFAULT_APPEARANCE.mode)},k=m==="system"?matchMedia("(prefers-color-scheme: dark)").matches:m!=="light";d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.style.colorScheme=k?"dark":"light";if(s){for(var a in s.attrs)d.setAttribute("data-"+a,s.attrs[a]);var vs=(k?s.varsDark:s.varsLight)||s.vars;for(var v in vs)d.style.setProperty(v,vs[v]);}}catch(e){}})();`;
+export const THEME_BOOT_SCRIPT = `(function(){try{var d=document.documentElement,s=JSON.parse(localStorage.getItem(${JSON.stringify(BOOT_KEY)})||"null"),m=s&&s.mode||${JSON.stringify(DEFAULT_APPEARANCE.mode)},k=m==="system"?matchMedia("(prefers-color-scheme: dark)").matches:m!=="light";d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.style.colorScheme=k?"dark":"light";if(s){for(var a in s.attrs)d.setAttribute("data-"+a,s.attrs[a]);var vs=(k?s.varsDark:s.varsLight)||s.vars;for(var v in vs)d.style.setProperty(v,vs[v]);}var bg=k?"#12131B":"#FBF8FF";d.style.backgroundColor=bg;var mt=document.querySelector('meta[name="theme-color"]');if(mt)mt.setAttribute("content",bg);}catch(e){}})();`;
 
 export type BusinessThemeChoice = {
   palette: PaletteId | (string & {});
@@ -498,7 +498,7 @@ export function businessThemeHeadScripts(bt: BusinessThemeChoice | null | undefi
     .join("");
   return [
     {
-      children: `(function(){try{var d=document.documentElement,k=${JSON.stringify(bt.mode !== "light")};d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.removeAttribute("style");d.removeAttribute("data-effect");d.style.colorScheme=k?"dark":"light";${attrsCode}${varsCode}}catch(e){}})();`,
+      children: `(function(){try{var d=document.documentElement,k=${JSON.stringify(bt.mode !== "light")};d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.removeAttribute("style");d.removeAttribute("data-effect");d.style.colorScheme=k?"dark":"light";${attrsCode}${varsCode}var bg=k?"#12131B":"#FBF8FF";d.style.backgroundColor=bg;var mt=document.querySelector('meta[name="theme-color"]');if(mt)mt.setAttribute("content",bg);}catch(e){}})();`,
     },
   ];
 }

@@ -1,5 +1,6 @@
 import { useServerFn } from "@tanstack/react-start";
 import { correctPoints } from "@/lib/loyalty-corrections.functions";
+import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
 import { correctionReasonProblem, correctionMessage } from "@/lib/loyalty-corrections";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "@tanstack/react-router";
@@ -1595,7 +1596,7 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
           const waMsg = `Hello ${String(r["customer_name"] ?? "Customer")}, update on your order #${String(r["number"] ?? "")} from ${shopTitle}: status is now "${statusLabel}". Total: ${formatMoney(Number(r["total"] ?? 0), currency)}.`;
           const waUrl = whatsappReminder(String(r["phone"] ?? ""), waMsg);
           return (
-            <span className="inline-flex items-center gap-1">
+            <span className="inline-flex flex-wrap items-center gap-1">
               {write && step && (
                 <Button
                   type="button"
@@ -1608,6 +1609,14 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
                   {progressingOrderId === r.id && <Loader2 className="size-3 animate-spin" />}
                   {step.label}
                 </Button>
+              )}
+              {status !== "cancelled" && (
+                <CopyOrderReviewLinkButton
+                  businessId={businessId}
+                  orderId={r.id}
+                  source="shop_orders"
+                  orderLabel={String(r["number"] ?? "")}
+                />
               )}
               {waUrl ? (
                 <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" asChild>

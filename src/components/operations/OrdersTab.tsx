@@ -18,6 +18,7 @@ import { TICKET_STATUS_META } from "@/lib/ops-suite-rules";
 import { emitLiveSync } from "@/lib/live-sync";
 import { errMsg } from "./ShareLink";
 import { useBusinessLocale } from "@/components/ops/common";
+import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
 import { ThermalPrinterSettingsDialog } from "@/components/ops/ThermalPrinterSettingsDialog";
 import { printThermalOrder } from "@/lib/thermal-printer-client";
 import { loadSoundPrefs, playNotificationSound, saveSoundPrefs, unlockNotificationAudio } from "@/lib/notification-sound";
@@ -355,6 +356,15 @@ export function OrdersTab({
                   >
                     <Printer className="size-3.5" /> Print
                   </Button>
+                  {o.status !== "cancelled" && (
+                    <CopyOrderReviewLinkButton
+                      businessId={businessId}
+                      orderId={o.id}
+                      source="customer_orders"
+                      orderLabel={o.order_no}
+                      className="h-8"
+                    />
+                  )}
                   {o.status !== "cancelled" && o.status !== "completed" && (
                     <Button
                       type="button"

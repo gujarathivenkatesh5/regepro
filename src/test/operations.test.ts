@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  amountDue, cartTotal, cleanCart, cleanHours, freeByNight, freeSlots, moduleToolDefault, nextOrderStatus, nights, stayTotal, weekdayOf, whatsappReminder, zonedToUtc,
+  amountDue, buildMenuImportRowsFromSetup, cartTotal, cleanCart, cleanHours, freeByNight, freeSlots, moduleToolDefault, nextOrderStatus, nights, stayTotal, weekdayOf, whatsappReminder, zonedToUtc,
 } from "@/lib/operations";
 
 const menu = [
@@ -93,5 +93,87 @@ import { CATEGORY_MODULES } from "@/lib/operations";
 describe("every business category has industry tools", () => {
   it("maps each supported business type to at least one module", () => {
     for (const t of BUSINESS_TYPES) expect(CATEGORY_MODULES[t.id]?.length ?? 0, t.id).toBeGreaterThan(0);
+  });
+});
+
+describe("Copy from Business setup menu import", () => {
+  it("imports every dish inside sub_services under its parent category and falls back only when empty", () => {
+    const rows = buildMenuImportRowsFromSetup({
+      businessId: "BIZ123",
+      existingNames: ["Masala Dosa", "Already Added Dish"],
+      startPosition: 2,
+      setupServices: [
+        {
+          name: "South Indian Tiffins",
+          description: "Steamed & crispy breakfast",
+          service_category: "Veg",
+          sub_services: ["Idli", "Masala Dosa", "Medu Vada", "Idli"],
+        },
+        {
+          name: "Biryani & Rice",
+          description: "Hyderabadi dum specialties",
+          service_category: "Non-Veg",
+          sub_services: ["Chicken Dum Biryani", "Mutton Haleem"],
+        },
+        {
+          name: "Fresh Lime Soda",
+          description: "Sweet or salted",
+          service_category: "General",
+          sub_services: [],
+        },
+      ],
+    });
+    expect(rows).toEqual([
+      {
+        business_id: "BIZ123",
+        name: "Idli",
+        category: "South Indian Tiffins",
+        description: "",
+        diet: "veg",
+        price: 0,
+        is_available: false,
+        position: 2,
+      },
+      {
+        business_id: "BIZ123",
+        name: "Medu Vada",
+        category: "South Indian Tiffins",
+        description: "",
+        diet: "veg",
+        price: 0,
+        is_available: false,
+        position: 3,
+      },
+      {
+        business_id: "BIZ123",
+        name: "Chicken Dum Biryani",
+        category: "Biryani & Rice",
+        description: "",
+        diet: "non_veg",
+        price: 0,
+        is_available: false,
+        position: 4,
+      },
+      {
+        business_id: "BIZ123",
+        name: "Mutton Haleem",
+        category: "Biryani & Rice",
+        description: "",
+        diet: "non_veg",
+        price: 0,
+        is_available: false,
+        position: 5,
+      },
+      {
+        business_id: "BIZ123",
+        name: "Fresh Lime Soda",
+        category: "",
+        description: "Sweet or salted",
+        diet: "",
+        price: 0,
+        is_available: false,
+        position: 6,
+      },
+    ]);
   });
 });

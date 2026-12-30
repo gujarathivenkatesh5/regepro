@@ -396,13 +396,18 @@ export function buildReviewPrompt(p: PromptInput): string {
   }
   if (p.orderMode?.trim()) {
     const mode = p.orderMode.trim().toLowerCase();
+    const isFood = p.businessType === "food_beverage";
     const modeNote =
       mode === "delivery"
-        ? "This was a delivery order (do NOT mention dining seating, tables, or restaurant ambience)."
+        ? isFood
+          ? "This was a delivery order (do NOT mention dining seating, tables, or restaurant ambience)."
+          : "This was an online / delivery order (do NOT mention dining seating, tables, or in-person browsing)."
         : mode === "pickup" || mode === "takeaway"
           ? "This was a takeaway / pickup order (do NOT mention table seating)."
           : mode === "dine_in"
-            ? "This was a dine-in order at the restaurant."
+            ? isFood
+              ? "This was a dine-in order at the restaurant."
+              : "This was an in-store / counter order."
             : "";
     if (modeNote) context.push(`**Order Channel (STRICT context):** ${modeNote}`);
   }

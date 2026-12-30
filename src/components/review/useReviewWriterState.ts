@@ -449,6 +449,7 @@ export function useReviewWriterState(props: ReviewWriterProps) {
       activeStyle: props.styleId ?? DEFAULT_REVIEW_PAGE_STYLE,
       config: cfg,
       oneClickQuickVibes: props.oneClickConfig?.quickVibes ?? [],
+      businessType: businessType ?? null,
     });
     setAvailableOrderDishes(seed.availableOrderItems);
     setOrderSuggestedKeywords(seed.suggestedKeywords);

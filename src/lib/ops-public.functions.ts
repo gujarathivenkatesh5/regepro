@@ -143,4 +143,36 @@ export const placeShopOrder = createServerFn({ method: "POST" })
     name: z.string().trim().min(1).max(120), phone: z.string().trim().min(8).max(30), email: z.string().trim().max(200), address: z.string().max(500),
     fulfilment: z.enum(["delivery", "pickup"]), notes: z.string().max(1000),
   }).parse(d))
-  .handler(({ data }) => call<string>("place_shop_order", { _business_id: data.businessId, _items: data.items, _name: data.name, _phone: data.phone, _email: data.email, _address: data.address, _fulfilment: data.fulfilment, _notes: data.notes }));
+  .handler(async ({ data }): Promise<{ orderNumber: string; orderId: string | null; token: string | null }> => {
+    const orderNumber = await call<string>("place_shop_order", {
+      _business_id: data.businessId,
+      _items: data.items,
+      _name: data.name,
+      _phone: data.phone,
+      _email: data.email,
+      _address: data.address,
+      _fulfilment: data.fulfilment,
+      _notes: data.notes,
+    });
+    let orderId: string | null = null;
+    let token: string | null = null;
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: row } = await supabaseAdmin
+        .from("shop_orders")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("number", orderNumber)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (row?.id) {
+        orderId = row.id;
+        const { orderToken } = await import("./order-token.server");
+        token = await orderToken(row.id);
+      }
+    } catch {
+      // Non-fatal: still return confirmation even if review link lookup fails
+    }
+    return { orderNumber, orderId, token };
+  });

@@ -66,7 +66,11 @@ function ShopPage() {
   const [f, setF] = useState({ name: "", phone: "", email: "", address: "", notes: "", fulfilment: shop?.accept_cod ? "delivery" : "pickup" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{
+    orderNumber: string;
+    orderId: string | null;
+    token: string | null;
+  } | null>(null);
   const [guestSession, setGuestSession] = useState<GuestVisitSession | null>(null);
   const allowOrders = shop?.allow_orders !== false;
   const prevBusinessIdRef = useRef(businessId);
@@ -135,20 +139,20 @@ function ShopPage() {
     if (belowMinOrder) { setErr(`Add ${formatMoney(minOrder - total, shopCurrency)} more to meet the minimum order of ${formatMoney(minOrder, shopCurrency)}.`); return; }
     setBusy(true);
     try {
-      const orderRef = await place({ data: { businessId: resolvedId, items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })), name: f.name, phone: f.phone, email: f.email, address: f.address, notes: f.notes, fulfilment: f.fulfilment as "delivery" | "pickup" } });
+      const orderRes = await place({ data: { businessId: resolvedId, items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })), name: f.name, phone: f.phone, email: f.email, address: f.address, notes: f.notes, fulfilment: f.fulfilment as "delivery" | "pickup" } });
       const saved = updateGuestProfile(resolvedId, {
         customerName: f.name,
         customerPhone: f.phone,
         customerAddress: f.address,
       });
       setGuestSession(saved);
-      setDone(orderRef);
+      setDone(orderRes);
       setCart({});
     }
     catch (x) { setErr(x instanceof Error ? x.message : "Couldn't place the order"); }
     setBusy(false);
   }
-  if (done) return <PublicShell title={name}><div className="grid gap-4"><div className="glass rounded-2xl p-6 text-center"><ShoppingBag className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 font-semibold">Order {done} placed</p><p className="text-sm text-muted-foreground">The business will contact you to confirm. Pay on {f.fulfilment === "pickup" ? "pickup" : "delivery"}.</p>{guestSession && <p className="mt-2 text-xs text-muted-foreground">Details saved on this device ({guestSession.guestId}) for faster checkout. <button type="button" onClick={clearSavedGuest} className="underline hover:text-foreground">Clear saved details</button></p>}</div><NextVisitLoopCard businessId={resolvedId} /></div></PublicShell>;
+  if (done) return <PublicShell title={name}><div className="grid gap-4"><div className="glass rounded-2xl p-6 text-center"><ShoppingBag className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 font-semibold">Order {done.orderNumber} placed</p><p className="text-sm text-muted-foreground">The business will contact you to confirm. Pay on {f.fulfilment === "pickup" ? "pickup" : "delivery"}.</p>{guestSession && <p className="mt-2 text-xs text-muted-foreground">Details saved on this device ({guestSession.guestId}) for faster checkout. <button type="button" onClick={clearSavedGuest} className="underline hover:text-foreground">Clear saved details</button></p>}</div><NextVisitLoopCard businessId={resolvedId} {...(done.orderId && done.token ? { reviewSearch: { order: done.orderId, t: done.token } } : {})} /></div></PublicShell>;
   const chip = (on: boolean) => `rounded-full border px-3 py-1 text-xs ${on ? "border-primary bg-primary/15 text-foreground" : "border-border text-muted-foreground hover:border-primary/50"}`;
   return (
     <PublicShell title={name} subtitle={shop.description || (allowOrders ? "Order online" : "Our catalogue")} wide>

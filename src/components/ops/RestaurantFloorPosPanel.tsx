@@ -34,6 +34,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard } from "@/components/manage/shared";
+import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
 import {
   addWaitlistEntry,
   closeCashShift,
@@ -1071,6 +1072,15 @@ export function RestaurantFloorPosPanel({
                       >
                         <Printer className="size-3.5" />
                       </Button>
+                      {o.status !== "cancelled" && (
+                        <CopyOrderReviewLinkButton
+                          businessId={businessId}
+                          orderId={o.id}
+                          source="customer_orders"
+                          orderLabel={o.order_no}
+                          compact
+                        />
+                      )}
                       {o.payment_status === "unpaid" &&
                         !["completed", "cancelled"].includes(o.status) && (
                           <Button

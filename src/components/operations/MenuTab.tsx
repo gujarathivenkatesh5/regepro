@@ -6,7 +6,6 @@ import QRCode from "qrcode";
 import { Loader2, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { deleteDiningTable, saveDiningTable } from "@/lib/ops-suite.functions";
-import { normalizeServiceCategory } from "@/lib/review-rules";
 import type { Database } from "@/integrations/supabase/types";
 import { Button } from "@/components/ui/button";
 import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
@@ -30,7 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { catalogueWord } from "@/lib/operations";
+import { buildMenuImportRowsFromSetup, catalogueWord } from "@/lib/operations";
 import { ShareLink, errMsg } from "./ShareLink";
 import { useBusinessLocale } from "@/components/ops/common";
 import { invitationOrigin } from "@/lib/public-origin";
@@ -105,25 +104,16 @@ export function MenuTab({
     mutationFn: async () => {
       const { data, error } = await supabase
         .from("business_services")
-        .select("name, description, service_category")
+        .select("name, description, service_category, sub_services")
         .eq("business_id", businessId)
         .order("position");
       if (error) throw error;
-      const have = new Set(items.map((i) => i.name.trim().toLowerCase()));
-      const rows = (data ?? [])
-        .filter((s) => s.name.trim() && !have.has(s.name.trim().toLowerCase()))
-        .map((s, i) => ({
-          business_id: businessId,
-          name: s.name.trim().slice(0, 120),
-          description: (s.description ?? "").slice(0, 400),
-          diet: (() => {
-            const cat = normalizeServiceCategory(s.service_category);
-            return cat === "Veg" ? "veg" : cat === "Non-Veg" ? "non_veg" : "";
-          })(),
-          price: 0,
-          is_available: false,
-          position: items.length + i,
-        }));
+      const rows = buildMenuImportRowsFromSetup({
+        businessId,
+        setupServices: data ?? [],
+        existingNames: items.map((i) => i.name),
+        startPosition: items.length,
+      });
       if (rows.length) {
         const r = await supabase.from("catalog_items").insert(rows);
         if (r.error) throw r.error;

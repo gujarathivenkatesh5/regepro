@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/manage/shared";
+import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
 import { ThermalPrinterSettingsDialog } from "./ThermalPrinterSettingsDialog";
 import { printThermalKot, printThermalOrder } from "@/lib/thermal-printer-client";
 import { emitLiveSync } from "@/lib/live-sync";
@@ -771,6 +772,15 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
                     >
                       <Printer className="size-3.5" /> Print Slip
                     </Button>
+                    {o.status !== "cancelled" && (
+                      <CopyOrderReviewLinkButton
+                        businessId={businessId}
+                        orderId={o.id}
+                        source="customer_orders"
+                        orderLabel={o.order_no}
+                        className="h-8"
+                      />
+                    )}
                   </div>
                 </article>
               );

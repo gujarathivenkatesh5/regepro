@@ -1,4 +1,5 @@
 import { formatPhoneForWhatsApp } from "./world-locale";
+import { normalizeServiceCategory } from "./review-rules";
 
 // Pure rules for the industry tools: menu orders, bookings, rooms and photo shoots.
 // The database re-checks prices, capacity and availability (customer_orders_guard, request_booking,
@@ -225,4 +226,84 @@ export const SHOOT_LABELS: Record<ShootStatus, string> = { enquiry: "Enquiry", b
 export function amountDue(total: number, payments: { amount: number }[]): number {
   const paid = payments.reduce((a, p) => a + Number(p.amount), 0);
   return Math.round((total - paid) * 100) / 100;
+}
+
+// ---------- Menu import from Business setup ----------
+export type SetupServiceForMenuImport = {
+  name?: string | null;
+  description?: string | null;
+  service_category?: string | null;
+  sub_services?: readonly (string | null)[] | null;
+};
+
+export type MenuImportCatalogRow = {
+  business_id: string;
+  name: string;
+  category: string;
+  description: string;
+  diet: string;
+  price: number;
+  is_available: boolean;
+  position: number;
+};
+
+function menuDietFromSetupCategory(rawCategory: unknown): "" | "veg" | "non_veg" {
+  const cat = normalizeServiceCategory(rawCategory);
+  if (cat === "Veg") return "veg";
+  if (cat === "Non-Veg") return "non_veg";
+  return "";
+}
+
+/**
+ * Expands `business_services` (including every item in `sub_services`) into `catalog_items` rows.
+ * When a setup service lists `sub_services`, each dish/item is imported as its own row with
+ * `category` set to the parent service's name rather than importing only the category heading.
+ */
+export function buildMenuImportRowsFromSetup(input: {
+  businessId: string;
+  setupServices: readonly SetupServiceForMenuImport[];
+  existingNames: readonly string[];
+  startPosition?: number;
+}): MenuImportCatalogRow[] {
+  const seen = new Set(
+    input.existingNames.map((n) => n.trim().toLowerCase()).filter(Boolean),
+  );
+  const rows: MenuImportCatalogRow[] = [];
+  let pos = Math.max(0, input.startPosition ?? 0);
+
+  const pushRow = (name: string, category: string, description: string, diet: string) => {
+    const cleanName = name.trim().slice(0, 120);
+    if (!cleanName) return;
+    const key = cleanName.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    rows.push({
+      business_id: input.businessId,
+      name: cleanName,
+      category: category.trim().slice(0, 80),
+      description: description.trim().slice(0, 400),
+      diet,
+      price: 0,
+      is_available: false,
+      position: pos++,
+    });
+  };
+
+  for (const svc of input.setupServices) {
+    const parentName = String(svc.name ?? "").trim();
+    const diet = menuDietFromSetupCategory(svc.service_category);
+    const subs = Array.isArray(svc.sub_services)
+      ? svc.sub_services.map((x) => String(x ?? "").trim()).filter(Boolean)
+      : [];
+    if (subs.length > 0) {
+      for (const dish of subs) {
+        pushRow(dish, parentName, "", diet);
+      }
+      continue;
+    }
+    if (parentName) {
+      pushRow(parentName, "", String(svc.description ?? ""), diet);
+    }
+  }
+  return rows;
 }

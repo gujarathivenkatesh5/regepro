@@ -5399,6 +5399,49 @@ export const listProjectDetailForStaff = createServerFn({ method: "POST" })
     };
   });
 
+export const getOrderReviewLink = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        orderId: uuid,
+        source: z.enum(["customer_orders", "shop_orders"]).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, OPS_WORKSPACE_PERMS, {
+      write: false,
+    });
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const table = data.source ?? "customer_orders";
+    const q =
+      table === "shop_orders"
+        ? supabaseAdmin
+            .from("shop_orders")
+            .select("id")
+            .eq("id", data.orderId)
+            .eq("business_id", data.businessId)
+            .maybeSingle()
+        : supabaseAdmin
+            .from("customer_orders")
+            .select("id")
+            .eq("id", data.orderId)
+            .eq("business_id", data.businessId)
+            .maybeSingle();
+    const { data: row, error } = await q;
+    if (error) throw new Error(error.message);
+    if (!row) throw new Error("Order not found for this business.");
+    const { orderToken } = await import("./order-token.server");
+    const token = await orderToken(row.id);
+    return {
+      path: `/r/${data.businessId}?order=${encodeURIComponent(row.id)}&t=${encodeURIComponent(token)}`,
+      orderId: row.id,
+      token,
+    };
+  });
+
 // ---------- Helper for generating unique client idempotency keys ----------
 export function makeOpsKey(prefix = "ops"): string {
   const bytes = new Uint8Array(6);

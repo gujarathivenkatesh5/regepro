@@ -153,4 +153,77 @@ describe("post-order review matching & owner custom design rules", () => {
     expect(prompt).toContain("delivery order");
     expect(prompt).not.toContain("ONE-CLICK GENERAL VISIT MODE");
   });
+
+  it("adapts post-order keywords and prompt wording for BOT cafes and non-food online stores", () => {
+    const cafeOrder: PublicOrderReviewContext = {
+      orderId: "550e8400-e29b-41d4-a716-446655440001",
+      orderNo: 42,
+      mode: "delivery",
+      tableLabel: "",
+      createdAt: "2026-12-30T11:00:00Z",
+      items: [
+        { name: "Cold Brew Coffee", qty: 1, category: "Beverages" },
+        { name: "Belgian Chocolate Brownie", qty: 1, category: "Bakery" },
+      ],
+    };
+    const cafeSeed = deriveOrderReviewSeed({
+      order: cafeOrder,
+      services: [],
+      checklist: [],
+      dynamicAspects: [],
+      activeStyle: "classic",
+      config: { autoSelectOrderedItems: true, behavior: "match_style", additionalKeywords: [] },
+      businessType: "food_beverage",
+    });
+    expect(cafeSeed.orderedItems).toEqual(["Cold Brew Coffee", "Belgian Chocolate Brownie"]);
+    expect(cafeSeed.keywords).toContain("Spill-proof packing");
+
+    const shopOrder: PublicOrderReviewContext = {
+      orderId: "550e8400-e29b-41d4-a716-446655440002",
+      orderNo: 7,
+      mode: "delivery",
+      tableLabel: "",
+      createdAt: "2026-12-30T12:00:00Z",
+      items: [
+        { name: "Ceramic Pour-Over Dripper", qty: 1, category: "Brew Gear" },
+        { name: "Cotton Tote Bag", qty: 2, category: "Accessories" },
+      ],
+    };
+    const shopSeed = deriveOrderReviewSeed({
+      order: shopOrder,
+      services: [],
+      checklist: [],
+      dynamicAspects: [],
+      activeStyle: "classic",
+      config: { autoSelectOrderedItems: true, behavior: "match_style", additionalKeywords: [] },
+      businessType: "retail_ecommerce",
+    });
+    expect(shopSeed.orderedItems).toEqual(["Ceramic Pour-Over Dripper", "Cotton Tote Bag"]);
+    expect(shopSeed.keywords).toContain("Matches description");
+    expect(shopSeed.keywords).not.toContain("Delivered warm & fresh");
+    expect(shopSeed.keywords).not.toContain("Pleasant dining");
+
+    const retailPrompt = buildReviewPrompt({
+      businessName: "Urban Craft Store",
+      location: "Bengaluru",
+      businessType: "retail_ecommerce",
+      isGenderSpecific: false,
+      reviewerGender: "",
+      rating: 5,
+      serviceName: "Brew Gear",
+      combinedServices: "Ceramic Pour-Over Dripper",
+      serviceType: "repeat",
+      serviceCategory: "General",
+      staff: null,
+      experience: "",
+      language: DEFAULT_REVIEW_SETTINGS.defaultLanguage,
+      tone: "natural",
+      length: "medium",
+      orderedItems: ["Ceramic Pour-Over Dripper"],
+      orderMode: "dine_in",
+      orderKeywords: ["Good product quality", "Smooth checkout"],
+    });
+    expect(retailPrompt).toContain("in-store / counter order");
+    expect(retailPrompt).not.toContain("at the restaurant");
+  });
 });

@@ -919,7 +919,7 @@ async function loadVerifiedOrderWithCatalog(
   const { asUntypedDb } = await import("./untyped-db");
   const db = asUntypedDb(supabaseAdmin);
 
-  const [ordRes, catRes] = await Promise.all([
+  const [ordRes, shopOrdRes, catRes, prodRes] = await Promise.all([
     db
       .from<{
         id: string;
@@ -937,6 +937,19 @@ async function loadVerifiedOrderWithCatalog(
       .maybeSingle(),
     db
       .from<{
+        id: string;
+        business_id: string;
+        number?: string | null;
+        fulfilment?: string | null;
+        items?: unknown;
+        created_at?: string | null;
+      }>("shop_orders")
+      .select("id, business_id, number, fulfilment, items, created_at")
+      .eq("id", orderId)
+      .eq("business_id", businessId)
+      .maybeSingle(),
+    db
+      .from<{
         name?: string | null;
         category?: string | null;
         diet?: string | null;
@@ -945,10 +958,20 @@ async function loadVerifiedOrderWithCatalog(
       }>("catalog_items")
       .select("name, category, diet, spice_level, menu_window")
       .eq("business_id", businessId),
+    db
+      .from<{
+        id: string;
+        name?: string | null;
+        category?: string | null;
+      }>("products")
+      .select("id, name, category")
+      .eq("business_id", businessId),
   ]);
 
-  if (ordRes.error || !ordRes.data) return null;
-  const ord = ordRes.data;
+  const custOrd = ordRes.error ? null : ordRes.data;
+  const shopOrd = !custOrd && !shopOrdRes.error ? shopOrdRes.data : null;
+  if (!custOrd && !shopOrd) return null;
+
   const catalogByNorm = new Map<string, VerifiedOrderItem>();
   for (const c of catRes.data ?? []) {
     const clean = String(c.name ?? "").trim();
@@ -963,17 +986,39 @@ async function loadVerifiedOrderWithCatalog(
       ...(c.menu_window ? { menuWindow: String(c.menu_window) } : {}),
     });
   }
+  const productById = new Map<string, VerifiedOrderItem>();
+  for (const p of prodRes.data ?? []) {
+    const clean = String(p.name ?? "").trim();
+    const norm = normalizeOrderLabel(clean);
+    if (!norm) continue;
+    const itemMeta: VerifiedOrderItem = {
+      name: clean,
+      qty: 1,
+      ...(p.category ? { category: String(p.category) } : {}),
+    };
+    productById.set(p.id, itemMeta);
+    if (!catalogByNorm.has(norm)) catalogByNorm.set(norm, itemMeta);
+  }
 
-  const rawItems = Array.isArray(ord.items) ? ord.items : [];
+  const rawItems = custOrd
+    ? Array.isArray(custOrd.items)
+      ? custOrd.items
+      : []
+    : Array.isArray(shopOrd?.items)
+      ? shopOrd.items
+      : [];
   const items: VerifiedOrderItem[] = [];
   const allowedItems = new Map<string, VerifiedOrderItem>(catalogByNorm);
   for (const it of rawItems) {
     if (!it || typeof it !== "object") continue;
     const rec = it as Record<string, unknown>;
-    const cleanName = String(rec["name"] ?? "").trim().slice(0, 100);
+    const productId = String(rec["product_id"] ?? rec["id"] ?? "").trim();
+    const prod = productId ? productById.get(productId) : undefined;
+    const rawName = String(rec["name"] ?? rec["title"] ?? prod?.name ?? "").trim();
+    const cleanName = rawName.slice(0, 100);
     const norm = normalizeOrderLabel(cleanName);
     if (!norm) continue;
-    const cat = catalogByNorm.get(norm);
+    const cat = catalogByNorm.get(norm) ?? prod;
     const entry: VerifiedOrderItem = {
       name: cleanName,
       qty: Math.max(1, Number(rec["qty"] ?? 1) || 1),
@@ -986,13 +1031,28 @@ async function loadVerifiedOrderWithCatalog(
     allowedItems.set(norm, entry);
   }
 
+  if (custOrd) {
+    return {
+      order: {
+        orderId: custOrd.id,
+        orderNo: Number(custOrd.order_no ?? 0),
+        mode: String(custOrd.mode || custOrd.order_type || "dine_in"),
+        tableLabel: String(custOrd.table_label ?? ""),
+        createdAt: String(custOrd.created_at ?? ""),
+        items,
+      },
+      allowedItems,
+    };
+  }
+
+  const parsedShopNo = Number(String(shopOrd!.number ?? "").replace(/\D+/g, "")) || 0;
   return {
     order: {
-      orderId: ord.id,
-      orderNo: Number(ord.order_no ?? 0),
-      mode: String(ord.mode || ord.order_type || "dine_in"),
-      tableLabel: String(ord.table_label ?? ""),
-      createdAt: String(ord.created_at ?? ""),
+      orderId: shopOrd!.id,
+      orderNo: parsedShopNo,
+      mode: String(shopOrd!.fulfilment || "delivery"),
+      tableLabel: "",
+      createdAt: String(shopOrd!.created_at ?? ""),
       items,
     },
     allowedItems,

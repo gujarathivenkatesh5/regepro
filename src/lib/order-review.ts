@@ -124,24 +124,65 @@ export function orderKeywordQuota(style: ReviewPageStyleId, behavior: OrderRevie
   return 5;
 }
 
-function defaultOrderModeKeywords(mode: string, items: readonly VerifiedOrderItem[]): string[] {
+const BEVERAGE_CAFE_RE =
+  /\b(tea|chai|coffee|latte|espresso|cappuccino|americano|mocha|matcha|macchiato|cold brew|frappe|shake|milkshake|smoothie|juice|lemonade|mojito|mocktail|cocktail|beer|lager|ipa|whisky|whiskey|vodka|rum|gin|wine|sangria|spritz|cooler|lassi|falooda|boba|bubble tea|hot chocolate|bar|drinks|beverages|cafe|bakery|pastry|cake|brownie|croissant|muffin|donut|waffle)\b/i;
+
+function defaultOrderModeKeywords(
+  mode: string,
+  items: readonly VerifiedOrderItem[],
+  businessType?: string | null,
+): string[] {
   const m = mode.trim().toLowerCase();
-  const base: string[] = [];
-  if (m === "delivery") {
-    base.push("Neat packaging", "Delivered warm & fresh", "Timely delivery");
-  } else if (m === "pickup" || m === "takeaway") {
-    base.push("Easy pickup", "Well-packed order", "Freshly packed");
-  } else {
-    base.push("Freshly prepared", "Quick & polite service", "Pleasant dining");
+  const bt = (businessType ?? "").trim().toLowerCase();
+  const isFood = bt ? bt === "food_beverage" || items.some((it) => Boolean(it.diet && it.diet.trim())) : true;
+  const qtyTotal = items.reduce((n, it) => n + Math.max(1, it.qty || 1), 0);
+
+  if (!isFood) {
+    const base: string[] = [];
+    if (m === "delivery") {
+      base.push("Neat packaging", "Timely delivery", "Matches description");
+    } else if (m === "pickup" || m === "takeaway") {
+      base.push("Easy pickup", "Ready on time", "Good product quality");
+    } else {
+      base.push("Good product quality", "Smooth checkout", "Helpful staff");
+    }
+    base.push(qtyTotal >= 3 ? "Consistent quality across items" : "Great value for money");
+    return base;
   }
+
+  const beverageMatches = items.filter((it) =>
+    BEVERAGE_CAFE_RE.test(`${it.name} ${it.category ?? ""} ${it.menuWindow ?? ""}`),
+  ).length;
+  const hasBeverageCafe = beverageMatches > 0;
+  const mostlyBeverageCafe = items.length > 0 && beverageMatches === items.length;
+
+  const base: string[] = [];
+  if (mostlyBeverageCafe) {
+    if (m === "delivery") {
+      base.push("Spill-proof packing", "Fresh & well-packed", "Timely delivery");
+    } else if (m === "pickup" || m === "takeaway") {
+      base.push("Quick pickup", "Freshly prepared", "Spill-proof packing");
+    } else {
+      base.push("Freshly prepared", "Refreshing taste", "Quick & polite service");
+    }
+  } else {
+    if (m === "delivery") {
+      base.push("Neat packaging", "Delivered warm & fresh", "Timely delivery");
+    } else if (m === "pickup" || m === "takeaway") {
+      base.push("Easy pickup", "Well-packed order", "Freshly packed");
+    } else {
+      base.push("Freshly prepared", "Quick & polite service", "Pleasant dining");
+    }
+    if (hasBeverageCafe) base.push("Great food & drinks");
+  }
+
   const diet = resolveOrderDiet(items);
   if (diet === "Veg") base.push("Tasty vegetarian options");
   else if (diet === "Non-Veg") base.push("Rich & flavourful dishes");
   else if (diet === "Veg & Non-Veg") base.push("Great menu variety");
 
-  const qtyTotal = items.reduce((n, it) => n + Math.max(1, it.qty || 1), 0);
   if (qtyTotal >= 3) base.push("Consistent quality across items");
-  else base.push("Good portion & value");
+  else base.push(mostlyBeverageCafe ? "Good quality & value" : "Good portion & value");
   return base;
 }
 
@@ -167,7 +208,8 @@ export function deriveOrderReviewSeed(input: {
   dynamicAspects: readonly DynamicAspectOption[];
   activeStyle: ReviewPageStyleId;
   config: OrderReviewConfig;
-  oneClickQuickVibes?: readonly string[];
+  oneClickQuickVibes?: readonly string[] | undefined;
+  businessType?: string | null | undefined;
 }): OrderReviewSeed {
   const matched = matchOrderedDishesToServices(input.order.items, input.services);
   const availableOrderItems = matched.orderedItems;
@@ -176,7 +218,7 @@ export function deriveOrderReviewSeed(input: {
     input.activeStyle === "one_click"
       ? (input.oneClickQuickVibes ?? []).map(cleanOrderKeyword).filter(Boolean)
       : [];
-  const contextKeywords = defaultOrderModeKeywords(input.order.mode, input.order.items)
+  const contextKeywords = defaultOrderModeKeywords(input.order.mode, input.order.items, input.businessType)
     .map(cleanOrderKeyword)
     .filter(Boolean);
 

@@ -51,7 +51,7 @@ export function OrderReviewBanner({ s }: { s: ReviewWriterState }) {
           </span>
           <div className="min-w-0">
             <h3 className="text-sm font-semibold leading-tight">
-              Order #{order.orderNo} items &amp; keywords · {modeLabel}
+              {order.orderNo > 0 ? `Order #${order.orderNo}` : "Your order"} items &amp; keywords · {modeLabel}
             </h3>
             <p className="text-xs text-muted-foreground">
               Auto-selected from your order — remove any pill or add your own below before generating.

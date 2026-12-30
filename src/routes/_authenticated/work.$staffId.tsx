@@ -456,8 +456,8 @@ function WorkPage() {
         >
           {groupedHubs.map((hub) => {
             const selected = hub.id === activeWorkHub?.id;
-            const repIcon = workTabIcon(hub.items[0]?.id ?? "me");
-            const RepIcon = repIcon ?? manageGroupIcon(hub.label);
+            const repIcon = workTabIcon(hub.items[0]?.id ?? "me", workFeatureCtx);
+            const RepIcon = repIcon ?? manageGroupIcon(hub.label, workFeatureCtx);
             return (
               <Button
                 key={hub.id}
@@ -492,6 +492,7 @@ function WorkPage() {
           items={activeWorkHub.items.map((t) => ({ id: t.id, label: t.label }))}
           activeId={current}
           iconMode="work"
+          iconCtx={workFeatureCtx}
           onSelect={(id) => {
             void navigate({ search: { view: id }, replace: true, resetScroll: false });
           }}

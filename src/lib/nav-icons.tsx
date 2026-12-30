@@ -1,53 +1,72 @@
 import type { ComponentType } from "react";
+import { categoryIcon } from "@/components/icons/CategoryIcon";
+import { usesFoodDietaryCategory } from "@/lib/feature-registry";
 import {
   Activity,
   AppWindow,
   Award,
   BadgeIndianRupee,
   BadgePercent,
+  Banknote,
   BarChart3,
   BedDouble,
   Bell,
+  BookOpen,
   Bookmark,
   Bot,
   Boxes,
   BrainCircuit,
+  BrickWall,
   Briefcase,
+  Brush,
   Building2,
   Calculator,
   CalendarCheck,
   CalendarDays,
   Camera,
+  Car,
   CheckCircle2,
   ChefHat,
+  Church,
   ClipboardCheck,
   ClipboardList,
   Clock,
+  Cog,
   Coins,
   Compass,
   ConciergeBell,
   CreditCard,
   Database,
   DollarSign,
+  Dumbbell,
   Eye,
+  Factory,
   FileCheck2,
   FileSpreadsheet,
   FileText,
+  FlaskConical,
   FolderKanban,
   FolderTree,
   Gauge,
+  Gem,
   Gift,
   GitBranch,
   Globe,
+  GraduationCap,
+  Hammer,
   Handshake,
+  HardHat,
   Hash,
   Headset,
   HeartHandshake,
+  HeartPulse,
   History,
+  Hotel,
   Image,
   KanbanSquare,
   KeyRound,
   Landmark,
+  Laptop,
   Layers,
   LayoutDashboard,
   LayoutGrid,
@@ -62,13 +81,18 @@ import {
   MessageCircle,
   MessageSquare,
   MessageSquareText,
+  Microscope,
   Network,
   Nfc,
   Package,
   Palette,
+  PartyPopper,
+  PawPrint,
   Percent,
   PieChart,
+  Plane,
   Plug,
+  Printer,
   QrCode,
   Radar,
   Receipt,
@@ -76,6 +100,7 @@ import {
   Rocket,
   Scale,
   ScanLine,
+  Scissors,
   ScrollText,
   Search,
   Send,
@@ -85,6 +110,7 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Shirt,
   ShoppingBag,
   ShoppingCart,
   SlidersHorizontal,
@@ -92,10 +118,12 @@ import {
   Sparkles,
   Stamp,
   Star,
+  Stethoscope,
   Store,
   Tag,
   Target,
   Ticket,
+  Tractor,
   Trash2,
   TrendingUp,
   Truck,
@@ -105,6 +133,8 @@ import {
   UserPlus,
   Users,
   Utensils,
+  UtensilsCrossed,
+  Video,
   Wallet,
   Warehouse,
   Workflow,
@@ -113,6 +143,10 @@ import {
 } from "lucide-react";
 
 export type NavIconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+export type NavIconContext = {
+  businessType?: string | null | undefined;
+  industryCategory?: string | null | undefined;
+};
 
 const MANAGE_GROUP_ICONS: Record<string, NavIconComponent> = {
   "Overview & Reputation": LayoutDashboard,
@@ -275,11 +309,130 @@ function BanknoteIconFallback(props: { className?: string; "aria-hidden"?: boole
   return <DollarSign {...props} />;
 }
 
-export function manageGroupIcon(group: string): NavIconComponent {
+function catalogueIconForContext(ctx?: NavIconContext): NavIconComponent {
+  if (!ctx?.businessType && !ctx?.industryCategory) return Utensils;
+  if (usesFoodDietaryCategory(ctx)) return UtensilsCrossed;
+  if (ctx.industryCategory === "sports_fitness_wellness") return Dumbbell;
+  if (ctx.industryCategory === "hospitality_tourism") return Hotel;
+  if (ctx.industryCategory === "print_signage" || ctx.businessType === "media_printing_advertising") {
+    return Printer;
+  }
+  switch (ctx.businessType) {
+    case "beauty_personal_care":
+      return Scissors;
+    case "healthcare_wellness":
+      return Stethoscope;
+    case "automotive":
+      return Car;
+    case "photography_videography":
+      return Camera;
+    case "events_entertainment":
+      return PartyPopper;
+    case "jewelry_accessories":
+      return Gem;
+    case "fashion_lifestyle":
+      return Shirt;
+    case "retail_ecommerce":
+      return ShoppingBag;
+    case "education_coaching":
+      return BookOpen;
+    case "travel_tourism":
+      return Plane;
+    case "real_estate_construction":
+      return Building2;
+    case "building_materials_hardware":
+      return BrickWall;
+    case "home_services_repairs":
+      return Wrench;
+    case "legal_notary_compliance":
+      return Scale;
+    case "finance_banking":
+      return Banknote;
+    case "business_professional_services":
+      return Briefcase;
+    case "technology_communication":
+      return Laptop;
+    case "manufacturing_industrial":
+      return Factory;
+    case "pets_agriculture_nature":
+      return PawPrint;
+    case "farming_rural_agritech":
+      return Tractor;
+    case "rentals_leasing":
+      return KeyRound;
+    case "chemical_pharma_distribution":
+      return FlaskConical;
+    case "publishing_stationery":
+      return BookOpen;
+    case "government_public_services":
+      return Landmark;
+    case "religious_astrological_spiritual":
+      return Church;
+    default:
+      return categoryIcon(ctx.industryCategory, ctx.businessType) || Store;
+  }
+}
+
+function resolveContextualNavIcon(id: string, ctx?: NavIconContext): NavIconComponent | null {
+  if (!ctx || (!ctx.businessType && !ctx.industryCategory)) return null;
+  const isFood = usesFoodDietaryCategory(ctx);
+  if (id === "menu") return catalogueIconForContext(ctx);
+  if (id === "pos_floor" || id === "pos_tables") {
+    return isFood ? Utensils : catalogueIconForContext(ctx);
+  }
+  if (id === "kds_kot") return isFood ? ChefHat : Truck;
+  if (id === "kds_bot") return isFood ? ConciergeBell : Package;
+  if (id === "runner_pass") return isFood ? Send : Truck;
+  if (id === "verticals" || id === "industry_tools") {
+    if (ctx.industryCategory === "sports_fitness_wellness") return Dumbbell;
+    return categoryIcon(ctx.industryCategory, ctx.businessType);
+  }
+  if (id === "universal_workspace") {
+    if (ctx.businessType === "beauty_personal_care") return Brush;
+    if (ctx.businessType === "healthcare_wellness") return Microscope;
+    if (ctx.businessType === "automotive") return Cog;
+    if (ctx.businessType === "photography_videography") return Video;
+    if (ctx.industryCategory === "sports_fitness_wellness") return Dumbbell;
+    return Layers;
+  }
+  if (id === "service_jobs") {
+    if (ctx.businessType === "beauty_personal_care") return Sparkles;
+    if (ctx.businessType === "healthcare_wellness") return HeartPulse;
+    if (ctx.businessType === "automotive") return Wrench;
+    if (ctx.businessType === "photography_videography") return Video;
+    return Wrench;
+  }
+  if (id === "projects") {
+    if (ctx.businessType === "photography_videography") return Camera;
+    if (ctx.businessType === "events_entertainment") return PartyPopper;
+    if (ctx.businessType === "real_estate_construction") return HardHat;
+    if (ctx.businessType === "media_printing_advertising") return Megaphone;
+    if (ctx.businessType === "technology_communication") return Laptop;
+    return FolderKanban;
+  }
+  if (id === "queue") {
+    if (ctx.businessType === "healthcare_wellness") return Stethoscope;
+    if (ctx.businessType === "beauty_personal_care") return Scissors;
+    return Clock;
+  }
+  if (id === "appointments") {
+    if (ctx.businessType === "beauty_personal_care") return Sparkles;
+    if (ctx.businessType === "healthcare_wellness") return Stethoscope;
+    return CalendarCheck;
+  }
+  return null;
+}
+
+export function manageGroupIcon(group: string, ctx?: NavIconContext): NavIconComponent {
+  if (group === "Industry tools" && ctx && (ctx.businessType || ctx.industryCategory)) {
+    return categoryIcon(ctx.industryCategory, ctx.businessType);
+  }
   return MANAGE_GROUP_ICONS[group] ?? Layers;
 }
 
-export function manageItemIcon(id: string): NavIconComponent {
+export function manageItemIcon(id: string, ctx?: NavIconContext): NavIconComponent {
+  const contextual = resolveContextualNavIcon(id, ctx);
+  if (contextual) return contextual;
   return MANAGE_ITEM_ICONS[id] ?? LayoutGrid;
 }
 
@@ -434,6 +587,8 @@ const WORK_TAB_ICONS: Record<string, NavIconComponent> = {
   landmark: Landmark,
 };
 
-export function workTabIcon(id: string): NavIconComponent {
+export function workTabIcon(id: string, ctx?: NavIconContext): NavIconComponent {
+  const contextual = resolveContextualNavIcon(id, ctx);
+  if (contextual) return contextual;
   return WORK_TAB_ICONS[id] ?? MANAGE_ITEM_ICONS[id] ?? LayoutGrid;
 }

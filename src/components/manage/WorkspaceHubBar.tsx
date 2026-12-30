@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { manageItemIcon, workTabIcon } from "@/lib/nav-icons";
+import { manageItemIcon, workTabIcon, type NavIconContext } from "@/lib/nav-icons";
 import { cn } from "@/lib/utils";
 
 export interface WorkspaceSubTabItem {
@@ -15,6 +15,7 @@ export function WorkspaceHubBar({
   activeId,
   onSelect,
   iconMode = "manage",
+  iconCtx,
   rightSlot,
 }: {
   title?: string;
@@ -23,6 +24,7 @@ export function WorkspaceHubBar({
   activeId: string;
   onSelect: (id: string) => void;
   iconMode?: "manage" | "work";
+  iconCtx?: NavIconContext | undefined;
   rightSlot?: ReactNode;
 }) {
   if (items.length <= 1 && !title) return null;
@@ -48,7 +50,8 @@ export function WorkspaceHubBar({
         >
           {items.map((item) => {
             const active = item.id === activeId;
-            const ItemIcon = iconMode === "work" ? workTabIcon(item.id) : manageItemIcon(item.id);
+            const ItemIcon =
+              iconMode === "work" ? workTabIcon(item.id, iconCtx) : manageItemIcon(item.id, iconCtx);
             return (
               <button
                 key={item.id}

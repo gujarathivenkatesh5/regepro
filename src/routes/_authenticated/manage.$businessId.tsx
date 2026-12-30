@@ -594,7 +594,7 @@ function ManagePage() {
                 </SelectTrigger>
                 <SelectContent>
                   {nav.map((g) => {
-                    const GroupIcon = manageGroupIcon(g.group);
+                    const GroupIcon = manageGroupIcon(g.group, featureCtx);
                     return (
                       <SelectGroup key={g.group}>
                         <SelectLabel className="flex items-center gap-1.5">
@@ -602,7 +602,7 @@ function ManagePage() {
                           <span>{g.group}</span>
                         </SelectLabel>
                         {g.items.map((i) => {
-                          const ItemIcon = manageItemIcon(i.id);
+                          const ItemIcon = manageItemIcon(i.id, featureCtx);
                           return (
                             <SelectItem key={i.id} value={i.id}>
                               <span className="flex min-w-0 items-center gap-2">
@@ -650,7 +650,7 @@ function ManagePage() {
                   return (
                     <ul className="grid gap-1">
                       {hits.map((hit) => {
-                        const ItemIcon = manageItemIcon(hit.id);
+                        const ItemIcon = manageItemIcon(hit.id, featureCtx);
                         const active = current === hit.id;
                         return (
                           <li key={hit.id}>
@@ -689,7 +689,7 @@ function ManagePage() {
                 }
                 return nav.map((g, idx) => {
                   const openGroup = g.items.some((i) => i.id === activeHub.id) || !!openGroups[g.group];
-                  const GroupIcon = manageGroupIcon(g.group);
+                  const GroupIcon = manageGroupIcon(g.group, featureCtx);
                   return (
                     <div key={g.group} className={idx > 0 ? "border-t border-sidebar-border pt-3" : ""}>
                       <button
@@ -713,7 +713,7 @@ function ManagePage() {
                       {openGroup && (
                         <ul className="mt-1 grid gap-0.5">
                           {g.items.map((i) => {
-                            const ItemIcon = manageItemIcon(i.id);
+                            const ItemIcon = manageItemIcon(i.id, featureCtx);
                             const active = activeHub.id === i.id;
                             return (
                               <li key={i.id}>
@@ -1121,6 +1121,7 @@ function ManagePage() {
                         <WorkspaceHubBar
                           items={hubSubTabs}
                           activeId={current}
+                          iconCtx={featureCtx}
                           onSelect={(id) => go(id as Tab)}
                         />
                       )}

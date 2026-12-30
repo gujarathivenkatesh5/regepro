@@ -2,19 +2,20 @@
 // Icons inherit the current text colour, so they follow light/dark themes and palettes.
 import { ItemIcon } from "@/components/icons/ItemIcon";
 import {
-  Accessibility, Baby, Boxes, Building2, Cog, Cpu, Dumbbell, Globe, HandHelping, HardHat, HeartHandshake, KeyRound, Palette, Pickaxe,
-  RadioTower, Recycle, Rocket, ShieldCheck, ShoppingCart, Ship, Sofa, Stethoscope, Truck, Users, Video, Warehouse, Zap,
-  Banknote, BookOpen, BrickWall, Briefcase, Camera, Car, Church, Factory, FlaskConical, Gem, GraduationCap, Hammer, HeartPulse,
-  Home, Landmark, Laptop, type LucideIcon, Megaphone, PartyPopper, PawPrint, Plane, Scale, Scissors, Shirt, ShoppingBag, Sparkles, Store, Tractor, UtensilsCrossed, Wrench,
+  Accessibility, Baby, Banknote, BookOpen, Boxes, BrickWall, Briefcase, Building2, Camera, Car, Church, Cog, Cpu, Dumbbell,
+  Factory, FlaskConical, Gem, Globe, GraduationCap, Hammer, HandHelping, HardHat, HeartHandshake, HeartPulse, Home, KeyRound,
+  Landmark, Laptop, type LucideIcon, Megaphone, Palette, PartyPopper, PawPrint, Pickaxe, Plane, RadioTower, Recycle, Rocket, Scale, Scissors,
+  ShieldCheck, Ship, Shirt, ShoppingBag, ShoppingCart, Sofa, Sparkles, Stethoscope, Store, Tractor, Truck, Users, UtensilsCrossed,
+  Video, Warehouse, Zap,
 } from "lucide-react";
 
 export const CATEGORY_ICONS: Record<string, LucideIcon> = {
   photography_videography: Camera, healthcare_wellness: HeartPulse, food_beverage: UtensilsCrossed, retail_ecommerce: ShoppingBag,
   business_professional_services: Briefcase, education_coaching: GraduationCap, automotive: Car, jewelry_accessories: Gem,
-  real_estate_construction: Home, beauty_personal_care: Sparkles, events_entertainment: PartyPopper, manufacturing_industrial: Factory,
-  travel_tourism: Plane, finance_banking: Landmark, technology_communication: Laptop, media_printing_advertising: Megaphone,
+  real_estate_construction: Home, beauty_personal_care: Scissors, events_entertainment: PartyPopper, manufacturing_industrial: Factory,
+  travel_tourism: Plane, finance_banking: Banknote, technology_communication: Laptop, media_printing_advertising: Megaphone,
   building_materials_hardware: BrickWall, publishing_stationery: BookOpen, fashion_lifestyle: Shirt, pets_agriculture_nature: PawPrint,
-  rentals_leasing: Wrench, legal_notary_compliance: Scale, home_services_repairs: Hammer, religious_astrological_spiritual: Church,
+  rentals_leasing: KeyRound, legal_notary_compliance: Scale, home_services_repairs: Hammer, religious_astrological_spiritual: Church,
   government_public_services: Landmark, farming_rural_agritech: Tractor, chemical_pharma_distribution: FlaskConical, custom: Store,
 };
 
@@ -23,7 +24,7 @@ export const INDUSTRY_ICONS: Record<string, LucideIcon> = {
   automotive_vehicles: Car, electronics_technology_retail: Cpu, retail_general_stores: Store, fashion_clothing_apparel: Shirt,
   jewellery_gold_precious_metals: Gem, food_restaurants_beverages: UtensilsCrossed, agriculture_farming_agribusiness: Tractor,
   healthcare_medical: Stethoscope, beauty_salon_personal_care: Scissors, real_estate_property: Building2, construction_building_infrastructure: HardHat,
-  education_training: GraduationCap, travel_tourism_hospitality: Plane, transport_logistics_delivery: Truck, finance_banking_insurance: Landmark,
+  education_training: GraduationCap, travel_tourism_hospitality: Plane, transport_logistics_delivery: Truck, finance_banking_insurance: Banknote,
   professional_business_services: Briefcase, it_software_digital_technology: Laptop, digital_marketing_media_advertising: Megaphone,
   photography_videography_creative_production: Camera, entertainment_events_recreation: PartyPopper, sports_fitness_wellness: Dumbbell,
   home_services_repair: Hammer, personal_local_services: HandHelping, manufacturing_industrial_businesses: Factory,
@@ -37,8 +38,13 @@ export const INDUSTRY_ICONS: Record<string, LucideIcon> = {
   art_crafts_handmade_businesses: Palette, industrial_commercial_specialized_services: Cog, other_custom_business_types: Boxes,
 };
 
-export function categoryIcon(id: string | null | undefined): LucideIcon {
-  return (id && (INDUSTRY_ICONS[id] ?? CATEGORY_ICONS[id])) || Store;
+export function categoryIcon(id: string | null | undefined, fallbackBusinessType?: string | null): LucideIcon {
+  const direct = id ? (INDUSTRY_ICONS[id] ?? CATEGORY_ICONS[id]) : undefined;
+  if (direct) return direct;
+  const fallback = fallbackBusinessType
+    ? (INDUSTRY_ICONS[fallbackBusinessType] ?? CATEGORY_ICONS[fallbackBusinessType])
+    : undefined;
+  return fallback ?? Sparkles;
 }
 
 export function CategoryIcon({ id, className = "size-5", label }: { id: string | null | undefined; className?: string; label?: string }) {

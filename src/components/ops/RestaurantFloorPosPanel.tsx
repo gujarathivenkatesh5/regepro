@@ -10,6 +10,7 @@ import {
   ExternalLink,
   LayoutGrid,
   Minus,
+  Package,
   Pencil,
   Plus,
   Printer,
@@ -18,6 +19,7 @@ import {
   Trash2,
   Users,
   UtensilsCrossed,
+  Wrench,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -360,7 +362,12 @@ export function RestaurantFloorPosPanel({
                 variant="outline"
                 onClick={() => setTab("menu_stations")}
               >
-                <UtensilsCrossed className="size-4" /> Prep Stations &amp; Tax Config
+                {isFoodPos ? (
+                  <UtensilsCrossed className="size-4" />
+                ) : (
+                  <Wrench className="size-4" />
+                )}{" "}
+                Prep Stations &amp; Tax Config
               </Button>
               {tab !== initialTab && (
                 <Button
@@ -393,7 +400,7 @@ export function RestaurantFloorPosPanel({
               {
                 id: "menu_stations",
                 label: isFoodPos ? "Menu & KOT Stations" : "Catalogue & Prep Stations",
-                icon: UtensilsCrossed,
+                icon: isFoodPos ? UtensilsCrossed : Package,
               },
               { id: "reservations", label: "Reservations & Waitlist", icon: CalendarClock },
             ] as const

@@ -16,9 +16,9 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import { getBusinessType } from "@/lib/business-types";
 import {
+  buildMenuToolOverrides,
   CATEGORY_MODULE_TOOLS,
   OPTIONAL_TOOLS,
-  overridesFor,
 } from "@/lib/category-features";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
 import { evaluateFeatureApplicability, customerWordForContext } from "@/lib/feature-registry";
@@ -83,7 +83,9 @@ export function MenuToolsDialog({
     setBusy(true);
     const { error } = await supabase
       .from("businesses")
-      .update({ tool_overrides: overridesFor(businessType, shown) as NonNullable<Json> })
+      .update({
+        tool_overrides: buildMenuToolOverrides(tools, shown, overrides) as NonNullable<Json>,
+      })
       .eq("id", businessId);
     setBusy(false);
     if (error) {

@@ -260,7 +260,11 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
 
       <SectionCard
         title="Recipes & Automatic Stock Deduction"
-        description="Link menu items to inventory products. Completed POS orders deduct ingredient quantities once (idempotency-protected)."
+        description={
+          isFood
+            ? "Link menu items to inventory products. Completed POS orders deduct ingredient quantities once (idempotency-protected)."
+            : "Link catalogue items or services to inventory consumables. Completed orders deduct stock quantities once (idempotency-protected)."
+        }
       >
         <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="grid gap-1">

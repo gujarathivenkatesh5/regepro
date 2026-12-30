@@ -4,6 +4,7 @@ import { BUSINESS_TYPES } from "@/lib/business-types";
 import { isContextualModuleAllowed, usesFoodDietaryCategory } from "@/lib/feature-registry";
 import { resolveIndustryKeyForBusiness, resolveBlueprintKeysForBusiness } from "@/components/ops/common";
 import { MODULE_CATALOG } from "@/lib/module-catalog";
+import { canSeeModule, MODULES } from "@/components/ops/registry";
 import {
   firstAllowedTabInHub,
   groupWorkTabs,
@@ -72,6 +73,10 @@ describe("consolidated workspace hubs", () => {
 
     for (const v of [...views, ...regMods]) {
       expect(seenViews.has(v), `Missing work view/module '${v}' in WORK_WORKSPACE_HUBS`).toBe(true);
+    }
+    const validWorkIds = new Set([...views, ...regMods]);
+    for (const [viewId] of seenViews) {
+      expect(validWorkIds.has(viewId), `Stale non-existent viewId '${viewId}' in WORK_WORKSPACE_HUBS`).toBe(true);
     }
     expect(resolveWorkHubForView("reports").id).toBe("crm");
   });
@@ -239,5 +244,40 @@ describe("consolidated workspace hubs", () => {
       const hubDisp = resolveOwnerHubDisplay("industry_tools", { businessType: bt.id }, ["industry_tools"]);
       expect(hubDisp.label.length, bt.id).toBeGreaterThan(4);
     }
+  });
+
+  it("gates manager-only and domain-restricted modules cleanly instead of exposing them to everyone", () => {
+    const basicStaff = { all: false, perms: ["staff.view"] };
+    const shootCoord = {
+      all: false,
+      perms: ["shoots.manage", "projects.view", "projects.manage", "bookings.view", "crm.view"],
+    };
+    const marketer = { all: false, perms: ["marketing.manage"] };
+    const cashier = { all: false, perms: ["pos.operate", "orders.manage", "finance.view"] };
+    const owner = { all: true, perms: [] };
+
+    const byId = new Map(MODULES.map((m) => [m.id, m]));
+    for (const restrictedId of [
+      "industry_setup",
+      "industry_tools",
+      "universal_workspace",
+      "worldwide_hub",
+      "customisation_engine",
+      "growth_brand_hub",
+    ]) {
+      const mod = byId.get(restrictedId);
+      expect(mod, restrictedId).toBeDefined();
+      expect(canSeeModule(mod!, owner), `owner:${restrictedId}`).toBe(true);
+      expect(canSeeModule(mod!, basicStaff), `basicStaff:${restrictedId}`).toBe(false);
+    }
+
+    expect(canSeeModule(byId.get("industry_setup")!, shootCoord)).toBe(false);
+    expect(canSeeModule(byId.get("industry_tools")!, shootCoord)).toBe(true);
+    expect(canSeeModule(byId.get("universal_workspace")!, shootCoord)).toBe(true);
+    expect(canSeeModule(byId.get("customisation_engine")!, shootCoord)).toBe(true);
+    expect(canSeeModule(byId.get("worldwide_hub")!, shootCoord)).toBe(true);
+    expect(canSeeModule(byId.get("growth_brand_hub")!, marketer)).toBe(true);
+    expect(canSeeModule(byId.get("industry_tools")!, cashier)).toBe(true);
+    expect(canSeeModule(byId.get("worldwide_hub")!, cashier)).toBe(true);
   });
 });

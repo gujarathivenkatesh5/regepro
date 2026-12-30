@@ -7,9 +7,11 @@ import {
   BellRing,
   CheckCircle2,
   ChefHat,
+  ClipboardList,
   Clock,
   Columns3,
   LayoutGrid,
+  Package,
   Printer,
   RefreshCw,
   Trash2,
@@ -22,7 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/manage/shared";
 import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
-import { useBusinessLocale } from "./common";
+import { useBusinessCategoryMeta, useBusinessLocale } from "./common";
 import { ThermalPrinterSettingsDialog } from "./ThermalPrinterSettingsDialog";
 import { printThermalKot } from "@/lib/thermal-printer-client";
 import { emitLiveSync } from "@/lib/live-sync";
@@ -37,9 +39,11 @@ import {
   type KotTicketRow,
 } from "@/lib/ops-suite.functions";
 import {
+  displayStationLabel,
   isTicketDelayed,
   TICKET_NEXT_STATUS,
   TICKET_STATUS_META,
+  ticketStatusLabelForBusiness,
   type TicketStatus,
 } from "@/lib/ops-suite-rules";
 import type { ModuleScreenProps } from "./registry";
@@ -66,6 +70,8 @@ export function KitchenBarDisplayPanel({
 }) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const isFood = catMeta.isFood;
   const [printerOpen, setPrinterOpen] = useState(false);
   const [kind, setKind] = useState<"kot" | "bot" | "all">(defaultKind);
   const [stationFilter, setStationFilter] = useState<string>("all");
@@ -187,6 +193,9 @@ export function KitchenBarDisplayPanel({
     );
     const next = TICKET_NEXT_STATUS[t.status];
     const meta = TICKET_STATUS_META[t.status] ?? TICKET_STATUS_META.new;
+    const stationTitle = displayStationLabel(t.station_name, { ...catMeta, kind: t.ticket_kind });
+    const statusLabel = ticketStatusLabelForBusiness(t.status, catMeta);
+    const nextLabel = next ? ticketStatusLabelForBusiness(next, catMeta) : null;
     return (
       <article
         key={t.id}
@@ -205,7 +214,7 @@ export function KitchenBarDisplayPanel({
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-mono text-sm font-bold">{t.ticket_no}</span>
               <Badge variant={t.ticket_kind === "bot" ? "secondary" : "outline"}>
-                {t.station_name}
+                {stationTitle}
               </Badge>
               {t.priority !== "normal" && (
                 <Badge variant="destructive" className="uppercase">
@@ -223,7 +232,7 @@ export function KitchenBarDisplayPanel({
               variant={delayed ? "destructive" : "outline"}
               className={delayed ? "" : meta.badgeClass}
             >
-              {meta.label}
+              {statusLabel}
             </Badge>
             <p className="mt-1 flex items-center justify-end gap-1 text-[11px] text-muted-foreground tabular-nums">
               {delayed && <AlertTriangle className="size-3 text-destructive" />}
@@ -325,22 +334,22 @@ export function KitchenBarDisplayPanel({
         )}
 
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
-          {next && (
+          {next && nextLabel && (
             <Button
               type="button"
               size="sm"
               variant="hero"
-              className="min-w-[8.5rem] flex-1 capitalize"
+              className="min-w-[8.5rem] flex-1"
               disabled={busy === t.id}
               onClick={() =>
                 void act(
                   t.id,
                   () => advanceFn({ data: { businessId, ticketId: t.id, status: next } }),
-                  `Ticket marked ${next}`,
+                  `Ticket marked ${nextLabel.toLowerCase()}`,
                 )
               }
             >
-              Mark {next}
+              Mark {nextLabel.toLowerCase()}
             </Button>
           )}
           <Button
@@ -442,8 +451,12 @@ export function KitchenBarDisplayPanel({
               }}
             >
               {kind === "all"
-                ? "Showing all stations (KOT + BOT)"
-                : "View all stations (KOT + BOT)"}
+                ? isFood
+                  ? "Showing all stations (KOT + BOT)"
+                  : "Showing all desks"
+                : isFood
+                  ? "View all stations (KOT + BOT)"
+                  : "View all desks"}
             </Button>
           ) : (
             <>
@@ -456,7 +469,8 @@ export function KitchenBarDisplayPanel({
                   setStationFilter("all");
                 }}
               >
-                <ChefHat className="size-4" /> Kitchen (KOT)
+                {isFood ? <ChefHat className="size-4" /> : <ClipboardList className="size-4" />}{" "}
+                {isFood ? "Kitchen (KOT)" : "Prep Queue"}
               </Button>
               <Button
                 type="button"
@@ -467,7 +481,8 @@ export function KitchenBarDisplayPanel({
                   setStationFilter("all");
                 }}
               >
-                <Wine className="size-4" /> Bar &amp; Drinks (BOT)
+                {isFood ? <Wine className="size-4" /> : <Package className="size-4" />}{" "}
+                {isFood ? "Bar & Drinks (BOT)" : "Counter Desk"}
               </Button>
               <Button
                 type="button"
@@ -478,7 +493,7 @@ export function KitchenBarDisplayPanel({
                   setStationFilter("all");
                 }}
               >
-                All Stations
+                {isFood ? "All Stations" : "All Desks"}
               </Button>
             </>
           )}
@@ -629,11 +644,11 @@ export function KitchenBarDisplayPanel({
           <p className="text-2xl font-bold tabular-nums">{counts.accepted}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Preparing</p>
+          <p className="text-xs text-muted-foreground">{ticketStatusLabelForBusiness("preparing", catMeta)}</p>
           <p className="text-2xl font-bold text-warning tabular-nums">{counts.preparing}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Ready (Pass)</p>
+          <p className="text-xs text-muted-foreground">{isFood ? "Ready (Pass)" : "Ready"}</p>
           <p className="text-2xl font-bold text-success tabular-nums">{counts.ready}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3">
@@ -670,13 +685,23 @@ export function KitchenBarDisplayPanel({
 
       <SectionCard
         title={
-          kind === "all"
-            ? "Live Kitchen & Bar Display (KOT + BOT)"
-            : kind === "bot"
-              ? "Bar Display System (BOT)"
-              : "Live Kitchen Display System (KOT)"
+          isFood
+            ? kind === "all"
+              ? "Live Kitchen & Bar Display (KOT + BOT)"
+              : kind === "bot"
+                ? "Bar Display System (BOT)"
+                : "Live Kitchen Display System (KOT)"
+            : kind === "all"
+              ? "Live Prep & Counter Queue"
+              : kind === "bot"
+                ? "Counter Handoff Queue"
+                : "Live Preparation Queue"
         }
-        description="Auto-refreshes every 5 seconds. Item and ticket status sync across kitchen, bar, waiter pass, and customer orders."
+        description={
+          isFood
+            ? "Auto-refreshes every 5 seconds. Item and ticket status sync across kitchen, bar, waiter pass, and customer orders."
+            : "Auto-refreshes every 5 seconds. Statuses sync live across your service desk and customer tracking."
+        }
         actions={
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <input
@@ -684,7 +709,7 @@ export function KitchenBarDisplayPanel({
               checked={showClosed}
               onChange={(e) => setShowClosed(e.target.checked)}
             />
-            Show served / cancelled
+            {isFood ? "Show served / cancelled" : "Show handed over / cancelled"}
           </label>
         }
       >
@@ -699,7 +724,7 @@ export function KitchenBarDisplayPanel({
                 className="h-9 text-xs capitalize"
                 onClick={() => setStatusFilter(st)}
               >
-                {st === "active" ? "All active" : TICKET_STATUS_META[st].label}
+                {st === "active" ? "All active" : ticketStatusLabelForBusiness(st, catMeta)}
               </Button>
             ))}
           </div>
@@ -707,13 +732,19 @@ export function KitchenBarDisplayPanel({
 
         {tickets.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-            No {showClosed ? "" : "active "}tickets in this queue. Place a POS or QR table order to
+            No {showClosed ? "" : "active "}tickets in this queue. Place a POS or online order to
             route items here automatically.
           </p>
         ) : viewMode === "board" ? (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             {BOARD_LANES.map((lane) => {
               const laneTickets = tickets.filter((t) => t.status === lane.id);
+              const laneLabel =
+                lane.id === "ready"
+                  ? isFood
+                    ? "Ready (Pass)"
+                    : "Ready"
+                  : ticketStatusLabelForBusiness(lane.id, catMeta);
               return (
                 <div
                   key={lane.id}
@@ -721,7 +752,7 @@ export function KitchenBarDisplayPanel({
                 >
                   <div className="flex items-center justify-between">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      {lane.label}
+                      {laneLabel}
                     </p>
                     <Badge variant="outline" className="tabular-nums">
                       {laneTickets.length}

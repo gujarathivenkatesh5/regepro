@@ -7,6 +7,7 @@ import {
   ChefHat,
   Clock,
   MessageCircle,
+  Package,
   Phone,
   Printer,
   RefreshCw,
@@ -35,8 +36,15 @@ import {
   updateOrderDispatchStatus,
   updateTableStatus,
 } from "@/lib/ops-suite.functions";
-import { TABLE_STATUS_META, TICKET_STATUS_META, type TableStatus } from "@/lib/ops-suite-rules";
-import { ORDER_LABELS, ORDER_MODES, type OrderMode, type OrderStatus } from "@/lib/operations";
+import { customerWordForContext } from "@/lib/feature-registry";
+import {
+  displayStationLabel,
+  TABLE_STATUS_META,
+  TICKET_STATUS_META,
+  ticketStatusLabelForBusiness,
+  type TableStatus,
+} from "@/lib/ops-suite-rules";
+import { ORDER_MODES, orderStatusLabel, type OrderMode } from "@/lib/operations";
 import { formatPhoneForWhatsApp } from "@/lib/world-locale";
 import { useBusinessCategoryMeta, useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
@@ -50,6 +58,8 @@ const DISPATCH_MODES = new Set(["takeaway", "pickup", "delivery", "online"]);
 export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const isFood = catMeta.isFood;
   const [busy, setBusy] = useState<string | null>(null);
   const [printerOpen, setPrinterOpen] = useState(false);
   const [soundOn, setSoundOn] = useState(() => loadSoundPrefs().enabled);
@@ -111,19 +121,27 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
       )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="rounded-xl border border-border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Ready to serve</p>
+          <p className="text-xs text-muted-foreground">
+            {isFood ? "Ready to serve" : "Ready for handoff"}
+          </p>
           <p className="text-2xl font-bold text-success tabular-nums">{readyTickets.length}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Waiter / bill calls</p>
+          <p className="text-xs text-muted-foreground">
+            {isFood ? "Waiter / bill calls" : "Staff & bill calls"}
+          </p>
           <p className="text-2xl font-bold text-warning tabular-nums">{waiterCalls.length}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Still preparing</p>
+          <p className="text-xs text-muted-foreground">
+            {isFood ? "Still preparing" : "In progress"}
+          </p>
           <p className="text-2xl font-bold tabular-nums">{cookingTickets.length}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Active tables</p>
+          <p className="text-xs text-muted-foreground">
+            {isFood ? "Active tables" : "Active desks"}
+          </p>
           <p className="text-2xl font-bold tabular-nums">{activeTables.length}</p>
         </div>
       </div>
@@ -236,8 +254,12 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
       )}
 
       <SectionCard
-        title="Ready to serve (Pass)"
-        description="Tickets marked Ready by Kitchen (KOT) or Bar (BOT). Tap Served after delivering to the table."
+        title={isFood ? "Ready to serve (Pass)" : "Ready for handoff"}
+        description={
+          isFood
+            ? "Tickets marked Ready by Kitchen (KOT) or Bar (BOT). Tap Served after delivering to the table."
+            : "Orders marked Ready for customer pickup or delivery. Tap Mark handed over after completion."
+        }
         actions={
           <div className="flex flex-wrap gap-2">
             <Button
@@ -277,13 +299,17 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-1.5">
-                      {t.ticket_kind === "bot" ? (
+                      {!isFood ? (
+                        <Package className="size-4 text-primary" />
+                      ) : t.ticket_kind === "bot" ? (
                         <Wine className="size-4 text-secondary" />
                       ) : (
                         <ChefHat className="size-4 text-primary" />
                       )}
                       <span className="font-mono text-sm font-bold">{t.ticket_no}</span>
-                      <Badge variant="outline">{t.station_name}</Badge>
+                      <Badge variant="outline">
+                        {displayStationLabel(t.station_name, { ...catMeta, kind: t.ticket_kind })}
+                      </Badge>
                     </div>
                     <p className="mt-1 text-sm font-semibold">
                       {t.table_label ? `Table ${t.table_label}` : t.order_type.replace("_", " ")}
@@ -311,11 +337,16 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
                       void act(
                         t.id,
                         () => advanceFn({ data: { businessId, ticketId: t.id, status: "served" } }),
-                        `${t.ticket_no} marked served`,
+                        `${t.ticket_no} marked ${isFood ? "served" : "handed over"}`,
                       )
                     }
                   >
-                    <UtensilsCrossed className="size-3.5" /> Mark served
+                    {isFood ? (
+                      <UtensilsCrossed className="size-3.5" />
+                    ) : (
+                      <CheckCircle2 className="size-3.5" />
+                    )}{" "}
+                    {isFood ? "Mark served" : "Mark handed over"}
                   </Button>
                   <Button
                     type="button"
@@ -683,7 +714,7 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
                       </p>
                     </div>
                     <Badge variant={o.status === "ready" ? "default" : "secondary"}>
-                      {ORDER_LABELS[o.status as OrderStatus] ?? o.status}
+                      {orderStatusLabel(o.status, catMeta)}
                     </Badge>
                   </div>
 
@@ -697,7 +728,9 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
                             variant="outline"
                             className={`text-[10px] ${meta.badgeClass}`}
                           >
-                            {b.ticket_no}: {meta.label}
+                            {b.ticket_no}
+                            {!isFood && ` · ${displayStationLabel(b.station_name, { ...catMeta, kind: b.ticket_kind })}`}:{" "}
+                            {ticketStatusLabelForBusiness(b.status, catMeta)}
                           </Badge>
                         );
                       })}
@@ -714,7 +747,7 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
 
                   <div className="space-y-1 rounded-lg bg-muted/40 p-2 text-xs">
                     <p className="font-medium text-foreground">
-                      {o.customer_name || "Walk-in guest"} · {bizLocale.format(Number(o.grand_total || o.subtotal || 0))}{" "}
+                      {o.customer_name || `Walk-in ${customerWordForContext(catMeta).one.toLowerCase()}`} · {bizLocale.format(Number(o.grand_total || o.subtotal || 0))}{" "}
                       <Badge variant="outline" className="ml-1 text-[10px] capitalize">
                         {o.payment_status}
                       </Badge>

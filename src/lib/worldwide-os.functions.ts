@@ -110,12 +110,31 @@ type RpcCaller = {
   ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
 };
 
+const INBOX_READ_PERMS = ["crm.view", "crm.own", "crm.manage", "quotes.manage", "marketing.manage"];
+const INBOX_WRITE_PERMS = ["crm.own", "crm.manage", "quotes.manage", "marketing.manage"];
+const PORTAL_READ_PERMS = [
+  "crm.view",
+  "crm.own",
+  "crm.manage",
+  "quotes.manage",
+  "finance.view",
+  "finance.manage",
+];
+const PORTAL_WRITE_PERMS = ["crm.manage", "quotes.manage", "finance.manage"];
+const BILLING_READ_PERMS = ["finance.view", "finance.manage"];
+const BILLING_WRITE_PERMS = ["finance.manage"];
+const AUTO_READ_PERMS = ["marketing.manage", "integrations.manage", "workflows.manage", "crm.manage"];
+const AUTO_WRITE_PERMS = ["marketing.manage", "integrations.manage", "workflows.manage"];
+const GLOBAL_READ_PERMS = ["finance.view", "finance.manage"];
+const GLOBAL_WRITE_PERMS = ["finance.manage"];
+
 async function assertManage(
   supabase: unknown,
   businessId: string,
-  opts?: { write?: boolean },
+  opts?: { write?: boolean; perms?: readonly string[] },
 ) {
   const isWrite = opts?.write !== false;
+  const permKeys = opts?.perms ? [...opts.perms] : [];
   const rpc = (supabase as RpcCaller).rpc.bind(supabase);
   const auth = (
     supabase as {
@@ -127,10 +146,13 @@ async function assertManage(
   const userRes = auth?.getUser ? await auth.getUser() : { data: { user: null }, error: null };
   if (userRes.error) throw new Error(`Couldn't verify session: ${userRes.error.message}`);
   const userId = userRes.data.user?.id;
-  const [canBiz, adminRes, viewAs] = await Promise.all([
+  const [canBiz, adminRes, permRes, viewAs] = await Promise.all([
     rpc("can_manage_business", { _business_id: businessId }),
     userId
       ? rpc("has_role", { _user_id: userId, _role: "admin" })
+      : Promise.resolve({ data: false, error: null }),
+    permKeys.length > 0
+      ? rpc("has_any_business_permission", { _business_id: businessId, _permissions: permKeys })
       : Promise.resolve({ data: false, error: null }),
     isWrite
       ? rpc("view_as_active_for", { _business_id: businessId })
@@ -138,6 +160,7 @@ async function assertManage(
   ]);
   if (canBiz.error) throw new Error(`Couldn't verify business access: ${canBiz.error.message}`);
   if (adminRes.error) throw new Error(`Couldn't verify admin role: ${adminRes.error.message}`);
+  if (permRes.error) throw new Error(`Couldn't verify role permission: ${permRes.error.message}`);
   if (isWrite && viewAs.error) {
     throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
   }
@@ -145,7 +168,7 @@ async function assertManage(
     throw new Error("Exit View-As before making changes.");
   }
   if (canBiz.data === true) return asUntypedDb(supabase);
-  if (adminRes.data === true) {
+  if (adminRes.data === true || permRes.data === true) {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     return asUntypedDb(supabaseAdmin);
   }
@@ -161,7 +184,10 @@ export const getGlobalSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<GlobalSettingsRow | null> => {
-    const db = await assertManage(context.supabase, data.businessId, { write: false });
+    const db = await assertManage(context.supabase, data.businessId, {
+      write: false,
+      perms: GLOBAL_READ_PERMS,
+    });
     const { data: row, error } = await db
       .from("business_global_settings")
       .select("*")
@@ -192,7 +218,9 @@ export const saveGlobalSettings = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: GLOBAL_WRITE_PERMS,
+    });
     const { businessId, ...rest } = data;
     const { error } = await db.from("business_global_settings").upsert(
       {
@@ -234,7 +262,10 @@ export const listInboxConversations = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<ConversationRow[]> => {
-    const db = await assertManage(context.supabase, data.businessId, { write: false });
+    const db = await assertManage(context.supabase, data.businessId, {
+      write: false,
+      perms: INBOX_READ_PERMS,
+    });
     const { data: rows, error } = await db
       .from("omnichannel_conversations")
       .select("*")
@@ -260,7 +291,9 @@ export const createInboxConversation = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: INBOX_WRITE_PERMS,
+    });
     const { data: conv, error } = await db
       .from("omnichannel_conversations")
       .insert({
@@ -295,11 +328,21 @@ export const getInboxMessages = createServerFn({ method: "POST" })
     z.object({ businessId: bid, conversationId: z.string().uuid() }).parse(d),
   )
   .handler(async ({ data, context }): Promise<MessageRow[]> => {
-    const db = await assertManage(context.supabase, data.businessId, { write: false });
+    const db = await assertManage(context.supabase, data.businessId, {
+      write: false,
+      perms: INBOX_READ_PERMS,
+    });
     const rpc = (context.supabase as RpcCaller).rpc.bind(context.supabase);
-    const viewAs = await rpc("view_as_active_for", { _business_id: data.businessId });
+    const { data: userData } = await context.supabase.auth.getUser();
+    const userId = userData.user?.id;
+    const [viewAs, canBiz, adminRes, canInboxWrite] = await Promise.all([
+      rpc("view_as_active_for", { _business_id: data.businessId }),
+      rpc("can_manage_business", { _business_id: data.businessId }),
+      userId ? rpc("has_role", { _user_id: userId, _role: "admin" }) : Promise.resolve({ data: false, error: null }),
+      rpc("has_any_business_permission", { _business_id: data.businessId, _permissions: INBOX_WRITE_PERMS }),
+    ]);
     if (viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
-    if (viewAs.data !== true) {
+    if (viewAs.data !== true && (canBiz.data === true || adminRes.data === true || canInboxWrite.data === true)) {
       const { error: readErr } = await db
         .from("omnichannel_conversations")
         .update({ unread_count: 0 })
@@ -331,7 +374,9 @@ export const sendInboxMessage = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: INBOX_WRITE_PERMS,
+    });
     const { data: conv, error: convCheckErr } = await db
       .from("omnichannel_conversations")
       .select("id")
@@ -374,7 +419,9 @@ export const setInboxStatus = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: INBOX_WRITE_PERMS,
+    });
     const { error } = await db
       .from("omnichannel_conversations")
       .update({ status: data.status })
@@ -399,7 +446,9 @@ export const updateInboxConversation = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: INBOX_WRITE_PERMS,
+    });
     const { data: updated, error } = await db
       .from("omnichannel_conversations")
       .update({
@@ -423,7 +472,9 @@ export const deleteInboxConversation = createServerFn({ method: "POST" })
     z.object({ businessId: bid, conversationId: z.string().uuid() }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: INBOX_WRITE_PERMS,
+    });
     const { data: deleted, error } = await db
       .from("omnichannel_conversations")
       .delete()
@@ -441,7 +492,10 @@ export const listPortalDocuments = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<PortalDocRow[]> => {
-    const db = await assertManage(context.supabase, data.businessId, { write: false });
+    const db = await assertManage(context.supabase, data.businessId, {
+      write: false,
+      perms: PORTAL_READ_PERMS,
+    });
     const { data: rows, error } = await db
       .from("client_portal_documents")
       .select(
@@ -487,7 +541,9 @@ export const createPortalDocument = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: PORTAL_WRITE_PERMS,
+    });
     const { data: row, error } = await db
       .from("client_portal_documents")
       .insert({
@@ -529,7 +585,9 @@ export const updatePortalDocument = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: PORTAL_WRITE_PERMS,
+    });
     const { data: existingDoc, error: readErr } = await db
       .from("client_portal_documents")
       .select("id, status")
@@ -580,7 +638,9 @@ export const deletePortalDocument = createServerFn({ method: "POST" })
     z.object({ businessId: bid, id: z.string().uuid() }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: PORTAL_WRITE_PERMS,
+    });
     const { data: existingDoc, error: readErr } = await db
       .from("client_portal_documents")
       .select("id, status")
@@ -612,7 +672,9 @@ export const markPortalDocPaid = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: PORTAL_WRITE_PERMS,
+    });
     const paidAt = new Date().toISOString();
     const { data: existingDoc, error: readErr } = await db
       .from("client_portal_documents")
@@ -832,7 +894,10 @@ export const listRecurringPlans = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<RecurringPlanRow[]> => {
-    const db = await assertManage(context.supabase, data.businessId, { write: false });
+    const db = await assertManage(context.supabase, data.businessId, {
+      write: false,
+      perms: BILLING_READ_PERMS,
+    });
     const { data: rows, error } = await db
       .from("recurring_billing_plans")
       .select("*")
@@ -865,7 +930,9 @@ export const createRecurringPlan = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: BILLING_WRITE_PERMS,
+    });
     const { businessId, ...rest } = data;
     const { error } = await db.from("recurring_billing_plans").insert({
       business_id: businessId,
@@ -881,7 +948,9 @@ export const runRecurringCycle = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: BILLING_WRITE_PERMS,
+    });
     const { data: plan, error } = await db
       .from("recurring_billing_plans")
       .select("*")
@@ -965,7 +1034,9 @@ export const setRecurringStatus = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: BILLING_WRITE_PERMS,
+    });
     const { error } = await db
       .from("recurring_billing_plans")
       .update({ status: data.status })
@@ -995,7 +1066,9 @@ export const updateRecurringPlan = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: BILLING_WRITE_PERMS,
+    });
     const { businessId, id, ...rest } = data;
     const { data: updated, error } = await db
       .from("recurring_billing_plans")
@@ -1018,7 +1091,9 @@ export const deleteRecurringPlan = createServerFn({ method: "POST" })
     z.object({ businessId: bid, id: z.string().uuid() }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: BILLING_WRITE_PERMS,
+    });
     const { data: deleted, error } = await db
       .from("recurring_billing_plans")
       .delete()
@@ -1036,7 +1111,10 @@ export const listAutomationPlaybooks = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<PlaybookRow[]> => {
-    const db = await assertManage(context.supabase, data.businessId, { write: false });
+    const db = await assertManage(context.supabase, data.businessId, {
+      write: false,
+      perms: AUTO_READ_PERMS,
+    });
     const { data: existing, error } = await db
       .from("business_automation_playbooks")
       .select("*")
@@ -1045,9 +1123,18 @@ export const listAutomationPlaybooks = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     if ((existing ?? []).length === 0) {
       const rpc = (context.supabase as RpcCaller).rpc.bind(context.supabase);
-      const viewAs = await rpc("view_as_active_for", { _business_id: data.businessId });
+      const { data: userData } = await context.supabase.auth.getUser();
+      const userId = userData.user?.id;
+      const [viewAs, canBiz, adminRes, canAutoWrite] = await Promise.all([
+        rpc("view_as_active_for", { _business_id: data.businessId }),
+        rpc("can_manage_business", { _business_id: data.businessId }),
+        userId ? rpc("has_role", { _user_id: userId, _role: "admin" }) : Promise.resolve({ data: false, error: null }),
+        rpc("has_any_business_permission", { _business_id: data.businessId, _permissions: AUTO_WRITE_PERMS }),
+      ]);
       if (viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
-      if (viewAs.data === true) return [];
+      if (viewAs.data === true || (canBiz.data !== true && adminRes.data !== true && canAutoWrite.data !== true)) {
+        return [];
+      }
       const { error: seedErr } = await db.from("business_automation_playbooks").insert(
         DEFAULT_AUTOMATION_PLAYBOOKS.map((p) => ({
           business_id: data.businessId,
@@ -1080,7 +1167,9 @@ export const toggleAutomationPlaybook = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      perms: AUTO_WRITE_PERMS,
+    });
     const patch: Record<string, unknown> = { enabled: data.enabled };
     if (data.template_body !== undefined) patch["template_body"] = data.template_body;
     const { error } = await db
@@ -1105,7 +1194,10 @@ export const loadAccountingExportData = createServerFn({ method: "POST" })
       invoices: JournalInvoice[];
       expenses: JournalExpense[];
     }> => {
-      const db = await assertManage(context.supabase, data.businessId, { write: false });
+      const db = await assertManage(context.supabase, data.businessId, {
+        write: false,
+        perms: GLOBAL_READ_PERMS,
+      });
       const [biz, invoicesRaw, expensesRaw] = await Promise.all([
         db.from("businesses").select("name").eq("id", data.businessId).maybeSingle(),
         readAllPages((from, to) =>

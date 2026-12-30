@@ -67,7 +67,7 @@ import {
 } from "@/lib/universal-ops-rules";
 import { getCategorySpecialisation } from "@/lib/business-category-specialisation";
 import { resolveOwnerSubTabDisplay } from "@/lib/workspace-hubs";
-import { useBusinessCategoryMeta, useBusinessLocale } from "./common";
+import { has, useBusinessCategoryMeta, useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 
 type SubTab = "blueprints" | "assets" | "allocations" | "documents" | "shoots";
@@ -208,11 +208,26 @@ function normalizeDocKind(kind: string): DocKind {
 
 export function UniversalOpsWorkspace({
   businessId,
+  perms,
   onNavigate,
 }: {
   businessId: string;
+  perms?: ModuleScreenProps["perms"];
   onNavigate?: ((tab: string) => void) | undefined;
 }) {
+  const canToggleBlueprints = !perms || perms.all;
+  const canWriteOps =
+    !perms ||
+    perms.all ||
+    has(
+      perms,
+      "projects.manage",
+      "shoots.manage",
+      "service_jobs.manage",
+      "inventory.manage",
+      "rooms.manage",
+      "bookings.manage",
+    );
   const qc = useQueryClient();
   const locale = useBusinessLocale(businessId);
   const catMeta = useBusinessCategoryMeta(businessId);
@@ -455,6 +470,10 @@ export function UniversalOpsWorkspace({
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
 
   async function run(fn: () => Promise<unknown>, ok: string) {
+    if (!canWriteOps) {
+      toast.error("Read-only access — ask a manager to make changes.");
+      return;
+    }
     setBusy(true);
     try {
       await fn();
@@ -474,6 +493,7 @@ export function UniversalOpsWorkspace({
   }
 
   async function syncIndustriesToDb(next: string[]) {
+    if (!canToggleBlueprints) return;
     try {
       const { data: row, error } = await supabase
         .from("businesses")
@@ -1037,7 +1057,7 @@ export function UniversalOpsWorkspace({
               type="button"
               className="mt-3"
               variant="hero"
-              disabled={busy || !assetForm.assetCode.trim() || !assetForm.name.trim()}
+              disabled={busy || !canWriteOps || !assetForm.assetCode.trim() || !assetForm.name.trim()}
               onClick={() =>
                 void run(
                   () =>
@@ -1201,7 +1221,7 @@ export function UniversalOpsWorkspace({
                               type="button"
                               size="sm"
                               variant="outline"
-                              disabled={busy}
+                              disabled={busy || !canWriteOps}
                               onClick={() => openEditAsset(a)}
                             >
                               <Pencil className="size-3.5" /> Edit
@@ -1211,7 +1231,7 @@ export function UniversalOpsWorkspace({
                               size="sm"
                               variant="ghost"
                               className="text-destructive hover:text-destructive"
-                              disabled={busy}
+                              disabled={busy || !canWriteOps}
                               onClick={() =>
                                 setDeleteTarget({
                                   kind: "asset",
@@ -1263,7 +1283,7 @@ export function UniversalOpsWorkspace({
                 <Button
                   type="button"
                   variant="hero"
-                  disabled={busy || !kitName.trim() || kitAssets.length === 0}
+                  disabled={busy || !canWriteOps || !kitName.trim() || kitAssets.length === 0}
                   onClick={() =>
                     void run(
                       () =>
@@ -1364,7 +1384,7 @@ export function UniversalOpsWorkspace({
                               type="button"
                               size="sm"
                               variant="outline"
-                              disabled={busy}
+                              disabled={busy || !canWriteOps}
                               onClick={() => openEditKit(k)}
                             >
                               <Pencil className="size-3.5" /> Edit
@@ -1374,7 +1394,7 @@ export function UniversalOpsWorkspace({
                               size="sm"
                               variant="ghost"
                               className="text-destructive hover:text-destructive"
-                              disabled={busy}
+                              disabled={busy || !canWriteOps}
                               onClick={() =>
                                 setDeleteTarget({ kind: "kit", id: k.id, label: k.name })
                               }
@@ -1563,7 +1583,7 @@ export function UniversalOpsWorkspace({
               <Button
                 type="button"
                 variant="hero"
-                disabled={busy || !allocForm.targetId}
+                disabled={busy || !canWriteOps || !allocForm.targetId}
                 onClick={() =>
                   void run(
                     () =>
@@ -1758,7 +1778,7 @@ export function UniversalOpsWorkspace({
               <Button
                 type="button"
                 variant="hero"
-                disabled={busy || !maintForm.assetId || !maintForm.summary.trim()}
+                disabled={busy || !canWriteOps || !maintForm.assetId || !maintForm.summary.trim()}
                 onClick={() =>
                   void run(
                     () =>
@@ -1893,7 +1913,7 @@ export function UniversalOpsWorkspace({
             type="button"
             className="mt-3"
             variant="hero"
-            disabled={busy || !docForm.title.trim()}
+            disabled={busy || !canWriteOps || !docForm.title.trim()}
             onClick={() =>
               void run(
                 () =>
@@ -2003,7 +2023,7 @@ export function UniversalOpsWorkspace({
                       type="button"
                       size="sm"
                       variant="outline"
-                      disabled={busy}
+                      disabled={busy || !canWriteOps}
                       onClick={() => openEditDoc(doc)}
                     >
                       <Pencil className="size-3.5" /> Edit
@@ -2013,7 +2033,7 @@ export function UniversalOpsWorkspace({
                       size="sm"
                       variant="ghost"
                       className="text-destructive hover:text-destructive"
-                      disabled={busy}
+                      disabled={busy || !canWriteOps}
                       onClick={() =>
                         setDeleteTarget({ kind: "document", id: doc.id, label: doc.title })
                       }
@@ -2054,6 +2074,7 @@ export function UniversalOpsWorkspace({
                   <select
                     aria-label={`Parent project for ${sh.title}`}
                     className="h-8 rounded border border-border bg-background px-2 text-xs"
+                    disabled={busy || !canWriteOps}
                     value={(d?.projects ?? []).some((p) => p.id === sh.project_id) ? (sh.project_id ?? "") : ""}
                     onChange={(e) =>
                       void run(
@@ -2546,5 +2567,11 @@ export function UniversalOpsWorkspace({
 }
 
 export function UniversalWorkspaceScreen(props: ModuleScreenProps) {
-  return <UniversalOpsWorkspace businessId={props.businessId} onNavigate={props.onNavigate} />;
+  return (
+    <UniversalOpsWorkspace
+      businessId={props.businessId}
+      perms={props.perms}
+      onNavigate={props.onNavigate}
+    />
+  );
 }

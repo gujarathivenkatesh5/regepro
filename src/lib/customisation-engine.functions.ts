@@ -403,7 +403,10 @@ export const loadCustomisationState = createServerFn({ method: "POST" })
       packages: FeaturePackageRow[];
       config: BusinessFeatureConfigRow;
     }> => {
-      const db = await assertManage(context.supabase, data.businessId);
+      const db = await assertManage(context.supabase, data.businessId, {
+        write: false,
+        perms: MULTI_DAY_READ_PERMS,
+      });
       const [pkgs, cfg] = await Promise.all([
         db
           .from("feature_packages")
@@ -476,7 +479,10 @@ export const listModuleCategories = createServerFn({ method: "POST" })
     z.object({ businessId: bid, moduleKey: z.string().min(1).max(60) }).parse(d),
   )
   .handler(async ({ data, context }): Promise<ModuleCategoryRow[]> => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      write: false,
+      perms: MULTI_DAY_READ_PERMS,
+    });
     const { data: rows, error } = await db
       .from("module_categories")
       .select("*")
@@ -545,7 +551,10 @@ export const listWorkflowStages = createServerFn({ method: "POST" })
     z.object({ businessId: bid, moduleKey: z.string().min(1).max(60) }).parse(d),
   )
   .handler(async ({ data, context }): Promise<WorkflowStageRow[]> => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, {
+      write: false,
+      perms: MULTI_DAY_READ_PERMS,
+    });
     const { data: rows, error } = await db
       .from("category_workflow_stages")
       .select(

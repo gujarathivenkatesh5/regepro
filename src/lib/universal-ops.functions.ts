@@ -12,6 +12,25 @@ import { findAssetConflicts, findKitConflicts } from "./universal-ops-rules";
 const uuid = z.string().uuid();
 const bizId = z.string().min(1).max(40);
 
+const UNIVERSAL_READ_PERMS = [
+  "projects.view",
+  "projects.manage",
+  "shoots.manage",
+  "service_jobs.manage",
+  "inventory.view",
+  "inventory.manage",
+  "rooms.manage",
+  "bookings.manage",
+];
+const UNIVERSAL_WRITE_PERMS = [
+  "projects.manage",
+  "shoots.manage",
+  "service_jobs.manage",
+  "inventory.manage",
+  "rooms.manage",
+  "bookings.manage",
+];
+
 async function requireBizManager(
   supabase: SupabaseClient<Database>,
   businessId: string,
@@ -21,20 +40,25 @@ async function requireBizManager(
   const { data: userData, error: userErr } = await supabase.auth.getUser();
   if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
   const userId = userData.user?.id ?? "";
-  const [canBiz, isAdmin, viewAs] = await Promise.all([
+  const [canBiz, isAdmin, hasPerm, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    supabase.rpc("has_any_business_permission", {
+      _business_id: businessId,
+      _permissions: isWrite ? UNIVERSAL_WRITE_PERMS : UNIVERSAL_READ_PERMS,
+    }),
     isWrite
       ? supabase.rpc("view_as_active_for", { _business_id: businessId })
       : Promise.resolve({ data: false, error: null }),
   ]);
   if (canBiz.error) throw new Error(`Couldn't verify business access: ${canBiz.error.message}`);
   if (isAdmin.error) throw new Error(`Couldn't verify admin role: ${isAdmin.error.message}`);
+  if (hasPerm.error) throw new Error(`Couldn't verify role permission: ${hasPerm.error.message}`);
   if (isWrite && viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
   if (isWrite && viewAs.data === true && isAdmin.data !== true) {
     throw new Error("Exit View-As before making changes.");
   }
-  if (canBiz.data === true || isAdmin.data === true) return userId;
+  if (canBiz.data === true || isAdmin.data === true || hasPerm.data === true) return userId;
   throw new Error("You don't have permission to manage assets & resources for this business.");
 }
 

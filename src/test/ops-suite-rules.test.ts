@@ -3,7 +3,9 @@ import {
   calculateGstBill,
   computeDrawerVariance,
   computeRecipeConsumption,
+  defaultStationLabel,
   deriveOrderStatusFromTickets,
+  displayStationLabel,
   estimateWaitMinutes,
   formatIndustryCustomFieldBadges,
   INDUSTRY_MODULES,
@@ -15,6 +17,7 @@ import {
   splitItemsIntoStationTickets,
   TABLE_STATUS_META,
   TICKET_NEXT_STATUS,
+  ticketStatusLabelForBusiness,
 } from "@/lib/ops-suite-rules";
 import { BUSINESS_TYPES } from "@/lib/business-types";
 import { resolveIndustryKeyForBusiness } from "@/components/ops/common";
@@ -202,5 +205,47 @@ describe("ops-suite-rules", () => {
         photo.fieldCopy,
       ),
     ).toEqual([{ label: "Coverage / stage", value: "Cinematic Film" }]);
+  });
+
+  it("uses industry-appropriate station labels & statuses instead of 'Main Kitchen' on non-food businesses", () => {
+    expect(defaultStationLabel({ businessType: "beauty_personal_care" })).toBe("Service Desk");
+    expect(defaultStationLabel({ businessType: "healthcare_wellness" })).toBe("Care Desk");
+    expect(defaultStationLabel({ businessType: "retail_ecommerce" })).toBe("Order Desk");
+    expect(defaultStationLabel({ businessType: "food_beverage" })).toBe("Main Kitchen");
+
+    expect(
+      displayStationLabel("Main Kitchen", { businessType: "beauty_personal_care", kind: "kot" }),
+    ).toBe("Service Desk");
+    expect(
+      displayStationLabel("Main Kitchen", { businessType: "food_beverage", kind: "kot" }),
+    ).toBe("Main Kitchen");
+
+    expect(ticketStatusLabelForBusiness("preparing", { businessType: "beauty_personal_care" })).toBe(
+      "In Progress",
+    );
+    expect(ticketStatusLabelForBusiness("preparing", { businessType: "retail_ecommerce" })).toBe(
+      "Packing",
+    );
+    expect(ticketStatusLabelForBusiness("served", { businessType: "beauty_personal_care" })).toBe(
+      "Handed Over",
+    );
+    expect(ticketStatusLabelForBusiness("preparing", { businessType: "food_beverage" })).toBe(
+      "Preparing",
+    );
+
+    const salonGroups = splitItemsIntoStationTickets(
+      [
+        {
+          name: "Haircut",
+          qty: 1,
+          stationId: null,
+          stationName: "",
+          stationKind: "kot",
+          targetPrepMin: 20,
+        },
+      ],
+      { businessType: "beauty_personal_care" },
+    );
+    expect(salonGroups[0]?.stationName).toBe("Service Desk");
   });
 });

@@ -84,6 +84,36 @@ export function overridesFor(businessType: string | null | undefined, shown: Rec
   return out;
 }
 
+/**
+ * Computes `businesses.tool_overrides` against contextual defaults (e.g. category & operating
+ * structure refinements) while preserving non-tool metadata keys such as `universal_industries`.
+ */
+export function buildMenuToolOverrides(
+  tools: readonly { id: string; suggested: boolean }[],
+  shown: Record<string, boolean>,
+  existingOverrides?: unknown,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (
+    existingOverrides &&
+    typeof existingOverrides === "object" &&
+    !Array.isArray(existingOverrides)
+  ) {
+    for (const [k, v] of Object.entries(existingOverrides as Record<string, unknown>)) {
+      if (!CATEGORY_IDS.has(k) && v !== undefined) {
+        out[k] = v;
+      }
+    }
+  }
+  for (const t of tools) {
+    if (!CATEGORY_IDS.has(t.id)) continue;
+    const want = shown[t.id];
+    if (typeof want !== "boolean") continue;
+    if (want !== t.suggested) out[t.id] = want;
+  }
+  return out;
+}
+
 const WORDS: Record<string, { one: string; many: string }> = {
   healthcare_wellness: { one: "Patient", many: "Patients" },
   education_coaching: { one: "Student", many: "Students" },

@@ -3,7 +3,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createPublicClient } from "./public-client.server";
 import { callerCoordsSchema } from "./premises-geofence";
-import { calculateGstBill, reconcilePayments } from "./ops-suite-rules";
+import {
+  calculateGstBill,
+  defaultStationLabel,
+  displayStationLabel,
+  reconcilePayments,
+} from "./ops-suite-rules";
 import type { GuestBillOrderRow, GuestKitchenStage } from "./guest-session";
 import { allowRateLimit, redisConfigured } from "./redis.server";
 import { visitorHash } from "./visitor.server";
@@ -105,7 +110,9 @@ async function businessCard(id: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data, error } = await supabaseAdmin
     .from("businesses")
-    .select("id, name, logo_url, location, country, phone, business_type, account_status, deleted_at")
+    .select(
+      "id, name, logo_url, location, country, phone, business_type, industry_category, account_status, deleted_at",
+    )
     .eq("id", id)
     .maybeSingle();
   if (error) {
@@ -124,6 +131,8 @@ async function businessCard(id: string) {
     dialCode: cl.dialCode,
     phone: data.phone,
     business_type: data.business_type,
+    industry_category:
+      (data as { industry_category?: string | null }).industry_category ?? null,
   };
 }
 
@@ -346,7 +355,12 @@ export const placeOrder = createServerFn({ method: "POST" })
           const { asUntypedDb } = await import("./untyped-db");
           const { splitItemsIntoStationTickets } = await import("./ops-suite-rules");
           const db = asUntypedDb(supabaseAdmin);
-          const [ordRes, catRes, stRes, taxRes, alreadyKot] = await Promise.all([
+          const [bizMetaRes, ordRes, catRes, stRes, taxRes, alreadyKot] = await Promise.all([
+            db
+              .from<{ business_type: string | null; industry_category: string | null }>("businesses")
+              .select("business_type, industry_category")
+              .eq("id", data.businessId)
+              .maybeSingle(),
             db
               .from<{ table_label: string; table_id: string | null }>("customer_orders")
               .select("table_label, table_id")
@@ -457,23 +471,30 @@ export const placeOrder = createServerFn({ method: "POST" })
           }
 
           if (!alreadyKot) {
+            const stationCtx = {
+              businessType: bizMetaRes.data?.business_type ?? null,
+              industryCategory: bizMetaRes.data?.industry_category ?? null,
+            };
             const groups = splitItemsIntoStationTickets(
               data.items
                 .map((it) => {
                   const cat = catMap.get(it.id);
                   if (!cat) return null;
                   const st = cat.kot_station_id ? stMap.get(cat.kot_station_id) : undefined;
+                  const stationKind = (st?.station_kind ?? "kot") as "kot" | "bot";
                   return {
                     name: cat.name,
                     qty: it.qty,
                     specialNote: data.note,
                     stationId: st?.id ?? null,
-                    stationName: st?.name ?? "Main Kitchen",
-                    stationKind: (st?.station_kind ?? "kot") as "kot" | "bot",
+                    stationName:
+                      st?.name ?? defaultStationLabel({ ...stationCtx, kind: stationKind }),
+                    stationKind,
                     targetPrepMin: st?.target_prep_min ?? cat.prep_time_min ?? 15,
                   };
                 })
                 .filter((x): x is NonNullable<typeof x> => x !== null),
+              stationCtx,
             );
             let idx = 1;
             for (const grp of groups) {
@@ -874,7 +895,11 @@ export const getGuestTrackedOrders = createServerFn({ method: "POST" })
         const list = ticketsByOrder.get(t.order_id) ?? [];
         list.push({
           ticket_no: t.ticket_no,
-          station_name: t.station_name,
+          station_name: displayStationLabel(t.station_name, {
+            businessType: biz.business_type,
+            industryCategory: biz.industry_category,
+            kind: t.ticket_kind,
+          }),
           ticket_kind: t.ticket_kind,
           status: t.status,
         });

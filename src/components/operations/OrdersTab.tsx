@@ -6,7 +6,13 @@ import { CheckCircle2, CreditCard, Loader2, Printer, Volume2, VolumeX } from "lu
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { nextOrderStatus, ORDER_LABELS, ORDER_MODES, type OrderMode, type OrderStatus } from "@/lib/operations";
+import {
+  nextOrderStatus,
+  ORDER_MODES,
+  orderStatusLabel,
+  type OrderMode,
+  type OrderStatus,
+} from "@/lib/operations";
 import {
   getKotStatusesForOrders,
   listOrdersForBoard,
@@ -14,7 +20,11 @@ import {
   recordPosPayment,
   updateOrderDispatchStatus,
 } from "@/lib/ops-suite.functions";
-import { TICKET_STATUS_META } from "@/lib/ops-suite-rules";
+import {
+  displayStationLabel,
+  TICKET_STATUS_META,
+  ticketStatusLabelForBusiness,
+} from "@/lib/ops-suite-rules";
 import { emitLiveSync } from "@/lib/live-sync";
 import { errMsg } from "./ShareLink";
 import { useBusinessCategoryMeta, useBusinessLocale } from "@/components/ops/common";
@@ -90,7 +100,7 @@ export function OrdersTab({
       updateStatusFn({ data: { businessId, orderId: p.id, status: p.status } }),
     onSuccess: (_res, vars) => {
       toast.success(
-        `${vars.orderNo ? `Order #${vars.orderNo}` : "Order"} marked ${ORDER_LABELS[vars.status].toLowerCase()}`,
+        `${vars.orderNo ? `Order #${vars.orderNo}` : "Order"} marked ${orderStatusLabel(vars.status, catMeta).toLowerCase()}`,
       );
       void qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] });
       void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
@@ -235,7 +245,7 @@ export function OrdersTab({
                       {payStatus}
                     </Badge>
                     <Badge variant={orderBadgeVariant(o.status)}>
-                      {ORDER_LABELS[o.status as OrderStatus] ?? o.status}
+                      {orderStatusLabel(o.status, catMeta)}
                     </Badge>
                   </div>
                 </div>
@@ -257,7 +267,8 @@ export function OrdersTab({
                       const meta = TICKET_STATUS_META[b.status] ?? TICKET_STATUS_META.new;
                       return (
                         <Badge key={b.ticket_no} variant="outline" className={`text-[10px] ${meta.badgeClass}`}>
-                          {b.ticket_no} · {b.station_name}: {meta.label}
+                          {b.ticket_no} · {displayStationLabel(b.station_name, { ...catMeta, kind: b.ticket_kind })}:{" "}
+                          {ticketStatusLabelForBusiness(b.status, catMeta)}
                         </Badge>
                       );
                     })}
@@ -288,7 +299,8 @@ export function OrdersTab({
                       disabled={mutBusy}
                       onClick={() => setStatus.mutate({ id: o.id, orderNo: o.order_no, status: next })}
                     >
-                      {isUpdating && <Loader2 className="animate-spin" />} Mark {ORDER_LABELS[next].toLowerCase()}
+                      {isUpdating && <Loader2 className="animate-spin" />} Mark{" "}
+                      {orderStatusLabel(next, catMeta).toLowerCase()}
                     </Button>
                   )}
                   {o.status !== "completed" && o.status !== "cancelled" && next !== "completed" && (

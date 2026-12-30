@@ -214,28 +214,50 @@ export const MODULES: ModuleDef[] = [
     id: "industry_tools",
     label: "Industry tools hub",
     group: "Operations",
-    view: [],
+    view: [
+      "service_jobs.manage",
+      "bookings.view",
+      "bookings.manage",
+      "projects.view",
+      "projects.manage",
+      "shoots.manage",
+      "rooms.manage",
+      "housekeeping.manage",
+      "orders.manage",
+      "pos.operate",
+      "inventory.view",
+      "inventory.manage",
+    ],
     screen: lazy(() =>
       indHub().then((m) => ({
         default: function IndustryToolsScreenWrapper(props: ModuleScreenProps) {
           return (
             <m.IndustryToolsHub
               businessId={props.businessId}
+              perms={props.perms}
+              myStaffId={props.myStaffId}
               {...(props.onNavigate ? { onNavigate: props.onNavigate } : {})}
             />
           );
         },
       })),
     ),
-    everyone: true,
   },
   {
     id: "universal_workspace",
     label: "Assets, kits & blueprints",
     group: "Operations",
-    view: [],
+    view: [
+      "projects.view",
+      "projects.manage",
+      "shoots.manage",
+      "service_jobs.manage",
+      "inventory.view",
+      "inventory.manage",
+      "rooms.manage",
+      "bookings.manage",
+    ],
     screen: load(uniOps, "UniversalWorkspaceScreen"),
-    everyone: true,
   },
   {
     id: "industry_setup",
@@ -254,23 +276,30 @@ export const MODULES: ModuleDef[] = [
         },
       })),
     ),
-    everyone: true,
   },
   {
     id: "worldwide_hub",
     label: "Inbox, portal & billing",
     group: "Customers",
-    view: [],
+    view: [
+      "crm.view",
+      "crm.own",
+      "crm.manage",
+      "quotes.manage",
+      "finance.view",
+      "finance.manage",
+      "marketing.manage",
+      "integrations.manage",
+      "workflows.manage",
+    ],
     screen: load(worldwideHub, "WorldwideOsHub"),
-    everyone: true,
   },
   {
     id: "customisation_engine",
     label: "Feature customisation",
     group: "Account",
-    view: [],
+    view: ["projects.manage", "shoots.manage", "bookings.manage", "crm.manage"],
     screen: load(customEngine, "FeatureCustomisationEngine"),
-    everyone: true,
   },
   {
     id: "calendars",
@@ -542,9 +571,8 @@ export const MODULES: ModuleDef[] = [
     id: "growth_brand_hub",
     label: "Growth & Brand Studio",
     group: "Growth",
-    view: [],
+    view: ["marketing.manage", "seo.manage"],
     screen: load(brandHub, "GrowthBrandStudioScreen"),
-    everyone: true,
   },
   {
     id: "ai_studio",

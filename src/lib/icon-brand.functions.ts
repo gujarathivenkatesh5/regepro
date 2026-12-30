@@ -13,13 +13,36 @@ const uuid = z.string().uuid();
 const bizId = z.string().min(1).max(40);
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
-async function requireBizManager(supabase: SupabaseClient<Database>, businessId: string) {
-  const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
-  const [canBiz, isAdmin] = await Promise.all([
+const BRAND_STUDIO_PERMS = ["marketing.manage", "seo.manage"];
+
+async function requireBizManager(
+  supabase: SupabaseClient<Database>,
+  businessId: string,
+  opts?: { write?: boolean },
+) {
+  const isWrite = opts?.write !== false;
+  const { data: userData, error: userErr } = await supabase.auth.getUser();
+  if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+  const userId = userData.user?.id ?? "";
+  const [canBiz, isAdmin, hasPerm, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    supabase.rpc("has_any_business_permission", {
+      _business_id: businessId,
+      _permissions: BRAND_STUDIO_PERMS,
+    }),
+    isWrite
+      ? supabase.rpc("view_as_active_for", { _business_id: businessId })
+      : Promise.resolve({ data: false, error: null }),
   ]);
-  if (canBiz.data === true || isAdmin.data === true) return userId;
+  if (canBiz.error) throw new Error(`Couldn't verify business access: ${canBiz.error.message}`);
+  if (isAdmin.error) throw new Error(`Couldn't verify admin role: ${isAdmin.error.message}`);
+  if (hasPerm.error) throw new Error(`Couldn't verify role permission: ${hasPerm.error.message}`);
+  if (isWrite && viewAs.error) throw new Error(`Couldn't verify View-As status: ${viewAs.error.message}`);
+  if (isWrite && viewAs.data === true && isAdmin.data !== true) {
+    throw new Error("Exit View-As before making changes.");
+  }
+  if (canBiz.data === true || isAdmin.data === true || hasPerm.data === true) return userId;
   throw new Error("You don't have permission to manage branding for this business.");
 }
 
@@ -94,7 +117,7 @@ export const getGrowthBrandStudio = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireBizManager(context.supabase, data.businessId, { write: false });
     const db = await dbAdmin();
     const [profRes, galRes, customIndRes, custCountRes, ordRes, revRes] = await Promise.all([
       db
@@ -220,7 +243,7 @@ export const saveGrowthProfile = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireBizManager(context.supabase, data.businessId, { write: false });
     const db = await dbAdmin();
     const { error } = await db.from("business_growth_profiles").upsert({
       business_id: data.businessId,
@@ -321,7 +344,7 @@ export const removeGalleryMedia = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId, id: uuid }).parse(d))
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireBizManager(context.supabase, data.businessId, { write: false });
     const db = await dbAdmin();
     const { error } = await db
       .from("business_media_galleries")
@@ -340,7 +363,7 @@ export const setGalleryPrimary = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireBizManager(context.supabase, data.businessId, { write: false });
     const db = await dbAdmin();
     const { error: clearErr } = await db
       .from("business_media_galleries")

@@ -21,8 +21,8 @@ import {
   ShoppingBag,
   Star,
   Trash2,
-  Utensils,
 } from "lucide-react";
+import { CategoryIcon } from "@/components/icons/CategoryIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,15 +39,16 @@ import {
   cartTotal,
   catalogueWord,
   cleanCart,
-  ORDER_LABELS,
   ORDER_MODES,
+  orderStatusLabel,
   type CartLine,
   type OrderMode,
-  type OrderStatus,
 } from "@/lib/operations";
 import {
+  displayStationLabel,
   TABLE_STATUS_META,
   TICKET_STATUS_META,
+  ticketStatusLabelForBusiness,
   type TableStatus,
   type TicketStatus,
 } from "@/lib/ops-suite-rules";
@@ -122,7 +123,7 @@ export const Route = createFileRoute("/order/$businessId")({
     return menu ? { ...menu, businessTheme, resolvedBusinessId: resolvedId } : null;
   },
   head: ({ loaderData }) => {
-    const n = loaderData?.business.name ?? "Menu";
+    const n = loaderData?.business.name ?? "Online order";
     const t = `${n} — ${catalogueWord(loaderData?.business.business_type).title} & order`;
     const d = `See the ${catalogueWord(loaderData?.business.business_type).title.toLowerCase()} of ${n} and order online.`;
     return {
@@ -152,7 +153,10 @@ function OrderPage() {
   const tableAction = useServerFn(requestTableAction);
   const fetchTrackedOrders = useServerFn(getGuestTrackedOrders);
   const [cart, setCart] = useState<CartLine[]>([]);
-  const isFood = usesFoodDietaryCategory({ businessType: data?.business.business_type });
+  const isFood = usesFoodDietaryCategory({
+    businessType: data?.business.business_type,
+    industryCategory: data?.business.industry_category,
+  });
   const defaultMode: OrderMode = isFood && data?.table ? "dine_in" : isFood ? "takeaway" : "pickup";
   const [mode, setMode] = useState<OrderMode>(defaultMode);
   const [form, setForm] = useState({ name: "", phone: "", address: "", note: "" });
@@ -577,7 +581,7 @@ function OrderPage() {
               >
                 <Receipt className="size-3.5" />
                 {activeTab === "orders"
-                  ? "Back to menu"
+                  ? `Back to ${word.title.toLowerCase()}`
                   : `My Orders & Applicable Bill${trackedRefs.length > 0 ? ` (${trackedRefs.length})` : ""}`}
               </Button>
               <Button
@@ -704,7 +708,11 @@ function OrderPage() {
                   className="mt-3"
                   onClick={() => setActiveTab("menu")}
                 >
-                  <Utensils className="size-3.5" /> Browse {word.title.toLowerCase()}
+                  <CategoryIcon
+                    id={data.business.industry_category || data.business.business_type}
+                    className="size-3.5"
+                  />{" "}
+                  Browse {word.title.toLowerCase()}
                 </Button>
               </div>
             ) : trackedOrdersQuery.isLoading ? (
@@ -753,7 +761,11 @@ function OrderPage() {
                         <span className="text-muted-foreground">
                           {o.status === "completed"
                             ? "Completed — awaiting payment confirmation"
-                            : ORDER_LABELS[o.status as OrderStatus] ?? o.status}
+                            : orderStatusLabel(o.status, {
+                                businessType: data.business.business_type,
+                                industryCategory: data.business.industry_category,
+                                isFood,
+                              })}
                         </span>
                       </div>
                       <ul className="space-y-1 text-sm tabular-nums">
@@ -856,7 +868,11 @@ function OrderPage() {
                         </div>
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
                           <Badge variant={orderStatusBadgeVariant(o.status)}>
-                            {ORDER_LABELS[o.status as OrderStatus] ?? o.status}
+                            {orderStatusLabel(o.status, {
+                              businessType: data.business.business_type,
+                              industryCategory: data.business.industry_category,
+                              isFood,
+                            })}
                           </Badge>
                           <Badge
                             variant={paymentStatusBadgeVariant(payStatus)}
@@ -884,7 +900,16 @@ function OrderPage() {
                                 variant="outline"
                                 className={`text-[11px] ${meta.badgeClass}`}
                               >
-                                {st.station_name}: {meta.label}
+                                {displayStationLabel(st.station_name, {
+                                  businessType: data.business.business_type,
+                                  industryCategory: data.business.industry_category,
+                                  kind: st.ticket_kind as "kot" | "bot",
+                                })}
+                                :{" "}
+                                {ticketStatusLabelForBusiness(st.status, {
+                                  businessType: data.business.business_type,
+                                  industryCategory: data.business.industry_category,
+                                })}
                               </Badge>
                             );
                           })}
@@ -1158,7 +1183,11 @@ function OrderPage() {
                   <div>
                     <Label htmlFor="o-note">
                       Note for the{" "}
-                      {foodOrderNoteTarget({ businessType: data.business.business_type })} (optional)
+                      {foodOrderNoteTarget({
+                        businessType: data.business.business_type,
+                        industryCategory: data.business.industry_category,
+                      })}{" "}
+                      (optional)
                     </Label>
                     <Input
                       id="o-note"
@@ -1206,7 +1235,14 @@ function OrderStatusView({
   token: string;
   tableToken: string | null;
   guestId: string | null;
-  business: { name: string; logo_url: string; location: string; currency?: string };
+  business: {
+    name: string;
+    logo_url: string;
+    location: string;
+    currency?: string;
+    business_type?: string | null;
+    industry_category?: string | null;
+  };
   onVerified: (info: { table: string; createdAt: string }) => void;
   onNew: () => void;
   onViewAllOrders: () => void;
@@ -1257,7 +1293,10 @@ function OrderStatusView({
               </Badge>
             </div>
             <p className="font-display text-3xl font-bold">
-              {ORDER_LABELS[data.status as OrderStatus] ?? data.status}
+              {orderStatusLabel(data.status, {
+                businessType: business.business_type,
+                industryCategory: business.industry_category,
+              })}
             </p>
             <ul className="text-sm tabular-nums">
               {data.items.map((i, n) => (

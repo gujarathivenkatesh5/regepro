@@ -22,7 +22,8 @@ import { pushWalletCard } from "@/lib/wallet.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { cardCodeFrom, cooldownMinutesLeft, limitAwareMessage, loyaltyErrorMessage, REFERRAL_REJECT_LABEL, REFERRAL_STATUS_LABEL } from "@/lib/loyalty-stamps";
 import { readAllPages } from "@/lib/complete-read";
-import { resolveCardTheme } from "@/lib/stamppass-themes";
+import { loyaltyDefaultsForBusiness, resolveCardTheme } from "@/lib/stamppass-themes";
+import { useBusinessCategoryMeta } from "@/components/ops/common";
 
 type Program = { id: string; name: string; status?: string; description: string; reward: string; stamps_required: number; cooldown_minutes: number; color: string; active: boolean; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; referral_monthly_limit: number };
 type Card = { id: string; program_id: string; name: string; phone: string; code: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number; last_stamp_at: string | null; created_at: string; frozen_at?: string | null; frozen_scope?: string | null };
@@ -31,6 +32,8 @@ const EMPTY: Omit<Program, "id"> = { name: "", description: "", reward: "", stam
 /** Digital stamp cards: programmes, join links, counter stamping/redeeming and members. */
 export function StampCards({ businessId, canWrite, access }: { businessId: string; canWrite: boolean; access: LoyaltyAccess }) {
   const qc = useQueryClient();
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const loyaltyDefaults = loyaltyDefaultsForBusiness(catMeta);
   const key = ["stamp-cards", businessId];
   const { data, error } = useQuery({
     queryKey: key,
@@ -81,7 +84,7 @@ export function StampCards({ businessId, canWrite, access }: { businessId: strin
       </div>
       {(access.earn || access.redeem) && <Counter businessId={businessId} programs={pmap} onDone={refresh} canStamp={access.earn} canUse={access.redeem} />}
       <SectionCard title="Stamp card programmes" description="Customers scan the join QR, enter their name and mobile, and get a digital card on their phone. No app or login needed." actions={canWrite ? <Button size="sm" variant="hero" onClick={() => setEdit({ ...EMPTY })}><Plus /> New stamp card</Button> : undefined}>
-        {data.programs.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No stamp cards yet. Example: "Buy 8 coffees, get 1 free".</p> : (
+        {data.programs.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">{loyaltyDefaults.exampleHint}</p> : (
           <ul className="grid gap-3">{data.programs.map((p) => (
             <li key={p.id} className="grid gap-2 rounded-xl border border-border p-3">
               <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
@@ -114,6 +117,8 @@ export function StampCards({ businessId, canWrite, access }: { businessId: strin
 type RefLimits = { referrals_enabled: boolean; max_referrer_bonus: number; max_friend_bonus: number; max_referrals_per_month: number };
 
 function ProgramDialog({ businessId, limits, value, onClose, onSaved }: { businessId: string; limits: RefLimits | null; value: Omit<Program, "id"> & { id?: string }; onClose: () => void; onSaved: () => void }) {
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const loyaltyDefaults = loyaltyDefaultsForBusiness(catMeta);
   const [f, setF] = useState(value);
   const maxRb = limits?.max_referrer_bonus ?? 10, maxFb = limits?.max_friend_bonus ?? 10, maxRl = limits?.max_referrals_per_month ?? 100;
   const platformOff = limits ? !limits.referrals_enabled : false;
@@ -132,8 +137,8 @@ function ProgramDialog({ businessId, limits, value, onClose, onSaved }: { busine
       <DialogContent>
         <DialogHeader><DialogTitle>{f.id ? "Edit stamp card" : "New stamp card"}</DialogTitle><DialogDescription>Changing the number of stamps applies to future stamps; cards keep the stamps they have.</DialogDescription></DialogHeader>
         <div className="grid gap-3">
-          <div className="grid gap-1.5"><Label htmlFor="sp-name">Name</Label><Input id="sp-name" maxLength={80} placeholder="Coffee card" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="sp-reward">Reward</Label><Input id="sp-reward" maxLength={120} placeholder="1 free coffee" value={f.reward} onChange={(e) => setF({ ...f, reward: e.target.value })} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="sp-name">Name</Label><Input id="sp-name" maxLength={80} placeholder={loyaltyDefaults.cardNamePlaceholder} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="sp-reward">Reward</Label><Input id="sp-reward" maxLength={120} placeholder={loyaltyDefaults.rewardPlaceholder} value={f.reward} onChange={(e) => setF({ ...f, reward: e.target.value })} /></div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5"><Label htmlFor="sp-req">Stamps needed</Label><Input id="sp-req" inputMode="numeric" value={f.stamps_required} onChange={(e) => setF({ ...f, stamps_required: Number(e.target.value) || 0 })} /></div>
             <div className="grid gap-1.5"><Label htmlFor="sp-cool">Minutes between stamps</Label><Input id="sp-cool" inputMode="numeric" value={f.cooldown_minutes} onChange={(e) => setF({ ...f, cooldown_minutes: Number(e.target.value) || 0 })} /></div>

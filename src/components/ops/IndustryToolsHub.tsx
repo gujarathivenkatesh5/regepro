@@ -46,7 +46,7 @@ import {
   type IndustryKey,
 } from "@/lib/ops-suite-rules";
 import { industryModuleIcon } from "@/lib/nav-icons";
-import { useBusinessCategoryMeta, useBusinessLocale } from "./common";
+import { has, useBusinessCategoryMeta, useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 
 type RecordPriority = "urgent" | "high" | "normal" | "low";
@@ -68,11 +68,31 @@ function readPriority(raw: unknown): RecordPriority {
 
 export function IndustryToolsHub({
   businessId,
+  perms,
+  myStaffId,
   onNavigate,
 }: {
   businessId: string;
-  onNavigate?: (tab: string) => void;
+  perms?: ModuleScreenProps["perms"] | undefined;
+  myStaffId?: string | undefined;
+  onNavigate?: ((tab: string) => void) | undefined;
 }) {
+  const canToggleModule = !perms || perms.all;
+  const canWriteRecords =
+    !perms ||
+    perms.all ||
+    has(
+      perms,
+      "housekeeping.manage",
+      "service_jobs.manage",
+      "bookings.manage",
+      "rooms.manage",
+      "projects.manage",
+      "shoots.manage",
+      "inventory.manage",
+      "orders.manage",
+      "pos.operate",
+    );
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
   const catMeta = useBusinessCategoryMeta(businessId);
@@ -298,20 +318,22 @@ export function IndustryToolsHub({
             <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
               <RefreshCw className="size-3.5" /> Refresh
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={isEnabled ? "outline" : "hero"}
-              disabled={busy}
-              onClick={() =>
-                void run(
-                  () => toggleFn({ data: { businessId, moduleKey: selected, enabled: !isEnabled } }),
-                  `${def.title} ${isEnabled ? "hidden" : "enabled"} for this business`,
-                )
-              }
-            >
-              {isEnabled ? "Disable module" : "Enable module"}
-            </Button>
+            {canToggleModule && (
+              <Button
+                type="button"
+                size="sm"
+                variant={isEnabled ? "outline" : "hero"}
+                disabled={busy}
+                onClick={() =>
+                  void run(
+                    () => toggleFn({ data: { businessId, moduleKey: selected, enabled: !isEnabled } }),
+                    `${def.title} ${isEnabled ? "hidden" : "enabled"} for this business`,
+                  )
+                }
+              >
+                {isEnabled ? "Disable module" : "Enable module"}
+              </Button>
+            )}
           </div>
         }
       >
@@ -330,7 +352,7 @@ export function IndustryToolsHub({
                 key={lnk.tab}
                 size="sm"
                 variant="outline"
-                className="h-7 text-xs"
+                className="min-h-7 py-1 text-xs"
                 onClick={() => onNavigate?.(lnk.tab)}
               >
                 Open {lnk.label} <ArrowUpRight className="size-3" />
@@ -353,6 +375,7 @@ export function IndustryToolsHub({
           </select>
         </div>
 
+        {canWriteRecords && (
         <div className="grid items-end gap-3 rounded-xl border border-border bg-muted/20 p-3.5 sm:grid-cols-2 lg:grid-cols-4">
           <div className="grid gap-1">
             <Label htmlFor="ind-hub-type" className="text-[11px] font-medium text-muted-foreground">
@@ -654,6 +677,7 @@ export function IndustryToolsHub({
             <Plus className="size-3.5" /> Add
           </Button>
         </div>
+        )}
 
         <div className="mt-4 space-y-2 text-xs">
           {records.length === 0 ? (
@@ -744,7 +768,7 @@ export function IndustryToolsHub({
                       aria-label={`Status for ${r.title}`}
                       className="h-8 rounded border border-border bg-background px-2 text-xs"
                       value={r.status}
-                      disabled={busy}
+                      disabled={busy || (!canWriteRecords && !(myStaffId && r.staff_id === myStaffId))}
                       onChange={(e) =>
                         void run(
                           () =>
@@ -770,48 +794,52 @@ export function IndustryToolsHub({
                       <option value="completed">Completed</option>
                       <option value="cancelled">Cancelled</option>
                     </select>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="min-h-8 px-2"
-                      aria-label={`Edit ${r.title}`}
-                      disabled={busy}
-                      onClick={() =>
-                        setEditRec({
-                          id: r.id,
-                          industryKey: r.industry_key,
-                          recordType: r.record_type,
-                          title: r.title,
-                          staffId: r.staff_id ?? "",
-                          branchId: r.branch_id ?? "",
-                          customerId: r.customer_id ?? "",
-                          customerName: custName,
-                          customerPhone: custPhone,
-                          amount: String(r.amount ?? 0),
-                          dueDate: r.due_date ?? "",
-                          scheduledTime: timeText,
-                          location: locText,
-                          priority: recPriority,
-                          extraTag: tagText,
-                          notes: notesText,
-                          customFields: customFieldMap,
-                        })
-                      }
-                    >
-                      <Pencil className="size-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="min-h-8 px-2 text-destructive hover:text-destructive"
-                      aria-label={`Delete ${r.title}`}
-                      disabled={busy}
-                      onClick={() => setDeleteTarget({ id: r.id, title: r.title })}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
+                    {canWriteRecords && (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="min-h-8 px-2"
+                          aria-label={`Edit ${r.title}`}
+                          disabled={busy}
+                          onClick={() =>
+                            setEditRec({
+                              id: r.id,
+                              industryKey: r.industry_key,
+                              recordType: r.record_type,
+                              title: r.title,
+                              staffId: r.staff_id ?? "",
+                              branchId: r.branch_id ?? "",
+                              customerId: r.customer_id ?? "",
+                              customerName: custName,
+                              customerPhone: custPhone,
+                              amount: String(r.amount ?? 0),
+                              dueDate: r.due_date ?? "",
+                              scheduledTime: timeText,
+                              location: locText,
+                              priority: recPriority,
+                              extraTag: tagText,
+                              notes: notesText,
+                              customFields: customFieldMap,
+                            })
+                          }
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="min-h-8 px-2 text-destructive hover:text-destructive"
+                          aria-label={`Delete ${r.title}`}
+                          disabled={busy}
+                          onClick={() => setDeleteTarget({ id: r.id, title: r.title })}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </>
+                    )}
                   </div>
                 </div>
               );

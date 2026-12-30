@@ -76,12 +76,18 @@ import { printThermalOrder } from "@/lib/thermal-printer-client";
 
 type SubTab = "floor" | "pos" | "menu_stations" | "reservations";
 
-const SUB_TAB_LABELS: Record<SubTab, string> = {
-  floor: "Floor & Tables",
-  pos: "POS Billing",
-  menu_stations: "Menu & KOT Stations",
-  reservations: "Reservations & Waitlist",
-};
+function subTabLabel(subTab: SubTab, isFoodPos: boolean): string {
+  switch (subTab) {
+    case "floor":
+      return isFoodPos ? "Floor & Tables" : "Desks & Zones";
+    case "pos":
+      return "POS Billing";
+    case "menu_stations":
+      return isFoodPos ? "Menu & KOT Stations" : "Catalogue & Prep Stations";
+    case "reservations":
+      return isFoodPos ? "Reservations & Waitlist" : "Bookings & Waitlist";
+  }
+}
 
 export function RestaurantFloorPosPanel({
   businessId,
@@ -376,7 +382,7 @@ export function RestaurantFloorPosPanel({
                   variant="ghost"
                   onClick={() => setTab(initialTab)}
                 >
-                  <ArrowLeft className="size-4" /> Back to {SUB_TAB_LABELS[initialTab]}
+                  <ArrowLeft className="size-4" /> Back to {subTabLabel(initialTab, isFoodPos)}
                 </Button>
               )}
             </>
@@ -387,7 +393,7 @@ export function RestaurantFloorPosPanel({
               variant="outline"
               onClick={() => setTab(initialTab)}
             >
-              <ArrowLeft className="size-4" /> Back to {SUB_TAB_LABELS[initialTab]}
+              <ArrowLeft className="size-4" /> Back to {subTabLabel(initialTab, isFoodPos)}
             </Button>
           )}
         </div>
@@ -929,7 +935,7 @@ export function RestaurantFloorPosPanel({
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
                 <Input
                   className="max-w-xs"
-                  placeholder="Search menu item or category..."
+                  placeholder={isFoodPos ? "Search menu item or category..." : "Search catalogue item or category..."}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -989,20 +995,22 @@ export function RestaurantFloorPosPanel({
 
               {filteredMenu.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                  No menu items found. Add items in the Menu tab first.
+                  {isFoodPos
+                    ? "No menu items found. Add items in the Menu tab first."
+                    : "No catalogue items found. Add items in the Catalogue tab first."}
                 </p>
               ) : (
                 <>
                   {menu.some((m) => Number(m.price) === 0) && (
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
                       <span className="text-muted-foreground">
-                        Items at {fmt(0)} still need a menu price (such as items imported from Business setup).
+                        Items at {fmt(0)} still need {isFoodPos ? "a menu price" : "pricing"} (such as items imported from Business setup).
                       </span>
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs"
+                        className="min-h-7 py-1 text-xs"
                         onClick={() => setTab("menu_stations")}
                       >
                         Set prices
@@ -1232,7 +1240,9 @@ export function RestaurantFloorPosPanel({
               />
               {cart.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                  Tap menu items to build an order.
+                  {isFoodPos
+                    ? "Tap menu items to build an order."
+                    : "Tap catalogue items to build an order."}
                 </p>
               ) : (
                 <ul className="divide-y divide-border">
@@ -1561,7 +1571,7 @@ export function RestaurantFloorPosPanel({
                   <div>
                     <p className="text-sm font-medium">{item.name}</p>
                     <p className="text-muted-foreground">
-                      {fmt(item.price)} · {item.category || "Menu"} · {item.menu_window}
+                      {fmt(item.price)} · {item.category || (isFoodPos ? "Menu" : "Catalogue")} · {item.menu_window}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

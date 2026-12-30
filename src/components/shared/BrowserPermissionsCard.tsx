@@ -961,7 +961,7 @@ export function BrowserPermissionsCard({
     {
       key: "audio_output",
       icon: <Volume2 className="size-4 text-primary" />,
-      detail: "Plays audible chimes for new orders, waiter/bill calls, kitchen tickets, loyalty wins, and unread alerts.",
+      detail: "Plays audible chimes for new orders, staff & bill requests, preparation updates, loyalty wins, and unread alerts.",
       actions: (
         <div className="flex flex-wrap gap-1.5">
           <Button

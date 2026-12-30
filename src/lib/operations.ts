@@ -59,6 +59,43 @@ export type OrderStatus = (typeof ORDER_FLOW)[number] | "cancelled";
 export const ORDER_LABELS: Record<OrderStatus, string> = {
   placed: "New", accepted: "Accepted", preparing: "Preparing", ready: "Ready", served: "Served", completed: "Completed", cancelled: "Cancelled",
 };
+
+const SERVICE_ORDER_TYPES = new Set([
+  "beauty_personal_care",
+  "healthcare_wellness",
+  "automotive",
+  "home_services_repairs",
+  "business_professional_services",
+  "legal_notary_compliance",
+  "finance_banking",
+  "education_coaching",
+  "events_entertainment",
+  "photography_videography",
+  "travel_tourism",
+  "pets_agriculture_nature",
+]);
+
+/** Industry-aware order status text so salons/clinics/shops never read "Preparing" or "Served". */
+export function orderStatusLabel(
+  status: string,
+  ctx?: { businessType?: string | null | undefined; industryCategory?: string | null | undefined; isFood?: boolean | undefined },
+): string {
+  const s = status.trim().toLowerCase();
+  const isFood =
+    ctx?.isFood ??
+    (!ctx?.businessType && !ctx?.industryCategory
+      ? true
+      : ctx?.businessType === "food_beverage" ||
+        ctx?.industryCategory === "food_restaurants_beverages");
+  if (isFood) return ORDER_LABELS[s as OrderStatus] ?? status;
+  if (s === "preparing") {
+    return ctx?.businessType && SERVICE_ORDER_TYPES.has(ctx.businessType)
+      ? "In Progress"
+      : "Packing";
+  }
+  if (s === "served") return "Handed Over";
+  return ORDER_LABELS[s as OrderStatus] ?? status;
+}
 export const ORDER_MODES = { dine_in: "At the table", takeaway: "Takeaway", pickup: "Pickup", delivery: "Delivery" } as const;
 export type OrderMode = keyof typeof ORDER_MODES;
 

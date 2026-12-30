@@ -37,7 +37,9 @@ import {
   calculateGstBill,
   computeDrawerVariance,
   computeRecipeConsumption,
+  defaultStationLabel,
   deriveOrderStatusFromTickets,
+  displayStationLabel,
   estimateWaitMinutes,
   reconcilePayments,
   splitItemsIntoStationTickets,
@@ -45,6 +47,7 @@ import {
   type TableStatus,
   type TicketStatus,
 } from "./ops-suite-rules";
+import { hasCapability } from "./industry-capabilities";
 
 const uuid = z.string().uuid();
 const bizId = z.string().min(1).max(40);
@@ -202,7 +205,21 @@ const OPS_WORKSPACE_PERMS = [
   "housekeeping.manage",
   "service_jobs.manage",
   "rooms.manage",
+  "projects.view",
   "projects.manage",
+  "shoots.manage",
+];
+
+const INDUSTRY_RECORD_WRITE_PERMS = [
+  "housekeeping.manage",
+  "service_jobs.manage",
+  "bookings.manage",
+  "rooms.manage",
+  "projects.manage",
+  "shoots.manage",
+  "inventory.manage",
+  "orders.manage",
+  "pos.operate",
 ];
 
 export interface WaiterCallRow {
@@ -1733,7 +1750,12 @@ export const createPosOrder = createServerFn({ method: "POST" })
       assertTenantRef(db, "customers", data.customerId, data.businessId, "Customer"),
     ]);
 
-    const [catalogRes, stationsRes, taxRes, tableRes, staffRes, maxOrderRes] = await Promise.all([
+    const [bizRes, catalogRes, stationsRes, taxRes, tableRes, staffRes, maxOrderRes] = await Promise.all([
+      db
+        .from<{ business_type: string | null; industry_category: string | null }>("businesses")
+        .select("business_type, industry_category")
+        .eq("id", data.businessId)
+        .maybeSingle(),
       db.from<RichCatalogItemRow>("catalog_items").select("*").eq("business_id", data.businessId),
       db.from<KitchenStationRow>("kitchen_stations").select("*").eq("business_id", data.businessId),
       db
@@ -1766,8 +1788,9 @@ export const createPosOrder = createServerFn({ method: "POST" })
         .order("order_no", { ascending: false })
         .limit(1),
     ]);
-    if (catalogRes.error) throw new Error(`Couldn't load menu items: ${catalogRes.error.message}`);
-    if (stationsRes.error) throw new Error(`Couldn't load kitchen stations: ${stationsRes.error.message}`);
+    if (bizRes.error) throw new Error(`Couldn't load business profile: ${bizRes.error.message}`);
+    if (catalogRes.error) throw new Error(`Couldn't load catalogue items: ${catalogRes.error.message}`);
+    if (stationsRes.error) throw new Error(`Couldn't load preparation stations: ${stationsRes.error.message}`);
     if (taxRes.error) throw new Error(`Couldn't load tax settings: ${taxRes.error.message}`);
     if (tableRes.error) throw new Error(`Couldn't verify table: ${tableRes.error.message}`);
     if (staffRes.error) throw new Error(`Couldn't verify staff member: ${staffRes.error.message}`);
@@ -1780,13 +1803,19 @@ export const createPosOrder = createServerFn({ method: "POST" })
     const resolvedItems: OpsOrderItem[] = [];
     const routable = [];
 
+    const stationCtx = {
+      businessType: bizRes.data?.business_type ?? null,
+      industryCategory: bizRes.data?.industry_category ?? null,
+    };
+
     for (const reqItem of data.items) {
       const cat = catalogById.get(reqItem.id);
-      if (!cat) throw new Error("One of the selected menu items no longer exists.");
+      if (!cat) throw new Error("One of the selected items no longer exists.");
       if (cat.is_available === false) {
         throw new Error(`"${cat.name}" is currently sold out or unavailable.`);
       }
       const station = cat.kot_station_id ? stationById.get(cat.kot_station_id) : undefined;
+      const stationKind = (station?.station_kind ?? "kot") as "kot" | "bot";
       resolvedItems.push({
         id: cat.id,
         name: cat.name,
@@ -1803,8 +1832,9 @@ export const createPosOrder = createServerFn({ method: "POST" })
         customizations: reqItem.customizations,
         specialNote: reqItem.specialNote,
         stationId: station?.id ?? null,
-        stationName: station?.name ?? "Main Kitchen",
-        stationKind: (station?.station_kind ?? "kot") as "kot" | "bot",
+        stationName:
+          station?.name ?? defaultStationLabel({ ...stationCtx, kind: stationKind }),
+        stationKind,
         targetPrepMin: station?.target_prep_min ?? cat.prep_time_min ?? 15,
       });
     }
@@ -1905,7 +1935,7 @@ export const createPosOrder = createServerFn({ method: "POST" })
     if (!order) throw new Error(lastOrdErr?.message ?? "Failed to create order.");
 
     // Split order automatically into KOT / BOT station tickets using DB-assigned order_no (if not already created)
-    const ticketGroups = splitItemsIntoStationTickets(routable);
+    const ticketGroups = splitItemsIntoStationTickets(routable, stationCtx);
     const hasExistingTickets = await orderAlreadyHasKotTickets(data.businessId, order.id);
     if (!hasExistingTickets) {
       let ticketIdx = 1;
@@ -3447,13 +3477,11 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { userId } = await requireOpsPermission(context.supabase, data.businessId, [
-      "housekeeping.manage",
-      "service_jobs.manage",
-      "bookings.manage",
-      "rooms.manage",
-      "projects.manage",
-    ]);
+    const { userId } = await requireOpsPermission(
+      context.supabase,
+      data.businessId,
+      INDUSTRY_RECORD_WRITE_PERMS,
+    );
     const db = await dbAdmin();
     await assertOpsModuleEnabled(db, data.businessId, data.industryKey);
     await Promise.all([
@@ -3612,13 +3640,11 @@ export const updateIndustryRecordStatus = createServerFn({ method: "POST" })
       isAssignee = Boolean(staffRow && staffRow.id === existing.staff_id);
     }
     if (!isAssignee) {
-      await requireOpsPermission(context.supabase, data.businessId, [
-        "housekeeping.manage",
-        "service_jobs.manage",
-        "bookings.manage",
-        "rooms.manage",
-        "projects.manage",
-      ]);
+      await requireOpsPermission(
+        context.supabase,
+        data.businessId,
+        INDUSTRY_RECORD_WRITE_PERMS,
+      );
     }
     await assertOpsModuleEnabled(db, data.businessId, existing.industry_key);
     const { error } = await db
@@ -3636,13 +3662,11 @@ export const deleteIndustryRecord = createServerFn({ method: "POST" })
     z.object({ businessId: bizId, id: uuid }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireOpsPermission(context.supabase, data.businessId, [
-      "housekeeping.manage",
-      "service_jobs.manage",
-      "bookings.manage",
-      "rooms.manage",
-      "projects.manage",
-    ]);
+    await requireOpsPermission(
+      context.supabase,
+      data.businessId,
+      INDUSTRY_RECORD_WRITE_PERMS,
+    );
     const db = await dbAdmin();
     const { error } = await db
       .from("industry_module_records")
@@ -3874,6 +3898,11 @@ export const getKotStatusesForOrders = createServerFn({ method: "POST" })
     ]);
     if (data.orderIds.length === 0) return {};
     const db = await dbAdmin();
+    const { data: bizMeta } = await db
+      .from<{ business_type: string | null; industry_category: string | null }>("businesses")
+      .select("business_type, industry_category")
+      .eq("id", data.businessId)
+      .maybeSingle();
     const rows: {
       order_id: string;
       ticket_no: string;
@@ -3918,7 +3947,11 @@ export const getKotStatusesForOrders = createServerFn({ method: "POST" })
       list.push({
         ticket_no: r.ticket_no,
         ticket_kind: r.ticket_kind,
-        station_name: r.station_name,
+        station_name: displayStationLabel(r.station_name, {
+          businessType: bizMeta?.business_type ?? null,
+          industryCategory: bizMeta?.industry_category ?? null,
+          kind: r.ticket_kind,
+        }),
         status: r.status,
         created_at: r.created_at,
         target_prep_min: r.target_prep_min,
@@ -4236,9 +4269,46 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
     );
     const hasAny = (...ps: string[]) => isAll || ps.some((p) => rolePerms.has(p));
 
-    const showKot = hasAny("kitchen.manage", "tables.manage", "orders.manage", "bookings.view", "bookings.manage", "queue.manage");
-    const showBot = hasAny("bar.manage", "tables.manage", "orders.manage", "bookings.view", "bookings.manage", "queue.manage");
-    const showWaiter = hasAny("tables.manage", "orders.manage", "bookings.manage", "pos.operate");
+    const db = await dbAdmin();
+    const [bizCapMetaRes, bizCapOvRes] = await Promise.all([
+      db
+        .from<{ business_type: string | null }>("businesses")
+        .select("business_type")
+        .eq("id", data.businessId)
+        .maybeSingle(),
+      db
+        .from<{ capability_key: string; enabled: boolean }>("business_capabilities")
+        .select("capability_key, enabled")
+        .eq("business_id", data.businessId),
+    ]);
+    const bt = bizCapMetaRes.data?.business_type ?? "";
+    const defCapsRes = await db
+      .from<{ capability_key: string; enabled_by_default: boolean }>(
+        "industry_capability_defaults",
+      )
+      .select("capability_key, enabled_by_default")
+      .eq("business_type", bt);
+    const capDefs: Record<string, boolean> = {};
+    for (const row of defCapsRes.data ?? []) {
+      capDefs[row.capability_key] = Boolean(row.enabled_by_default);
+    }
+    const capOvs: Record<string, boolean> = {};
+    for (const row of bizCapOvRes.data ?? []) {
+      capOvs[row.capability_key] = Boolean(row.enabled);
+    }
+    const canFoodKot = !bt || hasCapability(bt, "food_kot", capOvs, capDefs);
+    const canFoodBot = !bt || hasCapability(bt, "food_bot", capOvs, capDefs);
+    const canFoodTables = !bt || hasCapability(bt, "food_tables", capOvs, capDefs);
+
+    const showKot =
+      canFoodKot &&
+      hasAny("kitchen.manage", "tables.manage", "orders.manage", "bookings.view", "bookings.manage", "queue.manage");
+    const showBot =
+      canFoodBot &&
+      hasAny("bar.manage", "tables.manage", "orders.manage", "bookings.view", "bookings.manage", "queue.manage");
+    const showWaiter =
+      canFoodTables &&
+      hasAny("tables.manage", "orders.manage", "bookings.manage", "pos.operate");
     const showDispatch = hasAny("delivery.manage", "orders.manage", "tables.manage", "pos.operate", "shop.manage");
     const showRooms = hasAny("rooms.manage", "bookings.view", "bookings.manage");
     const showHousekeeping = hasAny("housekeeping.manage", "rooms.manage", "bookings.manage");
@@ -4251,7 +4321,6 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
     const showShootsAll = hasAny("shoots.manage", "projects.view", "projects.manage");
     const showWorkflowsAll = hasAny("workflows.manage");
 
-    const db = await dbAdmin();
     const today = new Date().toISOString().slice(0, 10);
     const nowMs = Date.now();
     const [

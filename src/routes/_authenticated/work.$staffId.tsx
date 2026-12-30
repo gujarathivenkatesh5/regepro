@@ -338,6 +338,7 @@ function WorkPage() {
   ).map((m) => {
     const hasAssignedModuleWork =
       (m.id === "projects" && (assignedSummary?.projectsCount ?? 0) > 0) ||
+      (m.id === "customisation_engine" && (assignedSummary?.projectsCount ?? 0) > 0) ||
       (m.id === "shoots" && (assignedSummary?.shootsCount ?? 0) > 0) ||
       (m.id === "service_jobs" && (assignedSummary?.customWorkCount ?? 0) > 0) ||
       (m.id === "workflows" && (assignedSummary?.workflowsCount ?? 0) > 0);

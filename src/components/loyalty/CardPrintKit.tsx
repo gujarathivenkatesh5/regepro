@@ -34,6 +34,7 @@ export function CardPrintKit({
   color,
   palette,
   logoUrl,
+  placeholderHeadline,
 }: {
   businessName: string;
   programId: string;
@@ -42,6 +43,7 @@ export function CardPrintKit({
   color?: string | null;
   palette?: Partial<CardPalette>;
   logoUrl?: string | null;
+  placeholderHeadline?: string | undefined;
 }) {
   const [style, setStyle] = useState<PrintStyleId>("bold");
   const [headline, setHeadline] = useState(reward ? `Collect stamps & get ${reward}` : `Join ${programName}`);
@@ -170,7 +172,7 @@ export function CardPrintKit({
             maxLength={90}
             value={headline}
             onChange={(e) => setHeadline(e.target.value)}
-            placeholder="Collect 10 stamps & get a free coffee"
+            placeholder={placeholderHeadline ?? "Collect 10 stamps & get 1 free reward"}
           />
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

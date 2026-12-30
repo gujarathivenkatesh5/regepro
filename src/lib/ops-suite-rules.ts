@@ -2,6 +2,98 @@
 // Covers: Table statuses & colors, GST tax math (inclusive/exclusive, intra/inter-state),
 // KOT/BOT station routing, recipe cost & stock deduction math, split payments & cash drawer,
 // queue wait-time estimation, and the 10-industry module directory.
+import { usesFoodDietaryCategory } from "./feature-registry";
+
+export type IndustryCopyContext = {
+  businessType?: string | null | undefined;
+  industryCategory?: string | null | undefined;
+};
+
+const LEGACY_FOOD_STATION_RE =
+  /^(main kitchen|default kitchen|kitchen|kot|bar|main bar|default bar|beverage counter)$/i;
+
+const SERVICE_PREP_TYPES = new Set([
+  "beauty_personal_care",
+  "healthcare_wellness",
+  "automotive",
+  "home_services_repairs",
+  "business_professional_services",
+  "legal_notary_compliance",
+  "finance_banking",
+  "education_coaching",
+  "events_entertainment",
+  "photography_videography",
+  "travel_tourism",
+  "pets_agriculture_nature",
+]);
+
+/** Default fulfilment station name tailored to the business industry (avoids "Main Kitchen" on salons/shops). */
+export function defaultStationLabel(
+  ctx?: IndustryCopyContext & { kind?: "kot" | "bot" | undefined },
+): string {
+  const isFood =
+    !ctx?.businessType && !ctx?.industryCategory ? true : usesFoodDietaryCategory(ctx);
+  if (isFood) return ctx?.kind === "bot" ? "Bar" : "Main Kitchen";
+  if (ctx?.kind === "bot") return "Service Counter";
+  if (ctx?.industryCategory === "sports_fitness_wellness") return "Front Desk";
+  switch (ctx?.businessType) {
+    case "beauty_personal_care":
+      return "Service Desk";
+    case "healthcare_wellness":
+      return "Care Desk";
+    case "automotive":
+    case "home_services_repairs":
+      return "Service Bay";
+    case "photography_videography":
+    case "media_printing_advertising":
+    case "events_entertainment":
+      return "Production Desk";
+    case "education_coaching":
+      return "Academic Desk";
+    case "travel_tourism":
+      return "Concierge Desk";
+    default:
+      return "Order Desk";
+  }
+}
+
+/**
+ * Formats a ticket station name for display. For non-food businesses, legacy "Main Kitchen" / "Bar"
+ * defaults saved on older tickets are normalized to the business's real industry desk name.
+ */
+export function displayStationLabel(
+  stationName: string | null | undefined,
+  ctx?: IndustryCopyContext & { kind?: "kot" | "bot" | undefined },
+): string {
+  const clean = (stationName ?? "").trim();
+  const isFood =
+    !ctx?.businessType && !ctx?.industryCategory ? true : usesFoodDietaryCategory(ctx);
+  if (isFood) return clean || defaultStationLabel(ctx);
+  if (!clean || LEGACY_FOOD_STATION_RE.test(clean)) {
+    return defaultStationLabel(ctx);
+  }
+  return clean;
+}
+
+/** Translates internal ticket status ("new", "preparing", "served") into industry-appropriate labels. */
+export function ticketStatusLabelForBusiness(
+  status: TicketStatus | string,
+  ctx?: IndustryCopyContext,
+): string {
+  const s = status.trim().toLowerCase();
+  const isFood =
+    !ctx?.businessType && !ctx?.industryCategory ? true : usesFoodDietaryCategory(ctx);
+  if (isFood) {
+    return TICKET_STATUS_META[s as TicketStatus]?.label ?? status;
+  }
+  if (s === "preparing") {
+    return ctx?.businessType && SERVICE_PREP_TYPES.has(ctx.businessType)
+      ? "In Progress"
+      : "Packing";
+  }
+  if (s === "served") return "Handed Over";
+  return TICKET_STATUS_META[s as TicketStatus]?.label ?? status;
+}
 
 export type TableStatus =
   | "available"
@@ -182,7 +274,10 @@ export interface StationTicketGroup {
 }
 
 /** Splits a single customer order into separate KOT & BOT tickets per station. */
-export function splitItemsIntoStationTickets(items: RoutableOrderItem[]): StationTicketGroup[] {
+export function splitItemsIntoStationTickets(
+  items: RoutableOrderItem[],
+  ctx?: IndustryCopyContext,
+): StationTicketGroup[] {
   const map = new Map<string, StationTicketGroup>();
   for (const item of items) {
     if (item.qty <= 0) continue;
@@ -194,7 +289,9 @@ export function splitItemsIntoStationTickets(items: RoutableOrderItem[]): Statio
     } else {
       map.set(key, {
         stationId: item.stationId,
-        stationName: item.stationName || (item.stationKind === "bot" ? "Bar" : "Main Kitchen"),
+        stationName:
+          item.stationName ||
+          defaultStationLabel({ ...ctx, kind: item.stationKind }),
         ticketKind: item.stationKind,
         targetPrepMin: item.targetPrepMin ?? 15,
         items: [item],

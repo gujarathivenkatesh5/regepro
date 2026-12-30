@@ -5,6 +5,7 @@ import {
   STAMPPASS_STARTER_DESIGNS,
   STRIP_ASPECT,
   inkOn,
+  loyaltyDefaultsForBusiness,
   normalizePattern,
   patternBackgroundCss,
   resolveCardTheme,
@@ -66,5 +67,18 @@ describe("StampPass 1.4.2 themes & designs", () => {
     expect(patternBackgroundCss("rings", "#f3ead9").backgroundImage).toContain("repeating-radial-gradient");
     expect(patternBackgroundCss("contours", "#ffffff").backgroundImage).toContain("data:image/svg+xml");
     expect(patternBackgroundCss("none", "#ffffff")).toEqual({});
+  });
+
+  it("provides industry-tailored card icons and examples instead of coffee defaults for salons and clinics", () => {
+    const salon = loyaltyDefaultsForBusiness({ businessType: "beauty_personal_care" });
+    expect(salon.defaultIcon).toBe("scissors");
+    expect(salon.cardNamePlaceholder).not.toMatch(/coffee/i);
+    expect(salon.rewardPlaceholder).not.toMatch(/coffee/i);
+
+    const clinic = loyaltyDefaultsForBusiness({ businessType: "healthcare_wellness" });
+    expect(clinic.defaultIcon).toBe("heart");
+
+    const food = loyaltyDefaultsForBusiness({ businessType: "food_beverage" });
+    expect(food.defaultIcon).toBe("coffee");
   });
 });

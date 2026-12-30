@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  amountDue, buildMenuImportRowsFromSetup, cartTotal, cleanCart, cleanHours, freeByNight, freeSlots, moduleToolDefault, nextOrderStatus, nights, stayTotal, weekdayOf, whatsappReminder, zonedToUtc,
+  amountDue, buildMenuImportRowsFromSetup, cartTotal, cleanCart, cleanHours, freeByNight, freeSlots, moduleToolDefault, nextOrderStatus, nights, orderStatusLabel, stayTotal, weekdayOf, whatsappReminder, zonedToUtc,
 } from "@/lib/operations";
 
 const menu = [
@@ -175,5 +175,13 @@ describe("Copy from Business setup menu import", () => {
         position: 6,
       },
     ]);
+  });
+
+  it("localizes order status labels so non-food businesses show In Progress / Packing / Handed Over", () => {
+    expect(orderStatusLabel("preparing", { businessType: "food_beverage" })).toBe("Preparing");
+    expect(orderStatusLabel("served", { businessType: "food_beverage" })).toBe("Served");
+    expect(orderStatusLabel("preparing", { businessType: "beauty_personal_care" })).toBe("In Progress");
+    expect(orderStatusLabel("preparing", { businessType: "retail_ecommerce" })).toBe("Packing");
+    expect(orderStatusLabel("served", { businessType: "beauty_personal_care" })).toBe("Handed Over");
   });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { type NavIconComponent } from "@/lib/nav-icons";
 import {
   AlertTriangle,
   ArrowRight,
@@ -164,7 +165,7 @@ export function LiveOpsDeskBanner({
     hint: string;
     target: string;
     alert?: boolean;
-    icon: typeof ChefHat;
+    icon: NavIconComponent;
   }[] = [];
 
   if (p.kot) {
@@ -173,7 +174,7 @@ export function LiveOpsDeskBanner({
       id: "kot",
       label: "Kitchen (KOT)",
       value: activeKot,
-      hint: `${p.kot.newCount} new · ${p.kot.preparing} cooking · ${p.kot.ready} ready`,
+      hint: `${p.kot.newCount} new · ${p.kot.preparing} in prep · ${p.kot.ready} ready`,
       target: "kds_kot",
       alert: p.kot.delayed > 0 || p.kot.newCount > 0,
       icon: ChefHat,

@@ -38,6 +38,8 @@ import { StampCardFace } from "@/components/loyalty/StampCardFace";
 import { CardFace, CardFigure } from "@/components/loyalty/CustomerCardParts";
 import { db, errorMessage } from "@/lib/db";
 import { supabase } from "@/integrations/supabase/client";
+import { useBusinessCategoryMeta } from "@/components/ops/common";
+import { loyaltyDefaultsForBusiness } from "@/lib/stamppass-themes";
 import { limitAwareMessage } from "@/lib/loyalty-stamps";
 import {
   CARD_DEFAULTS,
@@ -296,6 +298,8 @@ function CardWizardDialog({
   limits: WizardLimits;
   onClose: () => void;
 }) {
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const loyaltyDefaults = loyaltyDefaultsForBusiness(catMeta);
   const STEPS = WIZARD_STEPS[type];
   const isPack = type === "visit_pack";
   const [d, setD] = useState<CardDraft>(() =>
@@ -501,7 +505,7 @@ function CardWizardDialog({
                       <Input
                         id="wz-name"
                         maxLength={80}
-                        placeholder="Coffee card"
+                        placeholder={loyaltyDefaults.cardNamePlaceholder}
                         value={d.name}
                         onChange={(e) => set({ name: e.target.value })}
                       />
@@ -511,7 +515,7 @@ function CardWizardDialog({
                       <Input
                         id="wz-reward"
                         maxLength={120}
-                        placeholder="1 free coffee"
+                        placeholder={loyaltyDefaults.rewardPlaceholder}
                         value={d.reward}
                         onChange={(e) => set({ reward: e.target.value })}
                       />

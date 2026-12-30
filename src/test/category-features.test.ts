@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { cleanOverrides, customerWord, defaultHiddenTools, overridesFor, toolVisible } from "@/lib/category-features";
+import {
+  buildMenuToolOverrides,
+  cleanOverrides,
+  customerWord,
+  defaultHiddenTools,
+  overridesFor,
+  toolVisible,
+} from "@/lib/category-features";
 
 describe("category tool visibility", () => {
   it("restaurants do not see quotations, sales dashboard or sales reports by default", () => {
@@ -36,5 +43,22 @@ describe("category tool visibility", () => {
     expect(customerWord("healthcare_wellness").many).toBe("Patients");
     expect(customerWord("education_coaching").many).toBe("Students");
     expect(customerWord("automotive").many).toBe("Customers");
+  });
+  it("persists OFF toggles against contextual defaults and preserves universal_industries", () => {
+    const tools = [
+      { id: "quotes", suggested: true },
+      { id: "crm", suggested: true },
+      { id: "menu", suggested: false },
+    ];
+    expect(
+      buildMenuToolOverrides(
+        tools,
+        { quotes: false, crm: true, menu: false },
+        { universal_industries: ["photography_videography", "events_weddings"], quotes: true },
+      ),
+    ).toEqual({
+      quotes: false,
+      universal_industries: ["photography_videography", "events_weddings"],
+    });
   });
 });

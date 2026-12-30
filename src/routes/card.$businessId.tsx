@@ -28,8 +28,9 @@ import {
   Store,
   Tag,
   Ticket,
-  UtensilsCrossed,
 } from "lucide-react";
+import { usesFoodDietaryCategory } from "@/lib/feature-registry";
+import { catalogueWord } from "@/lib/operations";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -285,7 +286,16 @@ function CardPage() {
               {orderEnabled && (
                 <Button asChild variant="glass" className="justify-start">
                   <Link to="/order/$businessId" params={{ businessId: b.id }}>
-                    <UtensilsCrossed className="size-4 text-primary" /> Order Online
+                    <CategoryIcon
+                      id={b.industry_category || b.business_type}
+                      className="size-4 text-primary"
+                    />{" "}
+                    {usesFoodDietaryCategory({
+                      businessType: b.business_type,
+                      industryCategory: b.industry_category,
+                    })
+                      ? "Order Online"
+                      : `Browse ${catalogueWord(b.business_type).title} & Order`}
                   </Link>
                 </Button>
               )}

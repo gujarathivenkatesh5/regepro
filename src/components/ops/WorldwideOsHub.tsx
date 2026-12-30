@@ -47,7 +47,7 @@ import {
 } from "@/components/ui/tooltip";
 import { SectionCard } from "@/components/manage/shared";
 import { GlobalTaxCalculatorPanel } from "./GlobalTaxCalculatorPanel";
-import { useBusinessCategoryMeta, type ModuleProps } from "./common";
+import { has, useBusinessCategoryMeta, type ModuleProps } from "./common";
 import { errorMessage } from "@/lib/db";
 import { invitationOrigin } from "@/lib/public-origin";
 import { getBlueprintAssetHints } from "@/lib/universal-ops-rules";
@@ -114,8 +114,40 @@ function downloadText(filename: string, content: string, mime: string) {
  */
 export function WorldwideOsHub({
   businessId,
+  perms,
   hideHeading = false,
 }: ModuleProps & { hideHeading?: boolean | undefined }) {
+  const canInbox =
+    !perms || perms.all || has(perms, "crm.view", "crm.own", "crm.manage", "quotes.manage", "marketing.manage");
+  const canInboxWrite =
+    !perms || perms.all || has(perms, "crm.own", "crm.manage", "quotes.manage", "marketing.manage");
+  const canPortal =
+    !perms ||
+    perms.all ||
+    has(perms, "crm.view", "crm.own", "crm.manage", "quotes.manage", "finance.view", "finance.manage");
+  const canPortalWrite =
+    !perms || perms.all || has(perms, "crm.manage", "quotes.manage", "finance.manage");
+  const canRecurring = !perms || perms.all || has(perms, "finance.view", "finance.manage");
+  const canRecurringWrite = !perms || perms.all || has(perms, "finance.manage");
+  const canAutomations =
+    !perms ||
+    perms.all ||
+    has(perms, "marketing.manage", "integrations.manage", "workflows.manage", "crm.manage");
+  const canAutomationsWrite =
+    !perms || perms.all || has(perms, "marketing.manage", "integrations.manage", "workflows.manage");
+  const canGlobal = !perms || perms.all || has(perms, "finance.view", "finance.manage");
+  const canGlobalWrite = !perms || perms.all || has(perms, "finance.manage");
+
+  const defaultTab = canInbox
+    ? "inbox"
+    : canPortal
+      ? "portal"
+      : canRecurring
+        ? "recurring"
+        : canAutomations
+          ? "automations"
+          : "global";
+
   return (
     <div className="space-y-4">
       {hideHeading ? (
@@ -139,49 +171,69 @@ export function WorldwideOsHub({
         </div>
       )}
 
-      <Tabs defaultValue="inbox" className="space-y-4">
+      <Tabs defaultValue={defaultTab} className="space-y-4">
         <div className="overflow-x-auto pb-1">
           <TabsList className="min-w-full sm:min-w-0">
-            <TabsTrigger value="inbox">
-              <Inbox className="size-3.5" /> Unified Inbox
-            </TabsTrigger>
-            <TabsTrigger value="portal">
-              <FileSignature className="size-3.5" /> Client Portal &amp; E-Sign
-            </TabsTrigger>
-            <TabsTrigger value="recurring">
-              <Repeat className="size-3.5" /> Recurring Billing
-            </TabsTrigger>
-            <TabsTrigger value="automations">
-              <Zap className="size-3.5" /> Automations &amp; Widgets
-            </TabsTrigger>
-            <TabsTrigger value="global">
-              <Globe2 className="size-3.5" /> Tax &amp; Accounting
-            </TabsTrigger>
+            {canInbox && (
+              <TabsTrigger value="inbox">
+                <Inbox className="size-3.5" /> Unified Inbox
+              </TabsTrigger>
+            )}
+            {canPortal && (
+              <TabsTrigger value="portal">
+                <FileSignature className="size-3.5" /> Client Portal &amp; E-Sign
+              </TabsTrigger>
+            )}
+            {canRecurring && (
+              <TabsTrigger value="recurring">
+                <Repeat className="size-3.5" /> Recurring Billing
+              </TabsTrigger>
+            )}
+            {canAutomations && (
+              <TabsTrigger value="automations">
+                <Zap className="size-3.5" /> Automations &amp; Widgets
+              </TabsTrigger>
+            )}
+            {canGlobal && (
+              <TabsTrigger value="global">
+                <Globe2 className="size-3.5" /> Tax &amp; Accounting
+              </TabsTrigger>
+            )}
           </TabsList>
         </div>
 
-        <TabsContent value="inbox">
-          <InboxPanel businessId={businessId} />
-        </TabsContent>
-        <TabsContent value="portal">
-          <PortalPanel businessId={businessId} />
-        </TabsContent>
-        <TabsContent value="recurring">
-          <RecurringPanel businessId={businessId} />
-        </TabsContent>
-        <TabsContent value="automations">
-          <AutomationsAndWidgetsPanel businessId={businessId} />
-        </TabsContent>
-        <TabsContent value="global">
-          <GlobalTaxAndAccountingPanel businessId={businessId} />
-        </TabsContent>
+        {canInbox && (
+          <TabsContent value="inbox">
+            <InboxPanel businessId={businessId} canWrite={canInboxWrite} />
+          </TabsContent>
+        )}
+        {canPortal && (
+          <TabsContent value="portal">
+            <PortalPanel businessId={businessId} canWrite={canPortalWrite} />
+          </TabsContent>
+        )}
+        {canRecurring && (
+          <TabsContent value="recurring">
+            <RecurringPanel businessId={businessId} canWrite={canRecurringWrite} />
+          </TabsContent>
+        )}
+        {canAutomations && (
+          <TabsContent value="automations">
+            <AutomationsAndWidgetsPanel businessId={businessId} canWrite={canAutomationsWrite} />
+          </TabsContent>
+        )}
+        {canGlobal && (
+          <TabsContent value="global">
+            <GlobalTaxAndAccountingPanel businessId={businessId} canWrite={canGlobalWrite} />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );
 }
 
 // ---------- 1. Unified Omnichannel Inbox ----------
-function InboxPanel({ businessId }: { businessId: string }) {
+function InboxPanel({ businessId, canWrite }: { businessId: string; canWrite: boolean }) {
   const qc = useQueryClient();
   const listFn = useServerFn(listInboxConversations);
   const createFn = useServerFn(createInboxConversation);
@@ -329,12 +381,14 @@ function InboxPanel({ businessId }: { businessId: string }) {
       title="Unified omnichannel inbox"
       description="Log internal WhatsApp, SMS, Email, Instagram, Facebook, Web Chat, and Review threads and notes. External WhatsApp/SMS/Email sending isn't connected yet."
       actions={
-        <Button type="button" size="sm" variant="hero" onClick={() => setNewOpen((v) => !v)}>
-          <MessageSquarePlus /> New thread
-        </Button>
+        canWrite ? (
+          <Button type="button" size="sm" variant="hero" onClick={() => setNewOpen((v) => !v)}>
+            <MessageSquarePlus /> New thread
+          </Button>
+        ) : undefined
       }
     >
-      {newOpen && (
+      {canWrite && newOpen && (
         <form
           onSubmit={submitNew}
           className="mb-4 grid gap-2.5 rounded-xl border border-dashed border-border bg-surface-alt/40 p-3.5 sm:grid-cols-2"
@@ -469,44 +523,46 @@ function InboxPanel({ businessId }: { businessId: string }) {
                     {active.subject ? ` · ${active.subject}` : ""}
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => openEdit(active)}
-                  >
-                    <Pencil className="size-3.5" /> Edit
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      void statusFn({
-                        data: {
-                          businessId,
-                          conversationId: active.id,
-                          status: active.status === "resolved" ? "open" : "resolved",
-                        },
-                      })
-                        .then(() => qc.invalidateQueries({ queryKey: ["omni-convs", businessId] }))
-                        .catch((e) => toast.error(errorMessage(e)))
-                    }
-                  >
-                    <CheckCircle2 className="size-3.5" />{" "}
-                    {active.status === "resolved" ? "Reopen" : "Resolve"}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="text-destructive hover:text-destructive"
-                    onClick={() => setDeleteTarget(active)}
-                  >
-                    <Trash2 className="size-3.5" /> Delete
-                  </Button>
-                </div>
+                {canWrite && (
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openEdit(active)}
+                    >
+                      <Pencil className="size-3.5" /> Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        void statusFn({
+                          data: {
+                            businessId,
+                            conversationId: active.id,
+                            status: active.status === "resolved" ? "open" : "resolved",
+                          },
+                        })
+                          .then(() => qc.invalidateQueries({ queryKey: ["omni-convs", businessId] }))
+                          .catch((e) => toast.error(errorMessage(e)))
+                      }
+                    >
+                      <CheckCircle2 className="size-3.5" />{" "}
+                      {active.status === "resolved" ? "Reopen" : "Resolve"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive"
+                      onClick={() => setDeleteTarget(active)}
+                    >
+                      <Trash2 className="size-3.5" /> Delete
+                    </Button>
+                  </div>
+                )}
               </div>
               <div className="max-h-64 space-y-2 overflow-y-auto py-1">
                 {msgsQ.error && (
@@ -536,6 +592,7 @@ function InboxPanel({ businessId }: { businessId: string }) {
                   </div>
                 ))}
               </div>
+              {canWrite && (
               <div className="grid gap-2 border-t border-border/60 pt-2">
                 <div className="flex flex-wrap gap-1.5">
                   {CANNED_REPLIES.map((c) => (
@@ -580,6 +637,7 @@ function InboxPanel({ businessId }: { businessId: string }) {
                   Internal note saved — external WhatsApp/SMS/Email sending isn't connected yet.
                 </p>
               </div>
+              )}
             </>
           )}
         </div>
@@ -683,7 +741,7 @@ function InboxPanel({ businessId }: { businessId: string }) {
 }
 
 // ---------- 2. Client Portal & E-Signatures ----------
-function PortalPanel({ businessId }: { businessId: string }) {
+function PortalPanel({ businessId, canWrite }: { businessId: string; canWrite: boolean }) {
   const qc = useQueryClient();
   const catMeta = useBusinessCategoryMeta(businessId);
   const assetHints = getBlueprintAssetHints(catMeta.defaultBlueprintKeys);
@@ -947,7 +1005,7 @@ function PortalPanel({ businessId }: { businessId: string }) {
               onChange={(e) => setF({ ...f, expires_at: e.target.value })}
             />
           </div>
-          <Button type="submit" variant="hero">
+          <Button type="submit" variant="hero" disabled={!canWrite}>
             <FileSignature /> Create &amp; copy link
           </Button>
         </form>
@@ -1011,7 +1069,7 @@ function PortalPanel({ businessId }: { businessId: string }) {
                           <ExternalLink className="size-3.5" /> Open
                         </a>
                       </Button>
-                      {d.status !== "signed" && d.status !== "paid" && (
+                      {canWrite && d.status !== "signed" && d.status !== "paid" && (
                         <Button
                           type="button"
                           size="sm"
@@ -1021,7 +1079,7 @@ function PortalPanel({ businessId }: { businessId: string }) {
                           <Pencil className="size-3.5" /> Edit
                         </Button>
                       )}
-                      {d.status !== "paid" && (
+                      {canWrite && d.status !== "paid" && (
                         <Button
                           type="button"
                           size="sm"
@@ -1043,7 +1101,7 @@ function PortalPanel({ businessId }: { businessId: string }) {
                           Mark paid
                         </Button>
                       )}
-                      {d.status === "paid" ? (
+                      {canWrite && (d.status === "paid" ? (
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <span
@@ -1077,7 +1135,7 @@ function PortalPanel({ businessId }: { businessId: string }) {
                         >
                           <Trash2 className="size-3.5" /> Delete
                         </Button>
-                      )}
+                      ))}
                     </div>
                   </div>
                 );
@@ -1221,7 +1279,7 @@ function PortalPanel({ businessId }: { businessId: string }) {
 }
 
 // ---------- 3. Recurring Billing ----------
-function RecurringPanel({ businessId }: { businessId: string }) {
+function RecurringPanel({ businessId, canWrite }: { businessId: string; canWrite: boolean }) {
   const qc = useQueryClient();
   const listFn = useServerFn(listRecurringPlans);
   const createFn = useServerFn(createRecurringPlan);
@@ -1478,7 +1536,7 @@ function RecurringPanel({ businessId }: { businessId: string }) {
               onChange={(e) => setF({ ...f, next_bill_date: e.target.value })}
             />
           </div>
-          <Button type="submit" variant="hero">
+          <Button type="submit" variant="hero" disabled={!canWrite}>
             <Repeat /> Create plan
           </Button>
         </form>
@@ -1516,6 +1574,7 @@ function RecurringPanel({ businessId }: { businessId: string }) {
                     Next: {p.next_bill_date} · {p.cycles_completed} cycle(s) billed
                   </p>
                 </div>
+                {canWrite && (
                 <div className="flex flex-wrap gap-1.5">
                   {p.status === "active" && (
                     <Button
@@ -1592,6 +1651,7 @@ function RecurringPanel({ businessId }: { businessId: string }) {
                     <Trash2 className="size-3.5" /> Delete
                   </Button>
                 </div>
+                )}
               </div>
             ))}
           </div>
@@ -1740,7 +1800,7 @@ function RecurringPanel({ businessId }: { businessId: string }) {
 }
 
 // ---------- 4. Automations & Embeddable Widgets ----------
-function AutomationsAndWidgetsPanel({ businessId }: { businessId: string }) {
+function AutomationsAndWidgetsPanel({ businessId, canWrite }: { businessId: string; canWrite: boolean }) {
   const qc = useQueryClient();
   const listFn = useServerFn(listAutomationPlaybooks);
   const toggleFn = useServerFn(toggleAutomationPlaybook);
@@ -1783,6 +1843,7 @@ function AutomationsAndWidgetsPanel({ businessId }: { businessId: string }) {
                   </div>
                   <Switch
                     checked={pb.enabled}
+                    disabled={!canWrite}
                     onCheckedChange={(v) =>
                       void toggleFn({ data: { businessId, id: pb.id, enabled: v } })
                         .then(() => {
@@ -1848,7 +1909,7 @@ function AutomationsAndWidgetsPanel({ businessId }: { businessId: string }) {
 }
 
 // ---------- 5. Global Tax Settings & Accounting Exports ----------
-function GlobalTaxAndAccountingPanel({ businessId }: { businessId: string }) {
+function GlobalTaxAndAccountingPanel({ businessId, canWrite }: { businessId: string; canWrite: boolean }) {
   const qc = useQueryClient();
   const getFn = useServerFn(getGlobalSettings);
   const saveFn = useServerFn(saveGlobalSettings);
@@ -2028,7 +2089,7 @@ function GlobalTaxAndAccountingPanel({ businessId }: { businessId: string }) {
           </label>
         </div>
         <div className="mt-3 flex justify-end">
-          <Button type="button" size="sm" variant="hero" disabled={busy} onClick={save}>
+          <Button type="button" size="sm" variant="hero" disabled={busy || !canWrite} onClick={save}>
             {busy ? <Loader2 className="animate-spin" /> : <Save />} Save global profile
           </Button>
         </div>

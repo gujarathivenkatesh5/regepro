@@ -170,7 +170,7 @@ export function MenuTab({
       </div>
       {error ? (
         <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
-          <span>Could not load menu items.</span>
+          <span>Could not load {word.title.toLowerCase()} items.</span>
           <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>
       ) : isLoading ? (

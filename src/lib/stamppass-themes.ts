@@ -586,3 +586,90 @@ export function saveLocalCardDesign(programId: string, prefs: LocalCardDesignPre
     // ignore storage quota errors
   }
 }
+
+export type LoyaltyBusinessDefaults = {
+  cardNamePlaceholder: string;
+  rewardPlaceholder: string;
+  exampleHint: string;
+  clubHeadlinePlaceholder: string;
+  defaultIcon: StampPassIconId;
+};
+
+/** Industry-aware defaults and placeholders for stamp cards instead of hardcoded coffee examples. */
+export function loyaltyDefaultsForBusiness(ctx?: {
+  businessType?: string | null | undefined;
+  industryCategory?: string | null | undefined;
+}): LoyaltyBusinessDefaults {
+  const bt = ctx?.businessType ?? "";
+  const cat = ctx?.industryCategory ?? "";
+  if (bt === "food_beverage" || cat === "food_restaurants_beverages") {
+    return {
+      cardNamePlaceholder: "Coffee card",
+      rewardPlaceholder: "1 free coffee",
+      exampleHint: 'No stamp cards yet. Example: "Buy 8 coffees, get 1 free".',
+      clubHeadlinePlaceholder: "e.g. Join our VIP Coffee Club",
+      defaultIcon: "coffee",
+    };
+  }
+  if (cat === "sports_fitness_wellness") {
+    return {
+      cardNamePlaceholder: "Fitness pass",
+      rewardPlaceholder: "1 free PT or group session",
+      exampleHint: 'No stamp cards yet. Example: "Complete 10 workouts, get 1 free session".',
+      clubHeadlinePlaceholder: "e.g. Join our VIP Fitness Club",
+      defaultIcon: "dumbbell",
+    };
+  }
+  if (bt === "beauty_personal_care") {
+    return {
+      cardNamePlaceholder: "Style & glow card",
+      rewardPlaceholder: "1 free haircut or express facial",
+      exampleHint: 'No stamp cards yet. Example: "Visit 6 times, get 1 free styling service".',
+      clubHeadlinePlaceholder: "e.g. Join our VIP Beauty Club",
+      defaultIcon: "scissors",
+    };
+  }
+  if (bt === "healthcare_wellness") {
+    return {
+      cardNamePlaceholder: "Wellness visit card",
+      rewardPlaceholder: "1 complimentary check-up",
+      exampleHint: 'No stamp cards yet. Example: "6 care visits, get 1 complimentary review".',
+      clubHeadlinePlaceholder: "e.g. Join our Wellness Care Club",
+      defaultIcon: "heart",
+    };
+  }
+  if (bt === "automotive") {
+    return {
+      cardNamePlaceholder: "Auto care card",
+      rewardPlaceholder: "1 free wash & polish",
+      exampleHint: 'No stamp cards yet. Example: "5 services, get 1 free wash".',
+      clubHeadlinePlaceholder: "e.g. Join our Auto Care Rewards",
+      defaultIcon: "car",
+    };
+  }
+  if (bt === "pets_agriculture_nature") {
+    return {
+      cardNamePlaceholder: "Pet care card",
+      rewardPlaceholder: "1 free grooming session",
+      exampleHint: 'No stamp cards yet. Example: "6 grooming visits, 7th free".',
+      clubHeadlinePlaceholder: "e.g. Join our Pet Rewards Club",
+      defaultIcon: "paw-print",
+    };
+  }
+  if (bt === "retail_ecommerce" || bt === "fashion_lifestyle" || bt === "jewelry_accessories") {
+    return {
+      cardNamePlaceholder: "VIP shopper card",
+      rewardPlaceholder: "Special reward voucher",
+      exampleHint: 'No stamp cards yet. Example: "Shop 6 times, unlock a reward voucher".',
+      clubHeadlinePlaceholder: "e.g. Join our VIP Shopper Club",
+      defaultIcon: "shopping-bag",
+    };
+  }
+  return {
+    cardNamePlaceholder: "VIP rewards card",
+    rewardPlaceholder: "1 free reward visit",
+    exampleHint: 'No stamp cards yet. Example: "Collect 8 stamps & get 1 free reward".',
+    clubHeadlinePlaceholder: "e.g. Join our VIP Rewards Club",
+    defaultIcon: "star",
+  };
+}

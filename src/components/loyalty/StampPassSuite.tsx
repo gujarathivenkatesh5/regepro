@@ -33,11 +33,13 @@ import { StampPassDesignGallery } from "@/components/loyalty/StampPassDesignGall
 import { CardPrintKit } from "@/components/loyalty/CardPrintKit";
 import { StampPassGuides } from "@/components/loyalty/StampPassGuides";
 import { CardShareKit } from "@/components/loyalty/CardShareKit";
+import { useBusinessCategoryMeta } from "@/components/ops/common";
 import { db } from "@/lib/db";
 import {
   STAMPPASS_ICONS,
   STAMPPASS_SHAPES,
   loadLocalCardDesign,
+  loyaltyDefaultsForBusiness,
   saveLocalCardDesign,
   type CardPalette,
   type StampPassIconId,
@@ -92,6 +94,8 @@ export function StampPassSuite({
   canWrite: boolean;
 }) {
   const qc = useQueryClient();
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const loyaltyDefaults = loyaltyDefaultsForBusiness(catMeta);
   const [tab, setTab] = useState<SuiteTab>("spin");
   const [busy, setBusy] = useState(false);
   const [proof, setProof] = useState<{ customerName: string; rewardTitle: string } | null>(null);
@@ -183,7 +187,7 @@ export function StampPassSuite({
   const [previewPlatform, setPreviewPlatform] = useState<WalletPlatform>("apple");
   const [previewProgress, setPreviewProgress] = useState(35);
   const [designColor, setDesignColor] = useState("#23352d");
-  const [designIcon, setDesignIcon] = useState<StampPassIconId>("coffee");
+  const [designIcon, setDesignIcon] = useState<StampPassIconId>(loyaltyDefaults.defaultIcon);
   const [designShape, setDesignShape] = useState<StampPassShape>("circle");
   const [designWatermark, setDesignWatermark] = useState(true);
   const [designPalette, setDesignPalette] = useState<Partial<CardPalette>>({});
@@ -260,7 +264,9 @@ export function StampPassSuite({
     });
     const localPrefs = loadLocalCardDesign(activeDesignProg.id);
     setDesignColor(activeDesignProg.color || "#23352d");
-    setDesignIcon((saved?.icon as StampPassIconId | undefined) ?? localPrefs.icon ?? "coffee");
+    setDesignIcon(
+      (saved?.icon as StampPassIconId | undefined) ?? localPrefs.icon ?? loyaltyDefaults.defaultIcon,
+    );
     setDesignShape((saved?.shape as StampPassShape | undefined) ?? localPrefs.shape ?? "circle");
     setDesignWatermark(saved?.watermark ?? (localPrefs.watermark !== false));
     setDesignPalette(
@@ -1800,7 +1806,7 @@ export function StampPassSuite({
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div className="grid gap-1">
                         <Label htmlFor="sp-join-hl" className="text-xs">Custom headline (blank = business name)</Label>
-                        <Input id="sp-join-hl" maxLength={80} value={joinHeadline} onChange={(e) => setJoinHeadline(e.target.value)} placeholder="e.g. Join our VIP Coffee Club" />
+                        <Input id="sp-join-hl" maxLength={80} value={joinHeadline} onChange={(e) => setJoinHeadline(e.target.value)} placeholder={loyaltyDefaults.clubHeadlinePlaceholder} />
                       </div>
                       <div className="grid gap-1">
                         <Label htmlFor="sp-phone-mode" className="text-xs">Phone field</Label>
@@ -2025,6 +2031,7 @@ export function StampPassSuite({
                 color={designColor}
                 palette={designPalette}
                 logoUrl={previewLogoUrl}
+                placeholderHeadline={loyaltyDefaults.exampleHint.replace('No stamp cards yet. Example: "', "").replace('".', "")}
               />
             </SectionCard>
           )}

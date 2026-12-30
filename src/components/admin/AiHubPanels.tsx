@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { StatusBadge } from "@/components/ops/common";
 import { errorMessage } from "@/lib/db";
+import { emitLiveSync } from "@/lib/live-sync";
 import { AI_CATEGORY_LABELS } from "@/lib/ai-hub-rules";
 import { AiOverviewView, ModelTestTable } from "@/components/ai/AiOverview";
 import { ModelRunControl } from "@/components/ai/ModelRunControl";
@@ -40,7 +41,8 @@ export function AiCataloguePanel() {
     try {
       await save({ data: { id: setup.id, name: setup.name, protocol: setup.protocol, base_url: setup.base_url, active: false, notes: "" } });
       toast.success(`${setup.name} is saved. Add and test a key under AI providers to connect it.`); setSetup(null);
-      void qc.invalidateQueries({ queryKey: ["ai-catalogue"] }); void qc.invalidateQueries({ queryKey: ["ai-setup"] });
+      emitLiveSync({ domains: ["ai"] });
+      void qc.invalidateQueries({ queryKey: ["ai-catalogue"] }); void qc.invalidateQueries({ queryKey: ["ai-setup"] }); void qc.invalidateQueries({ queryKey: ["ai-diagnostics"] }); void qc.invalidateQueries({ queryKey: ["ai-playground-admin-setup"] }); void qc.invalidateQueries({ queryKey: ["ai-overview"] }); void qc.invalidateQueries({ queryKey: ["my-ai"] });
     } catch (e) { toast.error(errorMessage(e)); }
   }
   return (
@@ -55,13 +57,13 @@ export function AiCataloguePanel() {
         <div className="mb-3 grid min-w-0 grid-cols-1 gap-2 rounded-xl border border-border p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
           <div className="grid min-w-0 gap-1.5"><Label htmlFor="cat-u">{setup.name}: API address (https, from their docs)</Label><Input id="cat-u" value={setup.base_url} onChange={(e) => setSetup({ ...setup, base_url: e.target.value })} placeholder="https://api.example.com/v1" /></div>
           <select aria-label="Type" className="h-9 w-full min-w-0 max-w-full self-end rounded-md border border-input bg-card px-2 text-sm sm:w-auto" value={setup.protocol} onChange={(e) => setSetup({ ...setup, protocol: e.target.value as typeof setup.protocol })}><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option><option value="custom">Custom (OpenAI format)</option></select>
-          <div className="flex flex-wrap gap-2 self-end"><Button variant="hero" onClick={() => void enable()}>Save provider</Button><Button variant="ghost" onClick={() => setSetup(null)}>Cancel</Button></div>
+          <div className="flex flex-wrap gap-2 self-end"><Button type="button" variant="hero" onClick={() => void enable()}>Save provider</Button><Button type="button" variant="ghost" onClick={() => setSetup(null)}>Cancel</Button></div>
         </div>
       )}
       {isLoading ? <Loader2 className="animate-spin" /> : error ? (
         <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
           <span>{errorMessage(error)}</span>
-          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>
       ) : (
         <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[560px] text-sm">
@@ -74,13 +76,13 @@ export function AiCataloguePanel() {
               <td><StatusBadge value={p["active"] ? "active" : "inactive"} label={p["catalogue_only"] ? "Catalogue only" : p["active"] && p["verification"] === "verified" ? "Connected" : p["active"] ? "Test required" : "Disabled"} />{p["verification"] === "failed" ? <StatusBadge value="failed" label="Test failed" /> : null}</td>
               <td className="text-right whitespace-nowrap">
                 {p["docs_url"] ? <a className="mr-2 inline-flex items-center gap-1 text-xs underline" href={String(p["docs_url"])} target="_blank" rel="noreferrer">Docs <ExternalLink className="size-3" /></a> : null}
-                {!p["active"] && <Button size="sm" variant="glass" onClick={() => setSetup({ id: String(p["id"]), name: String(p["name"]), protocol: (p["protocol"] as "openai") ?? "openai", base_url: p["catalogue_only"] ? "https://" : String(p["base_url"]) })}>Set up</Button>}
+                {!p["active"] && <Button type="button" size="sm" variant="glass" onClick={() => setSetup({ id: String(p["id"]), name: String(p["name"]), protocol: (p["protocol"] as "openai") ?? "openai", base_url: p["catalogue_only"] ? "https://" : String(p["base_url"]) })}>Set up</Button>}
               </td>
             </tr>
           ))}</tbody>
         </table></div>
       )}
-      <div className="mt-3 flex items-center gap-2 text-sm"><Button size="sm" variant="ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {page + 1} of {pages}</span><Button size="sm" variant="ghost" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</Button></div>
+      <div className="mt-3 flex items-center gap-2 text-sm"><Button type="button" size="sm" variant="ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {page + 1} of {pages}</span><Button type="button" size="sm" variant="ghost" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</Button></div>
     </SectionCard>
   );
 }
@@ -116,20 +118,39 @@ export function AiUsagePanel() {
   const setup = useQuery({ queryKey: ["ai-setup"], queryFn: () => setupFn() });
   async function runSync() {
     setBusy(true);
-    try { const r = await sync(); toast.success(`Checked ${r.providers} providers, ${r.added} new models${r.errors.length ? `, ${r.errors.length} failed` : ""}`); void qc.invalidateQueries({ queryKey: ["ai-usage-summary"] }); void qc.invalidateQueries({ queryKey: ["ai-request-logs"] }); void qc.invalidateQueries({ queryKey: ["ai-setup"] }); }
-    catch (e) { toast.error(errorMessage(e)); }
+    try {
+      const r = await sync();
+      toast.success(`Checked ${r.providers} providers, ${r.added} new models${r.errors.length ? `, ${r.errors.length} failed` : ""}`);
+      emitLiveSync({ domains: ["ai"] });
+      void qc.invalidateQueries({ queryKey: ["ai-usage-summary"] });
+      void qc.invalidateQueries({ queryKey: ["ai-request-logs"] });
+      void qc.invalidateQueries({ queryKey: ["ai-setup"] });
+      void qc.invalidateQueries({ queryKey: ["ai-overview"] });
+      void qc.invalidateQueries({ queryKey: ["ai-diagnostics"] });
+      void qc.invalidateQueries({ queryKey: ["ai-usage-meta"] });
+      void qc.invalidateQueries({ queryKey: ["ai-catalogue"] });
+      void qc.invalidateQueries({ queryKey: ["ai-playground-admin-setup"] });
+      void qc.invalidateQueries({ queryKey: ["ai-model-speed"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-models"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai"] });
+    } catch (e) { toast.error(errorMessage(e)); }
     setBusy(false);
   }
-  const Table = ({ rows, label }: { rows: { key: string; calls: number; failed: number; tokens: number; cost: number }[]; label: string }) => (
+  const keyLabel = (id: string) => {
+    if (id === "built-in") return "Built-in AI";
+    const match = ((setup.data?.keys ?? []) as Record<string, unknown>[]).find((k) => k["id"] === id);
+    return match?.["label"] ? String(match["label"]) : id;
+  };
+  const Table = ({ rows, label, formatKey }: { rows: { key: string; calls: number; failed: number; tokens: number; cost: number }[]; label: string; formatKey?: (k: string) => string }) => (
     <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[460px] text-sm tabular-nums"><thead className="text-left text-muted-foreground"><tr><th className="py-1">{label}</th><th>Calls</th><th>Failed</th><th>Tokens</th><th>Est. cost (USD)</th></tr></thead>
-      <tbody>{rows.map((r) => <tr key={r.key} className="border-t border-border"><td className="py-1">{label === "Business ID" && r.key !== "platform" ? <span className="font-mono"><BusinessIdLabel id={r.key} fallback={r.key} /></span> : r.key}</td><td>{r.calls}</td><td>{r.failed}</td><td>{r.tokens.toLocaleString()}</td><td>{r.cost ? r.cost.toFixed(4) : "—"}</td></tr>)}</tbody></table></div>
+      <tbody>{rows.map((r) => <tr key={r.key} className="border-t border-border"><td className="py-1">{label === "Business ID" && r.key !== "platform" ? <span className="font-mono"><BusinessIdLabel id={r.key} fallback={r.key} /></span> : formatKey ? formatKey(r.key) : r.key}</td><td>{r.calls}</td><td>{r.failed}</td><td>{r.tokens.toLocaleString()}</td><td>{r.cost ? r.cost.toFixed(4) : "—"}</td></tr>)}</tbody></table></div>
   );
   if (!validBusinessFilter) return <p className="text-sm text-muted-foreground">Enter a complete Business ID (BIZ-XXXXXXXX) or clear the field.</p>;
   if (!filters.from || !filters.to || isLoading) return <Loader2 className="animate-spin" />;
   if (error || !data) return (
     <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4 text-sm">
       <span>{errorMessage(error)}</span>
-      <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+      <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
     </div>
   );
   const providerRows = setup.data?.providers ?? [];
@@ -179,18 +200,18 @@ export function AiUsagePanel() {
       <div className="mb-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3"><Stat label="Calls" value={data.total} /><Stat label="Failed" value={data.failed} /><Stat label="Est. cost" value={`$${data.cost.toFixed(2)}`} /></div>
       <p className="mb-3 text-xs text-muted-foreground">Model lists refresh automatically. Last refresh: {meta.data?.settings?.["last_sync_at"] ? new Date(String(meta.data.settings["last_sync_at"])).toLocaleString() : "never"}</p>
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2"><Table rows={data.byProvider} label="Provider" /><Table rows={data.byBusiness} label="Business ID" />
-        <Table rows={data.byModel} label="Model" /><Table rows={data.byFeature} label="Feature" /><Table rows={data.byKey} label="Key" /></div>
+        <Table rows={data.byModel} label="Model" /><Table rows={data.byFeature} label="Feature" /><Table rows={data.byKey} label="Key" formatKey={keyLabel} /></div>
       <div className="mt-6">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">Matching requests · {logs.data?.total ?? "…"}</h3>
-          <Button size="sm" variant="ghost" onClick={() => setHideRequests((v) => !v)}>{hideRequests ? "Show requests" : "Hide requests"}</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setHideRequests((v) => !v)}>{hideRequests ? "Show requests" : "Hide requests"}</Button>
         </div>
-        {hideRequests ? <p className="text-sm text-muted-foreground">Matching requests hidden from view. Use AI log management to clear eligible logs.</p> : logs.isLoading ? <Loader2 className="animate-spin" /> : logs.error ? <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"><span>{errorMessage(logs.error)}</span><Button size="sm" variant="outline" onClick={() => void logs.refetch()}>Retry</Button></div> : !logs.data?.rows.length ? <p className="text-sm text-muted-foreground">No requests match these filters.</p> : (
+        {hideRequests ? <p className="text-sm text-muted-foreground">Matching requests hidden from view. Use AI log management to clear eligible logs.</p> : logs.isLoading ? <Loader2 className="animate-spin" /> : logs.error ? <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"><span>{errorMessage(logs.error)}</span><Button type="button" size="sm" variant="outline" onClick={() => void logs.refetch()}>Retry</Button></div> : !logs.data?.rows.length ? <p className="text-sm text-muted-foreground">No requests match these filters.</p> : (
           <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[760px] text-sm tabular-nums"><thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">When</th><th>Business</th><th>Feature</th><th>Provider / model</th><th>Outcome</th><th>Tokens</th><th>Cost</th></tr></thead>
             <tbody>{logs.data.rows.map((row) => <tr key={String(row["id"])} className="border-t border-border"><td className="whitespace-nowrap py-1 text-xs">{new Date(String(row["created_at"])).toLocaleString()}</td><td className="font-mono text-xs">{row["business_id"] ? <BusinessIdLabel id={String(row["business_id"])} /> : "Platform"}</td><td>{String(row["feature"] ?? row["task"] ?? "—")}</td><td className="text-xs">{String(row["provider"] ?? "—")} / {String(row["model"] ?? "—")}</td><td><StatusBadge value={row["ok"] ? "active" : "failed"} label={row["ok"] ? "OK" : String(row["error_kind"] ?? "Failed")} />{row["is_test"] ? <span className="ml-1 text-xs text-muted-foreground">test</span> : null}</td><td>{(Number(row["input_tokens"] ?? 0) + Number(row["output_tokens"] ?? 0)).toLocaleString()}</td><td>{row["est_cost"] ? `$${Number(row["est_cost"]).toFixed(4)}` : "—"}</td></tr>)}</tbody>
           </table></div>
         )}
-        <div className="mt-3 flex items-center gap-2"><Button size="sm" variant="ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>Newer</Button><span className="text-xs text-muted-foreground">Page {page + 1} of {Math.max(1, Math.ceil((logs.data?.total ?? 0) / 50))}</span><Button size="sm" variant="ghost" disabled={(page + 1) * 50 >= (logs.data?.total ?? 0)} onClick={() => setPage(page + 1)}>Older</Button></div>
+        <div className="mt-3 flex items-center gap-2"><Button type="button" size="sm" variant="ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>Newer</Button><span className="text-xs text-muted-foreground">Page {page + 1} of {Math.max(1, Math.ceil((logs.data?.total ?? 0) / 50))}</span><Button type="button" size="sm" variant="ghost" disabled={(page + 1) * 50 >= (logs.data?.total ?? 0)} onClick={() => setPage(page + 1)}>Older</Button></div>
       </div>
     </SectionCard>
   );
@@ -237,10 +258,18 @@ export function BusinessAiAccessPanel({ businessId }: { businessId?: string } = 
       await save({ data: { businessId: bid, ...form } });
       toast.success("Saved");
       await load(bid);
+      emitLiveSync({ domains: ["ai"], businessId: bid });
       void qc.invalidateQueries({ queryKey: ["ai-access-mgmt"] });
+      void qc.invalidateQueries({ queryKey: ["ai-model-speed"] });
       void qc.invalidateQueries({ queryKey: ["my-ai", bid] });
       void qc.invalidateQueries({ queryKey: ["my-ai-overview", bid] });
       void qc.invalidateQueries({ queryKey: ["my-ai-speed", bid] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-models", bid] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-custom-policy", bid] });
+      void qc.invalidateQueries({ queryKey: ["my-access", bid] });
+      void qc.invalidateQueries({ queryKey: ["business-ai", bid] });
+      void qc.invalidateQueries({ queryKey: ["ai-branches", bid] });
+      void qc.invalidateQueries({ queryKey: ["ai-batch-providers", bid] });
     } catch (e) { toast.error(errorMessage(e)); }
   }
   const providers = (setup?.providers ?? []).filter((p) => p["active"]);
@@ -250,7 +279,7 @@ export function BusinessAiAccessPanel({ businessId }: { businessId?: string } = 
     : null;
   return (
     <SectionCard title="AI per business" description="Switch AI on or off, grant specific AI hub actions, and set request limits. API key quantity is not capped.">
-      {!businessId && <div className="mb-3 flex gap-2"><BusinessIdInput aria-label="Business ID" value={bid} onResolve={setBid} className="max-w-48" /><Button variant="glass" disabled={!isBusinessId(bid)} onClick={() => void load()}>Open</Button></div>}
+      {!businessId && <div className="mb-3 flex gap-2"><BusinessIdInput aria-label="Business ID" value={bid} onResolve={setBid} className="max-w-48" /><Button type="button" variant="glass" disabled={!isBusinessId(bid)} onClick={() => void load()}>Open</Button></div>}
       {form && (
         <div className="grid gap-3 text-sm">
           {info && <p className="text-muted-foreground">Used this month: {info.used}{form.monthly_request_quota != null ? ` of ${form.monthly_request_quota}` : ""} · own keys: {info.keys}</p>}
@@ -312,7 +341,7 @@ export function BusinessAiAccessPanel({ businessId }: { businessId?: string } = 
                 </div></div>
             ))}
           </div>
-          <div><Button variant="hero" onClick={() => void submit()}>Save</Button></div>
+          <div><Button type="button" variant="hero" onClick={() => void submit()}>Save</Button></div>
         </div>
       )}
     </SectionCard>
@@ -333,7 +362,18 @@ export function AiPlatformOverviewPanel() {
   const providerName = (id: string) => String(((s?.providers ?? []) as Record<string, unknown>[]).find((p) => p["id"] === id)?.["name"] ?? "Provider");
   const keyName = (id: string) => String(((s?.keys ?? []) as Record<string, unknown>[]).find((k) => k["id"] === id)?.["label"] ?? id);
   async function save() {
-    try { await saveFb({ data: cur }); toast.success("Platform backup saved"); setFb(null); void qc.invalidateQueries({ queryKey: ["ai-overview"] }); }
+    try {
+      await saveFb({ data: cur });
+      toast.success("Platform backup saved");
+      setFb(null);
+      emitLiveSync({ domains: ["ai"] });
+      void qc.invalidateQueries({ queryKey: ["ai-overview"] });
+      void qc.invalidateQueries({ queryKey: ["ai-setup"] });
+      void qc.invalidateQueries({ queryKey: ["ai-model-speed"] });
+      void qc.invalidateQueries({ queryKey: ["ai-custom-policy-platform"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-overview"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-speed"] });
+    }
     catch (e) { toast.error(errorMessage(e)); }
   }
   return (
@@ -342,11 +382,11 @@ export function AiPlatformOverviewPanel() {
         {error ? (
           <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
             <span>{errorMessage(error)}</span>
-            <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
           </div>
         ) : isLoading || !data ? <Loader2 className="animate-spin" /> : <AiOverviewView summary={data.summary} scope="platform" keyLabel={(k) => (k === "built-in" ? "Built-in AI" : keyName(k))} />}
       </SectionCard>
-      <SectionCard title="Platform backup" description="A business's own key is always tried first. Your platform key is used only as a backup, and only when this is on.">
+      <SectionCard title="Platform backup" description="Used for Admin-Managed businesses, Hybrid businesses set to admin-managed first, and as a backup when own-key-first Hybrid businesses cannot use their own keys (only while Backup on is enabled).">
         <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
           <div className="flex items-center gap-2"><Switch id="fb-on" checked={cur.enabled} onCheckedChange={(v) => setFb({ ...cur, enabled: v })} /><Label htmlFor="fb-on">Backup on</Label></div>
           <div className="grid min-w-0 gap-1.5"><Label htmlFor="fb-p">Backup provider (optional)</Label>
@@ -355,7 +395,7 @@ export function AiPlatformOverviewPanel() {
           <div className="grid min-w-0 gap-1.5"><Label htmlFor="fb-m">Backup model</Label>
             <select id="fb-m" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm" disabled={!cur.providerId} value={cur.model} onChange={(e) => setFb({ ...cur, model: e.target.value })}>
               <option value="">Choose…</option>{models.filter((m) => m["provider_id"] === cur.providerId).map((m) => <option key={String(m["id"])} value={String(m["model_id"])}>{String(m["model_id"])}</option>)}</select></div>
-          <Button variant="hero" onClick={() => void save()}>Save</Button>
+          <Button type="button" variant="hero" onClick={() => void save()}>Save</Button>
         </div>
         {!cur.enabled && <p className="mt-2 text-xs text-muted-foreground">Businesses without a working own key will see a clear message instead of using your key.</p>}
       </SectionCard>
@@ -365,14 +405,14 @@ export function AiPlatformOverviewPanel() {
         {setupError ? (
           <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
             <span>{errorMessage(setupError)}</span>
-            <Button size="sm" variant="outline" onClick={() => void refetchSetup()}>Retry</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => void refetchSetup()}>Retry</Button>
           </div>
         ) : (
         <ModelTestTable
           models={testable.map((m) => ({ status: String(m["status"]), id: String(m["id"]), provider_id: String(m["provider_id"]), model_id: String(m["model_id"]), test_status: String(m["test_status"] ?? "untested"), test_error: (m["test_error"] as string | null) ?? null, last_tested_at: (m["last_tested_at"] as string | null) ?? null, model_type: String(m["model_type"] ?? "text"), capabilities: Array.isArray(m["capabilities"]) ? m["capabilities"] as string[] : [], context_window: m["context_window"] == null ? null : Number(m["context_window"]), max_output: m["max_output"] == null ? null : Number(m["max_output"]), price_in_per_m: m["price_in_per_m"] == null ? null : Number(m["price_in_per_m"]), price_out_per_m: m["price_out_per_m"] == null ? null : Number(m["price_out_per_m"]) }))}
           keys={((s?.keys ?? []) as Record<string, unknown>[]).filter((k) => k["active"]).map((k) => ({ id: String(k["id"]), provider_id: String(k["provider_id"]), label: String(k["label"]) }))}
           providerName={providerName}
-          onTest={async (modelId, keyId) => { const r = await testModel({ data: { modelId, keyId } }); void qc.invalidateQueries({ queryKey: ["ai-setup"] }); void qc.invalidateQueries({ queryKey: ["ai-overview"] }); return r; }}
+          onTest={async (modelId, keyId) => { const r = await testModel({ data: { modelId, keyId } }); emitLiveSync({ domains: ["ai"] }); void qc.invalidateQueries({ queryKey: ["ai-setup"] }); void qc.invalidateQueries({ queryKey: ["ai-overview"] }); void qc.invalidateQueries({ queryKey: ["ai-diagnostics"] }); void qc.invalidateQueries({ queryKey: ["ai-model-speed"] }); void qc.invalidateQueries({ queryKey: ["ai-playground-admin-setup"] }); void qc.invalidateQueries({ queryKey: ["ai-model-run", "platform"] }); void qc.invalidateQueries({ queryKey: ["my-ai-speed"] }); void qc.invalidateQueries({ queryKey: ["my-ai-models"] }); return r; }}
         />
         )}
       </SectionCard>
@@ -397,7 +437,7 @@ function LiveWritingDefaultCard() {
         <div className="flex items-center gap-2"><Switch id="lw-cursor" checked={cur.cursor} onCheckedChange={(v) => setDraft({ ...cur, cursor: v })} /><Label htmlFor="lw-cursor">Cursor</Label></div>
         <div className="flex items-center gap-2"><Switch id="lw-hl" checked={cur.highlight} onCheckedChange={(v) => setDraft({ ...cur, highlight: v })} /><Label htmlFor="lw-hl">Highlight new text</Label></div>
         <div className="flex items-center gap-2"><Switch id="lw-scroll" checked={cur.autoScroll} onCheckedChange={(v) => setDraft({ ...cur, autoScroll: v })} /><Label htmlFor="lw-scroll">Follow text</Label></div>
-        <Button variant="hero" onClick={async () => { try { await save({ data: { prefs: cur } }); toast.success("Default saved"); setDraft(null); void qc.invalidateQueries({ queryKey: ["live-writing-prefs"] }); } catch (e) { toast.error(errorMessage(e)); } }}>Save</Button>
+        <Button type="button" variant="hero" onClick={async () => { try { await save({ data: { prefs: cur } }); toast.success("Default saved"); setDraft(null); emitLiveSync({ domains: ["ai"] }); void qc.invalidateQueries({ queryKey: ["live-writing-prefs"] }); } catch (e) { toast.error(errorMessage(e)); } }}>Save</Button>
       </div>
     </SectionCard>
   );
@@ -412,12 +452,12 @@ export function AiOnboardingPolicyPanel() {
   async function update(patch: Partial<{ step: "required" | "optional" | "off"; newBusinessByok: boolean }>) {
     if (!data) return;
     setBusy(true);
-    try { await save({ data: { step: data.step, newBusinessByok: data.newBusinessByok, ...patch } }); toast.success("Saved"); void qc.invalidateQueries({ queryKey: ["ai-onboarding-policy"] }); }
+    try { await save({ data: { step: data.step, newBusinessByok: data.newBusinessByok, ...patch } }); toast.success("Saved"); emitLiveSync({ domains: ["ai"] }); void qc.invalidateQueries({ queryKey: ["ai-onboarding-policy"] }); void qc.invalidateQueries({ queryKey: ["ai-setup"] }); void qc.invalidateQueries({ queryKey: ["ai-onboarding"] }); }
     catch (e) { toast.error(errorMessage(e)); }
     setBusy(false);
   }
   return <SectionCard title="New business AI setup" description="New businesses see an AI-key step before business setup. Skipping marks AI as not set up; it never switches on platform AI by itself.">
-    {isLoading ? <Loader2 className="animate-spin" /> : error || !data ? <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : <div className="grid min-w-0 grid-cols-1 gap-3">
+    {isLoading ? <Loader2 className="animate-spin" /> : error || !data ? <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"><span>{errorMessage(error)}</span><Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : <div className="grid min-w-0 grid-cols-1 gap-3">
       <div className="grid min-w-0 gap-1.5 sm:max-w-md"><Label htmlFor="ai-onb-step">AI key step</Label>
         <select id="ai-onb-step" className="min-h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-sm" disabled={busy} value={data.step} onChange={(e) => void update({ step: e.target.value as "required" | "optional" | "off" })}>
           <option value="required">Required — tested key needed</option>

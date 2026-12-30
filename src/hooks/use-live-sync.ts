@@ -40,6 +40,38 @@ const REALTIME_BUSINESS_TABLES = [
   "automation_runs",
   "webhook_deliveries",
   "attendance_qr_events",
+  "ai_provider_keys",
+  "ai_model_key_tests",
+  "ai_feature_routes",
+  "business_ai_access",
+  "business_ai_branch_settings",
+  "business_ai_task_settings",
+  "ai_model_test_runs",
+  "ai_key_batch_jobs",
+] as const;
+
+const REALTIME_GLOBAL_AI_TABLES = [
+  "ai_providers",
+  "ai_models",
+  "ai_routes",
+  "ai_platform_settings",
+  "ai_access_mode_policy",
+] as const;
+
+const REALTIME_ADMIN_AI_TABLES = [
+  "ai_providers",
+  "ai_provider_keys",
+  "ai_models",
+  "ai_model_key_tests",
+  "ai_feature_routes",
+  "ai_routes",
+  "ai_platform_settings",
+  "business_ai_access",
+  "ai_access_mode_policy",
+  "business_ai_branch_settings",
+  "business_ai_task_settings",
+  "ai_model_test_runs",
+  "ai_key_batch_jobs",
 ] as const;
 
 const DEBOUNCE_MS = 150;
@@ -109,13 +141,13 @@ export function useLiveAppSync({
     const { bid: activeBid, uid: activeUid, isAdmin: activeAdmin } = scopeRef.current;
     const out: LiveSyncDomain[] = [];
     if (activeBid) {
-      out.push("calendar", "tasks", "crm", "orders", "ops", "shoots", "bookings", "rooms", "logs");
+      out.push("calendar", "tasks", "crm", "orders", "ops", "shoots", "bookings", "rooms", "logs", "ai");
     }
     if (activeUid) {
       out.push("notifications");
     }
     if (activeAdmin) {
-      out.push("admin", "logs");
+      out.push("admin", "logs", "ai");
     }
     return out;
   }, []);
@@ -317,6 +349,19 @@ export function useLiveAppSync({
           },
         );
       }
+      for (const table of REALTIME_GLOBAL_AI_TABLES) {
+        builder = builder.on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table,
+          },
+          () => {
+            scheduleSync(REALTIME_TABLE_DOMAIN_MAP[table] ?? ["ai"]);
+          },
+        );
+      }
       channel = builder.subscribe((status) => {
         if (status === "SUBSCRIBED") {
           setLiveSyncStatusState({ realtimeConnected: true });
@@ -341,13 +386,13 @@ export function useLiveAppSync({
     };
   }, [enabled, bid, instanceId, scheduleSync]);
 
-  // Supabase Realtime admin log cleanup channel
+  // Supabase Realtime admin log cleanup & AI platform channel
   useEffect(() => {
     if (!enabled || !isAdmin || typeof window === "undefined") return;
 
     let channel: ReturnType<typeof supabase.channel> | null = null;
     try {
-      channel = supabase
+      let builder = supabase
         .channel(`rgp-live-admin-logs-${uid ?? "anon"}-${instanceId}`)
         .on(
           "postgres_changes",
@@ -370,8 +415,21 @@ export function useLiveAppSync({
           () => {
             scheduleSync(["logs"]);
           },
-        )
-        .subscribe((status) => {
+        );
+      for (const table of REALTIME_ADMIN_AI_TABLES) {
+        builder = builder.on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table,
+          },
+          () => {
+            scheduleSync(["ai"]);
+          },
+        );
+      }
+      channel = builder.subscribe((status) => {
           if (status === "SUBSCRIBED") {
             setLiveSyncStatusState({ realtimeConnected: true });
             recordLiveSyncTimestamp("logs");

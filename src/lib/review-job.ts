@@ -11,10 +11,14 @@ export type SavedReview = z.infer<typeof savedReviewSchema>;
 // Only a confirmed terminal outcome may release the original request capability.
 export function mayStartNewReview(status: string): boolean { return status === 'succeeded' || status === 'failed'; }
 
+function isGeminiProviderName(provider: string): boolean {
+  return /^(?:google\s+)?gemini(?:\s+native)?$/i.test(provider.trim());
+}
+
 // Only explicit HTTP rejections, never timeouts, broken streams or generic 5xx.
 export function confirmedReviewRejection(provider: string, message: string): boolean {
   if (/^Provider error (400|401|402|403|404|405|422|429)(?::|$)/.test(message)) return true;
-  return /^gemini(?: native)?$/i.test(provider)
+  return isGeminiProviderName(provider)
     && /^Provider error 503: This model is currently experiencing high demand\./.test(message);
 }
 
@@ -57,7 +61,7 @@ export function reviewNeedsRecovery(status: string): boolean {
 /** Retry only an explicit refusal before writing, never a generic 5xx or lost connection. */
 export function safeReviewRetryDelay(provider: string, message: string, attempt: number, limit: number, retryAfterMs: number | null = null, jitter = Math.random()): number | null {
   const transientRefusal = /^Provider error 429(?::|$)/.test(message)
-    || (/^gemini(?: native)?$/i.test(provider) && /^Provider error 503: This model is currently experiencing high demand\./.test(message));
+    || (isGeminiProviderName(provider) && /^Provider error 503: This model is currently experiencing high demand\./.test(message));
   if (!transientRefusal || !confirmedReviewRejection(provider, message) || attempt >= Math.min(3, Math.max(0, limit))) return null;
   // Long Retry-After values defer to the customer rather than holding a server invocation indefinitely.
   if (retryAfterMs !== null && (!Number.isFinite(retryAfterMs) || retryAfterMs > 10_000)) return null;

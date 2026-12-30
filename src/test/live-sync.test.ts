@@ -168,11 +168,47 @@ describe("live-sync core registry & event bus", () => {
       ["growth", bid],
       ["redirects", bid],
     ]);
+    expect(queryKeysForLiveSync(["ai"], bid, uid)).toEqual([
+      ["ai-setup"],
+      ["ai-overview"],
+      ["ai-access-mgmt"],
+      ["ai-model-speed"],
+      ["ai-custom-policy-platform"],
+      ["ai-diagnostics"],
+      ["ai-catalogue"],
+      ["ai-playground-admin-setup"],
+      ["ai-usage-summary"],
+      ["ai-usage-meta"],
+      ["ai-request-logs"],
+      ["ai-log-mgmt"],
+      ["ai-onboarding-policy"],
+      ["live-writing-prefs"],
+      ["ai-model-run", "platform"],
+      ["ai-batch-providers"],
+      ["ai-batch-history"],
+      ["my-ai", bid],
+      ["my-ai-overview", bid],
+      ["my-ai-speed", bid],
+      ["my-ai-models", bid],
+      ["my-ai-logs", bid],
+      ["my-ai-custom-policy", bid],
+      ["ai-branches", bid],
+      ["business-ai-task-settings", bid],
+      ["ai-batch-providers", bid],
+      ["ai-batch-history", bid],
+      ["ai-model-run", bid],
+      ["ai-onboarding", bid],
+      ["my-access", bid],
+      ["business-ai", bid],
+      ["setup-ai-guidance", bid],
+      ["ai-settings", bid],
+      ["reply-settings", bid],
+    ]);
   });
 
   it("produces strictly duplicate-free key lists across overlapping domains and 'all'", () => {
     const combined = queryKeysForLiveSync(
-      ["calendar", "tasks", "crm", "leads", "orders", "ops", "shoots", "bookings", "rooms", "notifications", "admin", "logs"],
+      ["calendar", "tasks", "crm", "leads", "orders", "ops", "shoots", "bookings", "rooms", "notifications", "admin", "logs", "ai"],
       "BIZ1",
       "USR1",
     );
@@ -187,6 +223,25 @@ describe("live-sync core registry & event bus", () => {
 
   it("omits businessId/userId-scoped keys safely when null or empty", () => {
     expect(queryKeysForLiveSync(["calendar", "orders", "bookings", "rooms"], null, null)).toEqual([]);
+    expect(queryKeysForLiveSync(["ai"], null, null)).toEqual([
+      ["ai-setup"],
+      ["ai-overview"],
+      ["ai-access-mgmt"],
+      ["ai-model-speed"],
+      ["ai-custom-policy-platform"],
+      ["ai-diagnostics"],
+      ["ai-catalogue"],
+      ["ai-playground-admin-setup"],
+      ["ai-usage-summary"],
+      ["ai-usage-meta"],
+      ["ai-request-logs"],
+      ["ai-log-mgmt"],
+      ["ai-onboarding-policy"],
+      ["live-writing-prefs"],
+      ["ai-model-run", "platform"],
+      ["ai-batch-providers"],
+      ["ai-batch-history"],
+    ]);
     expect(queryKeysForLiveSync(["tasks", "notifications", "admin"], "", "")).toEqual([
       ["my-day"],
       ["admin-notifications"],
@@ -210,6 +265,19 @@ describe("live-sync core registry & event bus", () => {
       "queue_tokens",
       "support_tickets",
       "notifications",
+      "ai_providers",
+      "ai_provider_keys",
+      "ai_models",
+      "ai_model_key_tests",
+      "ai_feature_routes",
+      "ai_routes",
+      "ai_platform_settings",
+      "business_ai_access",
+      "ai_access_mode_policy",
+      "business_ai_branch_settings",
+      "business_ai_task_settings",
+      "ai_model_test_runs",
+      "ai_key_batch_jobs",
     ] as const;
 
     const validDomains = new Set<LiveSyncDomain>([
@@ -225,6 +293,7 @@ describe("live-sync core registry & event bus", () => {
       "notifications",
       "admin",
       "logs",
+      "ai",
       "all",
     ]);
 
@@ -448,6 +517,59 @@ describe("useLiveAppSync hook", () => {
 
     unmount();
     expect(removeChannelMock).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
+  it("subscribes to AI realtime tables for business and admin scopes and invalidates 'ai' query keys", () => {
+    for (const k of Object.keys(channelHandlers)) delete channelHandlers[k];
+    vi.useFakeTimers();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(qc, "invalidateQueries").mockResolvedValue(undefined);
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+
+    const bizHook = renderHook(
+      () => useLiveAppSync({ businessId: "BIZ88", userId: "USR88", qc }),
+      { wrapper },
+    );
+
+    expect(channelHandlers["ai_provider_keys"]).toHaveLength(1);
+    expect(channelHandlers["ai_models"]).toHaveLength(1);
+    expect(channelHandlers["business_ai_access"]).toHaveLength(1);
+
+    act(() => {
+      channelHandlers["ai_provider_keys"]?.[0]?.();
+      vi.advanceTimersByTime(160);
+    });
+
+    const bizKeys = invalidateSpy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
+    expect(bizKeys).toContain(JSON.stringify(["my-ai", "BIZ88"]));
+    expect(bizKeys).toContain(JSON.stringify(["my-ai-models", "BIZ88"]));
+    expect(bizKeys).toContain(JSON.stringify(["my-ai-speed", "BIZ88"]));
+    expect(bizKeys).toContain(JSON.stringify(["ai-setup"]));
+    bizHook.unmount();
+
+    for (const k of Object.keys(channelHandlers)) delete channelHandlers[k];
+    invalidateSpy.mockClear();
+
+    const adminHook = renderHook(
+      () => useLiveAppSync({ userId: "ADM1", isAdmin: true, qc }),
+      { wrapper },
+    );
+    expect(channelHandlers["ai_platform_settings"]).toHaveLength(1);
+    expect(channelHandlers["ai_access_mode_policy"]).toHaveLength(1);
+
+    act(() => {
+      channelHandlers["ai_platform_settings"]?.[0]?.();
+      vi.advanceTimersByTime(160);
+    });
+
+    const adminKeys = invalidateSpy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
+    expect(adminKeys).toContain(JSON.stringify(["ai-setup"]));
+    expect(adminKeys).toContain(JSON.stringify(["ai-model-speed"]));
+    expect(adminKeys).toContain(JSON.stringify(["ai-access-mgmt"]));
+
+    adminHook.unmount();
     vi.useRealTimers();
   });
 });

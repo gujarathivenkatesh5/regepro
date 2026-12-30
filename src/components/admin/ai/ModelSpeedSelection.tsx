@@ -22,6 +22,7 @@ import {
   type SpeedCheckIntervalMinutes,
 } from "@/lib/ai-health";
 import { errorMessage } from "@/lib/db";
+import { emitLiveSync } from "@/lib/live-sync";
 
 const err = (e: unknown) => errorMessage(e);
 const secs = (ms: number | null) => (ms != null ? `${(ms / 1000).toFixed(2)} s` : "Not measured");
@@ -74,8 +75,16 @@ export function ModelSpeedSelection({ view = "all" }: { view?: "all" | "winners"
       }),
     onSuccess: () => {
       toast.success("AI speed & model selection saved");
+      emitLiveSync({ domains: ["ai"] });
       void qc.invalidateQueries({ queryKey: ["ai-model-speed"] });
       void qc.invalidateQueries({ queryKey: ["ai-custom-policy-platform"] });
+      void qc.invalidateQueries({ queryKey: ["ai-setup"] });
+      void qc.invalidateQueries({ queryKey: ["ai-overview"] });
+      void qc.invalidateQueries({ queryKey: ["ai-access-mgmt"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-speed"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-custom-policy"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-overview"] });
     },
     onError: (e) => toast.error(err(e)),
   });
@@ -86,7 +95,18 @@ export function ModelSpeedSelection({ view = "all" }: { view?: "all" | "winners"
       const top = r.fastestModel ? ` · Fastest: ${r.fastestModel} (${secs(r.fastestMs)})` : "";
       const rem = r.partial && r.remaining > 0 ? ` · ${r.remaining} remaining (click again)` : "";
       toast.success(`Speed checked: ${r.ok} answered, ${r.failed} failed${top}${rem}`);
+      emitLiveSync({ domains: ["ai"] });
       void qc.invalidateQueries({ queryKey: ["ai-model-speed"] });
+      void qc.invalidateQueries({ queryKey: ["ai-setup"] });
+      void qc.invalidateQueries({ queryKey: ["ai-overview"] });
+      void qc.invalidateQueries({ queryKey: ["ai-diagnostics"] });
+      void qc.invalidateQueries({ queryKey: ["ai-usage-summary"] });
+      void qc.invalidateQueries({ queryKey: ["ai-request-logs"] });
+      void qc.invalidateQueries({ queryKey: ["ai-log-mgmt"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-speed"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-models"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-overview"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai"] });
     },
     onError: (e) => toast.error(err(e)),
   });
@@ -136,7 +156,7 @@ export function ModelSpeedSelection({ view = "all" }: { view?: "all" | "winners"
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="hero" onClick={() => checkM.mutate("all")} disabled={checkM.isPending}>
+        <Button type="button" size="sm" variant="hero" onClick={() => checkM.mutate("all")} disabled={checkM.isPending}>
           <RefreshCw className={`size-3.5 ${checkM.isPending ? "animate-spin" : ""}`} aria-hidden />
           {checkM.isPending ? "Checking…" : "Check all now"}
         </Button>
@@ -281,9 +301,9 @@ export function ModelSpeedSelection({ view = "all" }: { view?: "all" | "winners"
           Unknown provider outcomes (timeouts, dropped streams) never trigger automatic retries or duplicate billing.
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => saveM.mutate()} disabled={saveM.isPending}>Save schedule &amp; policy</Button>
-          <Button variant="outline" onClick={() => checkM.mutate("platform")} disabled={checkM.isPending}>Check admin models</Button>
-          <Button variant="outline" onClick={() => checkM.mutate("business")} disabled={checkM.isPending}>Check business models</Button>
+          <Button type="button" onClick={() => saveM.mutate()} disabled={saveM.isPending}>Save schedule &amp; policy</Button>
+          <Button type="button" variant="outline" onClick={() => checkM.mutate("platform")} disabled={checkM.isPending}>Check admin models</Button>
+          <Button type="button" variant="outline" onClick={() => checkM.mutate("business")} disabled={checkM.isPending}>Check business models</Button>
         </div>
       </section>
     );
@@ -304,13 +324,14 @@ export function ModelSpeedSelection({ view = "all" }: { view?: "all" | "winners"
       </p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => saveM.mutate()} disabled={saveM.isPending}>Save policy</Button>
-          <Button variant="outline" onClick={() => checkM.mutate("platform")} disabled={checkM.isPending}>Check admin only</Button>
+          <Button type="button" onClick={() => saveM.mutate()} disabled={saveM.isPending}>Save policy</Button>
+          <Button type="button" variant="outline" onClick={() => checkM.mutate("platform")} disabled={checkM.isPending}>Check admin only</Button>
         </div>
         <div className="flex flex-wrap gap-1">
           {(["all", "platform", "business"] as const).map((sc) => (
             <Button
               key={sc}
+              type="button"
               size="sm"
               variant={scopeFilter === sc ? "default" : "outline"}
               onClick={() => setScopeFilter(sc)}

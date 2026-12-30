@@ -530,9 +530,11 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
 
     // Owner guidance is private: when there is any, the text is checked before the visitor sees it, so it is not streamed.
     const hasPrivateGuidance = customInstructions.trim().length > 0;
-    const onDelta = (text: string) => {
+    const onDelta = (text: string): boolean => {
       if (firstTokenMs === null) firstTokenMs = Date.now() - startedAt;
-      if (!hasPrivateGuidance) stream?.onDelta(text);
+      if (hasPrivateGuidance || !stream) return false;
+      stream.onDelta(text);
+      return true;
     };
     const streamHooks: AiStreamHooks = {
       onDelta,

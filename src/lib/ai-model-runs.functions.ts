@@ -9,15 +9,18 @@ import type { Database } from "@/integrations/supabase/types";
 
 const scope = z.object({ businessId: businessIdSchema.optional() });
 async function authorized(client: SupabaseClient<Database>, userId: string, businessId: string | undefined) {
+  const isAiAdmin = await hasPlatformPermOrMaster({ supabase: client, userId }, "ai.manage");
   if (businessId) {
-    const manage = await client.rpc("can_manage_business", { _business_id: businessId });
-    if (manage.error || !manage.data) throw new Error("Business access denied.");
-    for (const permission of ["view", "models", "keys", "routes"]) {
-      const check = await client.rpc("business_ai_hub_allowed", { _business_id: businessId, _permission: permission });
-      if (check.error || !check.data) throw new Error("Model testing and routing permissions are required.");
+    if (!isAiAdmin) {
+      const manage = await client.rpc("can_manage_business", { _business_id: businessId });
+      if (manage.error || !manage.data) throw new Error("Business access denied.");
+      for (const permission of ["view", "models", "keys", "routes"]) {
+        const check = await client.rpc("business_ai_hub_allowed", { _business_id: businessId, _permission: permission });
+        if (check.error || !check.data) throw new Error("Model testing and routing permissions are required.");
+      }
     }
   } else {
-    if (!(await hasPlatformPermOrMaster({ supabase: client, userId }, "ai.manage"))) throw new Error("Admin AI access denied.");
+    if (!isAiAdmin) throw new Error("Admin AI access denied.");
   }
   const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
   let access: BusinessAiAccess | null = null;
@@ -26,11 +29,13 @@ async function authorized(client: SupabaseClient<Database>, userId: string, busi
     if (r.error) throw new Error("AI permissions could not be loaded.");
     const preferred = r.data?.preferred_mode;
     const current: BusinessAiAccess = { ...DEFAULT_ACCESS, ...r.data, preferred_mode: preferred === "byok" || preferred === "hybrid" || preferred === "platform" ? preferred : null };
-    const { loadModePolicy } = await import("./ai-access-policy.server");
-    const { ownKeysAllowedByPolicy } = await import("./ai-access-modes");
-    if (!ownKeysAllowedByPolicy((await loadModePolicy(db as never, businessId)).enabled)) throw new Error("Own API keys (BYOK and Hybrid) are switched off for this account by the administrator.");
-    if (!canManageBusinessAiKeys(current)) throw new Error("Own AI keys are not enabled for this business.");
-    access = current;
+    if (!isAiAdmin) {
+      const { loadModePolicy } = await import("./ai-access-policy.server");
+      const { ownKeysAllowedByPolicy } = await import("./ai-access-modes");
+      if (!ownKeysAllowedByPolicy((await loadModePolicy(db as never, businessId)).enabled)) throw new Error("Own API keys (BYOK and Hybrid) are switched off for this account by the administrator.");
+      if (!canManageBusinessAiKeys(current)) throw new Error("Own AI keys are not enabled for this business.");
+    }
+    access = isAiAdmin ? null : current;
   }
   return { db, access };
 }

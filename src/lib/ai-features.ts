@@ -106,16 +106,17 @@ export function planTargets(input: {
   const own: Target[] = byok && hasBusinessKeys ? pairs(br).map(([providerId, model]) => ({ providerId, model, scope: "business" as const })) : [];
   const fallbackReason: FallbackReason | undefined = !isBusiness ? undefined
     : !allowByok ? "byok_not_allowed" : policy === "off" ? "byok_off_for_feature" : !hasBusinessKeys ? "no_key" : own.length === 0 ? "no_route" : undefined;
-  if (policy === "required" && isBusiness && own.length === 0) {
+  const requireOwnForMode = !(effectiveMode === "platform" && input.allowPlatform);
+  if (policy === "required" && isBusiness && requireOwnForMode && own.length === 0) {
     return { targets: [], builtin: false, reason: "This feature needs your own AI key. Add one under AI & API configuration.", ...(fallbackReason ? { fallbackReason } : {}) };
   }
   const platformAllowed = !isBusiness || (allowPlatform && fallbackOn);
   const builtinAllowed = !isBusiness || (allowPlatform && builtinFallbackOn);
   const platPairs = pairs(pr);
-  if (input.platformFallback?.providerId && input.platformFallback.model) {
+  if (input.platformFallback?.providerId && input.platformFallback.model && (!pr || pr.provider_id !== null)) {
     platPairs.push([input.platformFallback.providerId, input.platformFallback.model]);
   }
-  const plat: Target[] = platformAllowed && policy !== "required" ? dedupePairs(platPairs).map(([providerId, model]) => ({ providerId, model, scope: "platform" as const })) : [];
+  const plat: Target[] = platformAllowed && (policy !== "required" || !requireOwnForMode) ? dedupePairs(platPairs).map(([providerId, model]) => ({ providerId, model, scope: "platform" as const })) : [];
   const managedFirst = input.hybridOrder === "managed_first" && effectiveMode === "hybrid";
   if (input.fastestOnly) {
     const ownTop = byok && hasBusinessKeys
@@ -125,7 +126,7 @@ export function planTargets(input: {
           ? { providerId: br.provider_id, model: br.model, scope: "business" as const }
           : own[0] ?? null)
       : null;
-    const platTop = platformAllowed && policy !== "required"
+    const platTop = platformAllowed && (policy !== "required" || !requireOwnForMode)
       ? (pr?.model_pool?.[0]
         ? { providerId: pr.model_pool[0].provider_id, model: pr.model_pool[0].model_id, scope: "platform" as const }
         : pr?.provider_id && pr?.model
@@ -142,7 +143,7 @@ export function planTargets(input: {
     }
   }
   const targets = managedFirst ? [...plat, ...own] : [...own, ...plat];
-  const builtin = builtinAllowed && policy !== "required" && (pr ? pr.fallback_to_builtin : true);
+  const builtin = builtinAllowed && (policy !== "required" || !requireOwnForMode) && (pr ? pr.fallback_to_builtin : true);
   if (!targets.length && !builtin) {
     const reason = isBusiness ? ownKeySetupMessage(fallbackReason, { hasSavedKeys: !!input.hasSavedKeys, fallbackOn, allowPlatform }) : "AI is not available for this feature right now.";
     return { targets, builtin, reason, ...(fallbackReason ? { fallbackReason } : {}) };
@@ -418,6 +419,16 @@ export function fastestPool(rows: readonly SpeedRow[], limit = 5): ModelPoolEntr
 /** Smoothed response time: 70% previous average, 30% newest sample, so one slow reply doesn't flip the ranking. */
 export function nextLatency(prev: number | null | undefined, sample: number): number {
   return prev == null ? Math.round(sample) : Math.round(prev * 0.7 + sample * 0.3);
+}
+
+/** Ensures public visitor endpoints never leak internal owner/admin AI configuration instructions or secrets. */
+export function sanitizePublicAiError(error: unknown, fallback = "AI writing help is temporarily unavailable. Please try again shortly."): string {
+  const msg = (error instanceof Error ? error.message : String(error ?? "")).trim();
+  if (!msg) return fallback;
+  if (/you've used the ai|wait a little|please write a little more|stopped\.|reached its output-token limit|connection to the ai was interrupted|inappropriate|cannot mention|missing privacy|not active right now/i.test(msg)) {
+    return msg.slice(0, 300);
+  }
+  return fallback;
 }
 export function speedCheckDue(last: string | null | undefined, hours: number, now = Date.now()): boolean {
   if (!last) return true;

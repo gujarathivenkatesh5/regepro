@@ -59,8 +59,8 @@ export const Route = createFileRoute("/api/public/review-stream")({
                 const { classifySafeErrorKind } = await import("@/lib/reply-integration");
                 console.warn("review_stream_error", JSON.stringify({ errorKind: classifySafeErrorKind(error), language: parsed.data.language, latencyMs: Date.now() - startedAt }));
                 if (open) {
-                  const { errorMessage } = await import("@/lib/db");
-                  const message = errorMessage(error).slice(0, 300) || "Couldn't write the review. Please try again.";
+                  const { sanitizePublicAiError } = await import("@/lib/ai-features");
+                  const message = sanitizePublicAiError(error, "Couldn't write the review. Please try again.");
                   send({ type: "error", message });
                 }
               } finally {

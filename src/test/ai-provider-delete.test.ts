@@ -69,10 +69,36 @@ describe("ai-provider-delete.server", () => {
     const removed = await deleteAiProviderSafely(db, "p-1");
     expect(removed).toEqual({ id: "p-1", name: "gemini", slug: "gemini" });
     expect(ops.some((o) => o.table === "ai_request_history" && o.op === "update")).toBe(true);
+    expect(ops.some((o) => o.table === "business_ai_branch_settings" && o.op === "select")).toBe(true);
     expect(ops.some((o) => o.table === "ai_key_batch_records" && o.op === "delete")).toBe(true);
     expect(ops.some((o) => o.table === "ai_key_import_jobs" && o.op === "delete")).toBe(true);
     expect(ops.some((o) => o.table === "ai_model_key_tests" && o.op === "delete")).toBe(true);
     expect(ops.at(-1)).toMatchObject({ table: "ai_providers", op: "delete" });
+  });
+
+  it("clears deleted provider pointers inside business branch routes JSON", async () => {
+    const branchRows = [
+      {
+        business_id: "BIZ1",
+        branch_id: "BR1",
+        routes: {
+          review: { provider_id: "p-1", model: "gemini-2.5-flash", backup_provider_id: null, backup_model: "", key_group: "fast" },
+          crm: { provider_id: "p-other", model: "gpt-5", backup_provider_id: "p-1", backup_model: "gemini-2.5-flash", key_group: "" },
+        },
+      },
+    ];
+    const { db, ops } = makeDb({
+      ai_providers: [{ id: "p-1", name: "gemini", slug: "gemini", business_owned: false, business_id: null }],
+      business_ai_branch_settings: branchRows,
+    });
+    await deleteAiProviderSafely(db, "p-1");
+    const branchUpd = ops.find((o) => o.table === "business_ai_branch_settings" && o.op === "update");
+    expect(branchUpd?.payload).toEqual({
+      routes: {
+        review: { provider_id: null, model: "", backup_provider_id: null, backup_model: "", key_group: "fast" },
+        crm: { provider_id: "p-other", model: "gpt-5", backup_provider_id: null, backup_model: "", key_group: "" },
+      },
+    });
   });
 
   it("refuses deleting a provider outside the caller business scope", async () => {

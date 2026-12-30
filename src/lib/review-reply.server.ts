@@ -25,11 +25,12 @@ export type ReviewReplyInput = z.infer<typeof reviewReplyInput>;
 
 export const cleanReply = (raw: string) => raw.replace(/^["“]|["”]$/g, "").trim();
 
-export async function loadReplyTaskSettings(sb: Sb, businessId: string) {
+export async function loadReplyTaskSettings(_sb: Sb, businessId: string) {
   const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
-  const specific = await loadBusinessAiTaskSettings(sb, businessId, "review_reply");
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const specific = await loadBusinessAiTaskSettings(supabaseAdmin, businessId, "review_reply");
   if (specific) return specific;
-  return loadBusinessAiTaskSettings(sb, businessId, "growth");
+  return loadBusinessAiTaskSettings(supabaseAdmin, businessId, "growth");
 }
 
 /** Builds a reply prompt from database records using the universal business skills registry. */

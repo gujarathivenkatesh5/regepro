@@ -1,5 +1,6 @@
 // Server helper: works out which provider/model a business's own tested keys use when the owner hasn't picked one.
 // Rules are pure in ai-features.ts (pickOwnKeyRoute); this only loads the rows. Reads are scoped to one business.
+import { keyMatchesScope } from "./ai-branch-rules";
 import { isCircuitOpen, isRunnableTextGenerationModel, isTextGenerationModelType, keyUsable, modelAllowedForBusiness, providerAllowedForBusiness, todayKey, type BusinessAiAccess } from "./ai-hub-rules";
 import { pickOwnKeyRoute, verifiedKeyProviders, type OwnKeyRef, type OwnModelRef, type OwnRoute } from "./ai-features";
 import { readAllPages } from "./complete-read";
@@ -9,6 +10,9 @@ type Db = UntypedDbClient;
 type ActiveKeyRow = {
   id: string;
   provider_id: string;
+  business_id?: string | null;
+  branch_ids?: string[];
+  key_group?: string;
   rotated_at: string | null;
   cooldown_until: string | null;
   daily_limit: number | null;
@@ -20,11 +24,11 @@ type ActiveKeyRow = {
   allowed_models: string[];
 };
 
-export async function loadOwnKeys(db: Db, businessId: string): Promise<OwnKeyRef[]> {
-  return readAllPages<OwnKeyRef>((from, to) =>
+export async function loadOwnKeys(db: Db, businessId: string): Promise<(OwnKeyRef & { business_id?: string | null; branch_ids?: string[]; key_group?: string })[]> {
+  return readAllPages<OwnKeyRef & { business_id?: string | null; branch_ids?: string[]; key_group?: string }>((from, to) =>
     db
-      .from<OwnKeyRef>("ai_provider_keys")
-      .select("provider_id, priority, active, last_test_ok")
+      .from<OwnKeyRef & { business_id?: string | null; branch_ids?: string[]; key_group?: string }>("ai_provider_keys")
+      .select("provider_id, priority, active, last_test_ok, business_id, branch_ids, key_group")
       .eq("business_id", businessId)
       .eq("scope", "business")
       .order("id")
@@ -39,6 +43,7 @@ export async function isOwnRouteRunnable(
   providerId: string,
   modelId: string,
   access: Pick<BusinessAiAccess, "allowed_provider_ids" | "allowed_model_ids"> | null,
+  scopeOpts: { branchId?: string | null; keyGroup?: string } = {},
 ): Promise<boolean> {
   if (!providerId || !modelId) return false;
   if (!providerAllowedForBusiness(access, providerId) || !modelAllowedForBusiness(access, modelId)) return false;
@@ -48,7 +53,7 @@ export async function isOwnRouteRunnable(
     readAllPages<ActiveKeyRow>((from, to) =>
       db
         .from<ActiveKeyRow>("ai_provider_keys")
-        .select("id,provider_id,rotated_at,cooldown_until,daily_limit,used_day,used_today,monthly_limit,used_month,used_count,allowed_models")
+        .select("id,provider_id,business_id,branch_ids,key_group,rotated_at,cooldown_until,daily_limit,used_day,used_today,monthly_limit,used_month,used_count,allowed_models")
         .eq("business_id", businessId)
         .eq("scope", "business")
         .eq("provider_id", providerId)
@@ -65,7 +70,16 @@ export async function isOwnRouteRunnable(
   if (modelRes.error || !m || m.status !== "enabled" || !isTextGenerationModelType(m.model_type)) return false;
   const day = todayKey();
   const now = Date.now();
-  const usableKeys = keyRows.filter((k) => keyUsable({ ...k, active: true, last_test_ok: true }, modelId, day) && (!k.cooldown_until || Date.parse(k.cooldown_until) <= now));
+  const usableKeys = keyRows.filter((k) =>
+    keyMatchesScope(
+      { business_id: k.business_id ?? businessId, ...(k.branch_ids ? { branch_ids: k.branch_ids } : {}), ...(k.key_group ? { key_group: k.key_group } : {}) },
+      businessId,
+      scopeOpts.branchId ?? null,
+      scopeOpts.keyGroup ?? "",
+    )
+    && keyUsable({ ...k, active: true, last_test_ok: true }, modelId, day)
+    && (!k.cooldown_until || Date.parse(k.cooldown_until) <= now),
+  );
   if (!usableKeys.length) return false;
   const tests = await readAllPages<{ key_id: string; key_version: string | null; test_status: string; excluded_until: string | null }>((from, to) =>
     db
@@ -82,8 +96,24 @@ export async function isOwnRouteRunnable(
   return tests.some((t) => keyById.has(t.key_id) && (t.key_version ?? null) === keyById.get(t.key_id) && (!t.excluded_until || Date.parse(t.excluded_until) <= now));
 }
 
-export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pick<BusinessAiAccess, "allowed_provider_ids" | "allowed_model_ids"> | null, keys?: OwnKeyRef[]): Promise<OwnRoute | null> {
-  const own = keys ?? await loadOwnKeys(db, businessId);
+export async function resolveOwnKeyRoute(
+  db: Db,
+  businessId: string,
+  access: Pick<BusinessAiAccess, "allowed_provider_ids" | "allowed_model_ids"> | null,
+  keys?: (OwnKeyRef & { business_id?: string | null; branch_ids?: string[]; key_group?: string })[],
+  scopeOpts: { branchId?: string | null; keyGroup?: string } = {},
+): Promise<OwnRoute | null> {
+  const allOwn = keys ?? await loadOwnKeys(db, businessId);
+  const own = allOwn.filter((k) =>
+    k.branch_ids !== undefined || k.key_group !== undefined || scopeOpts.branchId || scopeOpts.keyGroup
+      ? keyMatchesScope(
+          { business_id: k.business_id ?? businessId, ...(k.branch_ids ? { branch_ids: k.branch_ids } : {}), ...(k.key_group ? { key_group: k.key_group } : {}) },
+          businessId,
+          scopeOpts.branchId ?? null,
+          scopeOpts.keyGroup ?? "",
+        )
+      : true,
+  );
   const providerIds = verifiedKeyProviders(own);
   if (!providerIds.length) return null;
   const [models, providers, tests, activeKeys] = await Promise.all([
@@ -120,7 +150,7 @@ export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pic
     readAllPages<ActiveKeyRow>((from, to) =>
       db
         .from<ActiveKeyRow>("ai_provider_keys")
-        .select("id,provider_id,rotated_at,cooldown_until,daily_limit,used_day,used_today,monthly_limit,used_month,used_count,allowed_models")
+        .select("id,provider_id,business_id,branch_ids,key_group,rotated_at,cooldown_until,daily_limit,used_day,used_today,monthly_limit,used_month,used_count,allowed_models")
         .eq("business_id", businessId)
         .eq("scope", "business")
         .eq("active", true)
@@ -139,7 +169,15 @@ export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pic
   const now = Date.now();
   const day = todayKey();
   const modelById = new Map((models.data ?? []).map((m) => [m.id, m]));
-  const activeKeyMap = new Map(activeKeys.map((k) => [k.id, k]));
+  const scopedActiveKeys = activeKeys.filter((k) =>
+    keyMatchesScope(
+      { business_id: k.business_id ?? businessId, ...(k.branch_ids ? { branch_ids: k.branch_ids } : {}), ...(k.key_group ? { key_group: k.key_group } : {}) },
+      businessId,
+      scopeOpts.branchId ?? null,
+      scopeOpts.keyGroup ?? "",
+    ),
+  );
+  const activeKeyMap = new Map(scopedActiveKeys.map((k) => [k.id, k]));
   const bestSpeedByModel = new Map<string, number>();
   for (const t of tests) {
     if (t.test_status !== "ok") continue;

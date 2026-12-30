@@ -33,6 +33,7 @@ import {
 } from "@/lib/ai-custom-policy.functions";
 import { AI_FEATURES, type AiFeature } from "@/lib/ai-features";
 import { errorMessage } from "@/lib/db";
+import { emitLiveSync } from "@/lib/live-sync";
 
 const fmtMinutes = (m: number) => (m < 60 ? `${m}m` : `${m / 60}h`);
 
@@ -214,8 +215,15 @@ export function AdminCustomAiPolicyEditor() {
     mutationFn: () => save({ data: draft }),
     onSuccess: () => {
       toast.success("Custom platform AI policy saved");
+      emitLiveSync({ domains: ["ai"] });
       void qc.invalidateQueries({ queryKey: ["ai-custom-policy-platform"] });
       void qc.invalidateQueries({ queryKey: ["ai-model-speed"] });
+      void qc.invalidateQueries({ queryKey: ["ai-setup"] });
+      void qc.invalidateQueries({ queryKey: ["ai-overview"] });
+      void qc.invalidateQueries({ queryKey: ["ai-access-mgmt"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-custom-policy"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-speed"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai"] });
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -225,8 +233,15 @@ export function AdminCustomAiPolicyEditor() {
     onSuccess: (r) => {
       setDraft(r.policy);
       toast.success("Reset to recommended fastest defaults");
+      emitLiveSync({ domains: ["ai"] });
       void qc.invalidateQueries({ queryKey: ["ai-custom-policy-platform"] });
       void qc.invalidateQueries({ queryKey: ["ai-model-speed"] });
+      void qc.invalidateQueries({ queryKey: ["ai-setup"] });
+      void qc.invalidateQueries({ queryKey: ["ai-overview"] });
+      void qc.invalidateQueries({ queryKey: ["ai-access-mgmt"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-custom-policy"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-speed"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai"] });
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -250,10 +265,10 @@ export function AdminCustomAiPolicyEditor() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => resetM.mutate()}>
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => resetM.mutate()}>
             <RotateCcw className="size-3.5" aria-hidden /> Reset defaults
           </Button>
-          <Button size="sm" variant="hero" disabled={busy} onClick={() => saveM.mutate()}>
+          <Button type="button" size="sm" variant="hero" disabled={busy} onClick={() => saveM.mutate()}>
             {saveM.isPending ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Save className="size-3.5" aria-hidden />}
             Save custom logic
           </Button>
@@ -532,8 +547,11 @@ export function BusinessCustomAiPolicyEditor({ businessId }: { businessId: strin
         maxPoolSize: q.data.platform.maxPoolSize,
         minSuccessRate: q.data.platform.minSuccessRate,
         maxLatencyMs: q.data.platform.maxLatencyMs,
+        requestTimeoutMs: q.data.platform.requestTimeoutMs,
         speedMetric: q.data.platform.speedMetric,
         weights: q.data.platform.weights,
+        fallbackOrder: q.data.platform.fallbackOrder,
+        allowBuiltinFallback: q.data.platform.allowBuiltinFallback,
         featureOverrides: {},
       },
     );
@@ -543,8 +561,12 @@ export function BusinessCustomAiPolicyEditor({ businessId }: { businessId: strin
     mutationFn: () => save({ data: { businessId, patch } }),
     onSuccess: () => {
       toast.success("Business AI routing logic saved");
+      emitLiveSync({ domains: ["ai"], businessId });
       void qc.invalidateQueries({ queryKey: ["my-ai-custom-policy", businessId] });
       void qc.invalidateQueries({ queryKey: ["my-ai-speed", businessId] });
+      void qc.invalidateQueries({ queryKey: ["my-ai", businessId] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-overview", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ai-model-speed"] });
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -553,8 +575,12 @@ export function BusinessCustomAiPolicyEditor({ businessId }: { businessId: strin
     mutationFn: () => reset({ data: { businessId } }),
     onSuccess: () => {
       toast.success("Reset to platform defaults");
+      emitLiveSync({ domains: ["ai"], businessId });
       void qc.invalidateQueries({ queryKey: ["my-ai-custom-policy", businessId] });
       void qc.invalidateQueries({ queryKey: ["my-ai-speed", businessId] });
+      void qc.invalidateQueries({ queryKey: ["my-ai", businessId] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-overview", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ai-model-speed"] });
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -565,6 +591,10 @@ export function BusinessCustomAiPolicyEditor({ businessId }: { businessId: strin
   const locked = !q.data.canCustomize;
   const disabled = locked || !patch.useCustom;
   const busy = saveM.isPending || resetM.isPending;
+  const activeSelectionMode = patch.selectionMode ?? q.data.platform.selectionMode;
+  const activeStrictSingle = patch.strictSingleModel ?? q.data.platform.strictSingleModel;
+  const activeWeights = patch.weights ?? q.data.platform.weights;
+  const normWeights = normalizeWeights(activeWeights);
 
   return (
     <section className="mt-4 grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-border bg-card p-4">
@@ -588,7 +618,7 @@ export function BusinessCustomAiPolicyEditor({ businessId }: { businessId: strin
           <p className="mt-1 text-xs text-muted-foreground">
             {locked
               ? "Master Admin currently enforces platform-wide AI selection rules for all businesses."
-              : "Override selection mode, single-model lock, latency ceiling, weights, and per-feature rules for this business only."}
+              : "Override selection mode, single-model lock, pool size, timeouts, weights, fallback behavior, and per-feature rules for this business only."}
           </p>
         </div>
         {!locked && (
@@ -601,25 +631,25 @@ export function BusinessCustomAiPolicyEditor({ businessId }: { businessId: strin
               />
               Custom rules
             </label>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => resetM.mutate()}>
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => resetM.mutate()}>
               <RotateCcw className="size-3.5" aria-hidden /> Reset
             </Button>
-            <Button size="sm" variant="hero" disabled={busy} onClick={() => saveM.mutate()}>
+            <Button type="button" size="sm" variant="hero" disabled={busy} onClick={() => saveM.mutate()}>
               Save
             </Button>
           </div>
         )}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="grid gap-1 text-xs">
-          <Label>Selection mode</Label>
+          <Label htmlFor="bcap-mode">Selection mode</Label>
           <Select
             disabled={disabled}
-            value={patch.selectionMode ?? q.data.platform.selectionMode}
+            value={activeSelectionMode}
             onValueChange={(v) => setPatch({ ...patch, selectionMode: v as CustomSelectionMode })}
           >
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger id="bcap-mode"><SelectValue /></SelectTrigger>
             <SelectContent>
               {CUSTOM_SELECTION_META.map((m) => (
                 <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
@@ -628,17 +658,31 @@ export function BusinessCustomAiPolicyEditor({ businessId }: { businessId: strin
           </Select>
         </div>
         <div className="grid gap-1 text-xs">
-          <Label>Speed metric</Label>
+          <Label htmlFor="bcap-metric">Speed metric</Label>
           <Select
             disabled={disabled}
             value={patch.speedMetric ?? q.data.platform.speedMetric}
             onValueChange={(v) => setPatch({ ...patch, speedMetric: v as SpeedMetric })}
           >
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger id="bcap-metric"><SelectValue /></SelectTrigger>
             <SelectContent>
               {SPEED_METRIC_META.map((m) => (
                 <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
               ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="grid gap-1 text-xs">
+          <Label htmlFor="bcap-order">Hybrid fallback order</Label>
+          <Select
+            disabled={disabled}
+            value={patch.fallbackOrder ?? q.data.platform.fallbackOrder}
+            onValueChange={(v) => setPatch({ ...patch, fallbackOrder: v as "own_first" | "managed_first" })}
+          >
+            <SelectTrigger id="bcap-order"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="own_first">Own key first</SelectItem>
+              <SelectItem value="managed_first">Admin-managed key first</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -660,6 +704,23 @@ export function BusinessCustomAiPolicyEditor({ businessId }: { businessId: strin
           />
         </label>
         <label className="grid gap-1 text-xs">
+          Request timeout (ms, optional)
+          <Input
+            type="number"
+            min={2000}
+            max={180000}
+            step={1000}
+            disabled={disabled}
+            placeholder="Platform / provider default"
+            className="h-9 tabular-nums"
+            value={patch.requestTimeoutMs ?? ""}
+            onChange={(e) => {
+              const raw = e.target.value.trim();
+              setPatch({ ...patch, requestTimeoutMs: raw ? Math.min(180000, Math.max(2000, Math.round(Number(raw) || 2000))) : null });
+            }}
+          />
+        </label>
+        <label className="grid gap-1 text-xs">
           Min success rate (%)
           <Input
             type="number"
@@ -671,16 +732,82 @@ export function BusinessCustomAiPolicyEditor({ businessId }: { businessId: strin
             onChange={(e) => setPatch({ ...patch, minSuccessRate: Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0))) })}
           />
         </label>
+        <label className="grid gap-1 text-xs">
+          Pool size (when unlocked, 1–50)
+          <Input
+            type="number"
+            min={1}
+            max={50}
+            disabled={disabled || activeStrictSingle}
+            className="h-9 tabular-nums"
+            value={activeStrictSingle ? 1 : (patch.maxPoolSize ?? q.data.platform.maxPoolSize)}
+            onChange={(e) => setPatch({ ...patch, maxPoolSize: Math.min(50, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
+          />
+        </label>
       </div>
 
-      <label className="flex max-w-sm items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
-        <span>Strict single fastest model only</span>
-        <Switch
-          disabled={disabled}
-          checked={patch.strictSingleModel ?? q.data.platform.strictSingleModel}
-          onCheckedChange={(v) => setPatch({ ...patch, strictSingleModel: v })}
-        />
-      </label>
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
+          <span>Strict single fastest model only</span>
+          <Switch
+            disabled={disabled}
+            checked={activeStrictSingle}
+            onCheckedChange={(v) => setPatch({ ...patch, strictSingleModel: v })}
+          />
+        </label>
+        <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
+          <span>
+            Allow built-in fallback (pool mode)
+            {!q.data.platform.allowBuiltinFallback && (
+              <span className="block text-xs text-muted-foreground">Disabled at platform level</span>
+            )}
+          </span>
+          <Switch
+            disabled={disabled || activeStrictSingle || !q.data.platform.allowBuiltinFallback}
+            checked={
+              q.data.platform.allowBuiltinFallback &&
+              !activeStrictSingle &&
+              (patch.allowBuiltinFallback ?? q.data.platform.allowBuiltinFallback)
+            }
+            onCheckedChange={(v) => setPatch({ ...patch, allowBuiltinFallback: v })}
+          />
+        </label>
+      </div>
+
+      {activeSelectionMode === "custom_weighted" && (
+        <div className="grid gap-3 rounded-xl border border-border bg-muted/20 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium">Custom scoring weights</p>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              Normalized: {Math.round(normWeights.speed * 100)}% speed · {Math.round(normWeights.reliability * 100)}% reliability · {Math.round(normWeights.cost * 100)}% cost
+            </span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {(["speed", "reliability", "cost"] as const).map((k) => (
+              <label key={k} className="grid gap-1 text-xs capitalize">
+                {k} weight ({activeWeights[k]})
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  disabled={disabled}
+                  className="h-9 tabular-nums"
+                  value={activeWeights[k]}
+                  onChange={(e) =>
+                    setPatch({
+                      ...patch,
+                      weights: {
+                        ...activeWeights,
+                        [k]: Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0))),
+                      },
+                    })
+                  }
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
 
       {!locked && (
         <FeatureOverridesTable

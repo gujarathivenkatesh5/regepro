@@ -7,6 +7,7 @@ import { ArrowRight, CheckCircle2, KeyRound, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { BusinessAiKeysCard } from "@/components/manage/BusinessAiKeysCard";
+import { emitLiveSync } from "@/lib/live-sync";
 import { errorMessage } from "@/lib/db";
 
 type State = { step: "required" | "optional" | "off"; status: "not_started" | "configured" | "skipped"; tested_keys: number; byok_allowed: boolean };
@@ -28,8 +29,12 @@ export function AiOnboardingStep({ businessId, state }: { businessId: string; st
     setBusy(null);
     if (error) { toast.error(errorMessage(error)); void qc.invalidateQueries({ queryKey: ["ai-onboarding", businessId] }); return; }
     toast.success(status === "configured" ? "AI connected — now set up your business." : "Skipped — AI is marked as not set up. You can add a key any time in AI & API configuration.");
-    await qc.invalidateQueries({ queryKey: ["ai-onboarding", businessId] });
-    await qc.invalidateQueries({ queryKey: ["manage", businessId] });
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["ai-onboarding", businessId] }),
+      qc.invalidateQueries({ queryKey: ["my-ai", businessId] }),
+      qc.invalidateQueries({ queryKey: ["manage", businessId] }),
+    ]);
+    emitLiveSync({ businessId, domains: ["ai"] });
   }
   return <div className="space-y-5 pb-24">
     <section className="glass rounded-2xl p-5">

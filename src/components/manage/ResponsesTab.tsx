@@ -33,6 +33,7 @@ import {
   type ResponseTone,
 } from "@/lib/growth-rules";
 import { copyText } from "@/components/review/copy-text";
+import { emitLiveSync } from "@/lib/live-sync";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "./shared";
 import { useReviewPlatforms } from "./PlatformsTab";
 import { platformLabel, platformOptions } from "@/lib/review-platforms";
@@ -243,7 +244,14 @@ function ReplySettings({ businessId }: { businessId: string }) {
       const { error } = await supabase.from("business_review_settings").upsert({ business_id: businessId, ...f }, { onConflict: "business_id" });
       if (error) throw error;
     },
-    onSuccess: () => { markSaved(f); void qc.invalidateQueries({ queryKey: ["reply-settings", businessId] }); void qc.invalidateQueries({ queryKey: ["ai-settings", businessId] }); toast.success("Reply settings saved"); },
+    onSuccess: () => {
+      markSaved(f);
+      void qc.invalidateQueries({ queryKey: ["reply-settings", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ai-settings", businessId] });
+      void qc.invalidateQueries({ queryKey: ["setup-ai-guidance", businessId] });
+      emitLiveSync({ businessId, domains: ["ai"] });
+      toast.success("Reply settings saved");
+    },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't save"),
   });
   if (error) return <div role="alert"><p className="text-destructive">Reply settings could not be loaded.</p><Button variant="outline" onClick={() => void refetch()}>Retry</Button></div>;

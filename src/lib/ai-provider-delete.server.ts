@@ -40,6 +40,44 @@ export async function deleteAiProviderSafely(
   checkErr(await db.from("business_ai_access").update({ default_provider: null }).eq("default_provider", providerId));
   checkErr(await db.from("business_ai_access").update({ fallback_provider: null }).eq("fallback_provider", providerId));
 
+  // Clear deleted provider references from business_ai_branch_settings JSON routes.
+  const { readAllPages: loadPages } = await import("./complete-read");
+  const branchRows = await loadPages<{ business_id: string; branch_id: string; routes: Record<string, Record<string, unknown> | undefined> }>((from, to) =>
+    db
+      .from<{ business_id: string; branch_id: string; routes: Record<string, Record<string, unknown> | undefined> }>("business_ai_branch_settings")
+      .select("business_id, branch_id, routes")
+      .order("business_id")
+      .order("branch_id")
+      .range(from, to),
+  );
+  for (const br of branchRows) {
+    const routes = br.routes ?? {};
+    let changed = false;
+    const cleaned: Record<string, Record<string, unknown>> = {};
+    for (const [feat, r] of Object.entries(routes)) {
+      if (!r || typeof r !== "object") continue;
+      const next = { ...r };
+      if (next["provider_id"] === providerId) {
+        next["provider_id"] = null;
+        next["model"] = "";
+        changed = true;
+      }
+      if (next["backup_provider_id"] === providerId) {
+        next["backup_provider_id"] = null;
+        next["backup_model"] = "";
+        changed = true;
+      }
+      if (next["provider_id"] || next["backup_provider_id"] || (typeof next["key_group"] === "string" && next["key_group"])) {
+        cleaned[feat] = next;
+      } else {
+        changed = true;
+      }
+    }
+    if (changed) {
+      checkErr(await db.from("business_ai_branch_settings").update({ routes: cleaned }).eq("business_id", br.business_id).eq("branch_id", br.branch_id));
+    }
+  }
+
   // Clear child import/test/key/model rows that have NOT NULL foreign keys to ai_providers.
   checkErr(await db.from("ai_key_batch_records").delete().eq("provider_id", providerId));
   checkErr(await db.from("ai_key_import_jobs").delete().eq("provider_id", providerId));

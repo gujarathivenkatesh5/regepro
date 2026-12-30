@@ -213,9 +213,10 @@ export async function providerGenerateFull(p: ProviderRow, key: string, model: s
     text = (j.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
     inTok = j.usage?.input_tokens ?? null; outTok = j.usage?.output_tokens ?? null;
   } else if (p.protocol === "gemini") {
-    const thinkingConfig = geminiThinkingConfig(model);
+    const cleanModel = model.trim().replace(/^models\//, "");
+    const thinkingConfig = geminiThinkingConfig(cleanModel);
     const generationConfig = { ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { maxOutputTokens: generation.maxTokens } : {}), ...(generation.jsonMode ? { responseMimeType: "application/json" } : {}), ...(thinkingConfig ? { thinkingConfig } : {}) };
-    const j = (await req(p, cleanPath(p.chat_path, `/models/${encodeURIComponent(model)}:generateContent`), { method: "POST", headers: h, body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents: [{ role: "user", parts: [{ text: input }] }], ...(Object.keys(generationConfig).length ? { generationConfig } : {}) }), ...signalOption }, key, awaitCompletion)) as { modelVersion?: string; candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } };
+    const j = (await req(p, cleanPath(p.chat_path, `/models/${encodeURIComponent(cleanModel)}:generateContent`), { method: "POST", headers: h, body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents: [{ role: "user", parts: [{ text: input }] }], ...(Object.keys(generationConfig).length ? { generationConfig } : {}) }), ...signalOption }, key, awaitCompletion)) as { modelVersion?: string; candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } };
     rawResponse = j; if (j.modelVersion) actualModel = j.modelVersion;
     const candidate = j.candidates?.[0];
     if (candidate?.finishReason === "MAX_TOKENS") throw new Error("Provider answer was truncated at its output-token limit");
@@ -286,8 +287,9 @@ export async function providerStreamFull(p: ProviderRow, key: string, model: str
     path = cleanPath(p.chat_path, "/messages");
     body = { model, max_tokens: generation.maxTokens ?? 4096, stream: true, ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), messages: [{ role: "user", content: input }] };
   } else if (p.protocol === "gemini") {
-    path = `/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
-    const thinkingConfig = geminiThinkingConfig(model);
+    const cleanModel = model.trim().replace(/^models\//, "");
+    path = `/models/${encodeURIComponent(cleanModel)}:streamGenerateContent?alt=sse`;
+    const thinkingConfig = geminiThinkingConfig(cleanModel);
     const generationConfig = { ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { maxOutputTokens: generation.maxTokens } : {}), ...(thinkingConfig ? { thinkingConfig } : {}) };
     body = { contents: [{ role: "user", parts: [{ text: input }] }], ...(Object.keys(generationConfig).length ? { generationConfig } : {}) };
   } else {

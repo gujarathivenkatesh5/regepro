@@ -144,5 +144,22 @@ describe("ai-custom-policy", () => {
       strictSingleModel: true,
       source: "platform",
     });
+    // Manual override never inherits strictSingleModel=true to kill built-in fallback
+    const manualOverride = resolveEffectivePolicy({
+      platform: {
+        ...DEFAULT_CUSTOM_AI_POLICY,
+        selectionMode: "fastest",
+        strictSingleModel: true,
+        allowBuiltinFallback: true,
+        featureOverrides: { growth: { selectionMode: "manual" } },
+      },
+      business: null,
+      feature: "growth",
+    });
+    expect(manualOverride).toMatchObject({
+      selectionMode: "manual",
+      strictSingleModel: false,
+      allowBuiltinFallback: true,
+    });
   });
 });

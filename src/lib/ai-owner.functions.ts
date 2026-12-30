@@ -366,6 +366,25 @@ export const deleteMyGateway = createServerFn({ method: "POST" }).middleware([re
     return { ok: true };
   });
 
+export const saveMyGatewayActive = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bid, id: z.string().uuid(), active: z.boolean() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
+    const db = await manager(context, data.businessId, ["view", "providers"]);
+    if (!master && !(await access(db, data.businessId)).allow_custom_gateway) {
+      throw new Error("Custom gateways aren't switched on for this business. Request it in Settings → Access & permissions.");
+    }
+    const gw = check(await db.from("ai_providers").select("id, verification").eq("id", data.id).eq("business_id", data.businessId).eq("business_owned", true).is("deleted_at", null).maybeSingle()) as { id: string; verification: string | null } | null;
+    if (!gw) throw new Error("This gateway isn't available for your business.");
+    if (data.active && gw.verification !== "verified") {
+      const okKey = await db.from("ai_provider_keys").select("id").eq("provider_id", gw.id).eq("business_id", data.businessId).eq("scope", "business").eq("active", true).eq("last_test_ok", true).limit(1).maybeSingle();
+      if (okKey.error || !okKey.data) throw new Error("Test a key or model on this gateway before enabling it.");
+    }
+    check(await db.from("ai_providers").update({ active: data.active, updated_at: new Date().toISOString() }).eq("id", data.id).eq("business_id", data.businessId).eq("business_owned", true));
+    await audit(db, context, data.businessId, "ai_gateway.toggle", { id: data.id, active: data.active });
+    return { ok: true };
+  });
+
 /** Model per feature for this business's own keys; only admin-approved models are accepted. */
 export const saveMyFeatureRoute = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, feature: z.enum(AI_FEATURE_IDS), providerId: z.string().uuid().nullable(), model: z.string().max(160), backupProviderId: z.string().uuid().nullable(), backupModel: z.string().max(160) }).parse(d))

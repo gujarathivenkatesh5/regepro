@@ -50,7 +50,13 @@ export const refineReviewDraft = createServerFn({ method: "POST" })
     const prompt = buildRefinePrompt({ businessName: b.name, text: data.text, action: data.action, language: data.language, rating: data.rating });
     const { repairReviewText } = await import("./review-quality");
     const { resolveEffectiveReplyLanguage } = await import("./reply-integration");
-    const raw = await generateText(prompt, "low", "review", { businessId: b.id, feature: "review" });
+    const { sanitizePublicAiError } = await import("./ai-features");
+    let raw: string;
+    try {
+      raw = await generateText(prompt, "low", "review", { businessId: b.id, feature: "review" });
+    } catch (e) {
+      throw new Error(sanitizePublicAiError(e, "AI review helper is temporarily unavailable. Please try again shortly."));
+    }
     const targetLanguage = data.action === "translate" ? data.language : resolveEffectiveReplyLanguage("match", data.text);
     const out = repairReviewText(raw, targetLanguage).text;
     if (!out || !reviewDraftTextFits(out)) throw new Error("The revised review must be between 1 and 4,000 characters. Please try again.");

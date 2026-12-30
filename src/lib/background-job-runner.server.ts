@@ -66,7 +66,7 @@ export async function runAiSpeedCheckTick(force = false): Promise<{ skipped?: bo
   ]);
   if (spRes.error) throw new Error("AI speed settings unavailable");
   const intervalMinutes = policy.checkIntervalMinutes;
-  if (!force && (!policy.checkEnabled || policy.selectionMode === "manual")) {
+  if (!force && !policy.checkEnabled) {
     return { skipped: true, checked: 0, ok: 0, failed: 0, fastestModel: null, fastestMs: null, intervalMinutes };
   }
   if (!force && !speedCheckDueMinutes(spRes.data?.last_speed_check_at ?? null, intervalMinutes)) {

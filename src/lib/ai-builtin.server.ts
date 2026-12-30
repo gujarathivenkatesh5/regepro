@@ -105,12 +105,18 @@ export function resolveBuiltinAiConfig(requestedModel?: string): BuiltinAiConfig
 
   const candidates: Array<BuiltinAiConfig> = [];
   if (customKey && customBase) {
-    candidates.push({
-      provider: "compatible",
-      apiKey: customKey,
-      baseUrl: trimSlash(customBase),
-      model: normalizeModelForProvider("compatible", requestedModel, envModel),
-    });
+    const normalizedBase = trimSlash(customBase);
+    const cleanRequested = (requestedModel ?? "").trim();
+    const isPlaceholder = !cleanRequested || cleanRequested === "openai/gpt-6-astra" || cleanRequested === "openai/gpt-6.1-terra";
+    const isOpenAiHost = /^https:\/\/api\.openai\.com(\/|$)/i.test(normalizedBase);
+    if (envModel || !isPlaceholder || isOpenAiHost) {
+      candidates.push({
+        provider: "compatible",
+        apiKey: customKey,
+        baseUrl: normalizedBase,
+        model: normalizeModelForProvider("compatible", requestedModel, envModel),
+      });
+    }
   }
   if (openaiKey) {
     candidates.push({
@@ -200,23 +206,33 @@ function wrapTextResult(
   };
 }
 
+function missingBuiltinConfigError(): GatewayError {
+  if (firstNonEmpty("BUILTIN_AI_API_KEY") && firstNonEmpty("BUILTIN_AI_BASE_URL") && !firstNonEmpty("BUILTIN_AI_MODEL")) {
+    return new GatewayError(
+      "BUILTIN_AI_MODEL must be configured when using BUILTIN_AI_BASE_URL with a non-OpenAI endpoint.",
+      "not_configured",
+      503,
+    );
+  }
+  return new GatewayError(
+    "Built-in AI is not configured. Configure OPENAI_API_KEY, GEMINI_API_KEY, ANTHROPIC_API_KEY, or add a provider key in Admin → AI Settings.",
+    "not_configured",
+    503,
+  );
+}
+
 export async function generateResponse(
   req: BuiltinGenerateRequest,
   options?: { signal?: AbortSignal },
 ): Promise<BuiltinGenerateResult> {
   const config = resolveBuiltinAiConfig(req.model);
-  if (!config) {
-    throw new GatewayError(
-      "Built-in AI is not configured. Configure OPENAI_API_KEY, GEMINI_API_KEY, ANTHROPIC_API_KEY, or add a provider key in Admin → AI Settings.",
-      "not_configured",
-      503,
-    );
-  }
+  if (!config) throw missingBuiltinConfigError();
   const { signal, cleanup } = withTimeout(options?.signal, req.timeoutMs ?? 45_000);
   try {
     if (config.provider === "gemini") {
-      const thinkingConfig = geminiThinkingConfig(config.model);
-      const url = `${config.baseUrl}/models/${encodeURIComponent(config.model)}:generateContent`;
+      const cleanModel = config.model.trim().replace(/^models\//, "");
+      const thinkingConfig = geminiThinkingConfig(cleanModel);
+      const url = `${config.baseUrl}/models/${encodeURIComponent(cleanModel)}:generateContent`;
       const res = await fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": config.apiKey },
@@ -342,18 +358,13 @@ export async function* streamResponse(
   options?: { signal?: AbortSignal; maxRetries?: number },
 ): AsyncGenerator<BuiltinStreamEvent> {
   const config = resolveBuiltinAiConfig(req.model);
-  if (!config) {
-    throw new GatewayError(
-      "Built-in AI is not configured. Configure OPENAI_API_KEY, GEMINI_API_KEY, ANTHROPIC_API_KEY, or add a provider key in Admin → AI Settings.",
-      "not_configured",
-      503,
-    );
-  }
+  if (!config) throw missingBuiltinConfigError();
   const { signal, cleanup } = withTimeout(options?.signal, req.timeoutMs ?? 60_000);
   try {
     if (config.provider === "gemini") {
-      const thinkingConfig = geminiThinkingConfig(config.model);
-      const url = `${config.baseUrl}/models/${encodeURIComponent(config.model)}:streamGenerateContent?alt=sse`;
+      const cleanModel = config.model.trim().replace(/^models\//, "");
+      const thinkingConfig = geminiThinkingConfig(cleanModel);
+      const url = `${config.baseUrl}/models/${encodeURIComponent(cleanModel)}:streamGenerateContent?alt=sse`;
       const res = await fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": config.apiKey },
@@ -370,6 +381,7 @@ export async function* streamResponse(
       });
       if (!res.ok || !res.body) throw makeHttpError(res.status, await res.text(), config.apiKey);
       let truncated = false;
+      let sawTerminalMarker = false;
       let inputTokens: number | null = null;
       let outputTokens: number | null = null;
       for await (const raw of parseSseLines(res.body)) {
@@ -391,12 +403,15 @@ export async function* streamResponse(
         }
         const delta = (cand?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? "").join("");
         if (delta) yield { type: "response.output_text.delta", delta };
-        if (cand?.finishReason === "MAX_TOKENS") truncated = true;
+        if (cand?.finishReason) {
+          sawTerminalMarker = true;
+          if (cand.finishReason === "MAX_TOKENS") truncated = true;
+        }
         if (parsed.usageMetadata?.promptTokenCount !== undefined) inputTokens = parsed.usageMetadata.promptTokenCount;
         if (parsed.usageMetadata?.candidatesTokenCount !== undefined) outputTokens = parsed.usageMetadata.candidatesTokenCount;
       }
       if (truncated) yield { type: "response.incomplete", response: { incomplete_details: { reason: "max_output_tokens" } } };
-      else yield { type: "response.completed", response: { usage: { input_tokens: inputTokens, output_tokens: outputTokens }, incomplete_details: null } };
+      else if (sawTerminalMarker) yield { type: "response.completed", response: { usage: { input_tokens: inputTokens, output_tokens: outputTokens }, incomplete_details: null } };
       return;
     }
 
@@ -420,6 +435,7 @@ export async function* streamResponse(
       });
       if (!res.ok || !res.body) throw makeHttpError(res.status, await res.text(), config.apiKey);
       let truncated = false;
+      let sawTerminalMarker = false;
       let inputTokens: number | null = null;
       let outputTokens: number | null = null;
       for await (const raw of parseSseLines(res.body)) {
@@ -441,12 +457,17 @@ export async function* streamResponse(
         } else if (parsed.type === "message_start" && parsed.message?.usage?.input_tokens !== undefined) {
           inputTokens = parsed.message.usage.input_tokens;
         } else if (parsed.type === "message_delta") {
-          if (parsed.delta?.stop_reason === "max_tokens") truncated = true;
+          if (parsed.delta?.stop_reason) {
+            sawTerminalMarker = true;
+            if (parsed.delta.stop_reason === "max_tokens") truncated = true;
+          }
           if (parsed.usage?.output_tokens !== undefined) outputTokens = parsed.usage.output_tokens;
+        } else if (parsed.type === "message_stop") {
+          sawTerminalMarker = true;
         }
       }
       if (truncated) yield { type: "response.incomplete", response: { incomplete_details: { reason: "max_output_tokens" } } };
-      else yield { type: "response.completed", response: { usage: { input_tokens: inputTokens, output_tokens: outputTokens }, incomplete_details: null } };
+      else if (sawTerminalMarker) yield { type: "response.completed", response: { usage: { input_tokens: inputTokens, output_tokens: outputTokens }, incomplete_details: null } };
       return;
     }
 
@@ -472,10 +493,15 @@ export async function* streamResponse(
     });
     if (!res.ok || !res.body) throw makeHttpError(res.status, await res.text(), config.apiKey);
     let truncated = false;
+    let sawTerminalMarker = false;
     let inputTokens: number | null = null;
     let outputTokens: number | null = null;
     for await (const raw of parseSseLines(res.body)) {
-      if (!raw || raw === "[DONE]") continue;
+      if (!raw) continue;
+      if (raw === "[DONE]") {
+        sawTerminalMarker = true;
+        continue;
+      }
       let parsed: {
         error?: { message?: string } | string;
         choices?: Array<{ finish_reason?: string | null; delta?: { content?: string } }>;
@@ -488,12 +514,15 @@ export async function* streamResponse(
       }
       const choice = parsed.choices?.[0];
       if (choice?.delta?.content) yield { type: "response.output_text.delta", delta: choice.delta.content };
-      if (choice?.finish_reason === "length") truncated = true;
+      if (choice?.finish_reason) {
+        sawTerminalMarker = true;
+        if (choice.finish_reason === "length") truncated = true;
+      }
       if (parsed.usage?.prompt_tokens !== undefined) inputTokens = parsed.usage.prompt_tokens;
       if (parsed.usage?.completion_tokens !== undefined) outputTokens = parsed.usage.completion_tokens;
     }
     if (truncated) yield { type: "response.incomplete", response: { incomplete_details: { reason: "max_output_tokens" } } };
-    else yield { type: "response.completed", response: { usage: { input_tokens: inputTokens, output_tokens: outputTokens }, incomplete_details: null } };
+    else if (sawTerminalMarker) yield { type: "response.completed", response: { usage: { input_tokens: inputTokens, output_tokens: outputTokens }, incomplete_details: null } };
   } finally {
     cleanup();
   }

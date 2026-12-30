@@ -126,7 +126,7 @@ Rules:
 - Keep every generated description, service, and sub-service professional, respectful, and accurate (never include profanity, inappropriate language, or fake claims).
 - Return JSON only.`;
 
-    const raw = await generateText(prompt, "medium", "default", { businessId: data.businessId, feature: "growth" });
+    const raw = await generateText(prompt, "medium", "default", { businessId: data.businessId, feature: "growth", skipTaskRuntimeLimits: true });
     return parseStructuredAiOutput(raw, businessConfigDraftSchema) as AiBusinessConfig;
   });
 

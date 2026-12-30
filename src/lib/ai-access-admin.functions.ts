@@ -98,6 +98,8 @@ export const saveDefaultHybridOrder = createServerFn({ method: "POST" }).middlew
   .handler(async ({ data, context }) => {
     const db = await aiAdmin(context);
     ok(await db.from("ai_platform_settings").update({ hybrid_order: data.order, updated_at: new Date().toISOString() }).eq("id", 1), "Hybrid order");
+    const { syncPlatformPolicyField } = await import("./ai-custom-policy.server");
+    await syncPlatformPolicyField({ fallbackOrder: data.order });
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_hybrid_order.update", details: data });
     return { ok: true };
   });

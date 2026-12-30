@@ -147,6 +147,23 @@ export const actOnAiBatch = createServerFn({ method: "POST" }).middleware([requi
     await ownedJob(db, data, context.userId, data.jobId);
     const r = data.action === "confirm" ? await db.rpc("confirm_ai_key_batch", { _job: data.jobId }) : await db.rpc("cancel_ai_key_batch", { _job: data.jobId });
     if (r.error) throw new Error("The import action could not be completed.");
+    if (data.action === "confirm") {
+      // Auto-discover up to 10 newly imported keys so connectable provider keys activate seamlessly.
+      const { discoverSavedKey } = await import("./ai-discovery.server");
+      const imported = await db
+        .from("ai_key_batch_records")
+        .select("key_id")
+        .eq("job_id", data.jobId)
+        .eq("status", "imported")
+        .not("key_id", "is", null)
+        .limit(10);
+      const keyIds = ((imported.data ?? []) as { key_id: string | null }[])
+        .map((row) => row.key_id)
+        .filter((id): id is string => Boolean(id));
+      for (let i = 0; i < keyIds.length; i += 4) {
+        await Promise.all(keyIds.slice(i, i + 4).map((kid) => discoverSavedKey(db, kid, data.businessId ?? null).catch(() => null)));
+      }
+    }
     return { ok: true };
   });
 

@@ -16,6 +16,7 @@ export type LiveSyncDomain =
   | "notifications"
   | "admin"
   | "logs"
+  | "ai"
   | "all";
 
 export const LIVE_SYNC_CHANNEL_NAME = "rgp-live-sync";
@@ -36,7 +37,10 @@ const CONCRETE_DOMAINS: readonly Exclude<LiveSyncDomain, "all">[] = [
   "notifications",
   "admin",
   "logs",
+  "ai",
 ];
+
+export const LIVE_SYNC_DOMAINS: readonly LiveSyncDomain[] = [...CONCRETE_DOMAINS, "all"];
 
 const VALID_DOMAIN_SET = new Set<string>([...CONCRETE_DOMAINS, "all"]);
 
@@ -66,6 +70,19 @@ export const REALTIME_TABLE_DOMAIN_MAP: Record<string, LiveSyncDomain[]> = {
   automation_runs: ["logs"],
   webhook_deliveries: ["logs"],
   attendance_qr_events: ["logs"],
+  ai_providers: ["ai"],
+  ai_provider_keys: ["ai"],
+  ai_models: ["ai"],
+  ai_model_key_tests: ["ai"],
+  ai_feature_routes: ["ai"],
+  ai_routes: ["ai"],
+  ai_platform_settings: ["ai"],
+  business_ai_access: ["ai"],
+  ai_access_mode_policy: ["ai"],
+  business_ai_branch_settings: ["ai"],
+  business_ai_task_settings: ["ai"],
+  ai_model_test_runs: ["ai"],
+  ai_key_batch_jobs: ["ai"],
 };
 
 function keysForSingleDomain(
@@ -181,6 +198,47 @@ function keysForSingleDomain(
               ["smart-nfc-attendance", businessId],
               ["growth", businessId],
               ["redirects", businessId],
+            ]
+          : []),
+      ];
+    case "ai":
+      return [
+        ["ai-setup"],
+        ["ai-overview"],
+        ["ai-access-mgmt"],
+        ["ai-model-speed"],
+        ["ai-custom-policy-platform"],
+        ["ai-diagnostics"],
+        ["ai-catalogue"],
+        ["ai-playground-admin-setup"],
+        ["ai-usage-summary"],
+        ["ai-usage-meta"],
+        ["ai-request-logs"],
+        ["ai-log-mgmt"],
+        ["ai-onboarding-policy"],
+        ["live-writing-prefs"],
+        ["ai-model-run", "platform"],
+        ["ai-batch-providers"],
+        ["ai-batch-history"],
+        ...(businessId
+          ? [
+              ["my-ai", businessId],
+              ["my-ai-overview", businessId],
+              ["my-ai-speed", businessId],
+              ["my-ai-models", businessId],
+              ["my-ai-logs", businessId],
+              ["my-ai-custom-policy", businessId],
+              ["ai-branches", businessId],
+              ["business-ai-task-settings", businessId],
+              ["ai-batch-providers", businessId],
+              ["ai-batch-history", businessId],
+              ["ai-model-run", businessId],
+              ["ai-onboarding", businessId],
+              ["my-access", businessId],
+              ["business-ai", businessId],
+              ["setup-ai-guidance", businessId],
+              ["ai-settings", businessId],
+              ["reply-settings", businessId],
             ]
           : []),
       ];

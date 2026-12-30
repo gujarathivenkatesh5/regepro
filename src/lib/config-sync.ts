@@ -4,6 +4,7 @@
 // Every config mutation declares its domain scope(s); this module invalidates the exact
 // complete set of dependent caches consistently.
 import type { QueryClient } from "@tanstack/react-query";
+import { emitLiveSync } from "@/lib/live-sync";
 
 export type ConfigSyncScope =
   | "setup"
@@ -116,7 +117,13 @@ export function queryKeysForScope(
         ...reviewConfig,
       ];
     case "ai_settings":
-      return [manage, ["ai-settings", businessId], ...reviewConfig];
+      return [
+        manage,
+        ["ai-settings", businessId],
+        ["setup-ai-guidance", businessId],
+        ["reply-settings", businessId],
+        ...reviewConfig,
+      ];
     case "settings":
       return [manage, ...locale, ...capabilities, ...reviewConfig];
     case "all":
@@ -132,6 +139,7 @@ export function queryKeysForScope(
         ["review-platforms", businessId],
         ["review-inbox", businessId],
         ["ai-settings", businessId],
+        ["setup-ai-guidance", businessId],
         ["reply-settings", businessId],
         ["review-destination-business", businessId],
         ["mod-cats", businessId],
@@ -178,4 +186,7 @@ export async function invalidateBusinessConfig(
       .filter((k) => k !== primary)
       .map((queryKey) => qc.invalidateQueries({ queryKey })),
   );
+  if (scopes.includes("ai_settings") || scopes.includes("all")) {
+    emitLiveSync({ domains: ["ai"], businessId });
+  }
 }

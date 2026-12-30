@@ -172,6 +172,28 @@ export async function clearBusinessCustomPolicy(db: Db, businessId: string, acto
     .then(() => undefined, () => undefined);
 }
 
+/** Keeps cached Redis platform policy aligned when legacy toggles save directly to ai_platform_settings. */
+export async function syncPlatformPolicyField(
+  patch: Partial<Pick<CustomAiPolicy, "allowBuiltinFallback" | "fallbackOrder">>,
+): Promise<void> {
+  const redis = await redisClient();
+  if (!redis) return;
+  try {
+    const raw = await redis.get(PLATFORM_POLICY_REDIS_KEY);
+    if (!raw) return;
+    const parsed = customAiPolicySchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) return;
+    const next: CustomAiPolicy = {
+      ...parsed.data,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    await redis.set(PLATFORM_POLICY_REDIS_KEY, JSON.stringify(next));
+  } catch {
+    // Non-fatal: Postgres already holds the authoritative fallback/hybrid order fields.
+  }
+}
+
 /** Single entry point used by runtime AI routing for Master Admin, businesses, and all public users. */
 export async function resolveEffectiveAiPolicyForCall(db: Db, businessId: string | null, feature: string) {
   const [platform, business] = await Promise.all([

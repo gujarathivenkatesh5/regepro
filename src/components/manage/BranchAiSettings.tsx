@@ -12,6 +12,7 @@ import { assignAiKeyBranches, myAiBranches, saveAiBranch } from "@/lib/ai-branch
 import { AI_FEATURES, KEY_STRATEGIES } from "@/lib/ai-features";
 import { isTextGenerationModelType } from "@/lib/ai-hub-rules";
 import type { BranchSettings } from "@/lib/ai-branch-rules";
+import { emitLiveSync } from "@/lib/live-sync";
 
 const EMPTY: BranchSettings = { key_strategy: null, routes: {} };
 const selector = "h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm sm:w-auto";
@@ -30,13 +31,30 @@ export function BranchAiSettings({ businessId, providers, models }: { businessId
     setBusy(true);
     try {
       await save({ data: { businessId, branchId, settings: inherit ? null : draft } });
-      markSaved(inherit ? EMPTY : draft); await query.refetch(); toast.success("Branch AI settings saved");
+      markSaved(inherit ? EMPTY : draft);
+      await Promise.all([
+        query.refetch(),
+        qc.invalidateQueries({ queryKey: ["my-ai", businessId] }),
+        qc.invalidateQueries({ queryKey: ["my-ai-speed", businessId] }),
+        qc.invalidateQueries({ queryKey: ["my-ai-overview", businessId] }),
+      ]);
+      emitLiveSync({ businessId, domains: ["ai"] });
+      toast.success("Branch AI settings saved");
     } catch { toast.error("Branch AI settings could not be saved."); }
     finally { setBusy(false); }
   }
   async function assignBranches(keyId: string, branchIds: string[]) {
     setBusy(true);
-    try { await assign({ data: { businessId, keyId, branchIds } }); await qc.invalidateQueries({ queryKey: ["ai-branches", businessId] }); toast.success("Key branch assignment saved"); }
+    try {
+      await assign({ data: { businessId, keyId, branchIds } });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["ai-branches", businessId] }),
+        qc.invalidateQueries({ queryKey: ["my-ai", businessId] }),
+        qc.invalidateQueries({ queryKey: ["my-ai-speed", businessId] }),
+      ]);
+      emitLiveSync({ businessId, domains: ["ai"] });
+      toast.success("Key branch assignment saved");
+    }
     catch { toast.error("Key branches could not be saved."); }
     finally { setBusy(false); }
   }
@@ -50,7 +68,7 @@ export function BranchAiSettings({ businessId, providers, models }: { businessId
           const route = draft.routes[feature.id];
           const setRoute = (change: Partial<NonNullable<typeof route>>) => setDraft((value) => ({ ...value, routes: { ...value.routes, [feature.id]: { provider_id: null, model: "", backup_provider_id: null, backup_model: "", key_group: "", ...value.routes[feature.id], ...change } } }));
           return <div key={feature.id} className="flex flex-wrap items-center gap-2 border-b border-border pb-2 text-sm"><span className="w-48 font-medium">{feature.label}</span>
-            <select aria-label={`${feature.label} branch provider`} className={selector} value={route?.provider_id ?? ""} onChange={(e) => setRoute({ provider_id: e.target.value || null, model: "" })}><option value="">Platform backup</option>{providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}</select>
+            <select aria-label={`${feature.label} branch provider`} className={selector} value={route?.provider_id ?? ""} onChange={(e) => setRoute({ provider_id: e.target.value || null, model: "" })}><option value="">Use business default</option>{providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}</select>
             {route?.provider_id && <select aria-label={`${feature.label} branch model`} className={selector} value={route.model} onChange={(e) => setRoute({ model: e.target.value })}><option value="">Tested text model</option>{models.filter((model) => model.provider_id === route.provider_id && model.test_status === "ok" && isTextGenerationModelType(model.model_type)).map((model) => <option key={model.model_id} value={model.model_id}>{model.model_id}</option>)}</select>}
             <Input aria-label={`${feature.label} branch key group`} className="w-36" placeholder="Any key group" maxLength={80} value={route?.key_group ?? ""} onChange={(e) => setRoute({ key_group: e.target.value })} />
             {route ? <Button aria-label={`Restore ${feature.label} inheritance`} size="icon" variant="ghost" title="Use business default" onClick={() => setDraft((value) => { const routes = { ...value.routes }; delete routes[feature.id]; return { ...value, routes }; })}><Undo2 /></Button> : <span className="text-xs text-muted-foreground">Inherited</span>}

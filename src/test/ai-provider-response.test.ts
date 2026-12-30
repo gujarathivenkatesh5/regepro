@@ -13,6 +13,7 @@ describe("provider response validation (fixtures, not live calls)", () => {
   it("refuses incomplete pagination", () => { expect(() => parseModelPage({ data: [], has_more: true })).toThrow("incomplete"); });
   it("normalizes text blocks without treating non-text objects as answers", () => {
     expect(responseText([{ type: "text", text: "Hello" }, { type: "text", text: " world" }])).toBe("Hello world");
+    expect(responseText([{ type: "thinking", thinking: "Step 1" }, { type: "text", text: "Final answer" }])).toBe("Final answer");
     expect(() => responseText({ content: "not an answer" })).toThrow("invalid answer");
   });
 });

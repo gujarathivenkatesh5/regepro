@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ACCESS_MODES, ACCESS_MODE_LABELS, ACCOUNT_LEVELS, ACCOUNT_LEVEL_LABELS, toAccessMode, type AccessMode, type AccountLevel } from "@/lib/ai-access-modes";
 import { assignBusinessAiMode, getAiAccessManagement, saveAiModeSwitch, saveDefaultHybridOrder, type BusinessAccessRow } from "@/lib/ai-access-admin.functions";
 import { errorMessage } from "@/lib/db";
+import { emitLiveSync } from "@/lib/live-sync";
 
 const err = (e: unknown) => errorMessage(e);
 const MODE_HINT: Record<AccessMode, string> = {
@@ -49,19 +50,38 @@ export function AiAccessManagement() {
   const load = useServerFn(getAiAccessManagement);
   const sw = useServerFn(saveAiModeSwitch); const ord = useServerFn(saveDefaultHybridOrder); const assign = useServerFn(assignBusinessAiMode);
   const q = useQuery({ queryKey: ["ai-access-mgmt", search, page], queryFn: () => load({ data: { search, page } }) });
-  const done = (msg: string) => {
+  const done = (msg: string, businessId?: string) => {
     toast.success(msg);
+    emitLiveSync({ domains: ["ai"], ...(businessId ? { businessId } : {}) });
     void qc.invalidateQueries({ queryKey: ["ai-access-mgmt"] });
-    void qc.invalidateQueries({ queryKey: ["my-ai"] });
-    void qc.invalidateQueries({ queryKey: ["my-ai-overview"] });
-    void qc.invalidateQueries({ queryKey: ["my-ai-speed"] });
+    void qc.invalidateQueries({ queryKey: ["ai-model-speed"] });
+    void qc.invalidateQueries({ queryKey: ["ai-custom-policy-platform"] });
+    void qc.invalidateQueries({ queryKey: ["ai-overview"] });
+    void qc.invalidateQueries({ queryKey: ["ai-setup"] });
+    if (businessId) {
+      void qc.invalidateQueries({ queryKey: ["my-ai", businessId] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-overview", businessId] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-speed", businessId] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-models", businessId] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-custom-policy", businessId] });
+      void qc.invalidateQueries({ queryKey: ["my-access", businessId] });
+      void qc.invalidateQueries({ queryKey: ["business-ai", businessId] });
+    } else {
+      void qc.invalidateQueries({ queryKey: ["my-ai"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-overview"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-speed"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-models"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-custom-policy"] });
+      void qc.invalidateQueries({ queryKey: ["my-access"] });
+      void qc.invalidateQueries({ queryKey: ["business-ai"] });
+    }
   };
   const toggle = useMutation({ mutationFn: (v: { level: AccountLevel; mode: AccessMode; enabled: boolean }) => sw({ data: v }), onSuccess: () => done("AI mode switch saved."), onError: (e) => toast.error(err(e)) });
   const order = useMutation({ mutationFn: (o: "own_first" | "managed_first") => ord({ data: { order: o } }), onSuccess: () => done("Default Hybrid order saved."), onError: (e) => toast.error(err(e)) });
-  const setMode = useMutation({ mutationFn: (v: { businessId: string; mode: "platform" | "byok" | "hybrid" | "off"; hybridOrder: "own_first" | "managed_first" | null }) => assign({ data: v }), onSuccess: () => done("Business AI mode saved."), onError: (e) => toast.error(err(e)) });
+  const setMode = useMutation({ mutationFn: (v: { businessId: string; mode: "platform" | "byok" | "hybrid" | "off"; hybridOrder: "own_first" | "managed_first" | null }) => assign({ data: v }), onSuccess: (_res, vars) => done("Business AI mode saved.", vars.businessId), onError: (e) => toast.error(err(e)) });
 
   if (q.isPending) return <p className="text-sm text-muted-foreground">Loading AI access settings…</p>;
-  if (q.isError) return <div className="rounded-xl border border-destructive/40 p-4 text-sm">{err(q.error)} <Button size="sm" variant="outline" onClick={() => q.refetch()}>Try again</Button></div>;
+  if (q.isError) return <div className="rounded-xl border border-destructive/40 p-4 text-sm">{err(q.error)} <Button type="button" size="sm" variant="outline" onClick={() => q.refetch()}>Try again</Button></div>;
   const d = q.data;
   const isOn = (level: string, mode: string) => d.policy.find((p) => p.level === level && p.mode === mode)?.enabled ?? true;
   const pages = Math.max(1, Math.ceil(d.total / d.pageSize));
@@ -90,7 +110,7 @@ export function AiAccessManagement() {
         <thead><tr className="text-left text-muted-foreground"><th className="p-2 font-medium">Business</th><th className="p-2 font-medium">Status</th><th className="p-2 font-medium">AI mode</th><th className="p-2 font-medium">Hybrid order</th></tr></thead>
         <tbody>{d.businesses.map((b) => <BusinessRow key={b.id} b={b} busy={setMode.isPending} onAssign={(mode, hybridOrder) => setMode.mutate({ businessId: b.id, mode, hybridOrder })} />)}</tbody>
       </table>{d.businesses.length === 0 && <p className="p-3 text-sm text-muted-foreground">No businesses match.</p>}</div>
-      {pages > 1 && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm"><Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {page + 1} of {pages}</span><Button size="sm" variant="outline" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</Button></div>}
+      {pages > 1 && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm"><Button type="button" size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {page + 1} of {pages}</span><Button type="button" size="sm" variant="outline" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</Button></div>}
     </section>
   </div>;
 }

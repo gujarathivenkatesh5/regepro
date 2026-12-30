@@ -25,7 +25,9 @@ import { useSavedDraft } from "@/hooks/use-saved-draft";
 import { ProviderCatalog } from "@/components/ai/ProviderCatalog";
 import { SmartConfigHelper } from "@/components/shared/SmartConfigHelper";
 import { STATUS_LABEL, authLabel, integrationStatus, keyHint, keyLooksWrong } from "@/lib/ai-catalog";
-import { addMyAiKey, deleteMyGateway, myBusinessAi, removeMyAiKey, rotateMyAiKey, saveMyAiLimits, saveMyAiMode, saveMyAiStrategy, saveMyFeatureRoute, saveMyGateway, testMyAiKey, updateMyAiKey } from "@/lib/ai-owner.functions";
+import { useIsAdmin, useSession } from "@/hooks/use-auth";
+import { emitLiveSync } from "@/lib/live-sync";
+import { addMyAiKey, deleteMyGateway, myBusinessAi, removeMyAiKey, rotateMyAiKey, saveMyAiLimits, saveMyAiMode, saveMyAiStrategy, saveMyFeatureRoute, saveMyGateway, saveMyGatewayActive, testMyAiKey, updateMyAiKey } from "@/lib/ai-owner.functions";
 import {
   CRM_CONTEXT_MAX_LEN,
   CRM_LEGACY_CONTEXT_MAX_LEN,
@@ -42,10 +44,12 @@ const when = (s: string | null) => (s ? new Date(s).toLocaleString() : "never");
 
 /** Owner/manager "AI & API configuration": allowance, own keys, own gateways, model per feature, limits, history. */
 export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
+  const { user } = useSession();
+  const isMaster = useIsAdmin(user?.id).data === true;
   const qc = useQueryClient();
   const get = useServerFn(myBusinessAi); const add = useServerFn(addMyAiKey); const del = useServerFn(removeMyAiKey);
   const test = useServerFn(testMyAiKey); const upd = useServerFn(updateMyAiKey); const rot = useServerFn(rotateMyAiKey);
-  const saveGw = useServerFn(saveMyGateway); const delGw = useServerFn(deleteMyGateway); const saveRoute = useServerFn(saveMyFeatureRoute); const saveLimits = useServerFn(saveMyAiLimits);
+  const saveGw = useServerFn(saveMyGateway); const toggleGw = useServerFn(saveMyGatewayActive); const delGw = useServerFn(deleteMyGateway); const saveRoute = useServerFn(saveMyFeatureRoute); const saveLimits = useServerFn(saveMyAiLimits);
   const saveStrategy = useServerFn(saveMyAiStrategy); const saveMode = useServerFn(saveMyAiMode);
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ["my-ai", businessId], queryFn: () => get({ data: { businessId } }) });
   const [f, setF] = useState(blankKey);
@@ -56,16 +60,24 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
   const [limits, setLimits] = useState<{ daily: string; budget: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<{ type: "key" | "gateway"; id: string; name: string } | null>(null);
-  const reload = () => Promise.all([
-    qc.invalidateQueries({ queryKey: ["my-ai", businessId] }),
-    qc.invalidateQueries({ queryKey: ["my-ai-overview", businessId] }),
-    qc.invalidateQueries({ queryKey: ["my-ai-speed", businessId] }),
-  ]);
+  const reload = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["my-ai", businessId] }),
+      qc.invalidateQueries({ queryKey: ["my-ai-overview", businessId] }),
+      qc.invalidateQueries({ queryKey: ["my-ai-speed", businessId] }),
+      qc.invalidateQueries({ queryKey: ["my-ai-models", businessId] }),
+      qc.invalidateQueries({ queryKey: ["ai-branches", businessId] }),
+      qc.invalidateQueries({ queryKey: ["ai-batch-providers", businessId] }),
+      qc.invalidateQueries({ queryKey: ["ai-model-run", businessId] }),
+      qc.invalidateQueries({ queryKey: ["ai-onboarding", businessId] }),
+    ]);
+    emitLiveSync({ businessId, domains: ["ai"] });
+  };
   async function run(id: string, fn: () => Promise<unknown>, ok?: string): Promise<boolean> { setBusy(id); try { await fn(); if (ok) toast.success(ok); await reload(); return true; } catch (e) { toast.error(errorMessage(e)); return false; } finally { setBusy(null); } }
   if (isLoading) return <Loader2 className="animate-spin" />;
   if (error || !data) return <div role="alert" className="space-y-2"><p className="text-sm text-destructive">{errorMessage(error)}</p><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   const a = data.access;
-  const can = (permission: string) => a.hub_permissions.includes(permission);
+  const can = (permission: string) => isMaster || a.hub_permissions.includes(permission);
   const pname = (id: string | null) => data.providers.find((p) => p.id === id)?.name ?? "provider";
   const keyCounts = data.keys.reduce<Record<string, number>>((m, k) => ({ ...m, [k.provider_id]: (m[k.provider_id] ?? 0) + 1 }), {});
   const selP = selId ? data.catalog.find((p) => p.id === selId) ?? null : null;
@@ -84,7 +96,12 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
             <option value="hybrid" disabled={!a.allow_byok || !a.allow_platform || !a.modePolicy.hybrid}>Hybrid{a.modePolicy.hybrid ? "" : " (switched off)"}</option>
           </select></div>
           {modeBlocked && <p role="alert" className="max-w-2xl rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">{modeBlocked}</p>}
-          <p className="max-w-2xl text-xs text-muted-foreground">Admin-Managed AI uses the platform's approved provider, with no key needed. BYOK uses only this business's tested keys. Hybrid tries your keys first and uses platform AI only when administrator settings allow it.</p>
+          <p className="max-w-2xl text-xs text-muted-foreground">
+            Admin-Managed AI uses the platform's approved provider, with no key needed. BYOK uses only this business's tested keys.{" "}
+            {a.hybrid_order === "managed_first"
+              ? "Hybrid (admin-managed first) tries platform AI first, with your tested keys as backup."
+              : "Hybrid tries your keys first and uses platform AI only when administrator settings allow it."}
+          </p>
         </div>
       </SectionCard>}
       {can("usage") && <SectionCard title="AI allowance" description="Usage allowances and optional caps set by your administrator.">
@@ -164,7 +181,7 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
 
         {a.allow_custom_gateway && can("providers") && (
           <div id="own-gateways"><SectionCard title="Your own gateways" description="OpenAI, Anthropic or Gemini-compatible addresses. Only public https addresses are allowed. New models from a gateway need approval by the ReviewGeniePro team before use.">
-            <ul className="mb-3 grid gap-1 text-sm">{data.gateways.map((g) => <li key={g.id} className="flex flex-wrap items-center gap-2">{g.name} <span className="text-xs text-muted-foreground">{g.protocol} · {g.base_url}</span><StatusBadge value={g.active ? "active" : "pending"} label={g.active ? "Connected" : "Test a key to connect"} /><Button variant="ghost" size="sm" onClick={() => setGw({ ...blankGateway, ...g, protocol: ["openai", "anthropic", "gemini", "custom"].includes(g.protocol) ? g.protocol as typeof blankGateway.protocol : "openai", auth_header: ["bearer", "x-api-key", "api-key", "none"].includes(g.auth_header) ? g.auth_header as typeof blankGateway.auth_header : "bearer" })}>Edit</Button><Button size="icon" variant="ghost" aria-label="Delete gateway" onClick={() => setConfirmRemove({ type: "gateway", id: g.id, name: g.name })}><Trash2 /></Button></li>)}</ul>
+            <ul className="mb-3 grid gap-1 text-sm">{data.gateways.map((g) => <li key={g.id} className="flex flex-wrap items-center gap-2">{g.name} <span className="text-xs text-muted-foreground">{g.protocol} · {g.base_url}</span><StatusBadge value={g.active ? "active" : "pending"} label={g.active ? "Connected" : "Test a key to connect"} /><label className="flex items-center gap-1.5 text-xs"><Switch className="shrink-0" checked={g.active} disabled={busy === "gw-" + g.id} aria-label={`Enable gateway ${g.name}`} onCheckedChange={(active) => void run("gw-" + g.id, () => toggleGw({ data: { businessId, id: g.id, active } }), active ? "Gateway enabled" : "Gateway disabled")} /><span>{g.active ? "On" : "Off"}</span></label><Button variant="ghost" size="sm" onClick={() => setGw({ ...blankGateway, ...g, protocol: ["openai", "anthropic", "gemini", "custom"].includes(g.protocol) ? g.protocol as typeof blankGateway.protocol : "openai", auth_header: ["bearer", "x-api-key", "api-key", "none"].includes(g.auth_header) ? g.auth_header as typeof blankGateway.auth_header : "bearer" })}>Edit</Button><Button size="icon" variant="ghost" aria-label="Delete gateway" onClick={() => setConfirmRemove({ type: "gateway", id: g.id, name: g.name })}><Trash2 /></Button></li>)}</ul>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <Input aria-label="Gateway name" placeholder="Name" value={gw.name} onChange={(e) => setGw({ ...gw, name: e.target.value })} />
               <select aria-label="Gateway type" className={sel} value={gw.protocol} onChange={(e) => setGw({ ...gw, protocol: e.target.value as "openai" })}><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option><option value="custom">Custom (OpenAI format)</option></select>
@@ -366,8 +383,10 @@ function TaskSettingRow({ businessId, feature, label, setting }: { businessId: s
     toast.success(`${label} settings saved`);
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["business-ai-task-settings", businessId] }),
+      qc.invalidateQueries({ queryKey: ["my-ai", businessId] }),
       ...(feature === "crm" ? [qc.invalidateQueries({ queryKey: ["crm-custom-prompt", businessId] })] : []),
     ]);
+    emitLiveSync({ businessId, domains: ["ai"] });
   }
 
   const ownerOnlyFields = feature !== "review";

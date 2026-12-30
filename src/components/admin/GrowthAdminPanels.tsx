@@ -3,7 +3,8 @@ import { LocationPerformancePanel } from "@/components/manage/LocationPerformanc
 import { QrPerformancePanel } from "@/components/manage/ReviewQrPanel";
 import { BusinessIdInput } from "@/components/ids/BusinessIdInput";
 import { fetchBusinessIdLabels } from "@/lib/business-ref";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { emitLiveSync } from "@/lib/live-sync";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -442,7 +443,19 @@ export function AiProvidersPanel() {
   const addM = useServerFn(addAiModel);
   const saveSt = useServerFn(saveAiStrategy);
   const { data, isLoading, error } = useQuery({ queryKey: ["ai-setup"], queryFn: () => list() });
-  const reload = () => qc.invalidateQueries({ queryKey: ["ai-setup"] });
+  const reload = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["ai-setup"] }),
+      qc.invalidateQueries({ queryKey: ["ai-diagnostics"] }),
+      qc.invalidateQueries({ queryKey: ["ai-overview"] }),
+      qc.invalidateQueries({ queryKey: ["ai-model-speed"] }),
+      qc.invalidateQueries({ queryKey: ["ai-catalogue"] }),
+      qc.invalidateQueries({ queryKey: ["ai-playground-admin-setup"] }),
+      qc.invalidateQueries({ queryKey: ["ai-batch-providers"] }),
+      qc.invalidateQueries({ queryKey: ["ai-access-mgmt"] }),
+    ]);
+    emitLiveSync({ domains: ["ai"] });
+  };
   const blankP = {
     name: "",
     protocol: "openai" as "openai" | "anthropic" | "gemini" | "custom",
@@ -464,6 +477,8 @@ export function AiProvidersPanel() {
     priority: string;
     limit: string;
     role: "primary" | "backup";
+    weight: string;
+    keyGroup: string;
   } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -538,6 +553,8 @@ export function AiProvidersPanel() {
                   priority: "0",
                   limit: "",
                   role: "primary",
+                  weight: "1",
+                  keyGroup: "",
                 });
                 setTimeout(
                   () =>
@@ -720,22 +737,26 @@ export function AiProvidersPanel() {
                   >
                     Edit
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      setKf({
-                        providerId: pid,
-                        label: "",
-                        key: "",
-                        priority: "0",
-                        limit: "",
-                        role: "primary",
-                      })
-                    }
-                  >
-                    <KeyRound /> Key
-                  </Button>
+                  {!p["business_owned"] && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        setKf({
+                          providerId: pid,
+                          label: "",
+                          key: "",
+                          priority: "0",
+                          limit: "",
+                          role: "primary",
+                          weight: "1",
+                          keyGroup: "",
+                        })
+                      }
+                    >
+                      <KeyRound /> Key
+                    </Button>
+                  )}
                   <Button
                     size="icon"
                     variant="ghost"
@@ -828,6 +849,30 @@ export function AiProvidersPanel() {
                           onChange={(e) => setKf({ ...kf, limit: e.target.value })}
                         />
                       </div>
+                      <div className="grid content-start gap-1">
+                        <Label htmlFor={`kf-weight-${pid}`} className="text-xs">Weight (weighted strategy)</Label>
+                        <Input
+                          id={`kf-weight-${pid}`}
+                          aria-label="Key weight"
+                          inputMode="numeric"
+                          className="h-9 bg-card"
+                          placeholder="1"
+                          value={kf.weight}
+                          onChange={(e) => setKf({ ...kf, weight: e.target.value })}
+                        />
+                      </div>
+                      <div className="grid content-start gap-1">
+                        <Label htmlFor={`kf-group-${pid}`} className="text-xs">Usage group (optional)</Label>
+                        <Input
+                          id={`kf-group-${pid}`}
+                          aria-label="Usage group"
+                          maxLength={80}
+                          className="h-9 bg-card"
+                          placeholder="e.g. high_volume"
+                          value={kf.keyGroup}
+                          onChange={(e) => setKf({ ...kf, keyGroup: e.target.value })}
+                        />
+                      </div>
                       <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-5">
                         <Button
                           className="h-10 flex-1 sm:flex-none"
@@ -844,6 +889,8 @@ export function AiProvidersPanel() {
                                     priority: Number(kf.priority) || 0,
                                     monthlyLimit: kf.limit ? Number(kf.limit) : null,
                                     role: kf.role,
+                                    weight: Math.max(1, Number(kf.weight) || 1),
+                                    keyGroup: kf.keyGroup.trim(),
                                   },
                                 }),
                               "Key saved — auto-check runs on save; verify status before routing",
@@ -1260,19 +1307,40 @@ function ModelMetadataEditor({
   busy: boolean;
   onSave: (values: ModelInfoValues) => void;
 }) {
-  const modelType = modelTypes.find((type) => type === model["model_type"]) ?? "text";
+  const mId = model["id"];
+  const mType = model["model_type"];
+  const mCaps = model["capabilities"];
+  const mCtx = model["context_window"];
+  const mMax = model["max_output"];
+  const mPin = model["price_in_per_m"];
+  const mPout = model["price_out_per_m"];
+  const modelType = modelTypes.find((type) => type === mType) ?? "text";
   const [values, setValues] = useState<ModelInfoValues>({
     model_type: modelType,
-    capabilities: Array.isArray(model["capabilities"]) ? (model["capabilities"] as string[]) : [],
-    context_window: model["context_window"] == null ? null : Number(model["context_window"]),
-    max_output: model["max_output"] == null ? null : Number(model["max_output"]),
-    price_in_per_m: model["price_in_per_m"] == null ? null : Number(model["price_in_per_m"]),
-    price_out_per_m: model["price_out_per_m"] == null ? null : Number(model["price_out_per_m"]),
+    capabilities: Array.isArray(mCaps) ? (mCaps as string[]) : [],
+    context_window: mCtx == null ? null : Number(mCtx),
+    max_output: mMax == null ? null : Number(mMax),
+    price_in_per_m: mPin == null ? null : Number(mPin),
+    price_out_per_m: mPout == null ? null : Number(mPout),
   });
-  const [contextWindow, setContextWindow] = useState(String(model["context_window"] ?? ""));
-  const [maxOutput, setMaxOutput] = useState(String(model["max_output"] ?? ""));
-  const [priceIn, setPriceIn] = useState(String(model["price_in_per_m"] ?? ""));
-  const [priceOut, setPriceOut] = useState(String(model["price_out_per_m"] ?? ""));
+  const [contextWindow, setContextWindow] = useState(String(mCtx ?? ""));
+  const [maxOutput, setMaxOutput] = useState(String(mMax ?? ""));
+  const [priceIn, setPriceIn] = useState(String(mPin ?? ""));
+  const [priceOut, setPriceOut] = useState(String(mPout ?? ""));
+  useEffect(() => {
+    setValues({
+      model_type: modelTypes.find((type) => type === mType) ?? "text",
+      capabilities: Array.isArray(mCaps) ? (mCaps as string[]) : [],
+      context_window: mCtx == null ? null : Number(mCtx),
+      max_output: mMax == null ? null : Number(mMax),
+      price_in_per_m: mPin == null ? null : Number(mPin),
+      price_out_per_m: mPout == null ? null : Number(mPout),
+    });
+    setContextWindow(String(mCtx ?? ""));
+    setMaxOutput(String(mMax ?? ""));
+    setPriceIn(String(mPin ?? ""));
+    setPriceOut(String(mPout ?? ""));
+  }, [mId, mType, mCtx, mMax, mPin, mPout, mCaps]);
   return (
     <details className="group/meta basis-full border-t border-border/60 pt-1.5">
       <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
@@ -1411,14 +1479,26 @@ function FeatureRouteRow({
   models: AdminRec[];
   onSave: (v: FR) => void;
 }) {
-  const [pid, setPid] = useState(String(route?.["provider_id"] ?? ""));
-  const [model, setModel] = useState(String(route?.["model"] ?? ""));
-  const [bp, setBp] = useState(String(route?.["backup_provider_id"] ?? ""));
-  const [bm, setBm] = useState(String(route?.["backup_model"] ?? ""));
-  const [policy, setPolicy] = useState<FR["byokPolicy"]>(
-    (route?.["byok_policy"] as FR["byokPolicy"]) ?? "optional",
-  );
-  const [fallback, setFallback] = useState(route ? !!route["fallback_to_builtin"] : true);
+  const rPid = String(route?.["provider_id"] ?? "");
+  const rModel = String(route?.["model"] ?? "");
+  const rBp = String(route?.["backup_provider_id"] ?? "");
+  const rBm = String(route?.["backup_model"] ?? "");
+  const rPolicy = (route?.["byok_policy"] as FR["byokPolicy"]) ?? "optional";
+  const rFallback = route ? !!route["fallback_to_builtin"] : true;
+  const [pid, setPid] = useState(rPid);
+  const [model, setModel] = useState(rModel);
+  const [bp, setBp] = useState(rBp);
+  const [bm, setBm] = useState(rBm);
+  const [policy, setPolicy] = useState<FR["byokPolicy"]>(rPolicy);
+  const [fallback, setFallback] = useState(rFallback);
+  useEffect(() => {
+    setPid(rPid);
+    setModel(rModel);
+    setBp(rBp);
+    setBm(rBm);
+    setPolicy(rPolicy);
+    setFallback(rFallback);
+  }, [rPid, rModel, rBp, rBm, rPolicy, rFallback]);
   const sel = "h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 sm:w-auto";
   const opts = (p: string) =>
     models.filter(

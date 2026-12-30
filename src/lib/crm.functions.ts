@@ -177,6 +177,7 @@ type RecordDiagMeta = {
   aiPrefs: LeadAiPrefs;
   b2cDefaults: LeadAiB2cExtras;
   b2bDefaults: LeadAiB2bExtras;
+  branchId?: string | null;
   isDnc: boolean;
   removableCustomFields: string[];
 };
@@ -653,6 +654,7 @@ async function loadRecordFacts(opts: {
         aiPrefs,
         b2cDefaults,
         b2bDefaults,
+        branchId: l.branch_id ?? null,
         isDnc: custDnc,
         removableCustomFields: Object.keys({ ...flattenRecordJson(l.answers), ...rawCustomAttrs }),
       },
@@ -930,6 +932,7 @@ async function loadRecordFacts(opts: {
         b2cDefaults: custB2cDefaults,
         b2bDefaults: custB2bDefaults,
         isDnc: custDncBlocked,
+        branchId: c.branch_id ?? null,
         removableCustomFields: Object.keys(cleanedCustCustom),
       },
     } as RecordFacts & { __meta: RecordDiagMeta };
@@ -1016,7 +1019,8 @@ export const getCrmCustomPrompt = createServerFn({ method: "POST" })
         crmReportsRes.data === true;
       if (!canRead) throw new Error("You don't have CRM access in this business.");
 
-      const { data: row, error } = await sb
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: row, error } = await supabaseAdmin
         .from("business_ai_task_settings")
         .select("business_context, instructions")
         .eq("business_id", data.businessId)
@@ -1526,11 +1530,6 @@ export const crmAssist = createServerFn({ method: "POST" })
       const userEmail = typeof rawClaimEmail === "string" ? rawClaimEmail : "";
       const rawMeta = (rawFacts as RecordFacts & { __meta?: RecordDiagMeta }).__meta;
       const isRefinement = Boolean(data.refineMode && data.currentDraft?.trim());
-      if (isRefinement && isDoNotContactRecord(rawFacts)) {
-        throw new Error(
-          "This contact is marked Do Not Contact. Refining outreach drafts is blocked under the compliance hold.",
-        );
-      }
 
       // F.3: Load & validate custom action server-side (only for this business).
       let resolvedCustomAction: { id: string; name: string; instruction: string; kind: "message" | "call" | "plan" | "analyse" } | undefined;
@@ -1584,21 +1583,32 @@ export const crmAssist = createServerFn({ method: "POST" })
           ? comboTasks.some((t) => isRecordOutreachTask(t) || t === "retention_growth")
           : isRecordOutreachTask(effectiveTask) || effectiveTask === "retention_growth";
 
-      // Server-side hard DNC block on initial generation: return deterministic compliance hold note without burning quota or calling the LLM.
+      const isRefinePlaybook = Boolean(
+        isRefinement && /^##\s+/m.test(data.currentDraft ?? ""),
+      );
+
+      // Server-side hard DNC block on outreach generation & outreach refinements: internal playbook/strategy refinements remain allowed.
       if (isDncRecord && requestsOutreachUnderDnc) {
-        const intelligence = computeIntelligenceBrief(baseMergedFacts, nowMs);
-        const analysis = buildRecordAnalysis({ ...baseMergedFacts, intelligence });
-        return {
-          text: buildDeterministicDncHoldNote(baseMergedFacts, isCombo),
-          analysis,
-          intelligence,
-          fieldsUsed: ["Do Not Contact status"],
-          recordUpdatedAt: rawMeta?.recordUpdatedAt ?? "",
-          isDnc: true,
-          draftSaved: false,
-          ...(isViewAs ? { viewAsReadOnly: true } : {}),
-          resolvedLeadType: effectiveLeadType,
-        };
+        if (isRefinement && !isRefinePlaybook) {
+          throw new Error(
+            "This contact is marked Do Not Contact. Refining outreach drafts is blocked under the compliance hold.",
+          );
+        }
+        if (!isRefinement) {
+          const intelligence = computeIntelligenceBrief(baseMergedFacts, nowMs);
+          const analysis = buildRecordAnalysis({ ...baseMergedFacts, intelligence });
+          return {
+            text: buildDeterministicDncHoldNote(baseMergedFacts, isCombo),
+            analysis,
+            intelligence,
+            fieldsUsed: ["Do Not Contact status"],
+            recordUpdatedAt: rawMeta?.recordUpdatedAt ?? "",
+            isDnc: true,
+            draftSaved: false,
+            ...(isViewAs ? { viewAsReadOnly: true } : {}),
+            resolvedLeadType: effectiveLeadType,
+          };
+        }
       }
 
       await checkRateLimit();
@@ -1645,9 +1655,6 @@ export const crmAssist = createServerFn({ method: "POST" })
       const { assertSafeContent } = await import("./review-safety");
       const { applyScript } = await import("./language-script");
 
-      const isRefinePlaybook = Boolean(
-        isRefinement && /^##\s+/m.test(data.currentDraft ?? ""),
-      );
       const isStrategyTab =
         !isCombo &&
         !resolvedCustomAction &&
@@ -1711,6 +1718,7 @@ export const crmAssist = createServerFn({ method: "POST" })
         applyScript(
           await generateText(prompt, effort, "default", {
             businessId: data.businessId,
+            ...(rawMeta?.branchId ? { branchId: rawMeta.branchId } : {}),
             feature: "crm",
             taskSettings,
           }),
@@ -1909,7 +1917,7 @@ export const aiAlignImportColumns = createServerFn({ method: "POST" })
       colLines,
     ].join("\n");
 
-    const raw = await generateText(prompt, "low", "crm", {
+    const raw = await generateText(prompt, "low", "default", {
       businessId: data.businessId,
       feature: "crm",
     });

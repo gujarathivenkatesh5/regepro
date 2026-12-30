@@ -6,7 +6,7 @@ import { isTestableTextModel } from "./ai-model-runs";
 import { modelTestStages } from "./ai-test-stages";
 import { redactDiagnosticText } from "./ai-diagnostic-redaction";
 import type { UntypedDbClient } from "./untyped-db";
-import type { ProviderRow } from "./ai-providers.server";
+import { providerStreamFull, type ProviderRow } from "./ai-providers.server";
 
 type Db = UntypedDbClient;
 type TestModelRow = { id: string; provider_id: string; model_id: string; status: string; model_type: string };
@@ -41,16 +41,28 @@ export async function runModelTest(db: Db, modelRowId: string, keyId: string, op
   if (!pRaw || pRaw.deleted_at || pRaw.catalogue_only || (pRaw.business_owned && pRaw.business_id !== opts.businessId)) throw new Error("Provider not available in this scope");
   const p: TestProviderRow = opts.timeoutMs ? { ...pRaw, timeout_ms: Math.min(pRaw.timeout_ms ?? opts.timeoutMs, opts.timeoutMs) } : pRaw;
   const { decryptSecret } = await import("./ai-crypto");
-  const { providerStreamFull } = await import("./ai-providers.server");
   if (!isTestableTextModel(m)) throw new Error("Choose an approved or pending text-generation model.");
   const shared = opts.scope === "platform" || p.business_owned;
   const previousResult = await db.from("ai_model_key_tests").select("test_status, tested_at, key_version, avg_latency_ms").eq("key_id", k.id).eq("model_id", m.id).maybeSingle();
   checked(previousResult, "load_previous");
   const previous = previousResult.data as { test_status: string; tested_at: string | null; key_version: string | null; avg_latency_ms: number | null } | null;
   const previousVerified = previous?.test_status === "ok" && previous.key_version === k.rotated_at;
+  let anotherVerifiedKeyId: string | null = null;
+  if (shared && !previousVerified) {
+    const otherOk = await db
+      .from<{ key_id: string }>("ai_model_key_tests")
+      .select("key_id")
+      .eq("model_id", m.id)
+      .eq("scope", opts.scope)
+      .eq("test_status", "ok")
+      .neq("key_id", k.id)
+      .limit(1)
+      .maybeSingle();
+    if (!otherOk.error && otherOk.data?.key_id) anotherVerifiedKeyId = otherOk.data.key_id;
+  }
   if (!previousVerified) {
     checked(await db.from("ai_model_key_tests").upsert({ key_id: k.id, model_id: m.id, scope: opts.scope, business_id: opts.businessId, key_version: k.rotated_at, test_status: "testing", test_error: null }, { onConflict: "key_id,model_id" }));
-    if (shared) checked(await db.from("ai_models").update({ test_status: "testing", test_error: null }).eq("id", m.id));
+    if (shared && !anotherVerifiedKeyId) checked(await db.from("ai_models").update({ test_status: "testing", test_error: null }).eq("id", m.id));
   }
   const t0 = Date.now();
   let ok = false; let error = ""; let sample = ""; let actualModel = String(m.model_id); let httpStatus: number | null = null;
@@ -87,11 +99,37 @@ export async function runModelTest(db: Db, modelRowId: string, keyId: string, op
     tested_at: preserveVerified ? previous?.tested_at ?? now : now,
     ...(ok ? { avg_latency_ms: nextLatency(previous?.avg_latency_ms ?? null, ms), last_latency_ms: ms, speed_checked_at: now } : {}),
   }, { onConflict: "key_id,model_id" }), "upsert_key_test");
-  if (shared && !preserveVerified) checked(await db.from("ai_models").update({ test_status: status, test_ok: ok, test_error: error || null, last_tested_at: now, tested_key_id: k.id, ...(enable ? { status: "enabled" } : !ok && m.status === "enabled" ? { status: "pending" } : {}) }).eq("id", m.id), "update_model");
+  // Never strip "enabled" off a shared model when a single key fails: preserve enabled models and keep test_status="ok" if another key still works.
+  if (shared && !preserveVerified) {
+    const keepOtherOk = !ok && !!anotherVerifiedKeyId;
+    checked(await db.from("ai_models").update({
+      test_status: keepOtherOk ? "ok" : status,
+      test_ok: keepOtherOk ? true : ok,
+      test_error: keepOtherOk ? null : error || null,
+      last_tested_at: now,
+      tested_key_id: keepOtherOk ? anotherVerifiedKeyId : k.id,
+      ...(enable ? { status: "enabled" } : {}),
+    }).eq("id", m.id), "update_model");
+  }
   const { recordModelOutcome } = await import("./ai-health.server");
   await recordModelOutcome(k.id, m.id, { ok, ms, ttftMs: ttft, kind: ok ? null : kind ?? "invalid_answer" });
-  if (ok) checked(await db.from("ai_provider_keys").update({ last_test_ok: true, last_test_at: now, last_success_at: now, last_error: "" }).eq("id", k.id), "update_key_ok");
-  else if (kind === "auth") checked(await db.from("ai_provider_keys").update({ last_test_ok: false, last_test_at: now, last_error: error, active: false }).eq("id", k.id), "update_key_auth");
+  // On recovery from failed/unavailable/untested state, clear old failure windows so the model immediately qualifies for fastest routing.
+  if (ok && !previousVerified) {
+    await db.from("ai_model_key_tests").update({
+      recent_outcomes: [true],
+      recent_latencies: [Math.max(0, Math.round(ms))],
+      recent_ttfts: ttft != null ? [Math.max(0, Math.round(ttft))] : [],
+      consecutive_failures: 0,
+      excluded_until: null,
+      last_failure_kind: null,
+    }).eq("key_id", k.id).eq("model_id", m.id);
+  }
+  if (ok) {
+    checked(await db.from("ai_provider_keys").update({ active: true, last_test_ok: true, last_test_at: now, last_success_at: now, last_error: "" }).eq("id", k.id), "update_key_ok");
+    if (!p.active && (p.business_owned || opts.scope === "platform")) {
+      await db.from("ai_providers").update({ active: true, verification: "verified", last_verified_at: now }).eq("id", p.id);
+    }
+  } else if (kind === "auth") checked(await db.from("ai_provider_keys").update({ last_test_ok: false, last_test_at: now, last_error: error, active: false }).eq("id", k.id), "update_key_auth");
   checked(await db.from("ai_call_logs").insert({ task: "model_test", feature: "test", provider: p.name, provider_id: p.id, key_id: k.id, model: m.model_id, business_id: opts.businessId, scope: opts.scope,
     ok, ms, error: error || "", error_kind: kind ?? "", is_test: true, input_tokens: inTok, output_tokens: outTok, source: opts.scope === "business" ? "byok" : "platform" }), "insert_call_log");
   const stages = modelTestStages(ok, kind, k.discovery_status);

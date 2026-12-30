@@ -93,7 +93,7 @@ export function pieceFromProviderEvent(protocol: StreamProtocol, e: SseEvent): S
     text: choice?.delta?.content ?? "",
     ...(u?.prompt_tokens !== undefined ? { inputTokens: u.prompt_tokens } : {}),
     ...(u?.completion_tokens !== undefined ? { outputTokens: u.completion_tokens } : {}),
-    ...(choice?.finish_reason === "length" ? { truncated: true } : {}),
+    ...(choice?.finish_reason ? { done: true, ...(choice.finish_reason === "length" ? { truncated: true } : {}) } : {}),
   };
 }
 

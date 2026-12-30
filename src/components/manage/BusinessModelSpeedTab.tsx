@@ -10,6 +10,7 @@ import { SectionCard } from "@/components/manage/shared";
 import { BusinessCustomAiPolicyEditor } from "@/components/ai/CustomAiPolicyEditor";
 import { getBusinessModelSpeed, runBusinessSpeedCheckNow } from "@/lib/ai-speed.functions";
 import { HEALTH_LABEL, speedCheckIntervalLabel, type HealthStatus } from "@/lib/ai-health";
+import { emitLiveSync } from "@/lib/live-sync";
 import { errorMessage } from "@/lib/db";
 
 const secs = (ms: number | null) => (ms != null ? `${(ms / 1000).toFixed(2)} s` : "Not measured");
@@ -50,6 +51,9 @@ export function BusinessModelSpeedTab({
       toast.success(`Checked ${r.checked} models: ${r.ok} answered, ${r.failed} failed${top}${rem}`);
       void qc.invalidateQueries({ queryKey: ["my-ai-speed", businessId] });
       void qc.invalidateQueries({ queryKey: ["my-ai-models", businessId] });
+      void qc.invalidateQueries({ queryKey: ["my-ai", businessId] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-overview", businessId] });
+      emitLiveSync({ businessId, domains: ["ai"] });
     },
     onError: (e) => toast.error(errorMessage(e)),
   });

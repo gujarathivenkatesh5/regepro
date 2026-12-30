@@ -3,7 +3,9 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
-import { aiHubPermissionAllowed, classifyAiError, DEFAULT_ACCESS, estimateCost, modelAllowedForBusiness, providerAllowedForBusiness, redactErrorText, redactProviderCredential, type BusinessAiAccess } from "./ai-hub-rules";
+import { billingOwner } from "./ai-access-modes";
+import { modelApproved } from "./ai-features";
+import { aiHubPermissionAllowed, capabilityAllowedForBusiness, classifyAiError, DEFAULT_ACCESS, estimateCost, isCircuitOpen, isTextGenerationModelType, modelAllowedForBusiness, providerAllowedForBusiness, redactErrorText, redactProviderCredential, slotMessage, type BusinessAiAccess } from "./ai-hub-rules";
 import { redactDiagnosticText, redactDiagnosticValue } from "./ai-diagnostic-redaction";
 import type { UntypedDbClient } from "./untyped-db";
 
@@ -70,6 +72,8 @@ export const runAiPlayground = createServerFn({ method: "POST" }).middleware([re
       const { data: row, error: accErr } = await db.from("business_ai_access").select("*").eq("business_id", businessId).maybeSingle();
       if (accErr) throw new Error("Could not verify business AI access. Please try again.");
       const acc: BusinessAiAccess = row ? { ...DEFAULT_ACCESS, ...row } : DEFAULT_ACCESS;
+      if (!acc.ai_enabled) throw new Error(slotMessage("disabled"));
+      if (!capabilityAllowedForBusiness(acc, "text")) throw new Error("Text generation capability isn't enabled for this business.");
       const { loadModePolicy } = await import("./ai-access-policy.server");
       const { ownKeysAllowedByPolicy } = await import("./ai-access-modes");
       if (!acc.allow_byok || !ownKeysAllowedByPolicy((await loadModePolicy(db, businessId)).enabled)) throw new Error("Own API keys aren't enabled for this business, so its keys can't be tested here.");
@@ -84,18 +88,41 @@ export const runAiPlayground = createServerFn({ method: "POST" }).middleware([re
     const secret = process.env["AI_KEYS_SECRET"];
     if (!secret) throw new Error("AI key encryption is unavailable.");
 
-    let kq = db.from<{ id: string; provider_id: string; ciphertext: string; iv: string; scope: string; business_id: string | null }>("ai_provider_keys").select("id,provider_id,ciphertext,iv,scope,business_id").eq("id", data.keyId).eq("provider_id", data.providerId).eq("scope", data.scope);
+    type DbRpc = UntypedDbClient & { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
+    const dbRpc = db as DbRpc;
+    if (businessId) {
+      const slot = await dbRpc.rpc("ai_take_business_slot", { _business_id: businessId });
+      if (slot.error) throw new Error("AI slot check failed. Please try again.");
+      if (slot.data !== "ok") throw new Error(slotMessage(String(slot.data)));
+    }
+
+    let kq = db.from<{ id: string; provider_id: string; ciphertext: string; iv: string; scope: string; business_id: string | null; active: boolean; cooldown_until: string | null }>("ai_provider_keys").select("id,provider_id,ciphertext,iv,scope,business_id,active,cooldown_until").eq("id", data.keyId).eq("provider_id", data.providerId).eq("scope", data.scope);
     kq = businessId ? kq.eq("business_id", businessId) : kq.is("business_id", null);
     const { data: keyRow, error: keyErr } = await kq.maybeSingle();
     if (keyErr) throw new Error("Could not load API key. Please try again.");
     if (!keyRow) throw new Error("The selected API key is not available in this scope.");
+    if (!keyRow.active) throw new Error("Activate or verify this API key before running Playground tests.");
+    if (keyRow.cooldown_until && Date.parse(keyRow.cooldown_until) > Date.now()) {
+      throw new Error("This API key is temporarily in cooldown after a recent provider limit. Try again shortly.");
+    }
 
-    const { data: p, error: pErr } = await db.from<import("./ai-providers.server").ProviderRow & { id: string; name: string; business_owned: boolean; business_id: string | null; extra_headers: Record<string, string> | null }>("ai_providers").select("*").eq("id", data.providerId).eq("catalogue_only", false).is("deleted_at", null).maybeSingle();
+    const { data: p, error: pErr } = await db.from<import("./ai-providers.server").ProviderRow & { id: string; name: string; active: boolean; circuit_open_until: string | null; business_owned: boolean; business_id: string | null; extra_headers: Record<string, string> | null }>("ai_providers").select("*").eq("id", data.providerId).eq("catalogue_only", false).is("deleted_at", null).maybeSingle();
     if (pErr) throw new Error("Could not load AI provider. Please try again.");
-    if (!p || (p.business_owned && p.business_id !== businessId)) throw new Error("The selected provider is not available.");
+    if (!p || isCircuitOpen(p.circuit_open_until) || (!p.active && (data.scope === "platform" || p.business_owned)) || (p.business_owned && p.business_id !== businessId)) {
+      throw new Error("The selected provider is not available.");
+    }
 
-    const { data: modelRow, error: mErr } = await db.from<{ price_in_per_m: number | null; price_out_per_m: number | null }>("ai_models").select("price_in_per_m,price_out_per_m").eq("provider_id", data.providerId).eq("model_id", data.modelId).maybeSingle();
-    if (mErr) console.error("[playground] model pricing lookup failed", mErr.message);
+    const { data: modelRow, error: mErr } = await db.from<{ id: string; status: string | null; model_type: string | null; price_in_per_m: number | null; price_out_per_m: number | null }>("ai_models").select("id,status,model_type,price_in_per_m,price_out_per_m").eq("provider_id", data.providerId).eq("model_id", data.modelId).maybeSingle();
+    if (mErr) throw new Error("Could not verify selected model.");
+    if (!modelRow || !modelApproved(modelRow.status) || !isTextGenerationModelType(modelRow.model_type)) {
+      throw new Error("Choose an enabled text-generation model before running Playground tests.");
+    }
+
+    const reservation = await dbRpc.rpc("ai_key_reserve", { _key: keyRow.id });
+    if (reservation.error) throw new Error("AI key usage limits could not be checked. Please try again.");
+    if (reservation.data !== "reserved") {
+      throw new Error(reservation.data === "quota" ? "This API key has reached its daily or monthly quota limit." : "This API key is not active for generation.");
+    }
     const { decryptSecret } = await import("./ai-crypto");
     const { providerGenerateFull } = await import("./ai-providers.server");
     const apiKey = await decryptSecret(keyRow.ciphertext, keyRow.iv, secret);
@@ -126,6 +153,7 @@ export const runAiPlayground = createServerFn({ method: "POST" }).middleware([re
         task: "playground", feature: "playground", provider: p.name, provider_id: p.id, key_id: keyRow.id, model: data.modelId,
         business_id: businessId, scope: data.scope, ok: true, ms, is_test: true, error: "", error_kind: "",
         input_tokens: r.inputTokens, output_tokens: r.outputTokens, est_cost: estimatedCostUsd, source: data.scope === "business" ? "byok" : "platform",
+        ...billingOwner(data.scope, businessId),
       });
       return {
         ok: true, provider: String(p.name), requestedModel: data.modelId, actualModel: r.actualModel ?? data.modelId,
@@ -142,6 +170,7 @@ export const runAiPlayground = createServerFn({ method: "POST" }).middleware([re
         task: "playground", feature: "playground", provider: p.name, provider_id: p.id, key_id: keyRow.id, model: data.modelId,
         business_id: businessId, scope: data.scope, ok: false, ms, error, error_kind: errorKind, is_test: true,
         source: data.scope === "business" ? "byok" : "platform",
+        ...billingOwner(data.scope, businessId),
       });
       return {
         ok: false, provider: String(p.name), requestedModel: data.modelId, actualModel: data.modelId,

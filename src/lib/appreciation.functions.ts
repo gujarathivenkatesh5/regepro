@@ -52,7 +52,8 @@ export const analyzeAppreciation = createServerFn({ method: "POST" })
     const firstReview = reviews[0];
     if (!firstReview) throw new Error("At least 3 appreciation messages with text are needed for an analysis.");
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
-    const taskSettings = await loadBusinessAiTaskSettings(sb, data.businessId, "staff");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const taskSettings = await loadBusinessAiTaskSettings(supabaseAdmin, data.businessId, "staff");
     const { assertSafeContent } = await import("./review-safety");
     const parsed = parseStructuredAiOutput(
       await generateText(

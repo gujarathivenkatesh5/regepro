@@ -222,7 +222,7 @@ export const getModelSpeed = createServerFn({ method: "POST" }).middleware([requ
       db
         .from<TestRowBase>("ai_model_key_tests")
         .select(
-          "key_id, model_id, key_version, scope, business_id, test_status, avg_latency_ms, last_latency_ms, speed_checked_at, recent_latencies, recent_ttfts, recent_outcomes, last_ttft_ms, consecutive_failures, last_success_at, last_failure_at, last_failure_kind, excluded_until, ai_models!inner(provider_id, model_id, status, model_type, ai_providers!inner(name)), ai_provider_keys!inner(active, last_test_ok, rotated_at)",
+          "key_id, model_id, key_version, scope, business_id, test_status, avg_latency_ms, last_latency_ms, speed_checked_at, recent_latencies, recent_ttfts, recent_outcomes, last_ttft_ms, consecutive_failures, last_success_at, last_failure_at, last_failure_kind, excluded_until, ai_models!inner(provider_id, model_id, status, model_type, price_in_per_m, price_out_per_m, ai_providers!inner(name)), ai_provider_keys!inner(active, last_test_ok, rotated_at)",
         )
         .neq("test_status", "untested")
         .order("key_id")
@@ -256,9 +256,12 @@ export const getModelSpeed = createServerFn({ method: "POST" }).middleware([requ
     hybrid_order?: string | null;
     platform_fallback_enabled?: boolean | null;
   };
-  const { loadPlatformCustomPolicy } = await import("./ai-custom-policy.server");
+  const [{ loadPlatformCustomPolicy }, { rankModelsCustom }] = await Promise.all([
+    import("./ai-custom-policy.server"),
+    import("./ai-custom-policy"),
+  ]);
   const customPolicy = await loadPlatformCustomPolicy(db);
-  const selection = parseModelSelection(s.model_selection);
+  const selection = customPolicy.selectionMode === "manual" ? "manual" : customPolicy.selectionMode === "fastest" ? "fastest" : "balanced";
   const hours = s.speed_check_hours ?? 1;
   const minSuccessRate = customPolicy.minSuccessRate;
   const intervalMinutes = customPolicy.checkIntervalMinutes;
@@ -268,8 +271,8 @@ export const getModelSpeed = createServerFn({ method: "POST" }).middleware([requ
   const kindOfGroup = new Map<string, string>(((groupsRes.data ?? []) as { id: string; kind: string }[]).map((g) => [g.id, g.kind]));
   const adminPolicy = enabledModes(policyRows, ["admin"]);
 
-  const usableMapped = testsData
-    .filter(isUsableWinnerRow)
+  const usableRaw = testsData.filter(isUsableWinnerRow);
+  const usableMapped = usableRaw
     .map((t) => mapTestRow(t, minSuccessRate, t.business_id ? bizNameMap.get(t.business_id) ?? t.business_id : null))
     .filter((r) => r.autoEligible)
     .sort((a, b) => (rowLatency(a) ?? Infinity) - (rowLatency(b) ?? Infinity));
@@ -278,12 +281,50 @@ export const getModelSpeed = createServerFn({ method: "POST" }).middleware([requ
     .map((t) => mapTestRow(t, minSuccessRate, t.business_id ? bizNameMap.get(t.business_id) ?? t.business_id : null))
     .sort((a, b) => Number(b.autoEligible) - Number(a.autoEligible) || ((rowLatency(a) ?? Infinity) - (rowLatency(b) ?? Infinity)));
 
-  const platformWinner = usableMapped.find((r) => r.scope === "platform") ?? null;
-  const ownWinnerByBiz = new Map<string, SpeedRankRow>();
-  for (const r of usableMapped) {
-    if (r.scope === "business" && r.businessId && !ownWinnerByBiz.has(r.businessId)) {
-      ownWinnerByBiz.set(r.businessId, r);
+  const pickPolicyWinner = (candidates: TestRowBase[], bizId: string | null): SpeedRankRow | null => {
+    const mappedCandidates = candidates
+      .map((t) => mapTestRow(t, minSuccessRate, bizId ? bizNameMap.get(bizId) ?? bizId : null))
+      .filter((r) => r.autoEligible);
+    if (!mappedCandidates.length) return null;
+    if (customPolicy.selectionMode === "manual") {
+      return mappedCandidates.sort((a, b) => (rowLatency(a) ?? Infinity) - (rowLatency(b) ?? Infinity))[0] ?? null;
     }
+    const ranked = rankModelsCustom(
+      candidates.map((t) => ({
+        ...t,
+        provider_id: t.ai_models.provider_id ?? "",
+        model_id: t.ai_models.model_id,
+        cost_per_1k:
+          t.ai_models.price_in_per_m != null || t.ai_models.price_out_per_m != null
+            ? ((t.ai_models.price_in_per_m ?? 0) + (t.ai_models.price_out_per_m ?? 0)) / 1000
+            : null,
+      })),
+      {
+        mode: customPolicy.selectionMode,
+        minSuccessRate,
+        speedMetric: customPolicy.speedMetric,
+        maxLatencyMs: customPolicy.maxLatencyMs,
+        weights: customPolicy.weights,
+        limit: 1,
+      },
+    )[0];
+    if (!ranked) return mappedCandidates[0] ?? null;
+    return mappedCandidates.find((r) => r.providerId === ranked.provider_id && r.model === ranked.model_id) ?? mappedCandidates[0] ?? null;
+  };
+
+  const platformWinner = pickPolicyWinner(usableRaw.filter((t) => t.scope === "platform"), null);
+  const ownWinnerByBiz = new Map<string, SpeedRankRow>();
+  const rawBizGroups = new Map<string, TestRowBase[]>();
+  for (const r of usableRaw) {
+    if (r.scope === "business" && r.business_id) {
+      const list = rawBizGroups.get(r.business_id) ?? [];
+      list.push(r);
+      rawBizGroups.set(r.business_id, list);
+    }
+  }
+  for (const [bId, list] of rawBizGroups.entries()) {
+    const w = pickPolicyWinner(list, bId);
+    if (w) ownWinnerByBiz.set(bId, w);
   }
 
   const strictFastest = selection === "fastest";
@@ -457,7 +498,9 @@ export const getModelSpeed = createServerFn({ method: "POST" }).middleware([requ
     platformWinner,
     winners,
     rows,
-    workerCadence: "Every 1 minute (UTC) via BullMQ scheduler + manual runs",
+    workerCadence: customPolicy.checkEnabled
+      ? `Every ${intervalMinutes} min via BullMQ scheduler + manual runs`
+      : "Background auto-checks paused (manual runs enabled)",
   };
 });
 
@@ -616,7 +659,7 @@ export const getBusinessModelSpeed = createServerFn({ method: "POST" }).middlewa
         limit: 1,
       })[0];
       if (!top) return mapped.find((r) => r.autoEligible) ?? null;
-      return mapped.find((r) => r.model === top.model_id && r.autoEligible) ?? mapped.find((r) => r.autoEligible) ?? null;
+      return mapped.find((r) => r.providerId === top.provider_id && r.model === top.model_id && r.autoEligible) ?? mapped.find((r) => r.autoEligible) ?? null;
     };
 
     const allowedOwnRaw = (ownTestsData as FullT[]).filter(
@@ -724,7 +767,7 @@ export const getBusinessModelSpeed = createServerFn({ method: "POST" }).middlewa
       selection,
       selectionMode: eff.selectionMode,
       policySource: eff.source,
-      strictFastestOnly: eff.strictSingleModel && eff.selectionMode !== "manual",
+      strictFastestOnly: eff.strictSingleModel && eff.selectionMode !== "manual" && configuredMode !== "hybrid",
       intervalMinutes,
       lastCheck: s.last_speed_check_at ?? null,
       minSuccessRate,

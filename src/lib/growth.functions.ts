@@ -147,7 +147,8 @@ export const analyzeReviews = createServerFn({ method: "POST" })
     if (reviews.length < 3) throw new Error("Add at least 3 reviews or feedback with text to get insights.");
 
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
-    const taskSettings = await loadBusinessAiTaskSettings(sb, data.businessId, "insights");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const taskSettings = await loadBusinessAiTaskSettings(supabaseAdmin, data.businessId, "insights");
 
     const { assertSafeContent } = await import("./review-safety");
     const parsed = parseStructuredAiOutput(await generateText(buildInsightsPrompt({ businessName: ctx.business.name, category: ctx.category, reviews }), "medium", "default", { businessId: data.businessId, feature: "insights", taskSettings }), insightsSchema);
@@ -198,8 +199,9 @@ export const generateLandingContent = createServerFn({ method: "POST" })
     const ctx = await loadContext(context.supabase, data.businessId, context.userId);
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
     const { loadOwnerAiGuidance } = await import("./review-settings.server");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const [taskSettings, ownerGuidance] = await Promise.all([
-      loadBusinessAiTaskSettings(ctx.db, data.businessId, "growth"),
+      loadBusinessAiTaskSettings(supabaseAdmin, data.businessId, "growth"),
       loadOwnerAiGuidance(data.businessId),
     ]);
     const { assertSafeContent } = await import("./review-safety");
@@ -252,8 +254,9 @@ export const generateContent = createServerFn({ method: "POST" })
     const ctx = await loadContext(context.supabase, data.businessId, context.userId);
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
     const { loadOwnerAiGuidance } = await import("./review-settings.server");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const [taskSettings, ownerGuidance] = await Promise.all([
-      loadBusinessAiTaskSettings(ctx.db, data.businessId, "growth"),
+      loadBusinessAiTaskSettings(supabaseAdmin, data.businessId, "growth"),
       loadOwnerAiGuidance(data.businessId),
     ]);
     const { assertSafeContent } = await import("./review-safety");

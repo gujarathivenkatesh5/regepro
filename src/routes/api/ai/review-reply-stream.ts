@@ -40,7 +40,7 @@ export const Route = createFileRoute("/api/ai/review-reply-stream")({
         if (!parsed.success || parsed.data.action === "alternatives") return Response.json({ error: "Invalid request." }, { status: 400 });
         const input = parsed.data;
         let prep: Awaited<ReturnType<typeof prepareReviewReply>>;
-        try { prep = await prepareReviewReply(sb, input); }
+        try { prep = await prepareReviewReply(sb, input, userId); }
         catch (e) { return Response.json({ error: e instanceof Error ? e.message : "Not allowed." }, { status: 403 }); }
 
         const { encodeLiveEvent } = await import("@/lib/ai-sse");
@@ -94,7 +94,7 @@ export const Route = createFileRoute("/api/ai/review-reply-stream")({
                   latencyMs: Date.now() - startedAt,
                 })));
               }
-              await saveGeneratedReplies(sb, prep.review, [reply], input, userId);
+              await saveGeneratedReplies(prep.db, prep.review, [reply], input, userId);
               send({ type: "done", text: reply, staffMentioned: prep.staff?.name ?? null });
             } catch (e) {
               const { classifySafeErrorKind } = await import("@/lib/reply-integration");

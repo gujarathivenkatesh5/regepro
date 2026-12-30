@@ -1,6 +1,6 @@
 import { readAllPages } from "./complete-read";
 import { assignTestedModels, modelRunItems, modelRunMustPause, modelRunReservationExpired, type ModelRunProgress, type RunCandidate, type RunItem, type RunKey } from "./ai-model-runs";
-import { classifyAiError, isRunnableTextGenerationModel, redactErrorText, type BusinessAiAccess } from "./ai-hub-rules";
+import { classifyAiError, isCircuitOpen, isRunnableTextGenerationModel, redactErrorText, type BusinessAiAccess } from "./ai-hub-rules";
 import { runModelTest } from "./ai-model-test.server";
 import { asUntypedDb } from "./untyped-db";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -42,8 +42,8 @@ async function eligible(db: Db, businessId: string | null, providerId: string | 
     if (providerId) q = q.eq("provider_id", providerId);
     return q.range(from, to);
   });
-  const providers = await readAllPages<{ id: string; business_owned: boolean; business_id: string | null; active: boolean }>((from, to) => db.from("ai_providers").select("id,business_owned,business_id,active").eq("catalogue_only", false).is("deleted_at", null).order("id").range(from, to));
-  const allowed = new Set(providers.filter((p) => businessId ? (!p.business_owned || (p.business_id === businessId && p.active)) : !p.business_owned && p.active).map((p) => p.id));
+  const providers = await readAllPages<{ id: string; business_owned: boolean; business_id: string | null; active: boolean; circuit_open_until: string | null }>((from, to) => db.from("ai_providers").select("id,business_owned,business_id,active,circuit_open_until").eq("catalogue_only", false).is("deleted_at", null).order("id").range(from, to));
+  const allowed = new Set(providers.filter((p) => !isCircuitOpen(p.circuit_open_until) && (businessId ? (!p.business_owned || (p.business_id === businessId && p.active)) : !p.business_owned && p.active)).map((p) => p.id));
   const usable = keys.filter((k) => allowed.has(k.provider_id));
   const models = usable.length ? await readAllPages<RunCandidate>((from, to) => db.from("ai_models").select("id,provider_id,model_id,status,model_type,price_in_per_m,price_out_per_m").in("provider_id", [...new Set(usable.map((k) => k.provider_id))]).order("id").range(from, to)) : [];
   models.sort((a, b) => a.model_id.localeCompare(b.model_id));

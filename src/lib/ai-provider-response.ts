@@ -18,7 +18,14 @@ export function parseModelPage(raw: unknown) {
 export function responseText(content: unknown): string {
   if (typeof content === "string") return content;
   if (content == null) return "";
-  const parts = z.array(z.object({ type: z.literal("text"), text: z.string() })).safeParse(content);
+  const parts = z.array(z.object({ type: z.string().trim().min(1) }).passthrough()).safeParse(content);
   if (!parts.success) throw new Error("Provider returned an invalid answer format");
-  return parts.data.map((part) => part.text).join("");
+  const texts: string[] = [];
+  for (const part of parts.data) {
+    if (part.type === "text") {
+      if (typeof part["text"] !== "string") throw new Error("Provider returned an invalid answer format");
+      texts.push(part["text"]);
+    }
+  }
+  return texts.join("");
 }

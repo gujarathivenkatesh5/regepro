@@ -172,6 +172,7 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
     toast.success("AI settings saved");
     markSaved(next);
     void invalidateBusinessConfig(qc, businessId, ["ai_settings", "journey"]);
+    void qc.invalidateQueries({ queryKey: ["setup-ai-guidance", businessId] });
   }
 
   if (error)

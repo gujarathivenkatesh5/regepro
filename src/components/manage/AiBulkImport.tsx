@@ -11,6 +11,7 @@ import { SectionCard } from "./shared";
 import { actOnAiBatch, aiBatchHistory, aiBatchProviders, startAiBatch, testAiBatchCandidate, uploadAiBatch } from "@/lib/ai-batch.functions";
 import { parseAiKeyImport, type ParsedAiKey } from "@/lib/ai-key-import";
 import { maskKey } from "@/lib/ai-features";
+import { emitLiveSync } from "@/lib/live-sync";
 import { sanitizeErrorText } from "@/lib/db-errors";
 
 type Preview = ParsedAiKey & { id: number; providerId: string; selected: boolean; test: "Untested" | "Connected" | "Failed"; testError?: string };
@@ -92,17 +93,39 @@ export function AiBulkImport({ businessId }: { businessId?: string }) {
       // The entire upload is durable before confirmation; closing during upload still needs the source file.
       await action({ data: { ...scope, jobId: current, action: "confirm" } });
       setRows([]); setPaste(""); setJobId(null); setProgress(0); setDetailId(current);
-      await qc.invalidateQueries({ queryKey: ["ai-batch-history", businessId] });
-      await qc.invalidateQueries({ queryKey: ["ai-setup"] });
-      await qc.invalidateQueries({ queryKey: ["my-ai", businessId] });
-      toast.success("Import submitted. Keys stay inactive until tested and enabled.");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["ai-batch-history", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ai-batch-detail", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ai-setup"] }),
+        qc.invalidateQueries({ queryKey: ["ai-diagnostics"] }),
+        qc.invalidateQueries({ queryKey: ["ai-overview"] }),
+        qc.invalidateQueries({ queryKey: ["ai-model-speed"] }),
+        qc.invalidateQueries({ queryKey: ["my-ai", businessId] }),
+        qc.invalidateQueries({ queryKey: ["my-ai-models", businessId] }),
+        qc.invalidateQueries({ queryKey: ["my-ai-speed", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ai-branches", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ai-onboarding", businessId] }),
+      ]);
+      emitLiveSync({ ...(businessId ? { businessId } : {}), domains: ["ai"] });
+      toast.success("Import submitted. Auto-discovery checks imported keys; review key & model status next.");
     } catch { toast.error("Import could not finish. Retry to resume the encrypted upload."); }
     finally { setBusy(false); }
   }
 
   async function jobAction(id: string, kind: "confirm" | "cancel") {
     setBusy(true);
-    try { await action({ data: { ...scope, jobId: id, action: kind } }); await history.refetch(); await detail.refetch(); }
+    try {
+      await action({ data: { ...scope, jobId: id, action: kind } });
+      await Promise.all([
+        history.refetch(),
+        detail.refetch(),
+        qc.invalidateQueries({ queryKey: ["ai-setup"] }),
+        qc.invalidateQueries({ queryKey: ["my-ai", businessId] }),
+        qc.invalidateQueries({ queryKey: ["my-ai-models", businessId] }),
+        qc.invalidateQueries({ queryKey: ["my-ai-speed", businessId] }),
+      ]);
+      emitLiveSync({ ...(businessId ? { businessId } : {}), domains: ["ai"] });
+    }
     catch { toast.error("The import action could not be completed."); }
     finally { setBusy(false); }
   }

@@ -41,8 +41,14 @@ async function requireTextModel(db: AdminDb, providerId: string | null, model: s
     if (!provider.active || provider.business_owned) {
       throw new Error("Choose an active provider with a tested connection.");
     }
-    const row = check(await db.from("ai_models").select("status, test_status, model_type").eq("provider_id", providerId).eq("model_id", model).maybeSingle()) as { status: string; test_status: string; model_type: string } | null;
-    if (!row || !isRunnableTextGenerationModel(row)) {
+    const row = check(await db.from("ai_models").select("id, provider_id, model_id, status, test_status, model_type").eq("provider_id", providerId).eq("model_id", model).maybeSingle()) as { id: string; provider_id: string; model_id: string; status: string; test_status: string; model_type: string } | null;
+    if (!row) {
+      throw new Error("Choose a text-generation model that passed a real test and is enabled.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { scopedModelRows } = await import("./ai-model-runs.server");
+    const [platformScoped] = await scopedModelRows(supabaseAdmin, [row], null);
+    if (!platformScoped || !isRunnableTextGenerationModel(platformScoped)) {
       throw new Error("Choose a text-generation model that passed a real test and is enabled.");
     }
     return;
@@ -81,7 +87,7 @@ export const listAiSetup = createServerFn({ method: "POST" }).middleware([requir
     readAllPages<AdminRec>((from, to) =>
       db
         .from<AdminRec>("ai_provider_keys")
-        .select("id, provider_id, label, last4, priority, active, monthly_limit, used_month, used_count, last_test_ok, last_test_at, last_error, created_at, role, last_success_at, last_used_at, rotated_at, daily_limit")
+        .select("id, provider_id, label, last4, priority, active, monthly_limit, used_month, used_count, last_test_ok, last_test_at, last_error, created_at, role, weight, key_group, cooldown_until, last_success_at, last_used_at, rotated_at, daily_limit")
         .eq("scope", "platform")
         .order("priority")
         .order("id")
@@ -186,10 +192,17 @@ async function verifyOnePlatformModel(db: AdminDb, keyId: string, providerId: st
     const existing = await db.from("ai_model_key_tests").select("model_id").eq("key_id", keyId).is("business_id", null).eq("scope", "platform").eq("test_status", "ok").limit(1);
     if (existing.error || (existing.data ?? []).length) return null;
     const [models, prov] = await Promise.all([
-      db.from("ai_models").select("id, model_id, status, model_type").eq("provider_id", providerId).in("status", ["enabled", "pending", "discovered"]).order("model_id").limit(200),
+      readAllPages<{ id: string; model_id: string; status: string; model_type: string | null }>((from, to) =>
+        db.from<{ id: string; model_id: string; status: string; model_type: string | null }>("ai_models")
+          .select("id, model_id, status, model_type")
+          .eq("provider_id", providerId)
+          .in("status", ["enabled", "pending", "discovered"])
+          .order("model_id")
+          .order("id")
+          .range(from, to),
+      ),
       db.from("ai_providers").select("default_model").eq("id", providerId).maybeSingle(),
     ]);
-    if (models.error) return null;
     const preferred = (prov.data as { default_model?: string | null } | null)?.default_model ?? null;
     const rank = (id: string) => {
       const m = id.toLowerCase();
@@ -198,8 +211,9 @@ async function verifyOnePlatformModel(db: AdminDb, keyId: string, providerId: st
       if (m.includes("pro") || m.includes("opus") || m.includes("thinking")) return 3;
       return 2;
     };
-    const candidates = ((models.data ?? []) as { id: string; model_id: string; status: string; model_type: string | null }[])
-      .filter((m) => m.model_type === "text" || m.model_type === "reasoning" || m.model_type === "code")
+    const { isTextGenerationModelType: isTextModel, guessModelType: classifyModel } = await import("./ai-hub-rules");
+    const candidates = models
+      .filter((m) => isTextModel(m.model_type || classifyModel(m.model_id)))
       .sort((a, b) => (Number(b.status === "enabled") - Number(a.status === "enabled")) || (rank(a.model_id) - rank(b.model_id)) || (Number(b.model_id === preferred) - Number(a.model_id === preferred)));
     const { runModelTest } = await import("./ai-model-test.server");
     for (const m of candidates.slice(0, 2)) {
@@ -214,7 +228,7 @@ async function verifyOnePlatformModel(db: AdminDb, keyId: string, providerId: st
 }
 
 export const addAiKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ providerId: z.string().uuid(), label: z.string().trim().min(1).max(80), key: z.string().trim().min(8).max(500), priority: z.number().int().min(0).max(100), monthlyLimit: z.number().int().positive().nullable(), role: z.enum(["primary", "backup"]).default("primary") }).parse(d))
+  .inputValidator((d: unknown) => z.object({ providerId: z.string().uuid(), label: z.string().trim().min(1).max(80), key: z.string().trim().min(8).max(500), priority: z.number().int().min(0).max(100), monthlyLimit: z.number().int().positive().nullable(), role: z.enum(["primary", "backup"]).default("primary"), weight: z.number().int().min(1).max(1000).default(1), keyGroup: z.string().trim().max(80).default("") }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await admin(context);
     const provider = check(await db.from("ai_providers").select("id").eq("id", data.providerId).eq("business_owned", false).eq("catalogue_only", false).is("deleted_at", null).single());
@@ -224,7 +238,7 @@ export const addAiKey = createServerFn({ method: "POST" }).middleware([requireSu
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { discoverSavedKey } = await import("./ai-discovery.server");
     const { saveKeyThenDiscover } = await import("./ai-key-save.server");
-    const result = await saveKeyThenDiscover(async () => check(await db.from("ai_provider_keys").insert({ provider_id: data.providerId, label: data.label, priority: data.priority, monthly_limit: data.monthlyLimit, role: data.role, scope: "platform", business_id: null, active: false, last_test_ok: null, ...e }).select("id").single()) as { id: string }, (saved) => discoverSavedKey(supabaseAdmin, saved.id, null));
+    const result = await saveKeyThenDiscover(async () => check(await db.from("ai_provider_keys").insert({ provider_id: data.providerId, label: data.label, priority: data.priority, monthly_limit: data.monthlyLimit, role: data.role, weight: data.weight, key_group: data.keyGroup, scope: "platform", business_id: null, active: false, last_test_ok: null, ...e }).select("id").single()) as { id: string }, (saved) => discoverSavedKey(supabaseAdmin, saved.id, null));
     const verifiedModel = result.discovery.ok ? await verifyOnePlatformModel(db, result.saved.id, data.providerId) : null;
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_key.platform_add", details: { label: data.label, last4: e.last4, role: data.role } });
     return { ok: true, discovery: result.discovery, verifiedModel };
@@ -347,7 +361,10 @@ export const setAiModel = createServerFn({ method: "POST" }).middleware([require
     const db = await admin(context);
     if (data.status === "enabled") {
       const model = check(await db.from("ai_models").select("test_status").eq("id", data.id).single()) as { test_status: string };
-      if (model.test_status !== "ok") throw new Error("A successful real model test is required before approval.");
+      if (model.test_status !== "ok") {
+        const keyOk = await db.from("ai_model_key_tests").select("key_id").eq("model_id", data.id).eq("scope", "platform").eq("test_status", "ok").limit(1).maybeSingle();
+        if (keyOk.error || !keyOk.data) throw new Error("A successful real model test is required before approval.");
+      }
     }
     check(await db.from("ai_models").update({ status: data.status }).eq("id", data.id));
     return { ok: true };
@@ -610,6 +627,8 @@ export const saveAiPlatformFallback = createServerFn({ method: "POST" }).middlew
     const db = await admin(context);
     await requireTextModel(db, data.providerId, data.model);
     check(await db.from("ai_platform_settings").upsert({ id: 1, platform_fallback_enabled: data.enabled, fallback_provider_id: data.providerId, fallback_model: data.providerId ? data.model : null, updated_at: new Date().toISOString() }));
+    const { syncPlatformPolicyField } = await import("./ai-custom-policy.server");
+    await syncPlatformPolicyField({ allowBuiltinFallback: data.enabled });
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai.platform_fallback", details: { enabled: data.enabled, model: data.model || null } });
     return { ok: true };
   });

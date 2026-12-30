@@ -22,6 +22,7 @@ describe("SSE parsing", () => {
 
   it("reads OpenAI-compatible deltas and the done marker", () => {
     expect(pieceFromProviderEvent("openai", { event: "message", data: JSON.stringify({ choices: [{ delta: { content: "Thank " } }] }) }).text).toBe("Thank ");
+    expect(pieceFromProviderEvent("openai", { event: "message", data: JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] }) }).done).toBe(true);
     expect(pieceFromProviderEvent("openai", { event: "message", data: "[DONE]" }).done).toBe(true);
   });
 

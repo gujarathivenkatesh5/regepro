@@ -102,7 +102,7 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
     setFilters((current) => ({ ...current, from, to }));
   }, [filters.from, filters.to]);
   const [requestedTab, setRequestedTab] = useState("overview");
-  const can = (permission: string) => !info.data || info.data.access.hub_permissions.includes(permission);
+  const can = (permission: string) => isMaster || !info.data || info.data.access.hub_permissions.includes(permission);
   const overview = useQuery({ queryKey: ["my-ai-overview", businessId, filters], queryFn: () => ov({ data: { businessId, ...filters } }), enabled: !!info.data && can("usage") && !!filters.from && !!filters.to });
   const models = useQuery({ queryKey: ["my-ai-models", businessId], queryFn: () => ms({ data: { businessId } }), enabled: !!info.data && can("models") && can("keys") });
   const logs = useQuery({
@@ -151,9 +151,13 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
             : overview.data?.platformBackup
               ? "Your tested key is tried first. Platform AI is used only as a backup when administrator settings allow it."
               : "Your tested keys are tried first, but platform AI backup is off for this business.";
-  const refreshAll = () => { for (const k of ["my-ai-models", "my-ai-overview", "my-ai", "my-ai-logs"]) void qc.invalidateQueries({ queryKey: [k, businessId] }); };
+  const refreshAll = () => {
+    for (const k of ["my-ai-models", "my-ai-overview", "my-ai", "my-ai-logs", "my-ai-speed", "ai-branches", "ai-model-run", "ai-batch-providers"]) {
+      void qc.invalidateQueries({ queryKey: [k, businessId] });
+    }
+  };
   const changeFilters = (updates: Partial<AnalyticsFilters>) => { setFilters((current) => ({ ...current, ...updates })); setPage(0); };
-  async function run(id: string, fn: () => Promise<string>) { setBusy(id); try { toast.success(await fn()); refreshAll(); } catch (e) { toast.error(errorMessage(e)); } setBusy(null); }
+  async function run(id: string, fn: () => Promise<string>) { setBusy(id); try { toast.success(await fn()); refreshAll(); emitLiveSync({ businessId, domains: ["ai"] }); } catch (e) { toast.error(errorMessage(e)); } setBusy(null); }
 
   const keys = info.data?.keys ?? [];
   const providers = (info.data?.providers ?? []).filter((p) => !pq.trim() || p.name.toLowerCase().includes(pq.trim().toLowerCase()));
@@ -169,8 +173,10 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
     "workspace", "permissions",
   ];
   const activeTab = tabs.includes(requestedTab) ? requestedTab : tabs[0] ?? "overview";
+  const missingHubAccessError = !!info.error && /missing permission|hub capability|not allowed/i.test(errorMessage(info.error));
+  if (missingHubAccessError && !isMaster) return <BlockedNotice businessId={businessId} permKey="ai.own_keys" title="Missing permission: AI hub access" message="The administrator hasn't granted any AI hub capabilities to this business yet. Request own AI keys and the administrator can approve it from the Permissions Center." canRequest fix={{ label: "See all permissions", href: `/manage/${businessId}?tab=access` }} />;
   if (info.error && !info.isLoading) return <div role="alert" className="space-y-2"><p className="text-sm text-destructive">{errorMessage(info.error)}</p><Button size="sm" variant="outline" onClick={() => void info.refetch()}>Retry</Button></div>;
-  if (info.data && tabs.length <= 2) return <BlockedNotice businessId={businessId} permKey="ai.own_keys" title="Missing permission: AI hub access" message="The administrator hasn't granted any AI hub capabilities to this business yet. Request own AI keys and the administrator can approve it from the Permissions Center." canRequest fix={{ label: "See all permissions", href: `/manage/${businessId}?tab=access` }} />;
+  if (info.data && !isMaster && info.data.access.hub_permissions.length === 0) return <BlockedNotice businessId={businessId} permKey="ai.own_keys" title="Missing permission: AI hub access" message="The administrator hasn't granted any AI hub capabilities to this business yet. Request own AI keys and the administrator can approve it from the Permissions Center." canRequest fix={{ label: "See all permissions", href: `/manage/${businessId}?tab=access` }} />;
   return (
     <Tabs value={activeTab} onValueChange={setRequestedTab} className="grid min-w-0 gap-4">
       <div className="overflow-x-auto pb-1">

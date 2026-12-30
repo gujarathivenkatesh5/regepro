@@ -112,7 +112,7 @@ export async function discoverSavedKey(db: Db, keyId: string, businessId: string
 }
 
 /** A persisted round-robin cursor bounds each scheduled run without skipping later tenants. */
-export async function refreshAllKeyScopes(db: Db, limit = 20) {
+export async function refreshAllKeyScopes(db: Db, limit = 200) {
   const keys = await readAllPages((from, to) => db.from("ai_provider_keys").select("id,business_id,scope,last_discovered_at").eq("active", true).order("id").range(from, to));
   keys.sort((a, b) => (a.last_discovered_at ?? "").localeCompare(b.last_discovered_at ?? "") || a.id.localeCompare(b.id));
   let models = 0;

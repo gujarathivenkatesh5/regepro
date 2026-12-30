@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_FEATURE_IDS, afterError, aiRouteFeatureCandidates, allotWorkingModelsToFeatures, budgetLevel, canReleaseAiRequestClaim, isFreeModel, legacyTaskSettingsFeature, modelApproved, modelLifecycle, modelTestResponseValid, modelTestStatus, resolveAiRequestClaim, testMayEnable, orderKeys, planTargets, reasonFromError, routeFailureMessage, sortModelsByStatus, sortPoolFreeFirst, successRate, keyCooldown, retryDelay, type FeatureRoute } from "@/lib/ai-features";
+import { AI_FEATURE_IDS, afterError, aiRouteFeatureCandidates, allotWorkingModelsToFeatures, budgetLevel, canReleaseAiRequestClaim, isFreeModel, legacyTaskSettingsFeature, modelApproved, modelLifecycle, modelTestResponseValid, modelTestStatus, resolveAiRequestClaim, sanitizePublicAiError, testMayEnable, orderKeys, planTargets, reasonFromError, routeFailureMessage, sortModelsByStatus, sortPoolFreeFirst, successRate, keyCooldown, retryDelay, type FeatureRoute } from "@/lib/ai-features";
 
 const route = (o: Partial<FeatureRoute> = {}): FeatureRoute => ({ provider_id: "P", model: "m1", backup_provider_id: "B", backup_model: "m2", byok_policy: "optional", fallback_to_builtin: true, ...o });
 
@@ -535,5 +535,21 @@ describe("fastest model selection", () => {
       fastestOnly: false,
     });
     expect(platformOnly.targets.every((t) => t.scope === "platform")).toBe(true);
+
+    const platformRequiredPolicy = planTargetsSpeed({
+      businessRoute: null,
+      platformRoute: route({ byok_policy: "required", provider_id: "p1", model: "plat-m1", backup_provider_id: null, backup_model: "" }),
+      allowByok: true,
+      allowPlatform: true,
+      isBusiness: true,
+      hasBusinessKeys: false,
+      preferredMode: "platform",
+    });
+    expect(platformRequiredPolicy.targets).toEqual([{ providerId: "p1", model: "plat-m1", scope: "platform" }]);
+  });
+
+  it("sanitizes public AI errors so internal owner/admin setup details never leak to visitors", () => {
+    expect(sanitizePublicAiError(new Error("Open AI Hub and add your key."))).toBe("AI writing help is temporarily unavailable. Please try again shortly.");
+    expect(sanitizePublicAiError(new Error("You've used the AI several times in a few minutes. Please wait a little."))).toContain("wait a little");
   });
 });

@@ -195,7 +195,8 @@ export function resolveEffectivePolicy(input: {
   const baseMinRate = b?.minSuccessRate ?? p.minSuccessRate;
 
   const selectionMode = bFeat?.selectionMode ?? pFeat?.selectionMode ?? baseSelection;
-  const strictSingleModel = bFeat?.strictSingleModel ?? pFeat?.strictSingleModel ?? baseStrict;
+  const rawStrict = bFeat?.strictSingleModel ?? pFeat?.strictSingleModel ?? baseStrict;
+  const strictSingleModel = selectionMode === "manual" ? false : rawStrict;
   const maxLatencyMs =
     bFeat && bFeat.maxLatencyMs !== undefined
       ? bFeat.maxLatencyMs

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { getAiModelRun, runAiModelVerification } from "@/lib/ai-model-runs.functions";
 import type { ModelRunProgress } from "@/lib/ai-model-runs";
 import { errorMessage } from "@/lib/db";
+import { emitLiveSync } from "@/lib/live-sync";
 
 export function ModelRunControl({ businessId }: { businessId?: string }) {
   const load = useServerFn(getAiModelRun);
@@ -37,12 +38,30 @@ export function ModelRunControl({ businessId }: { businessId?: string }) {
     finally {
       if (mounted.current) {
         setBusy(false);
-        for (const key of [queryKey, ["ai-setup"], ["ai-overview"], ["my-ai", businessId], ["my-ai-models", businessId], ["my-ai-overview", businessId]]) void qc.invalidateQueries({ queryKey: key });
+        emitLiveSync({ domains: ["ai"], ...(businessId ? { businessId } : {}) });
+        const keys: (readonly unknown[])[] = [
+          queryKey,
+          ["ai-setup"],
+          ["ai-overview"],
+          ["ai-model-speed"],
+          ["ai-diagnostics"],
+          ["ai-playground-admin-setup"],
+          ...(businessId
+            ? [
+                ["my-ai", businessId],
+                ["my-ai-models", businessId],
+                ["my-ai-overview", businessId],
+                ["my-ai-speed", businessId],
+                ["my-ai-logs", businessId],
+              ]
+            : []),
+        ];
+        for (const key of keys) void qc.invalidateQueries({ queryKey: key });
       }
     }
   }
   return <div className="grid max-w-xl gap-2">
-    <Button size="sm" variant="glass" disabled={busy || run?.status === "running"} onClick={() => void start()}>
+    <Button type="button" size="sm" variant="glass" disabled={busy || run?.status === "running"} onClick={() => void start()}>
       {busy ? <Loader2 className="size-4 animate-spin" /> : run?.status === "pending" ? <Play className="size-4" /> : <RefreshCw className="size-4" />}
       {busy ? "Testing models…" : run?.status === "pending" ? "Resume tests & assign" : "Test all & assign to tasks"}
     </Button>
@@ -50,7 +69,7 @@ export function ModelRunControl({ businessId }: { businessId?: string }) {
       <p>{run.processed} / {run.total} processed · {run.passed} passed · {run.failed} failed · {run.skipped} skipped</p>
       {run.status === "completed" && <p>{run.working} working models · {run.assigned} tasks assigned</p>}
       {run.error && <p className="break-words text-destructive">{run.error}</p>}
-      {run.status === "running" && !busy && <div className="flex flex-wrap items-center gap-2"><p>A request is still reserved. It will not be repeated automatically; check request history before another test.</p><Button size="sm" variant="ghost" onClick={async () => { const result = await saved.refetch(); if (result.data) setCurrent(result.data); }}><RefreshCw className="size-4" />Check status</Button></div>}
+      {run.status === "running" && !busy && <div className="flex flex-wrap items-center gap-2"><p>A request is still reserved. It will not be repeated automatically; check request history before another test.</p><Button type="button" size="sm" variant="ghost" onClick={async () => { const result = await saved.refetch(); if (result.data) setCurrent(result.data); }}><RefreshCw className="size-4" />Check status</Button></div>}
     </div>}
     {saved.error && <p className="text-xs text-destructive">{errorMessage(saved.error)}</p>}
   </div>;

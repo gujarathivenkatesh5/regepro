@@ -191,13 +191,17 @@ describe("consolidated workspace hubs", () => {
         if (!isFood) {
           expect(resolved.label, `${bt.id}:${hub.id}`).not.toMatch(/\bkitchen\b|\bbar &\b/i);
         }
+        const subLabels: string[] = [];
         for (const subId of activeSubIds) {
           const subDisp = resolveOwnerSubTabDisplay(subId, ctx);
           expect(subDisp.label, `${bt.id}:${subId}`).not.toMatch(/\bverticals\b/i);
           if (!isFood) {
             expect(subDisp.label, `${bt.id}:${subId}`).not.toMatch(/\bkitchen\b|\bkot\b|\bbot\b/i);
           }
+          subLabels.push(subDisp.label.toLowerCase());
         }
+        // Zero duplicate sub-tab labels inside any resolved hub.
+        expect(new Set(subLabels).size, `${bt.id}:${hub.id} dup sub-tabs`).toBe(subLabels.length);
       }
     }
 

@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
-  Calendar,
   CheckCircle2,
   Clock,
   MapPin,
@@ -89,7 +88,7 @@ function readPriority(raw: unknown): JobPriority {
  * Service Jobs, Repairs & Field Work-Order Board for technicians, workshops,
  * salons, clinics, auto service centres, jewellery repairs, and service teams.
  */
-export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps) {
+export function ServiceJobsScreen({ businessId }: ModuleScreenProps) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
   const catMeta = useBusinessCategoryMeta(businessId);
@@ -344,14 +343,6 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
         description={filterFieldCopy.boardSubtitle}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => onNavigate?.("calendars")}
-            >
-              <Calendar className="size-3.5" /> Calendar
-            </Button>
             <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
               <RefreshCw className="size-3.5" /> Refresh
             </Button>
@@ -569,34 +560,41 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
         </div>
 
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-1.5">
-            <Button
-              type="button"
-              size="sm"
-              variant={industry === "all" ? "secondary" : "ghost"}
-              className="min-h-7 text-xs"
-              onClick={() => setIndustry("all")}
-            >
-              All ({jobs.length})
-            </Button>
-            {INDUSTRY_MODULES.filter((m) =>
-              activeJobs.some((r) => r.industry_key === m.key),
-            ).map((m) => {
-              const ModIcon = industryModuleIcon(m.key);
-              return (
-                <Button
-                  type="button"
-                  key={m.key}
-                  size="sm"
-                  variant={industry === m.key ? "secondary" : "ghost"}
-                  className="min-h-7 text-xs"
-                  onClick={() => setIndustry(m.key)}
-                >
-                  <ModIcon className="size-3" aria-hidden /> {m.title}
-                </Button>
-              );
-            })}
-          </div>
+          {INDUSTRY_MODULES.filter((m) => activeJobs.some((r) => r.industry_key === m.key))
+            .length > 1 ? (
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant={industry === "all" ? "secondary" : "ghost"}
+                className="min-h-7 text-xs"
+                onClick={() => setIndustry("all")}
+              >
+                All ({jobs.length})
+              </Button>
+              {INDUSTRY_MODULES.filter((m) =>
+                activeJobs.some((r) => r.industry_key === m.key),
+              ).map((m) => {
+                const ModIcon = industryModuleIcon(m.key);
+                return (
+                  <Button
+                    type="button"
+                    key={m.key}
+                    size="sm"
+                    variant={industry === m.key ? "secondary" : "ghost"}
+                    className="min-h-7 text-xs"
+                    onClick={() => setIndustry(m.key)}
+                  >
+                    <ModIcon className="size-3" aria-hidden /> {m.title}
+                  </Button>
+                );
+              })}
+            </div>
+          ) : (
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {jobs.length} active {jobs.length === 1 ? "job" : "jobs"}
+            </span>
+          )}
           <select
             aria-label={`Filter by assigned ${filterFieldCopy.staffLabel.toLowerCase()}`}
             className="h-8 rounded-md border border-border bg-background px-2 text-xs"

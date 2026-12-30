@@ -424,9 +424,9 @@ const INDUSTRY_TOOLS_HUB_LABELS: Record<string, { label: string; subLabel: strin
     description: "Catering projects, kitchen equipment allocations, maintenance & custom ops.",
   },
   beauty_personal_care: {
-    label: "Salon Ops, Jobs & Schedules",
-    subLabel: "Salon & Beauty Hub",
-    description: "Packages, stylist jobs, bridal multi-day schedules, tools & client deliverables.",
+    label: "Salon Ops & Jobs",
+    subLabel: "Salon & Spa Records",
+    description: "Packages, stylist jobs, bridal events, tools & client care.",
   },
   healthcare_wellness: {
     label: "Clinical Ops, Care Plans & Assets",
@@ -658,12 +658,15 @@ export function resolveOwnerSubTabDisplay(
   }
   if (subId === "service_jobs") {
     if (ctx.businessType === "automotive") return { label: "Workshop Job Cards", keywords: "job card vehicle repair bay" };
-    if (ctx.businessType === "beauty_personal_care") return { label: "Packages & Client Jobs", keywords: "bridal styling packages work order" };
+    if (ctx.businessType === "beauty_personal_care") return { label: "Stylist Job Board", keywords: "bridal styling client jobs work order" };
     if (ctx.businessType === "healthcare_wellness") return { label: "Care Tasks & Follow-ups", keywords: "visit intake lab follow up" };
     if (ctx.businessType === "photography_videography") return { label: "Editing & Crew Tasks", keywords: "retouching editing album tasks" };
     return { label: "Service Work Orders", keywords: "work orders tasks dispatch" };
   }
   if (subId === "projects") {
+    if (ctx.businessType === "beauty_personal_care") {
+      return { label: "Bridal & Event Plans", keywords: `${baseKeywords} bridal makeup packages` };
+    }
     return {
       label: `${spec.projectNoun}s & Schedules`,
       keywords: `${baseKeywords} ${spec.projectNoun.toLowerCase()}`,

@@ -4,7 +4,6 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
   ArrowUpRight,
-  Calendar,
   Clock,
   Layers,
   MapPin,
@@ -230,54 +229,48 @@ export function IndustryToolsHub({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {displayedModules.map((m) => {
-          const ModIcon = industryModuleIcon(m.key);
-          return (
+      {(displayedModules.length > 1 || allowIndustryPicker) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {displayedModules.map((m) => {
+            const ModIcon = industryModuleIcon(m.key);
+            return (
+              <Button
+                type="button"
+                key={m.key}
+                size="sm"
+                variant={selected === m.key ? "hero" : "outline"}
+                onClick={() => {
+                  userPickedTabRef.current = true;
+                  setSelected(m.key);
+                  setForm(emptyForm(m.recordTypes[0]?.key ?? "general"));
+                }}
+              >
+                <ModIcon className="size-3.5" aria-hidden /> {m.title}
+              </Button>
+            );
+          })}
+          {allowIndustryPicker && (orderedModules.length > displayedModules.length || showAllIndustries) ? (
             <Button
               type="button"
-              key={m.key}
               size="sm"
-              variant={selected === m.key ? "hero" : "outline"}
-              onClick={() => {
-                userPickedTabRef.current = true;
-                setSelected(m.key);
-                setForm(emptyForm(m.recordTypes[0]?.key ?? "general"));
-              }}
+              variant="ghost"
+              className="text-xs text-muted-foreground"
+              onClick={() => setShowAllIndustries((v) => !v)}
             >
-              <ModIcon className="size-3.5" aria-hidden /> {m.title}
+              <Layers className="size-3.5" aria-hidden />
+              {showAllIndustries
+                ? "Focus on my industry"
+                : `Browse all templates (+${orderedModules.length - displayedModules.length})`}
             </Button>
-          );
-        })}
-        {allowIndustryPicker && (orderedModules.length > displayedModules.length || showAllIndustries) ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="text-xs text-muted-foreground"
-            onClick={() => setShowAllIndustries((v) => !v)}
-          >
-            <Layers className="size-3.5" aria-hidden />
-            {showAllIndustries
-              ? "Focus on my industry"
-              : `Browse all templates (+${orderedModules.length - displayedModules.length})`}
-          </Button>
-        ) : null}
-      </div>
+          ) : null}
+        </div>
+      )}
 
       <SectionCard
         title={def.title}
         description={def.subtitle}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => onNavigate?.("calendars")}
-            >
-              <Calendar className="size-3.5" /> Open Calendar
-            </Button>
             <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
               <RefreshCw className="size-3.5" /> Refresh
             </Button>

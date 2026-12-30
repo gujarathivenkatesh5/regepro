@@ -40,8 +40,9 @@ import {
 import {
   extractIndustryCustomFields,
   formatIndustryCustomFieldBadges,
-  getIndustryFieldCopy,
   INDUSTRY_MODULES,
+  resolveIndustryOpsProfile,
+  resolveRecordTypeLabel,
   type IndustryKey,
 } from "@/lib/ops-suite-rules";
 import { industryModuleIcon } from "@/lib/nav-icons";
@@ -81,14 +82,24 @@ export function IndustryToolsHub({
   useEffect(() => {
     if (!userPickedTabRef.current && catMeta.businessType) {
       setSelected(catMeta.defaultIndustryKey);
-      const nextDef =
-        INDUSTRY_MODULES.find((m) => m.key === catMeta.defaultIndustryKey) ?? INDUSTRY_MODULES[0]!;
+      const nextProfile = resolveIndustryOpsProfile({
+        selectedModuleKey: catMeta.defaultIndustryKey,
+        defaultModuleKey: catMeta.defaultIndustryKey,
+        businessType: catMeta.businessType,
+        industryCategory: catMeta.industryCategory,
+        customBusinessTypeName: catMeta.customBusinessTypeName,
+      });
       setForm((prev) => ({
         ...prev,
-        recordType: nextDef.recordTypes[0]?.key ?? "work_order",
+        recordType: nextProfile.recordTypes[0]?.key ?? "work_order",
       }));
     }
-  }, [catMeta.businessType, catMeta.defaultIndustryKey]);
+  }, [
+    catMeta.businessType,
+    catMeta.industryCategory,
+    catMeta.customBusinessTypeName,
+    catMeta.defaultIndustryKey,
+  ]);
   const orderedModules = useMemo(() => {
     const primary = INDUSTRY_MODULES.find((m) => m.key === catMeta.defaultIndustryKey);
     if (!primary) return INDUSTRY_MODULES;
@@ -108,8 +119,14 @@ export function IndustryToolsHub({
     queryFn: () => loadFn({ data: { businessId } }),
   });
 
-  const def = INDUSTRY_MODULES.find((m) => m.key === selected) ?? INDUSTRY_MODULES[0]!;
-  const fieldCopy = getIndustryFieldCopy(def.key);
+  const def = resolveIndustryOpsProfile({
+    selectedModuleKey: selected,
+    defaultModuleKey: catMeta.defaultIndustryKey,
+    businessType: catMeta.businessType,
+    industryCategory: catMeta.industryCategory,
+    customBusinessTypeName: catMeta.customBusinessTypeName,
+  });
+  const fieldCopy = def.fieldCopy;
   const flagMap = useMemo(
     () => new Map((q.data?.moduleFlags ?? []).map((f) => [f.module_key, f.enabled])),
     [q.data?.moduleFlags],
@@ -233,6 +250,13 @@ export function IndustryToolsHub({
         <div className="flex flex-wrap items-center gap-2">
           {displayedModules.map((m) => {
             const ModIcon = industryModuleIcon(m.key);
+            const prof = resolveIndustryOpsProfile({
+              selectedModuleKey: m.key,
+              defaultModuleKey: catMeta.defaultIndustryKey,
+              businessType: catMeta.businessType,
+              industryCategory: catMeta.industryCategory,
+              customBusinessTypeName: catMeta.customBusinessTypeName,
+            });
             return (
               <Button
                 type="button"
@@ -242,10 +266,10 @@ export function IndustryToolsHub({
                 onClick={() => {
                   userPickedTabRef.current = true;
                   setSelected(m.key);
-                  setForm(emptyForm(m.recordTypes[0]?.key ?? "general"));
+                  setForm(emptyForm(prof.recordTypes[0]?.key ?? "general"));
                 }}
               >
-                <ModIcon className="size-3.5" aria-hidden /> {m.title}
+                <ModIcon className="size-3.5" aria-hidden /> {prof.title}
               </Button>
             );
           })}
@@ -281,7 +305,7 @@ export function IndustryToolsHub({
               disabled={busy}
               onClick={() =>
                 void run(
-                  () => toggleFn({ data: { businessId, moduleKey: def.key, enabled: !isEnabled } }),
+                  () => toggleFn({ data: { businessId, moduleKey: selected, enabled: !isEnabled } }),
                   `${def.title} ${isEnabled ? "hidden" : "enabled"} for this business`,
                 )
               }
@@ -329,182 +353,272 @@ export function IndustryToolsHub({
           </select>
         </div>
 
-        <div className="grid gap-2 rounded-xl border border-border bg-muted/20 p-3 sm:grid-cols-2 lg:grid-cols-4">
-          <select
-            aria-label="Record type"
-            className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-            value={form.recordType}
-            onChange={(e) => setForm({ ...form, recordType: e.target.value })}
-          >
-            {def.recordTypes.map((rt) => (
-              <option key={rt.key} value={rt.key}>
-                {rt.label}
-              </option>
-            ))}
-          </select>
-          <Input
-            className="lg:col-span-2"
-            placeholder={fieldCopy.titlePlaceholder}
-            value={form.title}
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
-          />
-          <select
-            aria-label={`Assigned ${fieldCopy.staffLabel.toLowerCase()}`}
-            className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-            value={form.staffId}
-            onChange={(e) => setForm({ ...form, staffId: e.target.value })}
-          >
-            <option value="">Unassigned ({fieldCopy.staffLabel.toLowerCase()})</option>
-            {staffList.map((s) => (
-              <option key={s.id} value={s.id}>
-                {staffLabel(s)}
-              </option>
-            ))}
-          </select>
+        <div className="grid items-end gap-3 rounded-xl border border-border bg-muted/20 p-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-1">
+            <Label htmlFor="ind-hub-type" className="text-[11px] font-medium text-muted-foreground">
+              Record type
+            </Label>
+            <select
+              id="ind-hub-type"
+              aria-label="Record type"
+              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+              value={form.recordType}
+              onChange={(e) => setForm({ ...form, recordType: e.target.value })}
+            >
+              {def.recordTypes.map((rt) => (
+                <option key={rt.key} value={rt.key}>
+                  {rt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-1 lg:col-span-2">
+            <Label htmlFor="ind-hub-title" className="text-[11px] font-medium text-muted-foreground">
+              {fieldCopy.titleFieldLabel}
+            </Label>
+            <Input
+              id="ind-hub-title"
+              placeholder={fieldCopy.titlePlaceholder}
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ind-hub-staff" className="text-[11px] font-medium text-muted-foreground">
+              Assigned {fieldCopy.staffLabel.toLowerCase()}
+            </Label>
+            <select
+              id="ind-hub-staff"
+              aria-label={`Assigned ${fieldCopy.staffLabel.toLowerCase()}`}
+              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+              value={form.staffId}
+              onChange={(e) => setForm({ ...form, staffId: e.target.value })}
+            >
+              <option value="">Unassigned ({fieldCopy.staffLabel.toLowerCase()})</option>
+              {staffList.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {staffLabel(s)}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <select
-            aria-label={fieldCopy.customerLabel}
-            className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-            value={form.customerId}
-            onChange={(e) => {
-              const id = e.target.value;
-              const found = customerMap.get(id);
-              setForm({
-                ...form,
-                customerId: id,
-                ...(found ? { customerName: found.name, customerPhone: found.phone ?? "" } : {}),
-              });
-            }}
-          >
-            <option value="">Select {fieldCopy.customerLabel.toLowerCase()} (optional)</option>
-            {customerList.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-                {c.phone ? ` · ${c.phone}` : ""}
-              </option>
-            ))}
-          </select>
-          <Input
-            aria-label={`${fieldCopy.customerLabel} name`}
-            placeholder={`${fieldCopy.customerLabel} name`}
-            maxLength={120}
-            value={form.customerName}
-            onChange={(e) => setForm({ ...form, customerName: e.target.value })}
-          />
-          <Input
-            aria-label={`${fieldCopy.customerLabel} phone`}
-            placeholder="Phone number"
-            maxLength={30}
-            value={form.customerPhone}
-            onChange={(e) => setForm({ ...form, customerPhone: e.target.value })}
-          />
-          <select
-            aria-label="Branch"
-            className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-            value={form.branchId}
-            onChange={(e) => setForm({ ...form, branchId: e.target.value })}
-          >
-            <option value="">All / Main branch</option>
-            {branchList.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
+          <div className="grid gap-1">
+            <Label htmlFor="ind-hub-cust" className="text-[11px] font-medium text-muted-foreground">
+              Saved {fieldCopy.customerLabel.toLowerCase()}
+            </Label>
+            <select
+              id="ind-hub-cust"
+              aria-label={fieldCopy.customerLabel}
+              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+              value={form.customerId}
+              onChange={(e) => {
+                const id = e.target.value;
+                const found = customerMap.get(id);
+                setForm({
+                  ...form,
+                  customerId: id,
+                  ...(found ? { customerName: found.name, customerPhone: found.phone ?? "" } : {}),
+                });
+              }}
+            >
+              <option value="">Select {fieldCopy.customerLabel.toLowerCase()} (optional)</option>
+              {customerList.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.phone ? ` · ${c.phone}` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ind-hub-cname" className="text-[11px] font-medium text-muted-foreground">
+              {fieldCopy.customerLabel} name
+            </Label>
+            <Input
+              id="ind-hub-cname"
+              aria-label={`${fieldCopy.customerLabel} name`}
+              placeholder={`${fieldCopy.customerLabel} name`}
+              maxLength={120}
+              value={form.customerName}
+              onChange={(e) => setForm({ ...form, customerName: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ind-hub-phone" className="text-[11px] font-medium text-muted-foreground">
+              Phone number
+            </Label>
+            <Input
+              id="ind-hub-phone"
+              aria-label={`${fieldCopy.customerLabel} phone`}
+              placeholder="Phone number"
+              maxLength={30}
+              value={form.customerPhone}
+              onChange={(e) => setForm({ ...form, customerPhone: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ind-hub-branch" className="text-[11px] font-medium text-muted-foreground">
+              Branch
+            </Label>
+            <select
+              id="ind-hub-branch"
+              aria-label="Branch"
+              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+              value={form.branchId}
+              onChange={(e) => setForm({ ...form, branchId: e.target.value })}
+            >
+              <option value="">All / Main branch</option>
+              {branchList.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <Input
-            type="date"
-            aria-label="Due date"
-            value={form.dueDate}
-            onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
-          />
-          <Input
-            type="time"
-            aria-label="Scheduled time"
-            value={form.scheduledTime}
-            onChange={(e) => setForm({ ...form, scheduledTime: e.target.value })}
-          />
-          <Input
-            aria-label={fieldCopy.locationFieldLabel}
-            placeholder={fieldCopy.locationPlaceholder}
-            maxLength={120}
-            value={form.location}
-            onChange={(e) => setForm({ ...form, location: e.target.value })}
-          />
-          <select
-            aria-label="Priority"
-            className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-            value={form.priority}
-            onChange={(e) => setForm({ ...form, priority: e.target.value as RecordPriority })}
-          >
-            {PRIORITY_OPTIONS.map((p) => (
-              <option key={p.value} value={p.value}>
-                {p.label}
-              </option>
-            ))}
-          </select>
+          <div className="grid gap-1">
+            <Label htmlFor="ind-hub-date" className="text-[11px] font-medium text-muted-foreground">
+              {fieldCopy.dateFieldLabel}
+            </Label>
+            <Input
+              id="ind-hub-date"
+              type="date"
+              aria-label={fieldCopy.dateFieldLabel}
+              value={form.dueDate}
+              onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ind-hub-time" className="text-[11px] font-medium text-muted-foreground">
+              {fieldCopy.timeFieldLabel}
+            </Label>
+            <Input
+              id="ind-hub-time"
+              type="time"
+              aria-label={fieldCopy.timeFieldLabel}
+              value={form.scheduledTime}
+              onChange={(e) => setForm({ ...form, scheduledTime: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ind-hub-loc" className="text-[11px] font-medium text-muted-foreground">
+              {fieldCopy.locationFieldLabel}
+            </Label>
+            <Input
+              id="ind-hub-loc"
+              aria-label={fieldCopy.locationFieldLabel}
+              placeholder={fieldCopy.locationPlaceholder}
+              maxLength={120}
+              value={form.location}
+              onChange={(e) => setForm({ ...form, location: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ind-hub-priority" className="text-[11px] font-medium text-muted-foreground">
+              Priority
+            </Label>
+            <select
+              id="ind-hub-priority"
+              aria-label="Priority"
+              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+              value={form.priority}
+              onChange={(e) => setForm({ ...form, priority: e.target.value as RecordPriority })}
+            >
+              {PRIORITY_OPTIONS.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <Input
-            type="number"
-            min={0}
-            aria-label={fieldCopy.amountPlaceholder}
-            placeholder={`${fieldCopy.amountPlaceholder} (${bizLocale.symbol})`}
-            value={form.amount}
-            onChange={(e) => setForm({ ...form, amount: e.target.value })}
-          />
-          <Input
-            aria-label={fieldCopy.extraTagLabel}
-            placeholder={fieldCopy.extraTagPlaceholder}
-            maxLength={120}
-            value={form.extraTag}
-            onChange={(e) => setForm({ ...form, extraTag: e.target.value })}
-          />
-          {fieldCopy.extraFields.map((cf) =>
-            cf.type === "select" ? (
-              <select
-                key={cf.key}
-                aria-label={cf.label}
-                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-                value={form.customFields[cf.key] ?? ""}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    customFields: { ...form.customFields, [cf.key]: e.target.value },
-                  })
-                }
+          <div className="grid gap-1">
+            <Label htmlFor="ind-hub-amt" className="text-[11px] font-medium text-muted-foreground">
+              {fieldCopy.amountFieldLabel} ({bizLocale.symbol})
+            </Label>
+            <Input
+              id="ind-hub-amt"
+              type="number"
+              min={0}
+              aria-label={fieldCopy.amountPlaceholder}
+              placeholder={`${fieldCopy.amountPlaceholder} (${bizLocale.symbol})`}
+              value={form.amount}
+              onChange={(e) => setForm({ ...form, amount: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ind-hub-tag" className="text-[11px] font-medium text-muted-foreground">
+              {fieldCopy.extraTagLabel}
+            </Label>
+            <Input
+              id="ind-hub-tag"
+              aria-label={fieldCopy.extraTagLabel}
+              placeholder={fieldCopy.extraTagPlaceholder}
+              maxLength={120}
+              value={form.extraTag}
+              onChange={(e) => setForm({ ...form, extraTag: e.target.value })}
+            />
+          </div>
+          {fieldCopy.extraFields.map((cf) => (
+            <div key={cf.key} className="grid gap-1">
+              <Label
+                htmlFor={`ind-hub-cf-${cf.key}`}
+                className="text-[11px] font-medium text-muted-foreground"
               >
-                <option value="">{cf.label} (select)</option>
-                {(cf.options ?? []).map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <Input
-                key={cf.key}
-                type={cf.type}
-                aria-label={cf.label}
-                placeholder={cf.placeholder ?? cf.label}
-                maxLength={160}
-                value={form.customFields[cf.key] ?? ""}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    customFields: { ...form.customFields, [cf.key]: e.target.value },
-                  })
-                }
-              />
-            ),
-          )}
-          <Input
-            className="sm:col-span-2 lg:col-span-3"
-            aria-label="Notes or instructions"
-            placeholder={fieldCopy.notesPlaceholder}
-            maxLength={400}
-            value={form.notes}
-            onChange={(e) => setForm({ ...form, notes: e.target.value })}
-          />
+                {cf.label}
+              </Label>
+              {cf.type === "select" ? (
+                <select
+                  id={`ind-hub-cf-${cf.key}`}
+                  aria-label={cf.label}
+                  className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                  value={form.customFields[cf.key] ?? ""}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      customFields: { ...form.customFields, [cf.key]: e.target.value },
+                    })
+                  }
+                >
+                  <option value="">{cf.label} (select)</option>
+                  {(cf.options ?? []).map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <Input
+                  id={`ind-hub-cf-${cf.key}`}
+                  type={cf.type}
+                  aria-label={cf.label}
+                  placeholder={cf.placeholder ?? cf.label}
+                  maxLength={160}
+                  value={form.customFields[cf.key] ?? ""}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      customFields: { ...form.customFields, [cf.key]: e.target.value },
+                    })
+                  }
+                />
+              )}
+            </div>
+          ))}
+          <div className="grid gap-1 sm:col-span-2 lg:col-span-3">
+            <Label htmlFor="ind-hub-notes" className="text-[11px] font-medium text-muted-foreground">
+              {fieldCopy.notesFieldLabel}
+            </Label>
+            <Input
+              id="ind-hub-notes"
+              aria-label="Notes or instructions"
+              placeholder={fieldCopy.notesPlaceholder}
+              maxLength={400}
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+            />
+          </div>
           <Button
             type="button"
             variant="hero"
@@ -570,10 +684,8 @@ export function IndustryToolsHub({
                 : "";
               const branchName = r.branch_id ? (branchMap.get(r.branch_id) ?? "") : "";
               const scheduleText = [timeText, locText].filter(Boolean).join(" · ");
-              const recLabel =
-                def.recordTypes.find((rt) => rt.key === r.record_type)?.label ??
-                r.record_type.replace(/_/g, " ");
-              const customBadges = formatIndustryCustomFieldBadges(r.industry_key, meta);
+              const recLabel = resolveRecordTypeLabel(r.industry_key, r.record_type, def.recordTypes);
+              const customBadges = formatIndustryCustomFieldBadges(r.industry_key, meta, fieldCopy);
               const customFieldMap = extractIndustryCustomFields(meta);
 
               return (
@@ -742,7 +854,7 @@ export function IndustryToolsHub({
                   </select>
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-ind-title">Title / reference</Label>
+                  <Label htmlFor="edit-ind-title">{fieldCopy.titleFieldLabel}</Label>
                   <Input
                     id="edit-ind-title"
                     maxLength={120}
@@ -840,7 +952,7 @@ export function IndustryToolsHub({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-ind-due">Due date</Label>
+                  <Label htmlFor="edit-ind-due">{fieldCopy.dateFieldLabel}</Label>
                   <Input
                     id="edit-ind-due"
                     type="date"
@@ -850,7 +962,7 @@ export function IndustryToolsHub({
                   />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-ind-time">Scheduled time</Label>
+                  <Label htmlFor="edit-ind-time">{fieldCopy.timeFieldLabel}</Label>
                   <Input
                     id="edit-ind-time"
                     type="time"

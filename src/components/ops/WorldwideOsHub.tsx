@@ -47,9 +47,10 @@ import {
 } from "@/components/ui/tooltip";
 import { SectionCard } from "@/components/manage/shared";
 import { GlobalTaxCalculatorPanel } from "./GlobalTaxCalculatorPanel";
-import { type ModuleProps } from "./common";
+import { useBusinessCategoryMeta, type ModuleProps } from "./common";
 import { errorMessage } from "@/lib/db";
 import { invitationOrigin } from "@/lib/public-origin";
+import { getBlueprintAssetHints } from "@/lib/universal-ops-rules";
 import {
   formatGlobalMoney,
   getTaxPreset,
@@ -684,6 +685,8 @@ function InboxPanel({ businessId }: { businessId: string }) {
 // ---------- 2. Client Portal & E-Signatures ----------
 function PortalPanel({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const assetHints = getBlueprintAssetHints(catMeta.defaultBlueprintKeys);
   const listFn = useServerFn(listPortalDocuments);
   const createFn = useServerFn(createPortalDocument);
   const updateFn = useServerFn(updatePortalDocument);
@@ -840,58 +843,98 @@ function PortalPanel({ businessId }: { businessId: string }) {
         title="Create proposal, contract, waiver, or payment link"
         description="Generates a private /portal/<token> link where customers sign electronically (SHA-256 audit hash)."
       >
-        <form onSubmit={submit} className="grid gap-3 sm:grid-cols-3">
-          <select
-            aria-label="Document type"
-            className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
-            value={f.doc_type}
-            onChange={(e) => setF({ ...f, doc_type: e.target.value as typeof f.doc_type })}
-          >
-            <option value="proposal">Proposal</option>
-            <option value="contract">Contract / Agreement</option>
-            <option value="waiver">Consent / Waiver</option>
-            <option value="payment_link">Payment Request Link</option>
-          </select>
-          <Input
-            required
-            className="sm:col-span-2"
-            placeholder="Title (e.g. Wedding Photography Agreement) *"
-            value={f.title}
-            onChange={(e) => setF({ ...f, title: e.target.value })}
-          />
-          <Input
-            required
-            placeholder="Customer name *"
-            value={f.customer_name}
-            onChange={(e) => setF({ ...f, customer_name: e.target.value })}
-          />
-          <Input
-            type="email"
-            placeholder="Customer email"
-            value={f.customer_email}
-            onChange={(e) => setF({ ...f, customer_email: e.target.value })}
-          />
-          <div className="flex gap-2">
+        <form onSubmit={submit} className="grid items-end gap-3 sm:grid-cols-3">
+          <div className="grid gap-1">
+            <Label htmlFor="pd-create-type" className="text-[11px] font-medium text-muted-foreground">
+              Document type
+            </Label>
+            <select
+              id="pd-create-type"
+              aria-label="Document type"
+              className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
+              value={f.doc_type}
+              onChange={(e) => setF({ ...f, doc_type: e.target.value as typeof f.doc_type })}
+            >
+              <option value="proposal">Proposal</option>
+              <option value="contract">Contract / Agreement</option>
+              <option value="waiver">Consent / Waiver</option>
+              <option value="payment_link">Payment Request Link</option>
+            </select>
+          </div>
+          <div className="grid gap-1 sm:col-span-2">
+            <Label htmlFor="pd-create-title" className="text-[11px] font-medium text-muted-foreground">
+              Document title *
+            </Label>
             <Input
-              inputMode="decimal"
-              placeholder="Amount"
-              value={f.amount}
-              onChange={(e) => setF({ ...f, amount: e.target.value })}
-            />
-            <Input
-              maxLength={3}
-              className="w-20 uppercase"
-              value={f.currency}
-              onChange={(e) => setF({ ...f, currency: e.target.value.toUpperCase() })}
+              id="pd-create-title"
+              required
+              placeholder={`Title (e.g. ${assetHints.docTitleExample}) *`}
+              value={f.title}
+              onChange={(e) => setF({ ...f, title: e.target.value })}
             />
           </div>
-          <Textarea
-            rows={3}
-            className="sm:col-span-3"
-            placeholder="Scope of work, terms, deliverables, or waiver text…"
-            value={f.body}
-            onChange={(e) => setF({ ...f, body: e.target.value })}
-          />
+          <div className="grid gap-1">
+            <Label htmlFor="pd-create-cust" className="text-[11px] font-medium text-muted-foreground">
+              Customer name *
+            </Label>
+            <Input
+              id="pd-create-cust"
+              required
+              placeholder="Customer name *"
+              value={f.customer_name}
+              onChange={(e) => setF({ ...f, customer_name: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="pd-create-email" className="text-[11px] font-medium text-muted-foreground">
+              Customer email
+            </Label>
+            <Input
+              id="pd-create-email"
+              type="email"
+              placeholder="Customer email"
+              value={f.customer_email}
+              onChange={(e) => setF({ ...f, customer_email: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-[minmax(0,1fr)_5rem] gap-2">
+            <div className="grid gap-1">
+              <Label htmlFor="pd-create-amt" className="text-[11px] font-medium text-muted-foreground">
+                Amount
+              </Label>
+              <Input
+                id="pd-create-amt"
+                inputMode="decimal"
+                placeholder="Amount"
+                value={f.amount}
+                onChange={(e) => setF({ ...f, amount: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="pd-create-cur" className="text-[11px] font-medium text-muted-foreground">
+                Currency
+              </Label>
+              <Input
+                id="pd-create-cur"
+                maxLength={3}
+                className="uppercase"
+                value={f.currency}
+                onChange={(e) => setF({ ...f, currency: e.target.value.toUpperCase() })}
+              />
+            </div>
+          </div>
+          <div className="grid gap-1 sm:col-span-3">
+            <Label htmlFor="pd-create-body" className="text-[11px] font-medium text-muted-foreground">
+              Scope of work, terms or waiver text
+            </Label>
+            <Textarea
+              id="pd-create-body"
+              rows={3}
+              placeholder="Scope of work, terms, deliverables, or waiver text…"
+              value={f.body}
+              onChange={(e) => setF({ ...f, body: e.target.value })}
+            />
+          </div>
           <div className="flex items-center gap-2 sm:col-span-2">
             <Label htmlFor="pd-exp" className="shrink-0 text-xs">
               Expires
@@ -1344,55 +1387,97 @@ function RecurringPanel({ businessId }: { businessId: string }) {
             </Button>
           </div>
         )}
-        <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Input
-            required
-            placeholder="Customer name *"
-            value={f.customer_name}
-            onChange={(e) => setF({ ...f, customer_name: e.target.value })}
-          />
-          <Input
-            required
-            placeholder="Plan title *"
-            value={f.title}
-            onChange={(e) => setF({ ...f, title: e.target.value })}
-          />
-          <Input
-            required
-            inputMode="decimal"
-            placeholder="Amount *"
-            value={f.amount}
-            onChange={(e) => setF({ ...f, amount: e.target.value })}
-          />
-          <select
-            aria-label="Billing cadence"
-            className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
-            value={f.cadence}
-            onChange={(e) => setF({ ...f, cadence: e.target.value as BillingCadence })}
-          >
-            <option value="weekly">Weekly</option>
-            <option value="monthly">Monthly</option>
-            <option value="quarterly">Quarterly</option>
-            <option value="yearly">Yearly</option>
-          </select>
-          <Input
-            maxLength={3}
-            className="uppercase"
-            placeholder="Currency"
-            value={f.currency}
-            onChange={(e) => setF({ ...f, currency: e.target.value.toUpperCase() })}
-          />
-          <Input
-            inputMode="decimal"
-            placeholder="Tax %"
-            value={f.tax_rate}
-            onChange={(e) => setF({ ...f, tax_rate: e.target.value })}
-          />
-          <Input
-            type="date"
-            value={f.next_bill_date}
-            onChange={(e) => setF({ ...f, next_bill_date: e.target.value })}
-          />
+        <form onSubmit={submit} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-1">
+            <Label htmlFor="rec-plan-cust" className="text-[11px] font-medium text-muted-foreground">
+              Customer name *
+            </Label>
+            <Input
+              id="rec-plan-cust"
+              required
+              placeholder="Customer name *"
+              value={f.customer_name}
+              onChange={(e) => setF({ ...f, customer_name: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="rec-plan-title" className="text-[11px] font-medium text-muted-foreground">
+              Plan / retainer title *
+            </Label>
+            <Input
+              id="rec-plan-title"
+              required
+              placeholder="Plan title *"
+              value={f.title}
+              onChange={(e) => setF({ ...f, title: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="rec-plan-amt" className="text-[11px] font-medium text-muted-foreground">
+              Billing amount *
+            </Label>
+            <Input
+              id="rec-plan-amt"
+              required
+              inputMode="decimal"
+              placeholder="Amount *"
+              value={f.amount}
+              onChange={(e) => setF({ ...f, amount: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="rec-plan-cad" className="text-[11px] font-medium text-muted-foreground">
+              Billing cadence
+            </Label>
+            <select
+              id="rec-plan-cad"
+              aria-label="Billing cadence"
+              className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
+              value={f.cadence}
+              onChange={(e) => setF({ ...f, cadence: e.target.value as BillingCadence })}
+            >
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+              <option value="quarterly">Quarterly</option>
+              <option value="yearly">Yearly</option>
+            </select>
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="rec-plan-cur" className="text-[11px] font-medium text-muted-foreground">
+              Currency
+            </Label>
+            <Input
+              id="rec-plan-cur"
+              maxLength={3}
+              className="uppercase"
+              placeholder="Currency"
+              value={f.currency}
+              onChange={(e) => setF({ ...f, currency: e.target.value.toUpperCase() })}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="rec-plan-tax" className="text-[11px] font-medium text-muted-foreground">
+              Tax %
+            </Label>
+            <Input
+              id="rec-plan-tax"
+              inputMode="decimal"
+              placeholder="Tax %"
+              value={f.tax_rate}
+              onChange={(e) => setF({ ...f, tax_rate: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="rec-plan-next" className="text-[11px] font-medium text-muted-foreground">
+              Next billing date
+            </Label>
+            <Input
+              id="rec-plan-next"
+              type="date"
+              value={f.next_bill_date}
+              onChange={(e) => setF({ ...f, next_bill_date: e.target.value })}
+            />
+          </div>
           <Button type="submit" variant="hero">
             <Repeat /> Create plan
           </Button>

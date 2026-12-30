@@ -361,54 +361,90 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
             </Button>
           }
         >
-          <div className="mb-3 grid gap-2 rounded-xl border border-border bg-muted/20 p-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Input
-              placeholder="Room no. / area (e.g. Room 204)"
-              value={roomLabel}
-              onChange={(e) => setRoomLabel(e.target.value)}
-            />
-            <select
-              aria-label="Assigned housekeeper"
-              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-              value={staffId}
-              onChange={(e) => setStaffId(e.target.value)}
-            >
-              <option value="">Unassigned housekeeper</option>
-              {staffList.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {staffLabel(s)}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Priority"
-              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-              value={priority}
-              onChange={(e) => setPriority(e.target.value as TaskPriority)}
-            >
-              {PRIORITY_OPTIONS.map((p) => (
-                <option key={p.value} value={p.value}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-            <Input
-              type="date"
-              aria-label="Due date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-            />
-            <Input
-              type="time"
-              aria-label="Scheduled time"
-              value={scheduledTime}
-              onChange={(e) => setScheduledTime(e.target.value)}
-            />
-            <Input
-              placeholder="Note (e.g. deep clean, linen change)"
-              value={taskNote}
-              onChange={(e) => setTaskNote(e.target.value)}
-            />
+          <div className="mb-3 grid items-end gap-3 rounded-xl border border-border bg-muted/20 p-3.5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-1">
+              <Label htmlFor="hk-room-label" className="text-[11px] font-medium text-muted-foreground">
+                Room no. / area *
+              </Label>
+              <Input
+                id="hk-room-label"
+                placeholder="Room no. / area (e.g. Room 204)"
+                value={roomLabel}
+                onChange={(e) => setRoomLabel(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="hk-staff-id" className="text-[11px] font-medium text-muted-foreground">
+                Assigned housekeeper
+              </Label>
+              <select
+                id="hk-staff-id"
+                aria-label="Assigned housekeeper"
+                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                value={staffId}
+                onChange={(e) => setStaffId(e.target.value)}
+              >
+                <option value="">Unassigned housekeeper</option>
+                {staffList.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {staffLabel(s)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="hk-priority" className="text-[11px] font-medium text-muted-foreground">
+                Priority
+              </Label>
+              <select
+                id="hk-priority"
+                aria-label="Priority"
+                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                value={priority}
+                onChange={(e) => setPriority(e.target.value as TaskPriority)}
+              >
+                {PRIORITY_OPTIONS.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="hk-due-date" className="text-[11px] font-medium text-muted-foreground">
+                Turnover date
+              </Label>
+              <Input
+                id="hk-due-date"
+                type="date"
+                aria-label="Due date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="hk-sched-time" className="text-[11px] font-medium text-muted-foreground">
+                Scheduled time
+              </Label>
+              <Input
+                id="hk-sched-time"
+                type="time"
+                aria-label="Scheduled time"
+                value={scheduledTime}
+                onChange={(e) => setScheduledTime(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="hk-note" className="text-[11px] font-medium text-muted-foreground">
+                Housekeeping note
+              </Label>
+              <Input
+                id="hk-note"
+                placeholder="Note (e.g. deep clean, linen change)"
+                value={taskNote}
+                onChange={(e) => setTaskNote(e.target.value)}
+              />
+            </div>
             <Button
               type="button"
               size="sm"

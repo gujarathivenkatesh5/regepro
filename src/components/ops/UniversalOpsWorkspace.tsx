@@ -60,10 +60,13 @@ import {
   type BusinessDocumentRow,
 } from "@/lib/universal-ops.functions";
 import {
+  getBlueprintAssetHints,
   getDocumentExpiryState,
   INDUSTRY_BLUEPRINTS,
   mergeBlueprintsForCategories,
 } from "@/lib/universal-ops-rules";
+import { getCategorySpecialisation } from "@/lib/business-category-specialisation";
+import { resolveOwnerSubTabDisplay } from "@/lib/workspace-hubs";
 import { useBusinessCategoryMeta, useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 
@@ -301,6 +304,35 @@ export function UniversalOpsWorkspace({
   const shootById = new Map((d?.shoots ?? []).map((s) => [s.id, s]));
   const staffById = new Map((d?.staff ?? []).map((s) => [s.id, s]));
   const merged = mergeBlueprintsForCategories(selectedIndustries);
+  const assetHints = getBlueprintAssetHints(selectedIndustries);
+  const categorySpec = getCategorySpecialisation(catMeta.businessType, catMeta.industryCategory);
+  const categoryEditedRef = useRef(false);
+  const [showAllBlueprints, setShowAllBlueprints] = useState(false);
+
+  const orderedBlueprints = useMemo(() => {
+    const matchedKeys = new Set(catMeta.defaultBlueprintKeys);
+    const activeKeys = new Set(selectedIndustries);
+    return [...INDUSTRY_BLUEPRINTS].sort((a, b) => {
+      const aScore = (matchedKeys.has(a.key) ? 0 : activeKeys.has(a.key) ? 1 : 2);
+      const bScore = (matchedKeys.has(b.key) ? 0 : activeKeys.has(b.key) ? 1 : 2);
+      return aScore - bScore;
+    });
+  }, [catMeta.defaultBlueprintKeys, selectedIndustries]);
+
+  const visibleBlueprints = useMemo(() => {
+    if (showAllBlueprints || !catMeta.businessType || catMeta.businessType === "custom") {
+      return orderedBlueprints;
+    }
+    const matchedKeys = new Set([...catMeta.defaultBlueprintKeys, ...selectedIndustries]);
+    const focused = orderedBlueprints.filter((bp) => matchedKeys.has(bp.key));
+    return focused.length > 0 ? focused : orderedBlueprints;
+  }, [
+    showAllBlueprints,
+    catMeta.businessType,
+    catMeta.defaultBlueprintKeys,
+    selectedIndustries,
+    orderedBlueprints,
+  ]);
 
   const assetTerm = assetSearch.trim().toLowerCase();
   const filteredAssets = assets.filter((a) => {
@@ -373,7 +405,7 @@ export function UniversalOpsWorkspace({
   const [assetForm, setAssetForm] = useState({
     assetCode: "",
     name: "",
-    category: "Camera",
+    category: assetHints.defaultCategory,
     serialNumber: "",
     brand: "",
     model: "",
@@ -382,6 +414,12 @@ export function UniversalOpsWorkspace({
     warrantyUntil: "",
     imageUrl: "",
   });
+
+  useEffect(() => {
+    if (!categoryEditedRef.current) {
+      setAssetForm((prev) => ({ ...prev, category: assetHints.defaultCategory }));
+    }
+  }, [assetHints.defaultCategory]);
   const [kitName, setKitName] = useState("");
   const [kitDescription, setKitDescription] = useState("");
   const [kitAssets, setKitAssets] = useState<string[]>([]);
@@ -626,12 +664,14 @@ export function UniversalOpsWorkspace({
       <div className="flex flex-wrap gap-2">
         {(
           [
-            { id: "blueprints", label: "24 Industry Blueprints", icon: Layers },
-            { id: "assets", label: `Equipment & Kits (${assets.length})`, icon: Box },
-            { id: "allocations", label: "Allocations & Maintenance", icon: CalendarRange },
-            { id: "documents", label: "Contracts & Documents", icon: FileText },
-            { id: "shoots", label: "Shoot → Project Links", icon: Link2 },
-          ] as const
+            { id: "blueprints" as const, label: "Industry Blueprints", icon: Layers },
+            { id: "assets" as const, label: `${assetHints.itemLabelPlural} (${assets.length})`, icon: Box },
+            { id: "allocations" as const, label: "Allocations & Maintenance", icon: CalendarRange },
+            { id: "documents" as const, label: "Contracts & Documents", icon: FileText },
+            ...(assetHints.showShootsLinker || (d?.shoots ?? []).length > 0
+              ? [{ id: "shoots" as const, label: "Shoot → Project Links", icon: Link2 }]
+              : []),
+          ]
         ).map(({ id, label, icon: Icon }) => (
           <Button
             key={id}
@@ -704,16 +744,40 @@ export function UniversalOpsWorkspace({
         </div>
       )}
 
-      {/* ---------- 24 INDUSTRY BLUEPRINTS (MULTI-CATEGORY) ---------- */}
+      {/* ---------- INDUSTRY BLUEPRINTS (MULTI-CATEGORY WORKSPACE COMPOSER) ---------- */}
       {tab === "blueprints" && (
         <div className="space-y-4">
           <SectionCard
-            title="Multi-Industry Workspace Composer"
-            description="Select one or multiple divisions operated under this business account to merge workflows, dashboard cards, and equipment categories."
+            title="Industry Blueprints — Multi-Division Composer"
+            description="Blueprints configure your asset categories, operational workflow stages, and quick-launch module shortcuts. Enable extra divisions below only if your business operates across multiple industries."
+            actions={
+              orderedBlueprints.length > visibleBlueprints.length || showAllBlueprints ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowAllBlueprints((v) => !v)}
+                >
+                  <Layers className="size-3.5" aria-hidden />
+                  {showAllBlueprints
+                    ? "Show my division(s) only"
+                    : `Browse all 24 blueprints (+${orderedBlueprints.length - visibleBlueprints.length})`}
+                </Button>
+              ) : undefined
+            }
           >
+            <div className="mb-3 rounded-xl border border-border bg-surface-alt/50 px-3 py-2 text-xs text-muted-foreground">
+              <strong className="text-foreground">What Blueprints do:</strong> Selecting your active
+              industry division(s) automatically pre-fills{" "}
+              <span className="font-medium text-foreground">Equipment &amp; Asset Categories</span>,
+              displays your end-to-end{" "}
+              <span className="font-medium text-foreground">Workflow Stages</span>, and links straight
+              to your business&apos;s relevant tools.
+            </div>
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {INDUSTRY_BLUEPRINTS.map((bp) => {
+              {visibleBlueprints.map((bp) => {
                 const active = selectedIndustries.includes(bp.key);
+                const isPrimary = catMeta.defaultBlueprintKeys.includes(bp.key);
                 return (
                   <button
                     key={bp.key}
@@ -726,8 +790,15 @@ export function UniversalOpsWorkspace({
                     }`}
                   >
                     <BrandIcon name={bp.icon} label={bp.label} size="sm" />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">{bp.label}</p>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate text-sm font-semibold">{bp.label}</p>
+                        {isPrimary && (
+                          <Badge variant="secondary" className="text-[10px]">
+                            Primary
+                          </Badge>
+                        )}
+                      </div>
                       <p className="text-[11px] text-muted-foreground">{bp.group}</p>
                     </div>
                   </button>
@@ -735,9 +806,19 @@ export function UniversalOpsWorkspace({
               })}
             </div>
 
-            <div className="mt-4 grid gap-3 rounded-xl border border-border bg-muted/20 p-4 text-xs md:grid-cols-3">
+            <div className="mt-4 grid gap-3 rounded-xl border border-border bg-muted/20 p-4 text-xs md:grid-cols-2 xl:grid-cols-4">
               <div>
-                <p className="mb-1.5 font-semibold">Merged Dashboard Cards</p>
+                <p className="mb-1.5 font-semibold">Workflow Stages</p>
+                <div className="flex flex-wrap gap-1">
+                  {merged.workflowStages.map((st, idx) => (
+                    <Badge key={st} variant="outline" className="text-[11px]">
+                      {idx + 1}. {st}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="mb-1.5 font-semibold">Tracked Workspace Areas</p>
                 <div className="flex flex-wrap gap-1">
                   {merged.dashboardCards.map((c) => (
                     <Badge key={c} variant="outline">
@@ -747,35 +828,49 @@ export function UniversalOpsWorkspace({
                 </div>
               </div>
               <div>
-                <p className="mb-1.5 font-semibold">Recommended Equipment Categories</p>
+                <p className="mb-1.5 font-semibold">Asset &amp; Equipment Categories</p>
                 <div className="flex flex-wrap gap-1">
                   {merged.assetCategories.map((c) => (
-                    <Badge key={c} variant="secondary">
-                      {c}
-                    </Badge>
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => {
+                        categoryEditedRef.current = true;
+                        setAssetForm((prev) => ({ ...prev, category: c }));
+                        setTab("assets");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/50 px-2.5 py-0.5 text-[11px] font-medium text-secondary-foreground transition hover:border-primary hover:bg-primary/10 hover:text-primary"
+                      title={`Add ${c} in ${assetHints.itemLabelPlural}`}
+                    >
+                      + {c}
+                    </button>
                   ))}
                 </div>
               </div>
               <div>
-                <p className="mb-1.5 font-semibold">Enabled Module Keys</p>
+                <p className="mb-1.5 font-semibold">Quick-Launch Tools</p>
                 <div className="flex flex-wrap gap-1">
-                  {merged.modules.map((m) =>
-                    onNavigate ? (
+                  {merged.modules.map((m) => {
+                    const disp = resolveOwnerSubTabDisplay(m, {
+                      businessType: catMeta.businessType,
+                      industryCategory: catMeta.industryCategory,
+                    });
+                    return onNavigate ? (
                       <button
                         key={m}
                         type="button"
                         onClick={() => onNavigate(m)}
-                        className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[10px] font-semibold text-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        {m}
+                        {disp.label}
                         <ArrowUpRight className="size-2.5" aria-hidden />
                       </button>
                     ) : (
-                      <Badge key={m} variant="outline" className="font-mono text-[10px]">
-                        {m}
+                      <Badge key={m} variant="outline" className="text-[11px]">
+                        {disp.label}
                       </Badge>
-                    ),
-                  )}
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -787,67 +882,152 @@ export function UniversalOpsWorkspace({
       {tab === "assets" && (
         <div className="space-y-4">
           <SectionCard
-            title="Add Individually Tracked Equipment / Asset"
-            description="Cameras, lenses, drones, tools, salon chairs, vehicles, CNC machines, generators, or rental units."
+            title={`Add ${assetHints.itemLabelSingular}`}
+            description={`Track individual items (${merged.assetCategories.slice(0, 6).join(", ")}) with serial numbers, warranty dates, and allocation locking.`}
           >
-            <div className="grid gap-2 md:grid-cols-4">
-              <Input
-                placeholder="Asset code (CAM-01)"
-                value={assetForm.assetCode}
-                onChange={(e) => setAssetForm({ ...assetForm, assetCode: e.target.value })}
-              />
-              <Input
-                placeholder="Name (Sony FX3 Cinema)"
-                value={assetForm.name}
-                onChange={(e) => setAssetForm({ ...assetForm, name: e.target.value })}
-              />
-              <Input
-                placeholder="Category"
-                value={assetForm.category}
-                onChange={(e) => setAssetForm({ ...assetForm, category: e.target.value })}
-              />
-              <Input
-                placeholder="Serial number"
-                value={assetForm.serialNumber}
-                onChange={(e) => setAssetForm({ ...assetForm, serialNumber: e.target.value })}
-              />
+            <datalist id="uni-asset-categories">
+              {merged.assetCategories.map((cat) => (
+                <option key={cat} value={cat} />
+              ))}
+            </datalist>
+            <div className="grid gap-3 md:grid-cols-4">
+              <div className="grid gap-1">
+                <Label htmlFor="uni-asset-code" className="text-[11px] font-medium text-muted-foreground">
+                  Asset code *
+                </Label>
+                <Input
+                  id="uni-asset-code"
+                  placeholder={`e.g. ${assetHints.assetCodeExample}`}
+                  value={assetForm.assetCode}
+                  onChange={(e) => setAssetForm({ ...assetForm, assetCode: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="uni-asset-name" className="text-[11px] font-medium text-muted-foreground">
+                  {assetHints.itemLabelSingular} name *
+                </Label>
+                <Input
+                  id="uni-asset-name"
+                  placeholder={`e.g. ${assetHints.assetNameExample}`}
+                  value={assetForm.name}
+                  onChange={(e) => setAssetForm({ ...assetForm, name: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="uni-asset-category" className="text-[11px] font-medium text-muted-foreground">
+                  Category
+                </Label>
+                <Input
+                  id="uni-asset-category"
+                  list="uni-asset-categories"
+                  placeholder={assetHints.defaultCategory}
+                  value={assetForm.category}
+                  onChange={(e) => {
+                    categoryEditedRef.current = true;
+                    setAssetForm({ ...assetForm, category: e.target.value });
+                  }}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="uni-asset-serial" className="text-[11px] font-medium text-muted-foreground">
+                  Serial number
+                </Label>
+                <Input
+                  id="uni-asset-serial"
+                  placeholder="Serial / chassis no."
+                  value={assetForm.serialNumber}
+                  onChange={(e) => setAssetForm({ ...assetForm, serialNumber: e.target.value })}
+                />
+              </div>
             </div>
-            <div className="mt-2 grid gap-2 md:grid-cols-5">
-              <Input
-                placeholder="Brand (optional)"
-                value={assetForm.brand}
-                onChange={(e) => setAssetForm({ ...assetForm, brand: e.target.value })}
-              />
-              <Input
-                placeholder="Model (optional)"
-                value={assetForm.model}
-                onChange={(e) => setAssetForm({ ...assetForm, model: e.target.value })}
-              />
-              <Input
-                placeholder="Storage location"
-                value={assetForm.storageLocation}
-                onChange={(e) => setAssetForm({ ...assetForm, storageLocation: e.target.value })}
-              />
-              <Input
-                type="number"
-                min={0}
-                step="0.01"
-                placeholder="Purchase value"
-                value={assetForm.purchaseValue}
-                onChange={(e) => setAssetForm({ ...assetForm, purchaseValue: e.target.value })}
-              />
-              <Input
-                type="date"
-                title="Warranty until"
-                value={assetForm.warrantyUntil}
-                onChange={(e) => setAssetForm({ ...assetForm, warrantyUntil: e.target.value })}
-              />
+            {merged.assetCategories.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-muted-foreground">Blueprint categories:</span>
+                {merged.assetCategories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => {
+                      categoryEditedRef.current = true;
+                      setAssetForm({ ...assetForm, category: cat });
+                    }}
+                    className={`rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
+                      assetForm.category.toLowerCase() === cat.toLowerCase()
+                        ? "border-primary bg-primary/10 font-medium text-primary"
+                        : "border-border bg-card text-muted-foreground hover:border-primary hover:text-foreground"
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="mt-3 grid gap-3 md:grid-cols-5">
+              <div className="grid gap-1">
+                <Label htmlFor="uni-asset-brand" className="text-[11px] font-medium text-muted-foreground">
+                  Brand (optional)
+                </Label>
+                <Input
+                  id="uni-asset-brand"
+                  placeholder="Brand / make"
+                  value={assetForm.brand}
+                  onChange={(e) => setAssetForm({ ...assetForm, brand: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="uni-asset-model" className="text-[11px] font-medium text-muted-foreground">
+                  Model (optional)
+                </Label>
+                <Input
+                  id="uni-asset-model"
+                  placeholder="Model number"
+                  value={assetForm.model}
+                  onChange={(e) => setAssetForm({ ...assetForm, model: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="uni-asset-loc" className="text-[11px] font-medium text-muted-foreground">
+                  Storage location
+                </Label>
+                <Input
+                  id="uni-asset-loc"
+                  placeholder="Locker, cabinet, bay or branch"
+                  value={assetForm.storageLocation}
+                  onChange={(e) => setAssetForm({ ...assetForm, storageLocation: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="uni-asset-val" className="text-[11px] font-medium text-muted-foreground">
+                  Purchase value ({locale.symbol})
+                </Label>
+                <Input
+                  id="uni-asset-val"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder="0.00"
+                  value={assetForm.purchaseValue}
+                  onChange={(e) => setAssetForm({ ...assetForm, purchaseValue: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="uni-asset-war" className="text-[11px] font-medium text-muted-foreground">
+                  Warranty expiry date
+                </Label>
+                <Input
+                  id="uni-asset-war"
+                  type="date"
+                  title="Warranty until"
+                  value={assetForm.warrantyUntil}
+                  onChange={(e) => setAssetForm({ ...assetForm, warrantyUntil: e.target.value })}
+                />
+              </div>
             </div>
             <div className="mt-3">
               <MediaUploader
                 businessId={businessId}
                 category="general"
-                label="Upload equipment photo (optional)"
+                label={`Upload ${assetHints.itemLabelSingular.toLowerCase()} photo (optional)`}
                 value={assetForm.imageUrl}
                 onUploaded={(a) => setAssetForm({ ...assetForm, imageUrl: a.url })}
                 onClear={() => setAssetForm({ ...assetForm, imageUrl: "" })}
@@ -875,11 +1055,12 @@ export function UniversalOpsWorkspace({
                         warrantyUntil: assetForm.warrantyUntil || null,
                         imageUrl: assetForm.imageUrl,
                       },
-                    }).then(() =>
+                    }).then(() => {
+                      categoryEditedRef.current = false;
                       setAssetForm({
                         assetCode: "",
                         name: "",
-                        category: "Camera",
+                        category: assetHints.defaultCategory,
                         serialNumber: "",
                         brand: "",
                         model: "",
@@ -887,8 +1068,8 @@ export function UniversalOpsWorkspace({
                         purchaseValue: "",
                         warrantyUntil: "",
                         imageUrl: "",
-                      }),
-                    ),
+                      });
+                    }),
                   "Asset added to registry",
                 )
               }
@@ -1053,22 +1234,32 @@ export function UniversalOpsWorkspace({
 
           <SectionCard
             title={`Equipment Kits (${kits.length})`}
-            description="Group multiple assets (e.g. Wedding Cinema Kit) so booking reserves every component together and blocks overlaps."
+            description={`Group multiple items (e.g. ${assetHints.kitNameExample}) so booking reserves every component together and blocks overlaps.`}
           >
             <div className="space-y-3">
-              <div className="flex flex-wrap gap-2">
-                <Input
-                  className="max-w-xs"
-                  placeholder="Kit name (e.g. Wedding Cinema Kit)"
-                  value={kitName}
-                  onChange={(e) => setKitName(e.target.value)}
-                />
-                <Input
-                  className="max-w-sm"
-                  placeholder="Description (optional)"
-                  value={kitDescription}
-                  onChange={(e) => setKitDescription(e.target.value)}
-                />
+              <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto]">
+                <div className="grid gap-1">
+                  <Label htmlFor="uni-kit-name" className="text-[11px] font-medium text-muted-foreground">
+                    Kit name *
+                  </Label>
+                  <Input
+                    id="uni-kit-name"
+                    placeholder={`e.g. ${assetHints.kitNameExample}`}
+                    value={kitName}
+                    onChange={(e) => setKitName(e.target.value)}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="uni-kit-desc" className="text-[11px] font-medium text-muted-foreground">
+                    Description (optional)
+                  </Label>
+                  <Input
+                    id="uni-kit-desc"
+                    placeholder="Contents or usage notes"
+                    value={kitDescription}
+                    onChange={(e) => setKitDescription(e.target.value)}
+                  />
+                </div>
                 <Button
                   type="button"
                   variant="hero"
@@ -1218,113 +1409,157 @@ export function UniversalOpsWorkspace({
             title="Reserve / Checkout Equipment (Overlap-Protected)"
             description="Server blocks double-booking any single asset or component inside a kit."
           >
-            <div className="grid gap-2 text-xs">
-              <div className="grid grid-cols-2 gap-2">
-                <select
-                  aria-label="Allocation mode"
-                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
-                  value={allocForm.mode}
-                  onChange={(e) =>
-                    setAllocForm({
-                      ...allocForm,
-                      mode: e.target.value as "asset" | "kit",
-                      targetId: "",
-                    })
-                  }
-                >
-                  <option value="asset">Single Asset</option>
-                  <option value="kit">Full Equipment Kit</option>
-                </select>
-                <select
-                  aria-label={allocForm.mode === "asset" ? "Select asset" : "Select equipment kit"}
-                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
-                  value={
-                    (allocForm.mode === "asset"
-                      ? assets.some((a) => a.id === allocForm.targetId)
-                      : activeKits.some((k) => k.id === allocForm.targetId))
-                      ? allocForm.targetId
-                      : ""
-                  }
-                  onChange={(e) => setAllocForm({ ...allocForm, targetId: e.target.value })}
-                >
-                  <option value="">Select...</option>
-                  {allocForm.mode === "asset"
-                    ? assets.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.asset_code} · {a.name}
-                        </option>
-                      ))
-                    : activeKits.map((k) => (
-                        <option key={k.id} value={k.id}>
-                          {k.name} ({k.assetIds.length} items)
-                        </option>
-                      ))}
-                </select>
+            <div className="grid gap-3 text-xs">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="grid gap-1">
+                  <Label htmlFor="uni-alloc-mode" className="text-[11px] font-medium text-muted-foreground">
+                    Allocation mode
+                  </Label>
+                  <select
+                    id="uni-alloc-mode"
+                    aria-label="Allocation mode"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
+                    value={allocForm.mode}
+                    onChange={(e) =>
+                      setAllocForm({
+                        ...allocForm,
+                        mode: e.target.value as "asset" | "kit",
+                        targetId: "",
+                      })
+                    }
+                  >
+                    <option value="asset">Single {assetHints.itemLabelSingular}</option>
+                    <option value="kit">Full Equipment Kit</option>
+                  </select>
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="uni-alloc-target" className="text-[11px] font-medium text-muted-foreground">
+                    {allocForm.mode === "asset" ? `Select ${assetHints.itemLabelSingular.toLowerCase()} *` : "Select kit *"}
+                  </Label>
+                  <select
+                    id="uni-alloc-target"
+                    aria-label={allocForm.mode === "asset" ? "Select asset" : "Select equipment kit"}
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
+                    value={
+                      (allocForm.mode === "asset"
+                        ? assets.some((a) => a.id === allocForm.targetId)
+                        : activeKits.some((k) => k.id === allocForm.targetId))
+                        ? allocForm.targetId
+                        : ""
+                    }
+                    onChange={(e) => setAllocForm({ ...allocForm, targetId: e.target.value })}
+                  >
+                    <option value="">Select...</option>
+                    {allocForm.mode === "asset"
+                      ? assets.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.asset_code} · {a.name}
+                          </option>
+                        ))
+                      : activeKits.map((k) => (
+                          <option key={k.id} value={k.id}>
+                            {k.name} ({k.assetIds.length} items)
+                          </option>
+                        ))}
+                  </select>
+                </div>
               </div>
               <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
                 <div className="min-w-0">
-                  <Label className="text-[11px]">Start</Label>
+                  <Label htmlFor="uni-alloc-start" className="text-[11px] font-medium text-muted-foreground">
+                    Checkout / start time
+                  </Label>
                   <Input
+                    id="uni-alloc-start"
                     type="datetime-local"
                     value={allocForm.startAt}
                     onChange={(e) => setAllocForm({ ...allocForm, startAt: e.target.value })}
                   />
                 </div>
                 <div className="min-w-0">
-                  <Label className="text-[11px]">Return</Label>
+                  <Label htmlFor="uni-alloc-end" className="text-[11px] font-medium text-muted-foreground">
+                    Expected return time
+                  </Label>
                   <Input
+                    id="uni-alloc-end"
                     type="datetime-local"
                     value={allocForm.endAt}
                     onChange={(e) => setAllocForm({ ...allocForm, endAt: e.target.value })}
                   />
                 </div>
               </div>
-              <div className="grid gap-2 sm:grid-cols-3">
-                <select
-                  aria-label="Link project (optional)"
-                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
-                  value={(d?.projects ?? []).some((p) => p.id === allocForm.projectId) ? allocForm.projectId : ""}
-                  onChange={(e) => setAllocForm({ ...allocForm, projectId: e.target.value })}
-                >
-                  <option value="">Project (optional)</option>
-                  {(d?.projects ?? []).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Link shoot (optional)"
-                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
-                  value={(d?.shoots ?? []).some((s) => s.id === allocForm.shootId) ? allocForm.shootId : ""}
-                  onChange={(e) => setAllocForm({ ...allocForm, shootId: e.target.value })}
-                >
-                  <option value="">Shoot (optional)</option>
-                  {(d?.shoots ?? []).map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.title}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Assign staff (optional)"
-                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
-                  value={(d?.staff ?? []).some((st) => st.id === allocForm.staffId) ? allocForm.staffId : ""}
-                  onChange={(e) => setAllocForm({ ...allocForm, staffId: e.target.value })}
-                >
-                  <option value="">Staff (optional)</option>
-                  {(d?.staff ?? []).map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.full_name}
-                    </option>
-                  ))}
-                </select>
+              <div className={`grid gap-2 ${assetHints.showShootsLinker || (d?.shoots ?? []).length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+                <div className="grid gap-1">
+                  <Label htmlFor="uni-alloc-proj" className="text-[11px] font-medium text-muted-foreground">
+                    Link {categorySpec.projectNoun.toLowerCase()} (optional)
+                  </Label>
+                  <select
+                    id="uni-alloc-proj"
+                    aria-label="Link project (optional)"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
+                    value={(d?.projects ?? []).some((p) => p.id === allocForm.projectId) ? allocForm.projectId : ""}
+                    onChange={(e) => setAllocForm({ ...allocForm, projectId: e.target.value })}
+                  >
+                    <option value="">{categorySpec.projectNoun} (optional)</option>
+                    {(d?.projects ?? []).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {(assetHints.showShootsLinker || (d?.shoots ?? []).length > 0) && (
+                  <div className="grid gap-1">
+                    <Label htmlFor="uni-alloc-shoot" className="text-[11px] font-medium text-muted-foreground">
+                      Link shoot (optional)
+                    </Label>
+                    <select
+                      id="uni-alloc-shoot"
+                      aria-label="Link shoot (optional)"
+                      className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
+                      value={(d?.shoots ?? []).some((s) => s.id === allocForm.shootId) ? allocForm.shootId : ""}
+                      onChange={(e) => setAllocForm({ ...allocForm, shootId: e.target.value })}
+                    >
+                      <option value="">Shoot (optional)</option>
+                      {(d?.shoots ?? []).map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="grid gap-1">
+                  <Label htmlFor="uni-alloc-staff" className="text-[11px] font-medium text-muted-foreground">
+                    Assigned team member (optional)
+                  </Label>
+                  <select
+                    id="uni-alloc-staff"
+                    aria-label="Assign staff (optional)"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
+                    value={(d?.staff ?? []).some((st) => st.id === allocForm.staffId) ? allocForm.staffId : ""}
+                    onChange={(e) => setAllocForm({ ...allocForm, staffId: e.target.value })}
+                  >
+                    <option value="">Staff (optional)</option>
+                    {(d?.staff ?? []).map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <Input
-                placeholder="Purpose / Venue / Client"
-                value={allocForm.purpose}
-                onChange={(e) => setAllocForm({ ...allocForm, purpose: e.target.value })}
-              />
+              <div className="grid gap-1">
+                <Label htmlFor="uni-alloc-purpose" className="text-[11px] font-medium text-muted-foreground">
+                  Purpose / location / client
+                </Label>
+                <Input
+                  id="uni-alloc-purpose"
+                  placeholder="Purpose / Venue / Client"
+                  value={allocForm.purpose}
+                  onChange={(e) => setAllocForm({ ...allocForm, purpose: e.target.value })}
+                />
+              </div>
               <Button
                 type="button"
                 variant="hero"
@@ -1464,44 +1699,62 @@ export function UniversalOpsWorkspace({
             title="Maintenance & Inspection Log"
             description="Record calibration, damage, repairs, and next service dates."
           >
-            <div className="grid gap-2 text-xs">
-              <div className="grid grid-cols-2 gap-2">
-                <select
-                  aria-label="Asset for maintenance"
-                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
-                  value={assets.some((a) => a.id === maintForm.assetId) ? maintForm.assetId : ""}
-                  onChange={(e) => setMaintForm({ ...maintForm, assetId: e.target.value })}
-                >
-                  <option value="">Select asset</option>
-                  {assets.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.asset_code} · {a.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Maintenance log type"
-                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
-                  value={maintForm.logKind}
-                  onChange={(e) =>
-                    setMaintForm({
-                      ...maintForm,
-                      logKind: e.target.value as typeof maintForm.logKind,
-                    })
-                  }
-                >
-                  <option value="maintenance">Maintenance</option>
-                  <option value="inspection">Inspection</option>
-                  <option value="damage">Damage report</option>
-                  <option value="calibration">Calibration</option>
-                  <option value="repair">Repair</option>
-                </select>
+            <div className="grid gap-3 text-xs">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="grid gap-1">
+                  <Label htmlFor="uni-maint-asset" className="text-[11px] font-medium text-muted-foreground">
+                    {assetHints.itemLabelSingular} *
+                  </Label>
+                  <select
+                    id="uni-maint-asset"
+                    aria-label="Asset for maintenance"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
+                    value={assets.some((a) => a.id === maintForm.assetId) ? maintForm.assetId : ""}
+                    onChange={(e) => setMaintForm({ ...maintForm, assetId: e.target.value })}
+                  >
+                    <option value="">Select asset</option>
+                    {assets.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.asset_code} · {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="uni-maint-kind" className="text-[11px] font-medium text-muted-foreground">
+                    Log type
+                  </Label>
+                  <select
+                    id="uni-maint-kind"
+                    aria-label="Maintenance log type"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
+                    value={maintForm.logKind}
+                    onChange={(e) =>
+                      setMaintForm({
+                        ...maintForm,
+                        logKind: e.target.value as typeof maintForm.logKind,
+                      })
+                    }
+                  >
+                    <option value="maintenance">Maintenance</option>
+                    <option value="inspection">Inspection</option>
+                    <option value="damage">Damage report</option>
+                    <option value="calibration">Calibration</option>
+                    <option value="repair">Repair</option>
+                  </select>
+                </div>
               </div>
-              <Input
-                placeholder="Summary (e.g. Sensor cleaning)"
-                value={maintForm.summary}
-                onChange={(e) => setMaintForm({ ...maintForm, summary: e.target.value })}
-              />
+              <div className="grid gap-1">
+                <Label htmlFor="uni-maint-summary" className="text-[11px] font-medium text-muted-foreground">
+                  Maintenance summary *
+                </Label>
+                <Input
+                  id="uni-maint-summary"
+                  placeholder={`e.g. ${assetHints.maintenanceExample}`}
+                  value={maintForm.summary}
+                  onChange={(e) => setMaintForm({ ...maintForm, summary: e.target.value })}
+                />
+              </div>
               <Button
                 type="button"
                 variant="hero"
@@ -1570,40 +1823,63 @@ export function UniversalOpsWorkspace({
       {/* ---------- CONTRACTS & DOCUMENTS VAULT ---------- */}
       {tab === "documents" && (
         <SectionCard
-          title="Contracts, Call Sheets, Warranties & Compliance Vault"
+          title="Contracts, Agreements, Warranties & Compliance Vault"
           description="Upload private files to secure storage, track approval states, and monitor expiry reminders."
         >
-          <div className="grid gap-2 text-xs md:grid-cols-4">
-            <select
-              aria-label="Document type"
-              className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
-              value={docForm.docKind}
-              onChange={(e) => setDocForm({ ...docForm, docKind: e.target.value as DocKind })}
-            >
-              {DOC_KIND_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+          <div className="grid gap-3 text-xs md:grid-cols-4">
+            <div className="grid gap-1">
+              <Label htmlFor="uni-doc-kind" className="text-[11px] font-medium text-muted-foreground">
+                Document type
+              </Label>
+              <select
+                id="uni-doc-kind"
+                aria-label="Document type"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
+                value={docForm.docKind}
+                onChange={(e) => setDocForm({ ...docForm, docKind: e.target.value as DocKind })}
+              >
+                {DOC_KIND_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid gap-1 md:col-span-2">
+              <Label htmlFor="uni-doc-title" className="text-[11px] font-medium text-muted-foreground">
+                Document title *
+              </Label>
+              <Input
+                id="uni-doc-title"
+                placeholder={`e.g. ${assetHints.docTitleExample}`}
+                value={docForm.title}
+                onChange={(e) => setDocForm({ ...docForm, title: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="uni-doc-expiry" className="text-[11px] font-medium text-muted-foreground">
+                Expiry / renewal date (optional)
+              </Label>
+              <Input
+                id="uni-doc-expiry"
+                type="date"
+                aria-label="Document expiry date"
+                value={docForm.expiresOn}
+                onChange={(e) => setDocForm({ ...docForm, expiresOn: e.target.value })}
+              />
+            </div>
+          </div>
+          <div className="mt-2 grid gap-1 text-xs">
+            <Label htmlFor="uni-doc-notes" className="text-[11px] font-medium text-muted-foreground">
+              Notes (optional)
+            </Label>
             <Input
-              className="md:col-span-2"
-              placeholder="Document title"
-              value={docForm.title}
-              onChange={(e) => setDocForm({ ...docForm, title: e.target.value })}
-            />
-            <Input
-              type="date"
-              value={docForm.expiresOn}
-              onChange={(e) => setDocForm({ ...docForm, expiresOn: e.target.value })}
+              id="uni-doc-notes"
+              placeholder="Terms, signatories or renewal instructions"
+              value={docForm.notes}
+              onChange={(e) => setDocForm({ ...docForm, notes: e.target.value })}
             />
           </div>
-          <Input
-            className="mt-2 text-xs"
-            placeholder="Notes (optional)"
-            value={docForm.notes}
-            onChange={(e) => setDocForm({ ...docForm, notes: e.target.value })}
-          />
           <div className="mt-3">
             <MediaUploader
               businessId={businessId}

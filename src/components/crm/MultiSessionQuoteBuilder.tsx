@@ -615,7 +615,7 @@ export function MultiSessionQuoteBuilder({
                           className="h-8 w-36 text-xs"
                           maxLength={80}
                           disabled={disabled}
-                          placeholder="Type (Ceremony / Phase)"
+                          placeholder={`e.g. ${spec.multiDayBlueprintPresets[0]?.days[0]?.sessions[0]?.sessionType || "Stage / Phase"}`}
                           value={ses.sessionType}
                           onChange={(e) =>
                             updateSession(day.id, ses.id, { sessionType: e.target.value })
@@ -650,7 +650,7 @@ export function MultiSessionQuoteBuilder({
                           className="h-8 w-36 text-xs"
                           maxLength={160}
                           disabled={disabled}
-                          placeholder="Hall / room / spot"
+                          placeholder="Room / bay / venue"
                           value={ses.location}
                           onChange={(e) =>
                             updateSession(day.id, ses.id, { location: e.target.value })
@@ -793,7 +793,11 @@ export function MultiSessionQuoteBuilder({
                                 className="h-7 min-w-[160px] flex-1 text-[11px]"
                                 maxLength={300}
                                 disabled={disabled}
-                                placeholder="Notes / deliverables (e.g. Raw photos + 1 trailer, 400 sheets...)"
+                                placeholder={
+                                  spec.businessType === "photography_videography"
+                                    ? "Notes / deliverables (e.g. Raw photos + highlight film, album sheets)"
+                                    : "Notes / scope / deliverables"
+                                }
                                 value={line.description}
                                 onChange={(e) =>
                                   updateLine(day.id, ses.id, line.id, {
@@ -819,10 +823,10 @@ export function MultiSessionQuoteBuilder({
                               {!disabled && (
                                 <div className="flex items-center gap-1">
                                   <Input
-                                    aria-label={`Add gear or resource for line ${lIdx + 1}`}
+                                    aria-label={`Add resource for line ${lIdx + 1}`}
                                     className="h-7 w-32 text-[11px]"
                                     maxLength={60}
-                                    placeholder="+ Gear / room"
+                                    placeholder="+ Resource / kit"
                                     value={resourceInputs[line.id] ?? ""}
                                     onChange={(e) =>
                                       setResourceInputs((prev) => ({

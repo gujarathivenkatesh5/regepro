@@ -262,40 +262,58 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
         title="Recipes & Automatic Stock Deduction"
         description="Link menu items to inventory products. Completed POS orders deduct ingredient quantities once (idempotency-protected)."
       >
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <select
-            aria-label="Menu item"
-            className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
-            value={(d?.menu ?? []).some((m) => m.id === recipeForm.catalogItemId) ? recipeForm.catalogItemId : ""}
-            onChange={(e) => setRecipeForm({ ...recipeForm, catalogItemId: e.target.value })}
-          >
-            <option value="">Select menu item</option>
-            {(d?.menu ?? []).map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Ingredient product"
-            className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
-            value={(d?.products ?? []).some((p) => p.id === recipeForm.productId) ? recipeForm.productId : ""}
-            onChange={(e) => setRecipeForm({ ...recipeForm, productId: e.target.value })}
-          >
-            <option value="">Ingredient (from Products)</option>
-            {(d?.products ?? []).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.stock_qty} {p.unit})
-              </option>
-            ))}
-          </select>
-          <Input
-            type="number"
-            step="0.01"
-            placeholder="Qty/serving"
-            value={recipeForm.qtyPerServing}
-            onChange={(e) => setRecipeForm({ ...recipeForm, qtyPerServing: e.target.value })}
-          />
+        <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-1">
+            <Label htmlFor="rec-menu-item" className="text-[11px] font-medium text-muted-foreground">
+              {isFood ? "Menu dish" : "Service / item"} *
+            </Label>
+            <select
+              id="rec-menu-item"
+              aria-label="Menu item"
+              className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
+              value={(d?.menu ?? []).some((m) => m.id === recipeForm.catalogItemId) ? recipeForm.catalogItemId : ""}
+              onChange={(e) => setRecipeForm({ ...recipeForm, catalogItemId: e.target.value })}
+            >
+              <option value="">Select {isFood ? "menu item" : "catalogue item"}</option>
+              {(d?.menu ?? []).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="rec-ing-prod" className="text-[11px] font-medium text-muted-foreground">
+              Ingredient / consumable *
+            </Label>
+            <select
+              id="rec-ing-prod"
+              aria-label="Ingredient product"
+              className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
+              value={(d?.products ?? []).some((p) => p.id === recipeForm.productId) ? recipeForm.productId : ""}
+              onChange={(e) => setRecipeForm({ ...recipeForm, productId: e.target.value })}
+            >
+              <option value="">Ingredient (from Products)</option>
+              {(d?.products ?? []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.stock_qty} {p.unit})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="rec-qty" className="text-[11px] font-medium text-muted-foreground">
+              Qty per serving / use
+            </Label>
+            <Input
+              id="rec-qty"
+              type="number"
+              step="0.01"
+              placeholder="Qty/serving"
+              value={recipeForm.qtyPerServing}
+              onChange={(e) => setRecipeForm({ ...recipeForm, qtyPerServing: e.target.value })}
+            />
+          </div>
           <Button
             type="button"
             variant="hero"
@@ -485,64 +503,92 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
             </Button>
           }
         >
-          <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
-            <Input
-              className="sm:col-span-2"
-              placeholder="Printer name (e.g. Counter 80mm)"
-              value={printerForm.name}
-              onChange={(e) => setPrinterForm({ ...printerForm, name: e.target.value })}
-            />
-            <select
-              aria-label="Printer role"
-              className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
-              value={printerForm.role}
-              onChange={(e) =>
-                setPrinterForm({ ...printerForm, role: e.target.value as typeof printerForm.role })
-              }
-            >
-              <option value="receipt">Receipt</option>
-              <option value="kitchen">{isFood ? "Kitchen (KOT)" : "Prep Station"}</option>
-              <option value="bar">{isFood ? "Bar (BOT)" : "Counter / Beverage"}</option>
-              <option value="invoice_a4">A4 Invoice</option>
-              <option value="label">Barcode Label</option>
-            </select>
-            <select
-              aria-label="Paper width"
-              className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
-              value={printerForm.paperWidth}
-              onChange={(e) =>
-                setPrinterForm({
-                  ...printerForm,
-                  paperWidth: e.target.value as typeof printerForm.paperWidth,
-                })
-              }
-            >
-              <option value="58mm">58mm pocket thermal</option>
-              <option value="80mm">80mm counter thermal</option>
-              <option value="A4">A4 sheet</option>
-            </select>
-            <select
-              aria-label="Connection mode"
-              className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:col-span-2 sm:text-xs"
-              value={printerForm.connectionMode}
-              onChange={(e) =>
-                setPrinterForm({
-                  ...printerForm,
-                  connectionMode: e.target.value as typeof printerForm.connectionMode,
-                })
-              }
-            >
-              <option value="browser_print">Browser Print (ready on all OS)</option>
-              <option value="local_bridge">Local Print Bridge (requires agent)</option>
-              <option value="network_escpos">Network ESC/POS IP (LAN bridge)</option>
-            </select>
-            <Input
-              className="sm:col-span-2"
-              placeholder="Optional IP / bridge endpoint (e.g. 192.168.1.50:9100)"
-              aria-label="Printer endpoint"
-              value={printerForm.endpoint}
-              onChange={(e) => setPrinterForm({ ...printerForm, endpoint: e.target.value })}
-            />
+          <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+            <div className="grid gap-1 sm:col-span-2">
+              <Label htmlFor="hw-pr-name" className="text-[11px] font-medium text-muted-foreground">
+                Printer profile name *
+              </Label>
+              <Input
+                id="hw-pr-name"
+                placeholder="Printer name (e.g. Counter 80mm)"
+                value={printerForm.name}
+                onChange={(e) => setPrinterForm({ ...printerForm, name: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="hw-pr-role" className="text-[11px] font-medium text-muted-foreground">
+                Printer role
+              </Label>
+              <select
+                id="hw-pr-role"
+                aria-label="Printer role"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
+                value={printerForm.role}
+                onChange={(e) =>
+                  setPrinterForm({ ...printerForm, role: e.target.value as typeof printerForm.role })
+                }
+              >
+                <option value="receipt">Receipt</option>
+                <option value="kitchen">{isFood ? "Kitchen (KOT)" : "Prep Station"}</option>
+                <option value="bar">{isFood ? "Bar (BOT)" : "Counter / Beverage"}</option>
+                <option value="invoice_a4">A4 Invoice</option>
+                <option value="label">Barcode Label</option>
+              </select>
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="hw-pr-width" className="text-[11px] font-medium text-muted-foreground">
+                Paper width
+              </Label>
+              <select
+                id="hw-pr-width"
+                aria-label="Paper width"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
+                value={printerForm.paperWidth}
+                onChange={(e) =>
+                  setPrinterForm({
+                    ...printerForm,
+                    paperWidth: e.target.value as typeof printerForm.paperWidth,
+                  })
+                }
+              >
+                <option value="58mm">58mm pocket thermal</option>
+                <option value="80mm">80mm counter thermal</option>
+                <option value="A4">A4 sheet</option>
+              </select>
+            </div>
+            <div className="grid gap-1 sm:col-span-2">
+              <Label htmlFor="hw-pr-conn" className="text-[11px] font-medium text-muted-foreground">
+                Connection mode
+              </Label>
+              <select
+                id="hw-pr-conn"
+                aria-label="Connection mode"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
+                value={printerForm.connectionMode}
+                onChange={(e) =>
+                  setPrinterForm({
+                    ...printerForm,
+                    connectionMode: e.target.value as typeof printerForm.connectionMode,
+                  })
+                }
+              >
+                <option value="browser_print">Browser Print (ready on all OS)</option>
+                <option value="local_bridge">Local Print Bridge (requires agent)</option>
+                <option value="network_escpos">Network ESC/POS IP (LAN bridge)</option>
+              </select>
+            </div>
+            <div className="grid gap-1 sm:col-span-2">
+              <Label htmlFor="hw-pr-ep" className="text-[11px] font-medium text-muted-foreground">
+                IP / bridge endpoint (optional)
+              </Label>
+              <Input
+                id="hw-pr-ep"
+                placeholder="Optional IP / bridge endpoint (e.g. 192.168.1.50:9100)"
+                aria-label="Printer endpoint"
+                value={printerForm.endpoint}
+                onChange={(e) => setPrinterForm({ ...printerForm, endpoint: e.target.value })}
+              />
+            </div>
           </div>
           <Button
             type="button"

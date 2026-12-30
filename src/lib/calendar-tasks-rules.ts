@@ -326,27 +326,56 @@ export function industryRecordCategory(
   const ind = (industryKey ?? "").trim().toLowerCase();
   const rec = (recordType ?? "").trim().toLowerCase();
 
+  if (
+    rec.includes("shoot") ||
+    rec.includes("editing") ||
+    rec.includes("retouch") ||
+    rec.includes("album") ||
+    rec.includes("drone")
+  ) {
+    return "shoots";
+  }
   if (rec.includes("housekeeping") || rec.includes("room_") || rec.includes("guest_checkin") || ind === "hotel") {
     return "hospitality";
   }
   if (rec.includes("bill") || rec.includes("installment") || rec.includes("credit_sale") || rec.includes("invoice")) {
     return "finance";
   }
-  if (rec.includes("expiry") || rec.includes("reconcile") || rec.includes("bulk_pack") || rec.includes("stock")) {
+  if (
+    rec.includes("expiry") ||
+    rec.includes("reconcile") ||
+    rec.includes("bulk_pack") ||
+    rec.includes("stock") ||
+    rec.includes("input_dispatch") ||
+    rec.includes("harvest_batch")
+  ) {
     return "inventory";
   }
-  if (rec.includes("return_exchange") || rec.includes("counter_note")) {
+  if (
+    rec.includes("return_exchange") ||
+    rec.includes("counter_note") ||
+    rec.includes("catering") ||
+    rec.includes("custom_cake") ||
+    rec.includes("garment_batch") ||
+    rec.includes("shipment_dispatch") ||
+    rec.includes("site_dispatch")
+  ) {
     return "orders";
   }
   if (
     rec.includes("installation") ||
-    rec.includes("repair_custom") ||
+    rec.includes("repair") ||
     rec.includes("job_card") ||
-    rec.includes("work_order")
+    rec.includes("work_order") ||
+    rec.includes("it_ticket") ||
+    rec.includes("device_repair") ||
+    rec.includes("amc_check") ||
+    rec.includes("print_") ||
+    rec.includes("custom_stitch")
   ) {
     return "service";
   }
-  if (rec.includes("site_visit") || rec.includes("viewing")) {
+  if (rec.includes("site_visit") || rec.includes("viewing") || rec.includes("loan_file")) {
     if (
       ind === "services" ||
       ind === "home_services_repairs" ||
@@ -370,11 +399,26 @@ export function industryRecordCategory(
     rec.includes("no_show") ||
     rec.includes("pt_session") ||
     rec.includes("hearing") ||
-    rec.includes("consultation")
+    rec.includes("consultation") ||
+    rec.includes("vet_") ||
+    rec.includes("pet_") ||
+    rec.includes("trial_fitting") ||
+    rec.includes("puja_") ||
+    rec.includes("astro_") ||
+    rec.includes("vastu_")
   ) {
     return "bookings";
   }
-  if (rec.includes("batch") || rec.includes("checklist") || rec.includes("milestone") || ind === "events") {
+  if (
+    rec.includes("batch") ||
+    rec.includes("checklist") ||
+    rec.includes("milestone") ||
+    rec.includes("event_") ||
+    rec.includes("boq_") ||
+    rec.includes("release_sprint") ||
+    rec.includes("campaign_sprint") ||
+    ind === "events"
+  ) {
     return "projects";
   }
   if (ind === "clinic" || ind === "healthcare" || ind === "salon" || ind === "gym") {

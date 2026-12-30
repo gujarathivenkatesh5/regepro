@@ -426,28 +426,39 @@ export function RestaurantFloorPosPanel({
               title="Floors & Dining Areas"
               description="Indoor, outdoor, rooftop, family, private dining or bar."
             >
-              <div className="flex flex-wrap gap-2">
-                <Input
-                  className="min-w-[160px] flex-1"
-                  placeholder="e.g. Rooftop Lounge"
-                  value={floorName}
-                  onChange={(e) => setFloorName(e.target.value)}
-                />
-                <select
-                  aria-label="Floor area type"
-                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                  value={floorKind}
-                  onChange={(e) => setFloorKind(e.target.value as typeof floorKind)}
-                >
-                  <option value="indoor">Indoor</option>
-                  <option value="outdoor">Outdoor</option>
-                  <option value="rooftop">Rooftop</option>
-                  <option value="family">Family</option>
-                  <option value="private">Private</option>
-                  <option value="bar">Bar</option>
-                  <option value="takeaway">Takeaway</option>
-                  <option value="custom">Custom</option>
-                </select>
+              <div className="grid items-end gap-2.5 sm:grid-cols-[minmax(160px,1fr)_auto_auto]">
+                <div className="grid gap-1">
+                  <Label htmlFor="pos-floor-name" className="text-[11px] font-medium text-muted-foreground">
+                    Floor / area name *
+                  </Label>
+                  <Input
+                    id="pos-floor-name"
+                    placeholder="e.g. Rooftop Lounge"
+                    value={floorName}
+                    onChange={(e) => setFloorName(e.target.value)}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="pos-floor-kind" className="text-[11px] font-medium text-muted-foreground">
+                    Area type
+                  </Label>
+                  <select
+                    id="pos-floor-kind"
+                    aria-label="Floor area type"
+                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    value={floorKind}
+                    onChange={(e) => setFloorKind(e.target.value as typeof floorKind)}
+                  >
+                    <option value="indoor">Indoor</option>
+                    <option value="outdoor">Outdoor</option>
+                    <option value="rooftop">Rooftop</option>
+                    <option value="family">Family</option>
+                    <option value="private">Private</option>
+                    <option value="bar">Bar</option>
+                    <option value="takeaway">Takeaway</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </div>
                 <Button
                   type="button"
                   variant="hero"
@@ -540,46 +551,70 @@ export function RestaurantFloorPosPanel({
               title="Add Table"
               description="Every table receives a unique tamper-proof QR ordering token."
             >
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                <Input
-                  placeholder="Label (T1)"
-                  value={tblForm.label}
-                  onChange={(e) => setTblForm({ ...tblForm, label: e.target.value })}
-                />
-                <Input
-                  type="number"
-                  min={1}
-                  max={40}
-                  placeholder="Seats"
-                  value={tblForm.capacity}
-                  onChange={(e) => setTblForm({ ...tblForm, capacity: e.target.value })}
-                />
-                <select
-                  aria-label="Table shape"
-                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
-                  value={tblForm.shape}
-                  onChange={(e) =>
-                    setTblForm({ ...tblForm, shape: e.target.value as typeof tblForm.shape })
-                  }
-                >
-                  <option value="square">Square</option>
-                  <option value="round">Round</option>
-                  <option value="rect">Rectangle</option>
-                  <option value="combined">Combined</option>
-                </select>
-                <select
-                  aria-label="Floor"
-                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
-                  value={floors.some((f) => f.id === tblForm.floorId) ? tblForm.floorId : ""}
-                  onChange={(e) => setTblForm({ ...tblForm, floorId: e.target.value })}
-                >
-                  <option value="">Main floor</option>
-                  {floors.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-1">
+                  <Label htmlFor="pos-tbl-label" className="text-[11px] font-medium text-muted-foreground">
+                    Table label *
+                  </Label>
+                  <Input
+                    id="pos-tbl-label"
+                    placeholder="Label (T1)"
+                    value={tblForm.label}
+                    onChange={(e) => setTblForm({ ...tblForm, label: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="pos-tbl-seats" className="text-[11px] font-medium text-muted-foreground">
+                    Seats
+                  </Label>
+                  <Input
+                    id="pos-tbl-seats"
+                    type="number"
+                    min={1}
+                    max={40}
+                    placeholder="Seats"
+                    value={tblForm.capacity}
+                    onChange={(e) => setTblForm({ ...tblForm, capacity: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="pos-tbl-shape" className="text-[11px] font-medium text-muted-foreground">
+                    Table shape
+                  </Label>
+                  <select
+                    id="pos-tbl-shape"
+                    aria-label="Table shape"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
+                    value={tblForm.shape}
+                    onChange={(e) =>
+                      setTblForm({ ...tblForm, shape: e.target.value as typeof tblForm.shape })
+                    }
+                  >
+                    <option value="square">Square</option>
+                    <option value="round">Round</option>
+                    <option value="rect">Rectangle</option>
+                    <option value="combined">Combined</option>
+                  </select>
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="pos-tbl-floor" className="text-[11px] font-medium text-muted-foreground">
+                    Floor
+                  </Label>
+                  <select
+                    id="pos-tbl-floor"
+                    aria-label="Floor"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
+                    value={floors.some((f) => f.id === tblForm.floorId) ? tblForm.floorId : ""}
+                    onChange={(e) => setTblForm({ ...tblForm, floorId: e.target.value })}
+                  >
+                    <option value="">Main floor</option>
+                    {floors.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <Button
                 type="button"

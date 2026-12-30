@@ -43,6 +43,7 @@ import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
 import { ShareLink } from "@/components/operations/ShareLink";
 import { copyText } from "@/components/review/copy-text";
 import { has, StatusBadge, useBusinessCategoryMeta, useBusinessLocale, type ModuleProps } from "./common";
+import { customerWordForContext } from "@/lib/feature-registry";
 import { db, errorMessage } from "@/lib/db";
 import { emitLiveSync } from "@/lib/live-sync";
 import { WEEKDAYS } from "@/lib/people-rules";
@@ -759,6 +760,23 @@ function QuickBookDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const custWord = customerWordForContext({
+    businessType: catMeta.businessType,
+    industryCategory: catMeta.industryCategory,
+  }).one;
+  const servicePlaceholder =
+    catMeta.defaultIndustryKey === "salon"
+      ? "e.g. Haircut, Facial, Bridal trial"
+      : catMeta.defaultIndustryKey === "clinic"
+        ? "e.g. General consultation, Dental checkup"
+        : catMeta.defaultIndustryKey === "automobile"
+          ? "e.g. Periodic service, Brake check"
+          : catMeta.defaultIndustryKey === "gym"
+            ? "e.g. PT assessment, Trial class"
+            : catMeta.businessType === "photography_videography"
+              ? "e.g. Portrait shoot, Pre-wedding slot"
+              : "e.g. Consultation, Standard service";
   const settingsQ = useQuery({
     queryKey: ["booking-settings-quick", businessId],
     queryFn: async () => {
@@ -889,7 +907,7 @@ function QuickBookDialog({
             />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="qb-name">Customer name *</Label>
+            <Label htmlFor="qb-name">{custWord} name *</Label>
             <Input
               id="qb-name"
               required
@@ -936,7 +954,7 @@ function QuickBookDialog({
             <Input
               id="qb-svc"
               maxLength={160}
-              placeholder="e.g. Haircut, Consultation"
+              placeholder={servicePlaceholder}
               value={f.serviceName}
               onChange={(e) => setF({ ...f, serviceName: e.target.value })}
             />

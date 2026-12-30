@@ -39,6 +39,8 @@ import {
 } from "@/lib/multi-session-quote";
 import { formatCategoryTeamNames } from "@/lib/calendar-tasks-rules";
 import { syncQuoteToProjectSchedule } from "@/lib/customisation-engine.functions";
+import { useBusinessCategoryMeta } from "@/components/ops/common";
+import { getCategorySpecialisation } from "@/lib/business-category-specialisation";
 import { emitLiveSync } from "@/lib/live-sync";
 import { invitationOrigin } from "@/lib/public-origin";
 
@@ -460,6 +462,13 @@ function QuoteEditor({
   const qc = useQueryClient();
   const syncScheduleFn = useServerFn(syncQuoteToProjectSchedule);
   const docCurrency = quote?.currency || currency;
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const spec = useMemo(
+    () => getCategorySpecialisation(catMeta.businessType || null, catMeta.industryCategory),
+    [catMeta.businessType, catMeta.industryCategory],
+  );
+  const titleExample =
+    spec.multiDayBlueprintPresets[0]?.defaultTitle || `${spec.projectNoun} Proposal`;
   const teamMap = useMemo(() => new Map(team.map((t) => [t.id, t.full_name])), [team]);
   const [createdInvoiceId, setCreatedInvoiceId] = useState<string | null>(null);
   const activeInvoiceId = createdInvoiceId ?? quote?.invoice_id ?? null;
@@ -895,7 +904,7 @@ function QuoteEditor({
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-4">
               <div className="grid min-w-0 gap-1.5 sm:col-span-4">
                 <Label htmlFor="qt-title">Title</Label>
-                <Input id="qt-title" maxLength={160} disabled={fieldDisabled} placeholder="e.g. 3-day wedding photo/video, bridal course, site renovation" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+                <Input id="qt-title" maxLength={160} disabled={fieldDisabled} placeholder={`e.g. ${titleExample}`} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
               </div>
               <SimpleSelect id="qt-cust" label="Customer" disabled={fieldDisabled} value={f.customer} onChange={(v) => setF({ ...f, customer: v })} options={[{ value: NONE, label: "None" }, ...customers.map((c) => ({ value: c.id, label: `${c.name} (${c.code})` }))]} />
               <SimpleSelect

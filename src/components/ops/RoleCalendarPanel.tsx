@@ -2288,7 +2288,17 @@ export function RoleCalendarPanel({
               <Input
                 id="cal-new-task-title"
                 maxLength={160}
-                placeholder="e.g. Confirm shoot checklist or call follow-up"
+                placeholder={
+                  calQ.data?.businessType === "photography_videography"
+                    ? "e.g. Confirm shoot checklist or backup camera batteries"
+                    : calQ.data?.businessType === "beauty_personal_care"
+                      ? "e.g. Confirm bridal trial or restock keratin kit"
+                      : calQ.data?.businessType === "healthcare_wellness"
+                        ? "e.g. Confirm OT schedule or follow up lab report"
+                        : calQ.data?.businessType === "automotive"
+                          ? "e.g. Confirm parts delivery or bay inspection"
+                          : "e.g. Follow up client proposal or prepare checklist"
+                }
                 value={taskForm.title}
                 onChange={(e) => setTaskForm((f) => ({ ...f, title: e.target.value }))}
               />

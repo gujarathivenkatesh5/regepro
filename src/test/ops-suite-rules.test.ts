@@ -5,14 +5,19 @@ import {
   computeRecipeConsumption,
   deriveOrderStatusFromTickets,
   estimateWaitMinutes,
+  formatIndustryCustomFieldBadges,
   INDUSTRY_MODULES,
   isTicketDelayed,
   isValidQrTokenFormat,
   reconcilePayments,
+  resolveIndustryOpsProfile,
+  resolveRecordTypeLabel,
   splitItemsIntoStationTickets,
   TABLE_STATUS_META,
   TICKET_NEXT_STATUS,
 } from "@/lib/ops-suite-rules";
+import { BUSINESS_TYPES } from "@/lib/business-types";
+import { resolveIndustryKeyForBusiness } from "@/components/ops/common";
 
 describe("ops-suite-rules", () => {
   it("calculates tax-exclusive intra-state GST with service charge", () => {
@@ -158,5 +163,44 @@ describe("ops-suite-rules", () => {
       orderStatus: null,
       tableStatus: null,
     });
+  });
+
+  it("tailors IndustryToolsHub & input field labels accurately across all 28 business types", () => {
+    const dbSafeKeys = new Set(INDUSTRY_MODULES.map((m) => m.key));
+    for (const bt of BUSINESS_TYPES) {
+      const dbKey = resolveIndustryKeyForBusiness(bt.id, null);
+      expect(dbSafeKeys.has(dbKey), bt.id).toBe(true);
+      const prof = resolveIndustryOpsProfile({
+        selectedModuleKey: dbKey,
+        defaultModuleKey: dbKey,
+        businessType: bt.id,
+        industryCategory: null,
+        customBusinessTypeName: bt.id === "custom" ? "Art Gallery" : null,
+      });
+      expect(prof.title.trim().length, bt.id).toBeGreaterThan(2);
+      expect(prof.recordTypes.length, bt.id).toBeGreaterThanOrEqual(3);
+      expect(prof.fieldCopy.titleFieldLabel.trim().length, bt.id).toBeGreaterThan(2);
+      expect(prof.fieldCopy.dateFieldLabel.trim().length, bt.id).toBeGreaterThan(2);
+      expect(prof.fieldCopy.timeFieldLabel.trim().length, bt.id).toBeGreaterThan(2);
+      expect(prof.fieldCopy.amountFieldLabel.trim().length, bt.id).toBeGreaterThan(2);
+      expect(prof.fieldCopy.notesFieldLabel.trim().length, bt.id).toBeGreaterThan(2);
+    }
+
+    const photo = resolveIndustryOpsProfile({
+      selectedModuleKey: "services",
+      defaultModuleKey: "services",
+      businessType: "photography_videography",
+    });
+    expect(photo.title).toBe("Photography & Videography Studio");
+    expect(photo.fieldCopy.staffLabel).toContain("Photographer");
+    expect(photo.fieldCopy.extraTagPlaceholder).not.toContain("AC-Split-2T");
+    expect(resolveRecordTypeLabel("services", "shoot_assignment", photo.recordTypes)).toBe("Shoot Assignment");
+    expect(
+      formatIndustryCustomFieldBadges(
+        "services",
+        { custom_fields: { coverage_format: "Cinematic Film" } },
+        photo.fieldCopy,
+      ),
+    ).toEqual([{ label: "Coverage / stage", value: "Cinematic Film" }]);
   });
 });

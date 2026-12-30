@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   findAssetConflicts,
   findKitConflicts,
+  getBlueprintAssetHints,
   getDocumentExpiryState,
   hasTimeOverlap,
   INDUSTRY_BLUEPRINTS,
@@ -76,8 +77,15 @@ describe("universal-ops-rules", () => {
     const merged = mergeBlueprintsForCategories(["photography", "events", "printing"]);
     expect(merged.modules).toContain("shoots");
     expect(merged.modules).toContain("projects");
+    expect(merged.workflowStages.length).toBeGreaterThan(0);
     expect(merged.assetCategories).toContain("Camera");
     expect(merged.assetCategories).toContain("Stage");
     expect(merged.assetCategories).toContain("Digital Printer");
+
+    const salonHints = getBlueprintAssetHints(["salon"]);
+    expect(salonHints.defaultCategory).toBe("Salon Chair");
+    expect(salonHints.assetNameExample).not.toContain("Sony FX3");
+    expect(salonHints.showShootsLinker).toBe(false);
+    expect(salonHints.itemLabelPlural).toContain("Equipment & Kits");
   });
 });

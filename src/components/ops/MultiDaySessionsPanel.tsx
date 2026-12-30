@@ -834,29 +834,47 @@ export function MultiDaySessionsPanel({
           description={`Schedule ${spec.dayNoun.toLowerCase()}s and ${spec.sessionNoun.toLowerCase()}s with category-wise teams, conflict checks, and live sync across dashboards.`}
         >
           {canWrite && (
-            <form onSubmit={onCreateProject} className="mb-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
-              <Input
-                required
-                placeholder={`New ${spec.projectNoun.toLowerCase()} name…`}
-                value={projForm.name}
-                onChange={(e) => setProjForm({ ...projForm, name: e.target.value })}
-              />
-              <Input
-                type="date"
-                aria-label="Project start date"
-                title="Start date"
-                value={projForm.start_date}
-                onChange={(e) => setProjForm({ ...projForm, start_date: e.target.value })}
-              />
-              <Input
-                type="date"
-                aria-label="Project due date"
-                title="End / due date"
-                value={projForm.due_date}
-                onChange={(e) => setProjForm({ ...projForm, due_date: e.target.value })}
-              />
+            <form onSubmit={onCreateProject} className="mb-4 grid items-end gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+              <div className="grid gap-1">
+                <Label htmlFor="ms-proj-name" className="text-[11px] font-medium text-muted-foreground">
+                  {spec.projectNoun} name *
+                </Label>
+                <Input
+                  id="ms-proj-name"
+                  required
+                  placeholder={`New ${spec.projectNoun.toLowerCase()} name…`}
+                  value={projForm.name}
+                  onChange={(e) => setProjForm({ ...projForm, name: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-proj-start" className="text-[11px] font-medium text-muted-foreground">
+                  Start date
+                </Label>
+                <Input
+                  id="ms-proj-start"
+                  type="date"
+                  aria-label="Project start date"
+                  title="Start date"
+                  value={projForm.start_date}
+                  onChange={(e) => setProjForm({ ...projForm, start_date: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-proj-due" className="text-[11px] font-medium text-muted-foreground">
+                  End / due date
+                </Label>
+                <Input
+                  id="ms-proj-due"
+                  type="date"
+                  aria-label="Project due date"
+                  title="End / due date"
+                  value={projForm.due_date}
+                  onChange={(e) => setProjForm({ ...projForm, due_date: e.target.value })}
+                />
+              </div>
               <Button type="submit" size="sm" variant="hero">
-                <Plus /> Create project
+                <Plus /> Create {spec.projectNoun.split("/")[0]?.trim().toLowerCase() || "project"}
               </Button>
             </form>
           )}
@@ -940,23 +958,41 @@ export function MultiDaySessionsPanel({
       {projectId && canWrite && (
         <div className="grid gap-4 lg:grid-cols-2">
           <SectionCard title={`Days / Phases (${spec.dayNoun})`}>
-            <form onSubmit={onAddDay} className="grid gap-2.5 sm:grid-cols-3">
-              <Input
-                required
-                placeholder={`Label (e.g. ${spec.dayNoun} 1)`}
-                value={dayForm.label}
-                onChange={(e) => setDayForm({ ...dayForm, label: e.target.value })}
-              />
-              <Input
-                type="date"
-                value={dayForm.day_date}
-                onChange={(e) => setDayForm({ ...dayForm, day_date: e.target.value })}
-              />
-              <Input
-                placeholder="Location / venue"
-                value={dayForm.location}
-                onChange={(e) => setDayForm({ ...dayForm, location: e.target.value })}
-              />
+            <form onSubmit={onAddDay} className="grid items-end gap-2.5 sm:grid-cols-3">
+              <div className="grid gap-1">
+                <Label htmlFor="ms-day-label" className="text-[11px] font-medium text-muted-foreground">
+                  {spec.dayNoun} label *
+                </Label>
+                <Input
+                  id="ms-day-label"
+                  required
+                  placeholder={`Label (e.g. ${spec.dayNoun} 1)`}
+                  value={dayForm.label}
+                  onChange={(e) => setDayForm({ ...dayForm, label: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-day-date" className="text-[11px] font-medium text-muted-foreground">
+                  Date
+                </Label>
+                <Input
+                  id="ms-day-date"
+                  type="date"
+                  value={dayForm.day_date}
+                  onChange={(e) => setDayForm({ ...dayForm, day_date: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-day-loc" className="text-[11px] font-medium text-muted-foreground">
+                  Location / venue
+                </Label>
+                <Input
+                  id="ms-day-loc"
+                  placeholder="Location / venue"
+                  value={dayForm.location}
+                  onChange={(e) => setDayForm({ ...dayForm, location: e.target.value })}
+                />
+              </div>
               <Button type="submit" size="sm" variant="hero" className="sm:col-span-3 sm:w-fit">
                 <Plus /> Add day / phase
               </Button>
@@ -1070,63 +1106,111 @@ export function MultiDaySessionsPanel({
           </SectionCard>
 
           <SectionCard title={`Add ${spec.sessionNoun.toLowerCase()}`}>
-            <form onSubmit={onAddSession} className="grid gap-2.5 sm:grid-cols-2">
-              <select
-                aria-label="Session day or phase"
-                className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
-                value={activeDay?.id ?? ""}
-                onChange={(e) => setSessForm({ ...sessForm, dayId: e.target.value })}
-              >
-                <option value="">(Unassigned day)</option>
-                {(tlQ.data?.days ?? []).map((d) => (
-                  <option key={d.id} value={d.id}>
-                    Day {d.day_number}: {d.label}
-                    {d.day_date ? ` (${d.day_date})` : ""}
-                  </option>
-                ))}
-              </select>
-              <Input
-                required
-                placeholder={`${spec.sessionNoun} name *`}
-                value={sessForm.session_name}
-                onChange={(e) => setSessForm({ ...sessForm, session_name: e.target.value })}
-              />
-              <Input
-                placeholder="Type (Ceremony / Phase / Visit)"
-                value={sessForm.session_type}
-                onChange={(e) => setSessForm({ ...sessForm, session_type: e.target.value })}
-              />
-              <Input
-                type="number"
-                min={0}
-                step="0.01"
-                placeholder={`Client price (${locale.currency})`}
-                value={sessForm.budget}
-                onChange={(e) => setSessForm({ ...sessForm, budget: e.target.value })}
-              />
-              <Input
-                type="time"
-                value={sessForm.start_time}
-                onChange={(e) => setSessForm({ ...sessForm, start_time: e.target.value })}
-              />
-              <Input
-                type="time"
-                value={sessForm.end_time}
-                onChange={(e) => setSessForm({ ...sessForm, end_time: e.target.value })}
-              />
-              <Input
-                placeholder="Location / venue / room"
-                value={sessForm.location}
-                onChange={(e) => setSessForm({ ...sessForm, location: e.target.value })}
-              />
-              <Input
-                type="number"
-                min={0}
-                step="0.01"
-                placeholder={`Internal est. cost (${locale.currency})`}
-                value={sessForm.estimated_cost}
-                onChange={(e) => setSessForm({ ...sessForm, estimated_cost: e.target.value })}
-              />
+            <form onSubmit={onAddSession} className="grid items-end gap-2.5 sm:grid-cols-2">
+              <div className="grid gap-1">
+                <Label htmlFor="ms-ses-day" className="text-[11px] font-medium text-muted-foreground">
+                  {spec.dayNoun}
+                </Label>
+                <select
+                  id="ms-ses-day"
+                  aria-label="Session day or phase"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
+                  value={activeDay?.id ?? ""}
+                  onChange={(e) => setSessForm({ ...sessForm, dayId: e.target.value })}
+                >
+                  <option value="">(Unassigned day)</option>
+                  {(tlQ.data?.days ?? []).map((d) => (
+                    <option key={d.id} value={d.id}>
+                      Day {d.day_number}: {d.label}
+                      {d.day_date ? ` (${d.day_date})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-ses-name" className="text-[11px] font-medium text-muted-foreground">
+                  {spec.sessionNoun} name *
+                </Label>
+                <Input
+                  id="ms-ses-name"
+                  required
+                  placeholder={`${spec.sessionNoun} name *`}
+                  value={sessForm.session_name}
+                  onChange={(e) => setSessForm({ ...sessForm, session_name: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-ses-type" className="text-[11px] font-medium text-muted-foreground">
+                  Category / stage type
+                </Label>
+                <Input
+                  id="ms-ses-type"
+                  placeholder={`e.g. ${spec.multiDayBlueprintPresets[0]?.days[0]?.sessions[0]?.sessionType || "Stage / Phase"}`}
+                  value={sessForm.session_type}
+                  onChange={(e) => setSessForm({ ...sessForm, session_type: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-ses-budget" className="text-[11px] font-medium text-muted-foreground">
+                  Client price ({locale.currency})
+                </Label>
+                <Input
+                  id="ms-ses-budget"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder={`Client price (${locale.currency})`}
+                  value={sessForm.budget}
+                  onChange={(e) => setSessForm({ ...sessForm, budget: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-ses-start" className="text-[11px] font-medium text-muted-foreground">
+                  Start time
+                </Label>
+                <Input
+                  id="ms-ses-start"
+                  type="time"
+                  value={sessForm.start_time}
+                  onChange={(e) => setSessForm({ ...sessForm, start_time: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-ses-end" className="text-[11px] font-medium text-muted-foreground">
+                  End time
+                </Label>
+                <Input
+                  id="ms-ses-end"
+                  type="time"
+                  value={sessForm.end_time}
+                  onChange={(e) => setSessForm({ ...sessForm, end_time: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-ses-loc" className="text-[11px] font-medium text-muted-foreground">
+                  Location / room / site
+                </Label>
+                <Input
+                  id="ms-ses-loc"
+                  placeholder="Location / room / venue"
+                  value={sessForm.location}
+                  onChange={(e) => setSessForm({ ...sessForm, location: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-ses-cost" className="text-[11px] font-medium text-muted-foreground">
+                  Internal est. cost ({locale.currency})
+                </Label>
+                <Input
+                  id="ms-ses-cost"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder={`Internal est. cost (${locale.currency})`}
+                  value={sessForm.estimated_cost}
+                  onChange={(e) => setSessForm({ ...sessForm, estimated_cost: e.target.value })}
+                />
+              </div>
 
               <div className="sm:col-span-2">
                 <CategoryTeamEditor
@@ -1194,16 +1278,28 @@ export function MultiDaySessionsPanel({
                 )}
               </div>
 
-              <Input
-                placeholder="Resources / gear (comma separated)"
-                value={sessForm.resources}
-                onChange={(e) => setSessForm({ ...sessForm, resources: e.target.value })}
-              />
-              <Input
-                placeholder="Deliverables (comma separated)"
-                value={sessForm.deliverables}
-                onChange={(e) => setSessForm({ ...sessForm, deliverables: e.target.value })}
-              />
+              <div className="grid gap-1">
+                <Label htmlFor="ms-ses-res" className="text-[11px] font-medium text-muted-foreground">
+                  Assigned resources / kits
+                </Label>
+                <Input
+                  id="ms-ses-res"
+                  placeholder="Resources, rooms or kits (comma separated)"
+                  value={sessForm.resources}
+                  onChange={(e) => setSessForm({ ...sessForm, resources: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-ses-deliv" className="text-[11px] font-medium text-muted-foreground">
+                  Deliverables / outcomes
+                </Label>
+                <Input
+                  id="ms-ses-deliv"
+                  placeholder="Deliverables (comma separated)"
+                  value={sessForm.deliverables}
+                  onChange={(e) => setSessForm({ ...sessForm, deliverables: e.target.value })}
+                />
+              </div>
               <Button type="submit" size="sm" variant="hero" className="sm:col-span-2 sm:w-fit">
                 <Plus /> Schedule session
               </Button>

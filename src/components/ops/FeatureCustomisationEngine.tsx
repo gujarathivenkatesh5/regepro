@@ -519,40 +519,64 @@ function CategoryBuilderPanel({
 
       <form
         onSubmit={submit}
-        className="mb-4 grid gap-2.5 rounded-xl border border-dashed border-border p-3.5 sm:grid-cols-4"
+        className="mb-4 grid items-end gap-2.5 rounded-xl border border-dashed border-border p-3.5 sm:grid-cols-4"
       >
-        <Input
-          required
-          placeholder={`Category name (e.g. ${spec.teamRolePresets[0] ?? "Service"}) *`}
-          value={f.name}
-          onChange={(e) => setF({ ...f, name: e.target.value })}
-        />
-        <select
-          aria-label="Parent category"
-          className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
-          value={roots.some((r) => r.id === f.parent_id) ? f.parent_id : ""}
-          onChange={(e) => setF({ ...f, parent_id: e.target.value })}
-        >
-          <option value="">Top-level category</option>
-          {roots.map((r) => (
-            <option key={r.id} value={r.id}>
-              Subcategory of: {r.name}
-            </option>
-          ))}
-        </select>
-        <Input
-          inputMode="decimal"
-          placeholder="Default price"
-          value={f.default_price}
-          onChange={(e) => setF({ ...f, default_price: e.target.value })}
-        />
-        <div className="flex flex-wrap gap-2">
+        <div className="grid gap-1">
+          <Label htmlFor="fce-cat-name" className="text-[11px] font-medium text-muted-foreground">
+            Category name *
+          </Label>
           <Input
-            type="color"
-            className="h-9 w-12 p-1"
-            value={f.color}
-            onChange={(e) => setF({ ...f, color: e.target.value })}
+            id="fce-cat-name"
+            required
+            placeholder={`e.g. ${spec.teamRolePresets[0] ?? "Service"}`}
+            value={f.name}
+            onChange={(e) => setF({ ...f, name: e.target.value })}
           />
+        </div>
+        <div className="grid gap-1">
+          <Label htmlFor="fce-cat-parent" className="text-[11px] font-medium text-muted-foreground">
+            Parent category
+          </Label>
+          <select
+            id="fce-cat-parent"
+            aria-label="Parent category"
+            className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
+            value={roots.some((r) => r.id === f.parent_id) ? f.parent_id : ""}
+            onChange={(e) => setF({ ...f, parent_id: e.target.value })}
+          >
+            <option value="">Top-level category</option>
+            {roots.map((r) => (
+              <option key={r.id} value={r.id}>
+                Subcategory of: {r.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="grid gap-1">
+          <Label htmlFor="fce-cat-price" className="text-[11px] font-medium text-muted-foreground">
+            Default rate / price
+          </Label>
+          <Input
+            id="fce-cat-price"
+            inputMode="decimal"
+            placeholder="0.00"
+            value={f.default_price}
+            onChange={(e) => setF({ ...f, default_price: e.target.value })}
+          />
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="grid gap-1">
+            <Label htmlFor="fce-cat-color" className="text-[11px] font-medium text-muted-foreground">
+              Color
+            </Label>
+            <Input
+              id="fce-cat-color"
+              type="color"
+              className="h-9 w-12 p-1"
+              value={f.color}
+              onChange={(e) => setF({ ...f, color: e.target.value })}
+            />
+          </div>
           <Button type="submit" variant="hero" className="min-w-[6rem] flex-1">
             <Plus /> Add
           </Button>
@@ -717,21 +741,32 @@ function WorkflowBuilderPanel({
 
       <form
         onSubmit={onAdd}
-        className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-border p-3"
+        className="mb-4 flex flex-wrap items-end gap-2.5 rounded-xl border border-dashed border-border p-3"
       >
-        <Input
-          required
-          className="max-w-xs"
-          placeholder={`Stage label (e.g. ${spec.sessionNoun} Ready)`}
-          value={label}
-          onChange={(e) => setLabel(e.target.value)}
-        />
-        <Input
-          type="color"
-          className="h-9 w-12 p-1"
-          value={color}
-          onChange={(e) => setColor(e.target.value)}
-        />
+        <div className="grid min-w-[14rem] flex-1 gap-1 sm:max-w-xs">
+          <Label htmlFor="fce-stage-label" className="text-[11px] font-medium text-muted-foreground">
+            Workflow stage name *
+          </Label>
+          <Input
+            id="fce-stage-label"
+            required
+            placeholder={`e.g. ${spec.sessionNoun} Ready`}
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+          />
+        </div>
+        <div className="grid gap-1">
+          <Label htmlFor="fce-stage-color" className="text-[11px] font-medium text-muted-foreground">
+            Badge color
+          </Label>
+          <Input
+            id="fce-stage-color"
+            type="color"
+            className="h-9 w-12 p-1"
+            value={color}
+            onChange={(e) => setColor(e.target.value)}
+          />
+        </div>
         <label className="flex items-center gap-1.5 text-xs">
           <Switch className="shrink-0" checked={approval} onCheckedChange={setApproval} /> Requires approval
         </label>

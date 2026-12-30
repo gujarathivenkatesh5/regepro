@@ -182,21 +182,31 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
         const kind = classifyAiError(msg);
         // Our own server couldn't check the address (nothing reached the provider): never pause the provider or key for everyone.
         const localFailure = isOwnServerNetworkFailure(msg);
-        if (!localFailure) await recordModelOutcome(k.id, m.id, { ok: false, kind });
-        if (!localFailure && !isTransientAiFailure(kind) && kind !== "invalid_request") {
-          await db.from("ai_model_key_tests").update({ test_status: kind === "model" ? "unsupported" : "failed", test_error: msg, tested_at: new Date().toISOString() }).eq("key_id", k.id).eq("model_id", m.id);
-        }
         ctx.onError(kind);
-        await db.from("ai_call_logs").insert({ ...log, ok: false, ms: Date.now() - t0, error: msg, error_kind: kind }).then(() => {}, () => {});
-        if (!localFailure && shouldCountProviderFailure(kind)) {
-          const cb = nextCircuitState(provider.consecutive_failures ?? 0);
-          provider.consecutive_failures = cb.consecutive_failures;
-          await db.from("ai_providers").update({ consecutive_failures: cb.consecutive_failures, ...(cb.tripped ? { circuit_open_until: cb.circuit_open_until } : {}) }).eq("id", t.providerId).then(() => {}, () => {});
-        }
-        if (kind === "auth") await db.from("ai_provider_keys").update({ last_test_ok: false, last_error: msg, last_test_at: new Date().toISOString() }).eq("id", k.id);
+        const nowIso = new Date().toISOString();
         const cooldown = keyCooldown(kind, Date.now());
-        if (cooldown) await db.from("ai_provider_keys").update({ cooldown_until: cooldown, last_error: msg }).eq("id", k.id);
+        const errOps: PromiseLike<unknown>[] = [
+          db.from("ai_call_logs").insert({ ...log, ok: false, ms: Date.now() - t0, error: msg, error_kind: kind }),
+        ];
+        if (!localFailure) {
+          errOps.push(recordModelOutcome(k.id, m.id, { ok: false, kind }));
+          if (!isTransientAiFailure(kind) && kind !== "invalid_request") {
+            errOps.push(db.from("ai_model_key_tests").update({ test_status: kind === "model" ? "unsupported" : "failed", test_error: msg, tested_at: nowIso }).eq("key_id", k.id).eq("model_id", m.id));
+          }
+          if (shouldCountProviderFailure(kind)) {
+            const cb = nextCircuitState(provider.consecutive_failures ?? 0);
+            provider.consecutive_failures = cb.consecutive_failures;
+            errOps.push(db.from("ai_providers").update({ consecutive_failures: cb.consecutive_failures, ...(cb.tripped ? { circuit_open_until: cb.circuit_open_until } : {}) }).eq("id", t.providerId));
+          }
+        }
+        if (kind === "auth") errOps.push(db.from("ai_provider_keys").update({ last_test_ok: false, last_error: msg, last_test_at: nowIso }).eq("id", k.id));
+        if (cooldown) errOps.push(db.from("ai_provider_keys").update({ cooldown_until: cooldown, last_error: msg }).eq("id", k.id));
+        await Promise.allSettled(errOps);
         // Provider policy/access denials and credit failures are terminal, not a reason to rotate keys.
+        const preflightRejected =
+          localFailure ||
+          /^Address not allowed:/i.test(msg) ||
+          /^Provider connection failed:.*(?:fetch failed|ENOTFOUND|ECONNREFUSED|getaddrinfo|Address check unavailable)/i.test(msg);
         if (ctx.singleAttempt) {
           const delay = safeReviewRetryDelay(provider.protocol, msg, attempt, maxRetries, e instanceof ProviderResponseFailure ? e.retryAfterMs : null);
           if (delay !== null) {
@@ -206,8 +216,8 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
             continue;
           }
         }
-        if (ctx.singleAttempt && confirmedReviewRejection(provider.protocol, msg)) {
-          if (hasMoreKeys && /^Provider error (401|402|403|429)(?::|$)/.test(msg)) {
+        if (ctx.singleAttempt && (confirmedReviewRejection(provider.protocol, msg) || preflightRejected)) {
+          if (hasMoreKeys && (preflightRejected || /^Provider error (401|402|403|429|5\d\d)(?::|$)/.test(msg))) {
             ctx.onProviderRejected();
             break;
           }
@@ -244,15 +254,17 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
         throw new AiStop("The model returned an empty answer and has been removed from available models. Test it again in AI settings.");
       }
       try {
-        if ((provider.consecutive_failures ?? 0) > 0 || provider.circuit_open_until) {
-          await db.from("ai_providers").update({ consecutive_failures: 0, circuit_open_until: null }).eq("id", t.providerId);
-        }
-        await recordModelOutcome(k.id, m.id, { ok: true, ms: Date.now() - t0, ttftMs: ttft });
-        const keySuccess = await db.from("ai_provider_keys").update({ last_success_at: new Date().toISOString() }).eq("id", k.id);
-        if (keySuccess.error) throw new Error(keySuccess.error.message);
         const cost = estimateCost(r.inputTokens, r.outputTokens, m.price_in_per_m ?? null, m.price_out_per_m ?? null);
-        await db.from("ai_call_logs").insert({ ...log, ok: true, ms: Date.now() - t0, input_tokens: r.inputTokens, output_tokens: r.outputTokens, est_cost: cost });
-        if (ctx.businessId && cost) await addCost(db, ctx.businessId, cost);
+        const doneOps: PromiseLike<unknown>[] = [
+          recordModelOutcome(k.id, m.id, { ok: true, ms: Date.now() - t0, ttftMs: ttft }),
+          db.from("ai_provider_keys").update({ last_success_at: new Date().toISOString() }).eq("id", k.id),
+          db.from("ai_call_logs").insert({ ...log, ok: true, ms: Date.now() - t0, input_tokens: r.inputTokens, output_tokens: r.outputTokens, est_cost: cost }),
+        ];
+        if ((provider.consecutive_failures ?? 0) > 0 || provider.circuit_open_until) {
+          doneOps.push(db.from("ai_providers").update({ consecutive_failures: 0, circuit_open_until: null }).eq("id", t.providerId));
+        }
+        if (ctx.businessId && cost) doneOps.push(addCost(db, ctx.businessId, cost));
+        await Promise.allSettled(doneOps);
       } catch (e) { console.error("AI usage bookkeeping failed", e); }
       return r.text;
     }
@@ -274,15 +286,17 @@ type FRow = FeatureRoute & { business_id: string | null; feature: string };
 
 /** Picks targets from feature routes (business first, then platform, then legacy task routes) and runs them in order. */
 type BuiltinInfo = { kind: "builtin"; fallback: boolean; fallbackReason: FallbackReason | null; generation: AiGenerationOverrides };
-async function routedGenerate(input: string, task: string, opts: AiCallOptions, requestId: string, onProviderStart: () => void, onProviderRejected: () => void = () => {}): Promise<string | BuiltinInfo> {
+async function routedGenerate(input: string, effort: "low" | "medium", task: string, opts: AiCallOptions, requestId: string, onProviderStart: () => void, onProviderRejected: () => void = () => {}): Promise<string | BuiltinInfo> {
   const secret = process.env["AI_KEYS_SECRET"];
   const businessId = opts.businessId ?? null;
   const feature = opts.feature ?? task;
   const db = await adminDb();
-  const access = businessId ? await businessGate(db, businessId, feature, opts.skipTaskRuntimeLimits === true) : null;
-  if (!businessId) {
-    const policy = await loadModePolicy(db, null).catch(() => { throw new AiStop("AI is temporarily unavailable. Please try again later."); });
-    if (!policy.enabled.managed) throw new AiStop("Admin-Managed AI is switched off for admin accounts. Switch it on in AI Access Management.");
+  const [access, modePolicy] = await Promise.all([
+    businessId ? businessGate(db, businessId, feature, opts.skipTaskRuntimeLimits === true) : Promise.resolve(null),
+    !businessId ? loadModePolicy(db, null).catch(() => { throw new AiStop("AI is temporarily unavailable. Please try again later."); }) : Promise.resolve(null),
+  ]);
+  if (!businessId && modePolicy && !modePolicy.enabled.managed) {
+    throw new AiStop("Admin-Managed AI is switched off for admin accounts. Switch it on in AI Access Management.");
   }
   let branchSettings: BranchSettings | null = null;
   const branchId = opts.branchId ?? null;
@@ -299,7 +313,8 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   const effectiveMode = access ? effectiveStoredMode(access) : null;
   const usesOwnKeys = !!access && access.allow_byok && (effectiveMode !== "platform" || !access.allow_platform);
   const usesPlatformKeys = !access || (access.allow_platform && effectiveMode !== "byok");
-  const [fr, legacy, st, bk] = await Promise.all([
+  const { resolveEffectiveAiPolicyForCall } = await import("./ai-custom-policy.server");
+  const [fr, legacy, st, bk, loadedPolicy] = await Promise.all([
     db.from("ai_feature_routes").select("*").in("feature", aiRouteFeatureCandidates(feature)),
     db.from("ai_routes").select("*").in("task", [task, "default"]),
     db.from("ai_platform_settings").select("strategy, platform_fallback_enabled, fallback_provider_id, fallback_model, hybrid_order, model_selection, min_success_rate").eq("id", 1).maybeSingle(),
@@ -314,6 +329,7 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
             .range(from, to),
         ).then((data) => ({ data }))
       : Promise.resolve({ data: [] as OwnKeyRef[] }),
+    resolveEffectiveAiPolicyForCall(db, businessId, feature).catch(() => null),
   ]);
   const rows = (fr.data ?? []) as FRow[];
   // Always inspect platformRoute so byok_policy ("off" / "required") still governs BYOK businesses;
@@ -339,9 +355,48 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   if (usesOwnKeys && !businessRoute && access?.default_provider && access.default_model) businessRoute = { provider_id: access.default_provider, model: access.default_model, backup_provider_id: access.fallback_provider, backup_model: access.fallback_model, byok_policy: "optional", fallback_to_builtin: true };
   const ownKeys = usesOwnKeys ? ((bk.data ?? []) as OwnKeyRef[]) : [];
   const verifiedOwn = verifiedKeyProviders(ownKeys);
-  // A tested, active own key is used for every feature: when no model was chosen for it (or the chosen model
-  // has no verified working key any more), the router picks an approved, tested model across the business's own keys.
-  if (businessId && usesOwnKeys && verifiedOwn.length) {
+  const { platform: platformPolicy, business: businessPolicy, effective } = loadedPolicy ?? {
+    platform: { allowBuiltinFallback: settings.platform_fallback_enabled ?? true },
+    business: null as { useCustom?: boolean; allowBuiltinFallback?: boolean } | null,
+    effective: {
+      selectionMode: (settings.model_selection === "manual" ? "manual" : settings.model_selection === "balanced" ? "balanced" : "fastest") as "manual" | "fastest" | "balanced",
+      strictSingleModel: settings.model_selection === "fastest",
+      maxPoolSize: settings.model_selection === "fastest" ? 1 : 5,
+      minSuccessRate: settings.min_success_rate ?? 80,
+      maxLatencyMs: null as number | null,
+      requestTimeoutMs: null as number | null,
+      speedMetric: "ttft" as const,
+      weights: { speed: 60, reliability: 30, cost: 10 },
+      fallbackOrder: resolveHybridOrder(access?.hybrid_order, settings.hybrid_order),
+      allowBuiltinFallback: settings.platform_fallback_enabled ?? true,
+      source: "platform" as const,
+    },
+  };
+  // Hybrid always keeps failover open between tiers instead of locking to 1 single model.
+  const fastestOnly = effective.strictSingleModel && effective.selectionMode !== "manual" && effectiveMode !== "hybrid";
+  let ownPoolFilled = false;
+  if (effective.selectionMode !== "manual") {
+    const { fastestModelPool } = await import("./ai-speed.server");
+    const rank = {
+      selection: effective.selectionMode,
+      minSuccessRate: effective.minSuccessRate,
+      limit: effective.maxPoolSize,
+      speedMetric: effective.speedMetric,
+      maxLatencyMs: effective.maxLatencyMs,
+      weights: effective.weights,
+    };
+    const [platPool, ownPool] = await Promise.all([
+      usesPlatformKeys && !explicitBuiltinPlatformRoute ? fastestModelPool(db, "platform", null, null, rank) : Promise.resolve([]),
+      businessId && usesOwnKeys && !hasExplicitBranchRoute ? fastestModelPool(db, "business", businessId, access, { ...rank, branchId, keyGroup: branchKeyGroup }) : Promise.resolve([]),
+    ]);
+    if (platPool.length) platformRoute = { ...(platformRoute ?? { provider_id: null, model: "", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: effective.allowBuiltinFallback }), model_pool: platPool, ordered: true };
+    if (ownPool.length) {
+      businessRoute = { ...(businessRoute ?? { provider_id: null, model: "", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: effective.allowBuiltinFallback }), model_pool: ownPool, ordered: true };
+      ownPoolFilled = true;
+    }
+  }
+  // Only fall back to manual own-key resolution when auto-speed pooling didn't already populate working models.
+  if (businessId && usesOwnKeys && verifiedOwn.length && !ownPoolFilled) {
     const scopeOpts = { branchId, keyGroup: branchKeyGroup };
     const routeUsable = !!businessRoute?.provider_id
       && verifiedOwn.includes(businessRoute.provider_id)
@@ -360,44 +415,6 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
         };
       }
     }
-  }
-  // Resolve customizable routing policy (Platform → Business override if allowed → Feature override).
-  const { resolveEffectiveAiPolicyForCall } = await import("./ai-custom-policy.server");
-  const { platform: platformPolicy, business: businessPolicy, effective } = await resolveEffectiveAiPolicyForCall(db, businessId, feature).catch(() => ({
-    platform: { allowBuiltinFallback: settings.platform_fallback_enabled ?? true },
-    business: null as { useCustom?: boolean; allowBuiltinFallback?: boolean } | null,
-    effective: {
-      selectionMode: (settings.model_selection === "manual" ? "manual" : settings.model_selection === "balanced" ? "balanced" : "fastest") as "manual" | "fastest" | "balanced",
-      strictSingleModel: settings.model_selection === "fastest",
-      maxPoolSize: settings.model_selection === "fastest" ? 1 : 5,
-      minSuccessRate: settings.min_success_rate ?? 80,
-      maxLatencyMs: null as number | null,
-      requestTimeoutMs: null as number | null,
-      speedMetric: "ttft" as const,
-      weights: { speed: 60, reliability: 30, cost: 10 },
-      fallbackOrder: resolveHybridOrder(access?.hybrid_order, settings.hybrid_order),
-      allowBuiltinFallback: settings.platform_fallback_enabled ?? true,
-      source: "platform" as const,
-    },
-  }));
-  // Hybrid always keeps failover open between tiers instead of locking to 1 single model.
-  const fastestOnly = effective.strictSingleModel && effective.selectionMode !== "manual" && effectiveMode !== "hybrid";
-  if (effective.selectionMode !== "manual") {
-    const { fastestModelPool } = await import("./ai-speed.server");
-    const rank = {
-      selection: effective.selectionMode,
-      minSuccessRate: effective.minSuccessRate,
-      limit: effective.maxPoolSize,
-      speedMetric: effective.speedMetric,
-      maxLatencyMs: effective.maxLatencyMs,
-      weights: effective.weights,
-    };
-    const [platPool, ownPool] = await Promise.all([
-      usesPlatformKeys && !explicitBuiltinPlatformRoute ? fastestModelPool(db, "platform", null, null, rank) : Promise.resolve([]),
-      businessId && usesOwnKeys && !hasExplicitBranchRoute ? fastestModelPool(db, "business", businessId, access, { ...rank, branchId, keyGroup: branchKeyGroup }) : Promise.resolve([]),
-    ]);
-    if (platPool.length) platformRoute = { ...(platformRoute ?? { provider_id: null, model: "", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: effective.allowBuiltinFallback }), model_pool: platPool, ordered: true };
-    if (ownPool.length) businessRoute = { ...(businessRoute ?? { provider_id: null, model: "", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: effective.allowBuiltinFallback }), model_pool: ownPool, ordered: true };
   }
   const hybridOrder = resolveHybridOrder(access?.hybrid_order, effective.fallbackOrder);
   const managedFirst = !!access && hybridOrder === "managed_first" && effectiveMode === "hybrid";
@@ -429,10 +446,11 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   // Apply natural creative sampling for customer-facing reviews and replies when the owner
   // hasn't configured an explicit temperature (keeps structured/extraction tasks deterministic).
   const defaultTemp = feature === "review" ? 0.9 : feature === "review_reply" ? 0.85 : undefined;
-  const generation =
-    rawGeneration.temperature === undefined && defaultTemp !== undefined
-      ? { ...rawGeneration, temperature: defaultTemp }
-      : rawGeneration;
+  const generation: AiGenerationOverrides = {
+    ...rawGeneration,
+    ...(rawGeneration.temperature === undefined && defaultTemp !== undefined ? { temperature: defaultTemp } : {}),
+    ...(rawGeneration.reasoningEffort === undefined ? { reasoningEffort: effort } : {}),
+  };
   let reason: FallbackReason | null = plan.fallbackReason ?? null;
   let ownTried = false;
   let platTried = false;
@@ -568,7 +586,7 @@ async function generateUncached(input: string, effort: "low" | "medium", task: s
   let info: BuiltinInfo | null = null;
   const prompt = applyAiTaskPreferences(input, opts.taskSettings);
   try {
-    const routed = await routedGenerate(prompt, task, opts, requestId, onProviderStart, onProviderRejected).catch((e): BuiltinInfo => {
+    const routed = await routedGenerate(prompt, effort, task, opts, requestId, onProviderStart, onProviderRejected).catch((e): BuiltinInfo => {
       if (e instanceof AiStop) throw e;
       console.error("AI route lookup failed", e);
       // Business calls must not skip their limits because routing broke.

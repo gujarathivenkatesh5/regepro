@@ -182,7 +182,7 @@ async function req(p: ProviderRow, path: string, init: RequestInit, credential: 
     else parentSignal.addEventListener("abort", onAbort, { once: true });
   }
   let timedOut = false;
-  const timeoutMs = awaitCompletion ? AWAIT_COMPLETION_CEILING_MS : (p.timeout_ms ?? PROVIDER_DEFAULT_TIMEOUT_MS);
+  const timeoutMs = awaitCompletion ? Math.min(AWAIT_COMPLETION_CEILING_MS, 90_000) : (p.timeout_ms ?? PROVIDER_DEFAULT_TIMEOUT_MS);
   const t = setTimeout(() => { timedOut = true; ac.abort(); }, timeoutMs);
   try {
     await assertPublicHost(safe.url.hostname, ac.signal);
@@ -201,39 +201,60 @@ async function req(p: ProviderRow, path: string, init: RequestInit, credential: 
   }
 }
 
+function extractProviderJsonResponse(protocol: ProviderRow["protocol"], j: unknown, model: string): GenResult {
+  const errMsg = (j as { error?: { message?: unknown } } | null)?.error?.message;
+  let text = ""; let inTok: number | null = null; let outTok: number | null = null; let actualModel = model;
+  if (protocol === "anthropic") {
+    const d = j as { model?: string; content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number }; stop_reason?: string | null };
+    if (d.model) actualModel = d.model;
+    if (d.stop_reason === "max_tokens") throw new Error("Provider answer was truncated at its output-token limit");
+    text = (d.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
+    inTok = d.usage?.input_tokens ?? null; outTok = d.usage?.output_tokens ?? null;
+  } else if (protocol === "gemini") {
+    const d = j as { modelVersion?: string; candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } };
+    if (d.modelVersion) actualModel = d.modelVersion;
+    const candidate = d.candidates?.[0];
+    if (candidate?.finishReason === "MAX_TOKENS") throw new Error("Provider answer was truncated at its output-token limit");
+    text = (candidate?.content?.parts ?? []).filter((part) => !part.thought).map((part) => part.text ?? "").join("");
+    inTok = d.usageMetadata?.promptTokenCount ?? null; outTok = d.usageMetadata?.candidatesTokenCount ?? null;
+  } else {
+    const d = j as { model?: string; choices?: { message?: { content?: unknown }; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+    if (d.model) actualModel = d.model;
+    if (d.choices?.[0]?.finish_reason === "length") throw new Error("Provider answer was truncated at its output-token limit");
+    text = responseText(d.choices?.[0]?.message?.content);
+    inTok = d.usage?.prompt_tokens ?? null; outTok = d.usage?.completion_tokens ?? null;
+  }
+  text = text.trim();
+  if (!text) {
+    if (typeof errMsg === "string" && errMsg.trim()) throw new Error(`Provider error: ${errMsg.trim()}`);
+    throw new Error("Provider returned an empty answer");
+  }
+  return { text, inputTokens: inTok, outputTokens: outTok, actualModel, httpStatus: 200, rawResponse: j };
+}
+
 export async function providerGenerateFull(p: ProviderRow, key: string, model: string, input: string, generation: GenerateOptions = {}, signal?: AbortSignal, awaitCompletion = false): Promise<GenResult> {
   const h = headersFor(p, key);
   const signalOption = signal ? { signal } : {};
-  let text = ""; let inTok: number | null = null; let outTok: number | null = null; let actualModel = model; let rawResponse: unknown = null;
+  let rawResponse: unknown = null;
   const sys = generation.systemPrompt?.trim();
   if (p.protocol === "anthropic") {
-    const j = (await req(p, cleanPath(p.chat_path, "/messages"), { method: "POST", headers: h, body: JSON.stringify({ model, max_tokens: generation.maxTokens ?? 4096, ...(sys ? { system: sys } : {}), ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), messages: [{ role: "user", content: input }] }), ...signalOption }, key, awaitCompletion)) as { model?: string; content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number }; stop_reason?: string | null };
-    rawResponse = j; if (j.model) actualModel = j.model;
-    if (j.stop_reason === "max_tokens") throw new Error("Provider answer was truncated at its output-token limit");
-    text = (j.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
-    inTok = j.usage?.input_tokens ?? null; outTok = j.usage?.output_tokens ?? null;
+    rawResponse = await req(p, cleanPath(p.chat_path, "/messages"), { method: "POST", headers: h, body: JSON.stringify({ model, max_tokens: generation.maxTokens ?? 4096, ...(sys ? { system: sys } : {}), ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), messages: [{ role: "user", content: input }] }), ...signalOption }, key, awaitCompletion);
   } else if (p.protocol === "gemini") {
     const cleanModel = model.trim().replace(/^models\//, "");
     const thinkingConfig = geminiThinkingConfig(cleanModel);
     const generationConfig = { ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { maxOutputTokens: generation.maxTokens } : {}), ...(generation.jsonMode ? { responseMimeType: "application/json" } : {}), ...(thinkingConfig ? { thinkingConfig } : {}) };
-    const j = (await req(p, cleanPath(p.chat_path, `/models/${encodeURIComponent(cleanModel)}:generateContent`), { method: "POST", headers: h, body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents: [{ role: "user", parts: [{ text: input }] }], ...(Object.keys(generationConfig).length ? { generationConfig } : {}) }), ...signalOption }, key, awaitCompletion)) as { modelVersion?: string; candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } };
-    rawResponse = j; if (j.modelVersion) actualModel = j.modelVersion;
-    const candidate = j.candidates?.[0];
-    if (candidate?.finishReason === "MAX_TOKENS") throw new Error("Provider answer was truncated at its output-token limit");
-    text = (candidate?.content?.parts ?? []).filter((part) => !part.thought).map((part) => part.text ?? "").join("");
-    inTok = j.usageMetadata?.promptTokenCount ?? null; outTok = j.usageMetadata?.candidatesTokenCount ?? null;
+    rawResponse = await req(p, cleanPath(p.chat_path, `/models/${encodeURIComponent(cleanModel)}:generateContent`), { method: "POST", headers: h, body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents: [{ role: "user", parts: [{ text: input }] }], ...(Object.keys(generationConfig).length ? { generationConfig } : {}) }), ...signalOption }, key, awaitCompletion);
   } else {
     const messages = [...(sys ? [{ role: "system", content: sys }] : []), { role: "user", content: input }];
-    const compatParams = openAiChatBodyParams({ model, temperature: generation.temperature, maxTokens: generation.maxTokens });
-    const j = (await req(p, cleanPath(p.chat_path, "/chat/completions"), { method: "POST", headers: h, body: JSON.stringify({ model, ...compatParams, ...(generation.jsonMode ? { response_format: { type: "json_object" } } : {}), messages }), ...signalOption }, key, awaitCompletion)) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
-    rawResponse = j; if (j.model) actualModel = j.model;
-    if (j.choices?.[0]?.finish_reason === "length") throw new Error("Provider answer was truncated at its output-token limit");
-    text = responseText(j.choices?.[0]?.message?.content);
-    inTok = j.usage?.prompt_tokens ?? null; outTok = j.usage?.completion_tokens ?? null;
+    const compatParams = openAiChatBodyParams({
+      model,
+      temperature: generation.temperature,
+      maxTokens: generation.maxTokens,
+      ...(generation.reasoningEffort ? { reasoningEffort: generation.reasoningEffort } : {}),
+    });
+    rawResponse = await req(p, cleanPath(p.chat_path, "/chat/completions"), { method: "POST", headers: h, body: JSON.stringify({ model, ...compatParams, ...(generation.jsonMode ? { response_format: { type: "json_object" } } : {}), messages }), ...signalOption }, key, awaitCompletion);
   }
-  text = text.trim();
-  if (!text) throw new Error("Provider returned an empty answer");
-  return { text, inputTokens: inTok, outputTokens: outTok, actualModel, httpStatus: 200, rawResponse };
+  return extractProviderJsonResponse(p.protocol, rawResponse, model);
 }
 
 export async function providerGenerate(p: ProviderRow, key: string, model: string, input: string): Promise<string> {
@@ -294,7 +315,12 @@ export async function providerStreamFull(p: ProviderRow, key: string, model: str
     body = { contents: [{ role: "user", parts: [{ text: input }] }], ...(Object.keys(generationConfig).length ? { generationConfig } : {}) };
   } else {
     path = cleanPath(p.chat_path, "/chat/completions");
-    const compatParams = openAiChatBodyParams({ model, temperature: generation.temperature, maxTokens: generation.maxTokens });
+    const compatParams = openAiChatBodyParams({
+      model,
+      temperature: generation.temperature,
+      maxTokens: generation.maxTokens,
+      ...(generation.reasoningEffort ? { reasoningEffort: generation.reasoningEffort } : {}),
+    });
     const isOfficialOpenAi = /^https:\/\/api\.openai\.com(\/|$)/i.test(p.base_url);
     body = { model, stream: true, ...(isOfficialOpenAi ? { stream_options: { include_usage: true } } : {}), ...compatParams, messages: [{ role: "user", content: input }] };
   }
@@ -303,11 +329,10 @@ export async function providerStreamFull(p: ProviderRow, key: string, model: str
   const ac = new AbortController();
   const onAbort = () => ac.abort();
   if (ctl.signal) { if (ctl.signal.aborted) ac.abort(); else ctl.signal.addEventListener("abort", onAbort, { once: true }); }
-  // The configured timeout covers DNS preflight and first byte; after that, 30 s of silence ends the stream.
-  // When awaitCompletion is true, keep a finite 180 s ceiling matching the proxy so dead sockets never hang forever.
+  // The configured timeout covers DNS preflight and first byte; after that, 25 s (or 60 s for awaitCompletion) of silence ends the stream.
   let timedOut = false;
-  const initialTimeoutMs = ctl.awaitCompletion ? AWAIT_COMPLETION_CEILING_MS : (p.timeout_ms ?? PROVIDER_DEFAULT_TIMEOUT_MS);
-  const idleTimeoutMs = ctl.awaitCompletion ? AWAIT_COMPLETION_CEILING_MS : 30_000;
+  const initialTimeoutMs = ctl.awaitCompletion ? Math.min(AWAIT_COMPLETION_CEILING_MS, Math.max(p.timeout_ms ?? PROVIDER_DEFAULT_TIMEOUT_MS, 90_000)) : (p.timeout_ms ?? PROVIDER_DEFAULT_TIMEOUT_MS);
+  const idleTimeoutMs = ctl.awaitCompletion ? 60_000 : 25_000;
   let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => { timedOut = true; ac.abort(); }, initialTimeoutMs);
   const idle = () => { if (timer !== null) clearTimeout(timer); timedOut = false; timer = setTimeout(() => { timedOut = true; ac.abort(); }, idleTimeoutMs); };
   let text = ""; let inTok: number | null = null; let outTok: number | null = null; let streamError = ""; let completed = false; let truncated = false;
@@ -316,6 +341,13 @@ export async function providerStreamFull(p: ProviderRow, key: string, model: str
     const r = await fetch(safe.url, { method: "POST", headers: { ...h, accept: "text/event-stream" }, body: JSON.stringify(body), redirect: "manual", signal: ac.signal }).catch((e: unknown) => { throw connectionError(e, ac.signal); });
     if (r.status >= 300 && r.status < 400) throw new Error(`Provider error ${r.status}: redirects are not allowed`);
     if (!r.ok) throw responseFailure(r.status, await r.text(), h, key, r.headers);
+    const contentType = (r.headers.get("content-type") ?? "").toLowerCase();
+    if (contentType.includes("application/json")) {
+      const jsonBody = JSON.parse(await r.text()) as unknown;
+      const parsed = extractProviderJsonResponse(p.protocol, jsonBody, model);
+      ctl.onDelta(parsed.text);
+      return { ...parsed, streamed: false };
+    }
     if (!r.body) throw new Error("Provider returned no response body");
     const reader = r.body.getReader(); const dec = new TextDecoder();
     const push = createSseParser((e) => {

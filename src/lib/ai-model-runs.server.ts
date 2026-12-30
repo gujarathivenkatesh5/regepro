@@ -91,7 +91,7 @@ export async function stepModelRun(db: Db, actor: string, businessId: string | n
     check(await db.rpc("finish_ai_model_test", { _run: id, _actor: actor, _lease: lease, _ok: false, _skip: true }));
   } else {
     try {
-      const r = await runModelTest(asUntypedDb(db), item.model_id, item.key_id, { businessId, scope: businessId ? "business" : "platform" });
+      const r = await runModelTest(asUntypedDb(db), item.model_id, item.key_id, { businessId, scope: businessId ? "business" : "platform", timeoutMs: 12_000 });
       const stop = !r.ok && modelRunMustPause(r.errorKind ?? "other") ? r.error || "The provider did not confirm a result. Check request history before starting another run." : null;
       check(await db.rpc("finish_ai_model_test", { _run: id, _actor: actor, _lease: lease, _ok: r.ok, _skip: false, ...(stop ? { _stop: stop } : {}) }));
     } catch (e) {

@@ -2,6 +2,7 @@
 // Supports OpenAI, Google Gemini, Anthropic, or any OpenAI-compatible endpoint via server environment variables.
 // Never logs or returns API keys.
 import { geminiThinkingConfig, openAiChatBodyParams } from "./ai-request-compat";
+import { responseText } from "./ai-provider-response";
 
 export class GatewayError extends Error {
   constructor(
@@ -227,7 +228,7 @@ export async function generateResponse(
 ): Promise<BuiltinGenerateResult> {
   const config = resolveBuiltinAiConfig(req.model);
   if (!config) throw missingBuiltinConfigError();
-  const { signal, cleanup } = withTimeout(options?.signal, req.timeoutMs ?? 45_000);
+  const { signal, cleanup } = withTimeout(options?.signal, req.timeoutMs ?? 25_000);
   try {
     if (config.provider === "gemini") {
       const cleanModel = config.model.trim().replace(/^models\//, "");
@@ -317,12 +318,12 @@ export async function generateResponse(
     });
     if (!res.ok) throw makeHttpError(res.status, await res.text(), config.apiKey);
     const data = (await res.json()) as {
-      choices?: Array<{ finish_reason?: string; message?: { content?: string } }>;
+      choices?: Array<{ finish_reason?: string; message?: { content?: unknown } }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
     const choice = data.choices?.[0];
     return wrapTextResult(
-      choice?.message?.content ?? "",
+      responseText(choice?.message?.content),
       choice?.finish_reason ?? null,
       { input_tokens: data.usage?.prompt_tokens ?? null, output_tokens: data.usage?.completion_tokens ?? null },
       config,
@@ -359,7 +360,7 @@ export async function* streamResponse(
 ): AsyncGenerator<BuiltinStreamEvent> {
   const config = resolveBuiltinAiConfig(req.model);
   if (!config) throw missingBuiltinConfigError();
-  const { signal, cleanup } = withTimeout(options?.signal, req.timeoutMs ?? 60_000);
+  const { signal, cleanup } = withTimeout(options?.signal, req.timeoutMs ?? 30_000);
   try {
     if (config.provider === "gemini") {
       const cleanModel = config.model.trim().replace(/^models\//, "");

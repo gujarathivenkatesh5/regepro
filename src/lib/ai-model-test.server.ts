@@ -39,7 +39,8 @@ export async function runModelTest(db: Db, modelRowId: string, keyId: string, op
   if (!k) throw new Error("Pick a key for this model's provider.");
   const { data: pRaw } = await db.from<TestProviderRow>("ai_providers").select("*").eq("id", m.provider_id).maybeSingle();
   if (!pRaw || pRaw.deleted_at || pRaw.catalogue_only || (pRaw.business_owned && pRaw.business_id !== opts.businessId)) throw new Error("Provider not available in this scope");
-  const p: TestProviderRow = opts.timeoutMs ? { ...pRaw, timeout_ms: Math.min(pRaw.timeout_ms ?? opts.timeoutMs, opts.timeoutMs) } : pRaw;
+  const capMs = opts.timeoutMs ?? 15_000;
+  const p: TestProviderRow = { ...pRaw, timeout_ms: Math.min(pRaw.timeout_ms ?? capMs, capMs) };
   const { decryptSecret } = await import("./ai-crypto");
   if (!isTestableTextModel(m)) throw new Error("Choose an approved or pending text-generation model.");
   const shared = opts.scope === "platform" || p.business_owned;
@@ -70,7 +71,7 @@ export async function runModelTest(db: Db, modelRowId: string, keyId: string, op
   let ttft: number | null = null;
   try {
     // Streamed so the time until the first words arrive (TTFT) is measured, not only the total time.
-    const r = await providerStreamFull(p, await decryptSecret(k.ciphertext, k.iv, secret), m.model_id, "Reply with exactly: AI CONNECTION SUCCESSFUL", {},
+    const r = await providerStreamFull(p, await decryptSecret(k.ciphertext, k.iv, secret), m.model_id, "Reply with only the exact text: AI CONNECTION SUCCESSFUL", { maxTokens: 256, temperature: 0 },
       { onDelta: (d) => { if (ttft === null && d.trim()) ttft = Date.now() - t0; } });
     if (!r.streamed) ttft = null;
     ok = modelTestResponseValid(r.text); sample = r.text.trim().slice(0, 500); inTok = r.inputTokens; outTok = r.outputTokens;

@@ -259,4 +259,22 @@ describe("ai.server runtime routing & failover", () => {
     expect(branchOut).toBe("Branch VIP key ok");
     expect(providerGenMock.mock.calls[0]![2]).toBe("own-fast");
   });
+
+  it("fails over singleAttempt review requests on pre-connect refusals while never retrying timeouts", async () => {
+    await seedBase({ preferredMode: "hybrid", hybridOrder: "own_first" });
+    state.tables["ai_feature_routes"]!.push({ business_id: null, feature: "review", provider_id: "p-plat", model: "plat-fast", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: true });
+    providerGenMock
+      .mockRejectedValueOnce(new Error("Provider connection failed: fetch failed"))
+      .mockResolvedValueOnce({ text: "Backup review ok", inputTokens: 4, outputTokens: 3, httpStatus: 200 });
+    const rescued = await generateText("review", "low", "review", { businessId: "BIZ1", feature: "review", singleAttempt: true });
+    expect(rescued).toBe("Backup review ok");
+    expect(providerGenMock).toHaveBeenCalledTimes(2);
+
+    providerGenMock.mockReset();
+    await seedBase({ preferredMode: "hybrid", hybridOrder: "own_first" });
+    state.tables["ai_feature_routes"]!.push({ business_id: null, feature: "review", provider_id: "p-plat", model: "plat-fast", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: true });
+    providerGenMock.mockRejectedValueOnce(new Error("Provider request timed out"));
+    await expect(generateText("review", "low", "review", { businessId: "BIZ1", feature: "review", singleAttempt: true })).rejects.toThrow(/without a saved answer/i);
+    expect(providerGenMock).toHaveBeenCalledTimes(1);
+  });
 });

@@ -45,8 +45,9 @@ export function assignTestedModels(working: readonly Pick<RunCandidate, "provide
   });
 }
 
+// Only unexpected internal "unknown" failures halt the test queue; per-model HTTP/rate/timeout/model errors fail that single row so remaining models & task assignments finish.
 export function modelRunMustPause(kind: string): boolean {
-  return !["model", "not_found"].includes(kind);
+  return kind === "unknown";
 }
 
 /** A stale reservation has an unknown billing outcome; pausing never replays it. */

@@ -1,6 +1,6 @@
 // Pure request-compatibility helpers for AI providers (OpenAI reasoning models, Gemini 2.5 thinking latency, timeouts, error messages).
 
-export const PROVIDER_DEFAULT_TIMEOUT_MS = 35_000;
+export const PROVIDER_DEFAULT_TIMEOUT_MS = 22_000;
 export const AWAIT_COMPLETION_CEILING_MS = 180_000;
 
 /** OpenAI o-series and GPT-5 family models reject legacy `max_tokens` and non-default `temperature`. */

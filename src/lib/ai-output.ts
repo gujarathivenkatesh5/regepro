@@ -4,7 +4,7 @@ const OUTPUT_ERROR = "The AI answer was incomplete or couldn't be read. Please t
 
 /** Accepts a JSON object/array, optionally inside one plain JSON code fence; rejects extra prose. */
 export function parseAiJson(raw: string): unknown {
-  const trimmed = raw.trim();
+  const trimmed = raw.replace(/^\uFEFF/, "").replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, "").trim();
   const fenced = trimmed.match(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i);
   const source = (fenced?.[1] ?? trimmed).trim();
   const objectShape = source.startsWith("{") && source.endsWith("}");

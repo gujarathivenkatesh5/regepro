@@ -93,4 +93,20 @@ describe('review provider transport resilience', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('data: {"candidates":[{"content":{"parts":[{"text":"Partial"}]}}]}\n\n')));
     await expect(providerStreamFull(provider('gemini', 'https://104.18.0.1/v1beta'), 'fixture-key', 'model-1', 'Input', {}, { onDelta: () => {}, awaitCompletion: true })).rejects.toThrow('completion marker');
   });
+  it('accepts HTTP 200 application/json responses in providerStreamFull for JSON-only gateways', async () => {
+    const requests = transport({ choices: [{ message: { content: 'AI CONNECTION SUCCESSFUL' } }], usage: { prompt_tokens: 5, completion_tokens: 3 } });
+    const deltas: string[] = [];
+    const res = await providerStreamFull(
+      provider('openai', 'https://104.18.0.1/v1'),
+      'fixture-key',
+      'o3-mini',
+      'Reply',
+      { reasoningEffort: 'low', maxTokens: 120 },
+      { onDelta: (d) => deltas.push(d) },
+    );
+    expect(res.streamed).toBe(false);
+    expect(res.text).toBe('AI CONNECTION SUCCESSFUL');
+    expect(deltas).toEqual(['AI CONNECTION SUCCESSFUL']);
+    expect(JSON.parse(String(requests[0]?.init?.body)).reasoning_effort).toBe('low');
+  });
 });

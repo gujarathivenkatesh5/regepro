@@ -3,8 +3,9 @@ import { hasDuplicateAiText, parseAiJson, parseStructuredAiOutput, uniqueAiTextL
 import { z } from "zod";
 
 describe("structured AI output", () => {
-  it("accepts JSON and a single JSON code fence, but rejects malformed JSON or extra prose", () => {
+  it("accepts JSON, BOM or <think> prefix, and a single JSON code fence, but rejects malformed JSON or extra prose", () => {
     expect(parseAiJson('{"options":["one"]}')).toEqual({ options: ["one"] });
+    expect(parseAiJson('\uFEFF<think>reasoning step</think>\n{"options":["one"]}')).toEqual({ options: ["one"] });
     expect(parseAiJson('```json\n{"options":["one"]}\n```')).toEqual({ options: ["one"] });
     expect(() => parseAiJson('{"options":')).toThrow(/couldn't be read/i);
     expect(() => parseAiJson('Here is the answer: {"options":["one"]}')).toThrow(/couldn't be read/i);

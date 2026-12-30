@@ -15,6 +15,7 @@ export type AiTaskRuntimeSettings = {
 export type AiGenerationOverrides = {
   temperature?: number;
   maxTokens?: number;
+  reasoningEffort?: "low" | "medium" | "high" | undefined;
 };
 
 function clean(value: string | null | undefined, maxLength: number): string {

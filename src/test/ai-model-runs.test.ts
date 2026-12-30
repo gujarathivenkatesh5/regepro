@@ -46,9 +46,9 @@ describe("complete scoped model testing", () => {
     expect(assignments[0]?.model_pool?.map((model) => model.model_id)).toEqual(["free-model", "paid-model"]);
     expect(assignments[0]?.model_pool?.[0]?.cost_per_1k).toBe(0);
   });
-  it("stops a run on provider denial, quota, rate limits or unknown outcomes", () => {
-    for (const kind of ["blocked", "auth", "quota", "rate", "timeout", "server", "other"]) expect(modelRunMustPause(kind)).toBe(true);
-    expect(modelRunMustPause("model")).toBe(false);
+  it("continues across per-model errors so remaining models finish and only pauses on unknown outcomes", () => {
+    for (const kind of ["blocked", "auth", "quota", "rate", "timeout", "server", "other", "model", "not_found"]) expect(modelRunMustPause(kind)).toBe(false);
+    expect(modelRunMustPause("unknown")).toBe(true);
   });
   it("makes all 25 working models available across requests without enabling forbidden fallback", () => {
     const pool = Array.from({ length: 25 }, (_, i) => ({ provider_id: "provider", model_id: `m${i}` }));

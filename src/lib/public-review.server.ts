@@ -348,29 +348,31 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     if (!availability.available) throw new Error("This review page is not active right now.");
 
     const sb = createPublicClient();
-    const open = await sb.rpc("business_service_open", { _business_id: business.id });
-    if (open.error || open.data !== true) throw new Error("This review page is not active right now.");
     const visitor = preVisitor;
-    // The chosen location is re-read from the business's own visible list; a client-sent ID alone is never trusted.
-    // A failed lookup only blocks a customer who actually chose a location; everyone else continues as before locations existed.
-    const places = await readPublicLocations(business.id).catch((lookupError: unknown) => {
-      if (data.locationId || data.locationOther) throw lookupError;
-      return NO_LOCATIONS;
-    });
-    const [quotaResult, limitResult, qr, bizMeta] = await Promise.all([
+    const qrSource = cleanSource(data.source);
+    const earlyChoiceLang = resolveWriterChoice(settings, data).language;
+    // Run every independent preflight/context read concurrently so review writing starts without serial DB round-trips.
+    const [open, places, quotaResult, limitResult, qr, bizMeta, qrContextRes, recentTexts] = await Promise.all([
+      sb.rpc("business_service_open", { _business_id: business.id }),
+      readPublicLocations(business.id).catch((lookupError: unknown) => {
+        if (data.locationId || data.locationOther) throw lookupError;
+        return NO_LOCATIONS;
+      }),
       sb.rpc("ai_quota_ok", { _business_id: business.id }),
       rateLimitChecked
         ? Promise.resolve({ data: true, error: null })
         : sb.rpc("allow_ai_request", { _business_id: business.id, _visitor_hash: visitor }),
       resolveScannedStaff(business.id, data.staffCode, data.source),
       loadBusinessSkillMeta(business.id),
+      qrSource ? sb.rpc("review_qr_context", { _business_id: business.id, _src: qrSource }) : Promise.resolve({ data: null, error: null }),
+      fetchRecentDraftTexts(business.id, earlyChoiceLang),
     ]);
+    if (open.error || open.data !== true) throw new Error("This review page is not active right now.");
     // A QR tied to one location decides the location on the server too: whatever the browser sends, the review is
     // written for that QR's own location, and it is refused when that location can't be used.
-    const qrSource = cleanSource(data.source);
     let lockedId: string | null = null;
     if (qrSource) {
-      const { data: qrContext, error: qrContextError } = await sb.rpc("review_qr_context", { _business_id: business.id, _src: qrSource });
+      const { data: qrContext, error: qrContextError } = qrContextRes;
       if (qrContextError) throw new Error("We couldn't check this QR code. Please try again.");
       const lock = qrPlace(parseQrContext(qrContext), places);
       if (lock.blocked) throw new Error("The location this QR code belongs to isn't taking reviews right now.");
@@ -549,7 +551,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       ...ticked,
       ...verifiedStaffMembers.map((m) => m.name),
     ];
-    const recentDiversity = await loadRecentDraftDiversity(business.id, choice.language, ignoreFactWords);
+    const recentDiversity = summarizeRecentDrafts(recentTexts, ignoreFactWords);
     configVersion = buildReviewPageConfig({
       businessId: business.id,
       businessType: business.business_type,
@@ -719,11 +721,7 @@ async function loadBusinessSkillMeta(businessId: string): Promise<{ operatingStr
   }
 }
 
-async function loadRecentDraftDiversity(
-  businessId: string,
-  language: string,
-  ignoreWords: readonly string[] = [],
-): Promise<{ openings: string[]; closings: string[]; phrases: string[]; words: string[]; recentTexts: string[] }> {
+async function fetchRecentDraftTexts(businessId: string, language: string): Promise<string[]> {
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data, error } = await supabaseAdmin
@@ -737,21 +735,27 @@ async function loadRecentDraftDiversity(
       .limit(30);
     if (error) {
       console.warn("Recent draft diversity read failed", error.message);
-      return { openings: [], closings: [], phrases: [], words: [], recentTexts: [] };
+      return [];
     }
-    if (!data?.length) return { openings: [], closings: [], phrases: [], words: [], recentTexts: [] };
-    const texts = data.map((r) => r.draft ?? "");
-    return {
-      openings: extractOpeningPhrases(texts, 15),
-      closings: extractClosingPhrases(texts, 10),
-      phrases: extractRecurringPhrases(texts, 14),
-      words: extractOverusedWords(texts, 12, ignoreWords),
-      recentTexts: texts,
-    };
+    return (data ?? []).map((r) => r.draft ?? "");
   } catch (err) {
     console.warn("Recent draft diversity load error", err instanceof Error ? err.message : err);
-    return { openings: [], closings: [], phrases: [], words: [], recentTexts: [] };
+    return [];
   }
+}
+
+function summarizeRecentDrafts(
+  texts: string[],
+  ignoreWords: readonly string[] = [],
+): { openings: string[]; closings: string[]; phrases: string[]; words: string[]; recentTexts: string[] } {
+  if (!texts.length) return { openings: [], closings: [], phrases: [], words: [], recentTexts: [] };
+  return {
+    openings: extractOpeningPhrases(texts, 15),
+    closings: extractClosingPhrases(texts, 10),
+    phrases: extractRecurringPhrases(texts, 14),
+    words: extractOverusedWords(texts, 12, ignoreWords),
+    recentTexts: texts,
+  };
 }
 
 async function similarityOf(sb: ReturnType<typeof createPublicClient>, businessId: string, text: string) {

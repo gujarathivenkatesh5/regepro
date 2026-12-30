@@ -261,9 +261,11 @@ describe("free-first model routing", () => {
     expect(plan.targets.every((target) => target.scope === "business")).toBe(true);
   });
 
-  it("accepts the AI CONNECTION SUCCESSFUL sentinel for live model tests", () => {
+  it("accepts the AI CONNECTION SUCCESSFUL sentinel (including reasoning tags and polite wrappers) for live model tests", () => {
     expect(modelTestResponseValid("AI CONNECTION SUCCESSFUL")).toBe(true);
     expect(modelTestResponseValid("  AI CONNECTION SUCCESSFUL. ")).toBe(true);
+    expect(modelTestResponseValid("<think>checking</think>\nAI CONNECTION SUCCESSFUL")).toBe(true);
+    expect(modelTestResponseValid("Sure, here you go: AI CONNECTION SUCCESSFUL.")).toBe(true);
     expect(modelTestResponseValid("OK")).toBe(true);
     expect(modelTestResponseValid("Something unrelated")).toBe(false);
   });

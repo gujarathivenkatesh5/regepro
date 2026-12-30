@@ -28,9 +28,30 @@ export function ModelRunControl({ businessId }: { businessId?: string }) {
     try {
       let result = await step({ data: scope });
       if (mounted.current) setCurrent(result);
-      while (mounted.current && result.status === "pending") {
-        result = await step({ data: { ...scope, runId: result.id } });
-        if (mounted.current) setCurrent(result);
+      let retries = 0;
+      while (mounted.current && (result.status === "pending" || result.status === "running")) {
+        try {
+          if (result.status === "running") {
+            if (retries >= 4) break;
+            retries++;
+            await new Promise((r) => setTimeout(r, 1500));
+            const latest = await load({ data: scope });
+            if (!latest) break;
+            result = latest;
+          } else {
+            result = await step({ data: { ...scope, runId: result.id } });
+            retries = 0;
+          }
+          if (mounted.current) setCurrent(result);
+        } catch (err) {
+          if (retries >= 3) throw err;
+          retries++;
+          await new Promise((r) => setTimeout(r, 1200));
+          const refreshed = await load({ data: scope }).catch(() => null);
+          if (!refreshed) throw err;
+          result = refreshed;
+          if (mounted.current) setCurrent(result);
+        }
       }
       if (mounted.current && result.status === "completed") toast.success(`${result.tested} tested · ${result.passed} passed · ${result.failed} failed · ${result.working} working · ${result.assigned} tasks assigned`);
       if (mounted.current && result.status === "paused") toast.error(result.error || "Tests paused. Check provider access before starting another run.");

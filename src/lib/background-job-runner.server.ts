@@ -78,6 +78,8 @@ export async function runAiSpeedCheckTick(force = false): Promise<{ skipped?: bo
     concurrency: policy.checkConcurrency,
     includeRecovered: policy.checkIncludeRecovered,
     includeUntested: policy.checkIncludeUntested,
+    perModelTimeoutMs: 12_000,
+    maxDurationMs: 50_000,
   });
   await supabaseAdmin.from("ai_platform_settings").update({ last_speed_check_at: res.checkedAt }).eq("id", 1);
   return { checked: res.checked, ok: res.ok, failed: res.failed, fastestModel: res.fastestModel, fastestMs: res.fastestMs, intervalMinutes };

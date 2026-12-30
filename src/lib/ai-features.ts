@@ -181,10 +181,11 @@ export function modelTestStatus(ok: boolean, errorKind: string | null): "ok" | "
   return errorKind === "model" || errorKind === "not_found" ? "unsupported" : "failed";
 }
 
-/** A real model test passes only when the provider returns the requested sentinel, not any non-empty text. */
+/** A real model test passes only when the provider returns the requested sentinel (with optional thinking/punctuation), not arbitrary text. */
 export function modelTestResponseValid(text: string): boolean {
-  const normalized = text.normalize("NFKC").trim().toLowerCase().replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "");
-  return normalized === "ai connection successful" || normalized === "ok";
+  const withoutThinking = text.replace(/<think>[\s\S]*?<\/think>/gi, " ");
+  const normalized = withoutThinking.normalize("NFKC").trim().toLowerCase().replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "");
+  return normalized === "ai connection successful" || normalized === "ok" || (normalized.length <= 160 && normalized.includes("ai connection successful"));
 }
 
 export type AiRequestClaimResolution = { kind: "claimed" } | { kind: "cached"; text: string } | { kind: "blocked" };

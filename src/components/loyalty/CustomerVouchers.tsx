@@ -13,6 +13,7 @@ import { ShareLink } from "@/components/operations/ShareLink";
 import { ScanDialog } from "@/components/loyalty/StampCards";
 import { pushWalletVoucher } from "@/lib/wallet.functions";
 import { deleteWalletItem, setWalletItemHold } from "@/lib/wallet-management.functions";
+import { emitLiveSync } from "@/lib/live-sync";
 import { db, errorMessage } from "@/lib/db";
 import { formatMoney } from "@/lib/crm-rules";
 import { canRedeem, offerText, usesLeft, VOUCHER_EVENT_LABEL, VOUCHER_STATE_LABEL, voucherCodeFrom, voucherErrorMessage, voucherState } from "@/lib/customer-vouchers";
@@ -42,6 +43,7 @@ export function CustomerVouchers({ businessId, canWrite, canRedeemAtCounter, can
   const [openCode, setOpenCode] = useState<string | null>(null);
   const [issue, setIssue] = useState(false);
   const refresh = () => {
+    emitLiveSync({ businessId, domains: ["loyalty", "notifications"] });
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: ["unified-wallets", businessId] });
     void qc.invalidateQueries({ queryKey: ["business-wallet-passes", businessId] });

@@ -1,6 +1,11 @@
 // Pure rules & helpers for the unified Role & Category Upcoming Tasks & Calendar view.
 // Covered by src/test/calendar-tasks-rules.test.ts.
 
+import {
+  extractSessionCategoryTeams,
+  normalizeCategoryTeams,
+  type CategoryTeamAssignment,
+} from "./multi-session-quote";
 import { WEEKDAYS } from "./people-rules";
 import { TASK_CATEGORIES } from "./task-rules";
 
@@ -134,6 +139,8 @@ export interface RoleCalendarItem {
   assigneeId: string | null;
   assigneeLabel: string;
   relatedStaffIds?: readonly string[] | undefined;
+  categoryTeams?: readonly CategoryTeamAssignment[] | undefined;
+  assignedCategories?: readonly string[] | undefined;
   branchId?: string | null | undefined;
   branchLabel: string;
   customerName?: string | undefined;
@@ -256,6 +263,9 @@ export function filterCalendarItems(
         return false;
       }
       if (q) {
+        const catTeamText = (it.categoryTeams ?? [])
+          .flatMap((ct) => [ct.category, ...ct.staffNames])
+          .join(" ");
         const hay = [
           it.title,
           it.subtitle,
@@ -266,6 +276,8 @@ export function filterCalendarItems(
           it.location,
           it.moduleLabel,
           it.detailNotes,
+          ...(it.assignedCategories ?? []),
+          catTeamText,
         ]
           .filter(Boolean)
           .join(" ")
@@ -950,10 +962,13 @@ export function buildIcsExport(
       lines.push(`LOCATION:${escapeIcsText(locText)}`);
     }
 
-    const cats = [item.categoryLabel, item.moduleLabel]
-      .map((c) => c?.trim())
-      .filter((c): c is string => Boolean(c))
-      .map(escapeIcsText);
+    const cats = [
+      ...new Set(
+        [item.categoryLabel, item.moduleLabel, ...(item.assignedCategories ?? [])]
+          .map((c) => c?.trim())
+          .filter((c): c is string => Boolean(c)),
+      ),
+    ].map(escapeIcsText);
     if (cats.length > 0) {
       lines.push(`CATEGORIES:${cats.join(",")}`);
     }
@@ -964,4 +979,324 @@ export function buildIcsExport(
 
   lines.push("END:VCALENDAR");
   return `${lines.join("\r\n")}\r\n`;
+}
+
+const CALENDAR_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface ExtractedCalendarTeam {
+  relatedStaffIds: string[];
+  categoryTeams: CategoryTeamAssignment[];
+  assignedCategories: string[];
+  categorySummary: string;
+  assigneeLabel: string;
+}
+
+function resolveStaffTokenId(
+  rawToken: string,
+  staffNameMap?: ReadonlyMap<string, string>,
+  staffLowerNameMap?: ReadonlyMap<string, string>,
+): string | null {
+  const token = rawToken.trim();
+  if (!token) return null;
+  if (staffNameMap?.has(token)) return token;
+  const lower = token.toLowerCase();
+  const direct = staffLowerNameMap?.get(lower);
+  if (direct) return direct;
+  const base = token.replace(/\s*\([^)]*\)\s*$/, "").trim().toLowerCase();
+  if (base) {
+    const byBase = staffLowerNameMap?.get(base);
+    if (byBase) return byBase;
+  }
+  return CALENDAR_UUID_RE.test(token) ? token : null;
+}
+
+/** Resolves human-readable staff & crew names for a single CategoryTeamAssignment. */
+export function formatCategoryTeamNames(
+  ct: CategoryTeamAssignment,
+  staffNameMap?: ReadonlyMap<string, string>,
+): string[] {
+  const names: string[] = [];
+  const seenLower = new Set<string>();
+  const pushName = (raw: string) => {
+    const clean = raw.trim();
+    const key = clean.toLowerCase();
+    if (!clean || seenLower.has(key)) return;
+    seenLower.add(key);
+    names.push(clean);
+  };
+  for (const id of ct.staffIds) {
+    const mapped = staffNameMap?.get(id);
+    if (mapped) pushName(mapped);
+  }
+  for (const nm of ct.staffNames) {
+    if (!CALENDAR_UUID_RE.test(nm) && !ct.staffIds.includes(nm)) {
+      pushName(nm);
+    }
+  }
+  if (names.length === 0) {
+    for (const id of ct.staffIds) pushName(id);
+  }
+  return names;
+}
+
+/** Formats category-wise assignments as e.g. `Traditional Photo: Rahul; Drone: Kiran`. */
+export function formatCategoryTeamsSummary(
+  categoryTeams: readonly CategoryTeamAssignment[],
+  staffNameMap?: ReadonlyMap<string, string>,
+): string {
+  if (categoryTeams.length === 0) return "";
+  return categoryTeams
+    .map((ct) => {
+      const names = formatCategoryTeamNames(ct, staffNameMap);
+      return `${ct.category}: ${names.length > 0 ? names.join(", ") : "Unassigned"}`;
+    })
+    .join("; ");
+}
+
+function resolveCategoryTeams(
+  rawTeams: readonly CategoryTeamAssignment[],
+  staffNameMap?: ReadonlyMap<string, string>,
+  staffLowerNameMap?: ReadonlyMap<string, string>,
+): CategoryTeamAssignment[] {
+  return rawTeams.map((ct) => {
+    const staffIds: string[] = [];
+    const seenIds = new Set<string>();
+    const rawExternalNames: string[] = [];
+
+    const addId = (id: string) => {
+      const clean = id.trim();
+      if (!clean || seenIds.has(clean)) return;
+      seenIds.add(clean);
+      staffIds.push(clean);
+    };
+
+    for (const id of ct.staffIds) addId(id);
+    for (const nm of ct.staffNames) {
+      const clean = nm.trim();
+      if (!clean) continue;
+      const resolvedId = resolveStaffTokenId(clean, staffNameMap, staffLowerNameMap);
+      if (resolvedId) addId(resolvedId);
+      else rawExternalNames.push(clean);
+    }
+
+    const resolvedNames = formatCategoryTeamNames(
+      { category: ct.category, staffIds, staffNames: rawExternalNames },
+      staffNameMap,
+    );
+    return {
+      category: ct.category,
+      staffIds,
+      staffNames: resolvedNames,
+    };
+  });
+}
+
+function dedupeCategories(lists: readonly (readonly unknown[])[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const list of lists) {
+    for (const raw of list) {
+      const clean = String(raw ?? "").trim();
+      const key = clean.toLowerCase();
+      if (!clean || seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+/**
+ * Extracts deduplicated `relatedStaffIds`, resolved `categoryTeams`, `assignedCategories`,
+ * and summary labels for a parent `projects` row using `normalizeCategoryTeams`.
+ */
+export function extractProjectCalendarTeam(opts: {
+  managerStaffId?: string | null | undefined;
+  custom?: unknown;
+  staffNameMap?: ReadonlyMap<string, string> | undefined;
+  staffLowerNameMap?: ReadonlyMap<string, string> | undefined;
+  fallbackLabel?: string | undefined;
+}): ExtractedCalendarTeam {
+  const customObj =
+    opts.custom && typeof opts.custom === "object" && !Array.isArray(opts.custom)
+      ? (opts.custom as Record<string, unknown>)
+      : null;
+  const categoryTeams = resolveCategoryTeams(
+    normalizeCategoryTeams(customObj?.["category_teams"]),
+    opts.staffNameMap,
+    opts.staffLowerNameMap,
+  );
+
+  const relatedStaffIds: string[] = [];
+  const seenIds = new Set<string>();
+  const addId = (raw: string | null | undefined) => {
+    const clean = (raw ?? "").trim();
+    if (!clean || seenIds.has(clean)) return;
+    seenIds.add(clean);
+    relatedStaffIds.push(clean);
+  };
+
+  addId(opts.managerStaffId);
+  if (Array.isArray(customObj?.["team_ids"])) {
+    for (const raw of customObj["team_ids"]) {
+      const token = String(raw ?? "").trim();
+      if (!token) continue;
+      const resolved = resolveStaffTokenId(token, opts.staffNameMap, opts.staffLowerNameMap);
+      addId(resolved ?? token);
+    }
+  }
+  for (const ct of categoryTeams) {
+    for (const id of ct.staffIds) addId(id);
+  }
+  if (Array.isArray(customObj?.["team_names"]) && opts.staffLowerNameMap) {
+    for (const raw of customObj["team_names"]) {
+      const resolved = resolveStaffTokenId(String(raw ?? ""), opts.staffNameMap, opts.staffLowerNameMap);
+      if (resolved) addId(resolved);
+    }
+  }
+
+  const assignedCategories = dedupeCategories([categoryTeams.map((ct) => ct.category)]);
+  const categorySummary = formatCategoryTeamsSummary(categoryTeams, opts.staffNameMap);
+
+  let assigneeLabel = categorySummary;
+  if (!assigneeLabel) {
+    const names: string[] = [];
+    const seenNames = new Set<string>();
+    const pushName = (raw: string) => {
+      const clean = raw.trim();
+      const key = clean.toLowerCase();
+      if (!clean || seenNames.has(key)) return;
+      seenNames.add(key);
+      names.push(clean);
+    };
+    for (const id of relatedStaffIds) {
+      const mapped = opts.staffNameMap?.get(id);
+      if (mapped) pushName(mapped);
+    }
+    if (Array.isArray(customObj?.["team_names"])) {
+      for (const raw of customObj["team_names"]) {
+        const clean = String(raw ?? "").trim();
+        if (clean && !CALENDAR_UUID_RE.test(clean)) pushName(clean);
+      }
+    }
+    assigneeLabel = names.join(", ") || opts.fallbackLabel || "Project team";
+  }
+
+  return {
+    relatedStaffIds,
+    categoryTeams,
+    assignedCategories,
+    categorySummary,
+    assigneeLabel,
+  };
+}
+
+/**
+ * Extracts deduplicated `relatedStaffIds`, resolved `categoryTeams`, `assignedCategories`,
+ * and summary labels for a `universal_project_sessions` row using `extractSessionCategoryTeams`.
+ */
+export function extractSessionCalendarTeam(opts: {
+  categories?: unknown;
+  assignedStaff?: unknown;
+  customValues?: unknown;
+  staffNameMap?: ReadonlyMap<string, string> | undefined;
+  staffLowerNameMap?: ReadonlyMap<string, string> | undefined;
+  fallbackLabel?: string | undefined;
+}): ExtractedCalendarTeam {
+  const rawCategoryTeams = extractSessionCategoryTeams({
+    categories: opts.categories,
+    assigned_staff: opts.assignedStaff,
+    custom_values: opts.customValues,
+  });
+  const categoryTeams = resolveCategoryTeams(
+    rawCategoryTeams,
+    opts.staffNameMap,
+    opts.staffLowerNameMap,
+  );
+
+  const relatedStaffIds: string[] = [];
+  const seenIds = new Set<string>();
+  const addId = (raw: string | null | undefined) => {
+    const clean = (raw ?? "").trim();
+    if (!clean || seenIds.has(clean)) return;
+    seenIds.add(clean);
+    relatedStaffIds.push(clean);
+  };
+
+  const catTeamStaffIds = new Set<string>();
+  const catTeamStaffNamesLower = new Set<string>();
+  for (const ct of categoryTeams) {
+    for (const id of ct.staffIds) {
+      catTeamStaffIds.add(id);
+      addId(id);
+    }
+    for (const nm of ct.staffNames) {
+      catTeamStaffNamesLower.add(nm.trim().toLowerCase());
+    }
+  }
+
+  const uncategorizedDisplay: string[] = [];
+  const seenUncatLower = new Set<string>();
+  const pushUncat = (raw: string) => {
+    const clean = raw.trim();
+    const key = clean.toLowerCase();
+    if (!clean || seenUncatLower.has(key)) return;
+    seenUncatLower.add(key);
+    uncategorizedDisplay.push(clean);
+  };
+
+  const rawAssigned = Array.isArray(opts.assignedStaff) ? opts.assignedStaff : [];
+  for (const rawStaff of rawAssigned) {
+    const token = String(rawStaff ?? "").trim();
+    if (!token) continue;
+    const resolvedId = resolveStaffTokenId(token, opts.staffNameMap, opts.staffLowerNameMap);
+    if (resolvedId) {
+      addId(resolvedId);
+      if (!catTeamStaffIds.has(resolvedId)) {
+        const display = opts.staffNameMap?.get(resolvedId) ?? token;
+        if (!catTeamStaffNamesLower.has(display.toLowerCase())) {
+          pushUncat(display);
+        }
+      }
+    } else if (!catTeamStaffNamesLower.has(token.toLowerCase())) {
+      pushUncat(token);
+    }
+  }
+
+  const assignedCategories = dedupeCategories([
+    categoryTeams.map((ct) => ct.category),
+    Array.isArray(opts.categories) ? opts.categories : [],
+  ]);
+  const categorySummary = formatCategoryTeamsSummary(categoryTeams, opts.staffNameMap);
+
+  let assigneeLabel = categorySummary;
+  if (assigneeLabel) {
+    if (uncategorizedDisplay.length > 0) {
+      assigneeLabel = `${assigneeLabel}; Team: ${uncategorizedDisplay.join(", ")}`;
+    }
+  } else {
+    const names: string[] = [];
+    const seenNames = new Set<string>();
+    const pushName = (raw: string) => {
+      const clean = raw.trim();
+      const key = clean.toLowerCase();
+      if (!clean || seenNames.has(key)) return;
+      seenNames.add(key);
+      names.push(clean);
+    };
+    for (const id of relatedStaffIds) {
+      const mapped = opts.staffNameMap?.get(id);
+      if (mapped) pushName(mapped);
+    }
+    for (const u of uncategorizedDisplay) pushName(u);
+    assigneeLabel = names.join(", ") || opts.fallbackLabel || "Project team";
+  }
+
+  return {
+    relatedStaffIds,
+    categoryTeams,
+    assignedCategories,
+    categorySummary,
+    assigneeLabel,
+  };
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import {
   CALENDAR_MUTATED_EVENT,
@@ -7,6 +8,8 @@ import {
   LIVE_SYNC_LOCAL_EVENT,
   LIVE_SYNC_STORAGE_KEY,
   REALTIME_TABLE_DOMAIN_MAP,
+  diffLiveSyncStamps,
+  getLiveSyncSnapshot,
   parseLiveSyncPayload,
   queryKeysForLiveSync,
   recordLiveSyncTimestamp,
@@ -14,6 +17,7 @@ import {
   useLiveSyncStatus,
   type LiveSyncDomain,
 } from "@/lib/live-sync";
+import { getLiveSyncPulse } from "@/lib/live-sync.functions";
 
 export { useLiveSyncStatus };
 
@@ -25,18 +29,53 @@ export interface UseLiveAppSyncOptions {
   enabled?: boolean | undefined;
 }
 
-const REALTIME_BUSINESS_TABLES = [
+export const REALTIME_BUSINESS_TABLES = [
   "staff_tasks",
   "leads",
   "crm_activities",
+  "quotations",
+  "customers",
   "appointments",
   "customer_orders",
   "kot_tickets",
+  "shop_orders",
   "industry_module_records",
   "studio_shoots",
+  "projects",
+  "project_items",
+  "universal_project_days",
+  "universal_project_sessions",
+  "workflow_items",
+  "workflows",
+  "module_categories",
+  "category_workflow_stages",
+  "business_feature_configs",
   "room_reservations",
+  "restaurant_reservations",
   "queue_tokens",
   "support_tickets",
+  "staff_members",
+  "leave_requests",
+  "shifts",
+  "invoices",
+  "products",
+  "stock_movements",
+  "subscription_payments",
+  "business_plans",
+  "loyalty_programs",
+  "loyalty_cards",
+  "loyalty_card_events",
+  "loyalty_accounts",
+  "loyalty_account_events",
+  "loyalty_visit_packs",
+  "loyalty_visit_pack_events",
+  "customer_vouchers",
+  "customer_voucher_events",
+  "loyalty_spin_cards",
+  "loyalty_challenge_cards",
+  "loyalty_transactions_ext",
+  "loyalty_referrals",
+  "loyalty_gifts",
   "automation_runs",
   "webhook_deliveries",
   "attendance_qr_events",
@@ -75,10 +114,13 @@ const REALTIME_ADMIN_AI_TABLES = [
 ] as const;
 
 const DEBOUNCE_MS = 150;
+const RESUME_THROTTLE_MS = 2500;
+const PULSE_FAST_MS = 5000;
+const PULSE_SLOW_MS = 15000;
 
 /**
- * Mounts centralized real-time + multi-tab + Service Worker + network recovery sync
- * for an authenticated workspace, business console, staff workplace, or admin dashboard.
+ * Mounts centralized real-time + multi-tab + cross-device server pulse + mobile PWA wake +
+ * Service Worker + network recovery sync for any authenticated workspace or dashboard.
  */
 export function useLiveAppSync({
   businessId,
@@ -91,6 +133,7 @@ export function useLiveAppSync({
   const instanceId = useId().replace(/[:]/g, "");
   const bid = typeof businessId === "string" && businessId.trim() ? businessId.trim() : null;
   const uid = typeof userId === "string" && userId.trim() ? userId.trim() : null;
+  const pulseFn = useServerFn(getLiveSyncPulse);
 
   const scopeRef = useRef({ bid, uid, isAdmin, queryClient });
   scopeRef.current = { bid, uid, isAdmin, queryClient };
@@ -98,6 +141,13 @@ export function useLiveAppSync({
   const pendingDomainsRef = useRef<Set<LiveSyncDomain>>(new Set());
   const pendingExtraKeysRef = useRef<Map<string, readonly unknown[]>>(new Map());
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastStampsRef = useRef<Record<string, string | undefined>>({});
+  const pulseBusyRef = useRef(false);
+  const lastResumeAtRef = useRef(0);
+
+  useEffect(() => {
+    lastStampsRef.current = {};
+  }, [bid, uid, isAdmin]);
 
   const flushInvalidations = useCallback(() => {
     timerRef.current = null;
@@ -141,13 +191,13 @@ export function useLiveAppSync({
     const { bid: activeBid, uid: activeUid, isAdmin: activeAdmin } = scopeRef.current;
     const out: LiveSyncDomain[] = [];
     if (activeBid) {
-      out.push("calendar", "tasks", "crm", "orders", "ops", "shoots", "bookings", "rooms", "logs", "ai");
+      out.push("calendar", "tasks", "crm", "orders", "ops", "shoots", "bookings", "rooms", "loyalty", "logs", "ai");
     }
     if (activeUid) {
       out.push("notifications");
     }
     if (activeAdmin) {
-      out.push("admin", "logs", "ai");
+      out.push("admin", "loyalty", "logs", "ai");
     }
     return out;
   }, []);
@@ -203,15 +253,71 @@ export function useLiveAppSync({
       if (activeBid) scheduleSync(["calendar", "tasks"]);
     };
 
+    const runCrossDevicePulse = async (forceTriggerResume = false) => {
+      const { bid: activeBid, uid: activeUid, isAdmin: activeAdmin } = scopeRef.current;
+      if (!activeUid || pulseBusyRef.current) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (
+        !forceTriggerResume &&
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+      pulseBusyRef.current = true;
+      try {
+        const res = await pulseFn({
+          data: {
+            businessId: activeBid,
+            includeAdmin: activeAdmin,
+          },
+        });
+        if (!res || typeof res !== "object" || !res.stamps) return;
+        const nextStamps = res.stamps as Record<string, string | undefined>;
+        const changed = diffLiveSyncStamps(lastStampsRef.current, nextStamps);
+        lastStampsRef.current = nextStamps;
+        if (changed.length > 0) {
+          scheduleSync(changed);
+        }
+      } catch {
+        // Silent degradation in offline / SSR / unmocked test environments.
+      } finally {
+        pulseBusyRef.current = false;
+      }
+    };
+
+    const handleWakeSync = () => {
+      const now = Date.now();
+      if (now - lastResumeAtRef.current < RESUME_THROTTLE_MS) return;
+      lastResumeAtRef.current = now;
+      setLiveSyncStatusState({
+        online: typeof navigator !== "undefined" ? navigator.onLine !== false : true,
+      });
+      scheduleSync(activeScopeDomains());
+      void runCrossDevicePulse(true);
+    };
+
     const onVisibility = () => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        scheduleSync(activeScopeDomains());
+        handleWakeSync();
+      }
+    };
+
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted || (typeof document !== "undefined" && document.visibilityState !== "hidden")) {
+        handleWakeSync();
+      }
+    };
+
+    const onFocus = () => {
+      if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+        handleWakeSync();
       }
     };
 
     const onOnline = () => {
       setLiveSyncStatusState({ online: true });
-      scheduleSync(activeScopeDomains());
+      handleWakeSync();
     };
 
     const onOffline = () => {
@@ -221,18 +327,26 @@ export function useLiveAppSync({
     const onSwMessage = (event: MessageEvent) => {
       const data = event.data;
       if (!data || typeof data !== "object") return;
-      const type = (data as { type?: unknown }).type;
+      const msg = data as { type?: unknown; payload?: unknown };
+      if (msg.type === "RGP_LIVE_SYNC_PING") {
+        const parsed = parseLiveSyncPayload(msg.payload);
+        if (parsed && matchesScope(parsed.businessId, parsed.userId)) {
+          scheduleSync(parsed.domains);
+        }
+        return;
+      }
       if (
-        type === "RGP_BACKGROUND_SYNC" ||
-        type === "RGP_PERIODIC_SYNC" ||
-        type === "RGP_PUSH_RECEIVED"
+        msg.type === "RGP_BACKGROUND_SYNC" ||
+        msg.type === "RGP_PERIODIC_SYNC" ||
+        msg.type === "RGP_PUSH_RECEIVED"
       ) {
-        if (type === "RGP_PUSH_RECEIVED") {
+        if (msg.type === "RGP_PUSH_RECEIVED") {
           const domains = activeScopeDomains();
           scheduleSync(domains.length ? domains : ["notifications"]);
         } else {
           scheduleSync(activeScopeDomains());
         }
+        void runCrossDevicePulse(true);
       }
     };
 
@@ -241,6 +355,8 @@ export function useLiveAppSync({
     window.addEventListener(CALENDAR_MUTATED_EVENT, onCalendarMutated);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("focus", onFocus);
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", onVisibility);
     }
@@ -251,7 +367,29 @@ export function useLiveAppSync({
       // Service worker messaging unavailable.
     }
 
+    // Seed initial cross-device version stamps right after mount, then keep polling smoothly
+    // so mobile apps and separate devices receive updates even without WebSocket Realtime.
+    void runCrossDevicePulse(false);
+    let pulseTimer: ReturnType<typeof setTimeout> | null = null;
+    let disposed = false;
+    const scheduleNextPulse = () => {
+      if (disposed) return;
+      const snap = getLiveSyncSnapshot();
+      const delay = snap.realtimeConnected ? PULSE_SLOW_MS : PULSE_FAST_MS;
+      pulseTimer = setTimeout(() => {
+        void runCrossDevicePulse(false).finally(() => {
+          scheduleNextPulse();
+        });
+      }, delay);
+    };
+    scheduleNextPulse();
+
     return () => {
+      disposed = true;
+      if (pulseTimer !== null) {
+        clearTimeout(pulseTimer);
+        pulseTimer = null;
+      }
       if (channel) {
         try {
           channel.close();
@@ -264,6 +402,8 @@ export function useLiveAppSync({
       window.removeEventListener(CALENDAR_MUTATED_EVENT, onCalendarMutated);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("focus", onFocus);
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", onVisibility);
       }

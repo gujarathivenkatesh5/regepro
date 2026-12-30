@@ -17,6 +17,7 @@ import {
 } from "@/lib/notifications.functions";
 import {
   LIVE_SYNC_CHANNEL_NAME,
+  LIVE_SYNC_LOCAL_EVENT,
   emitLiveSync,
   parseLiveSyncPayload,
   recordLiveSyncTimestamp,
@@ -190,7 +191,34 @@ export function NotificationBell({ userId }: { userId: string }) {
       bc = null;
     }
 
+    const onLocalSync = (event: Event) => {
+      const parsed = parseLiveSyncPayload((event as CustomEvent).detail);
+      if (!parsed) return;
+      if (parsed.userId && parsed.userId !== userId) return;
+      if (parsed.domains.includes("notifications") || parsed.domains.includes("all")) {
+        refreshNotifications();
+      }
+    };
+
+    const onResume = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      refreshNotifications();
+    };
+
+    window.addEventListener(LIVE_SYNC_LOCAL_EVENT, onLocalSync);
+    window.addEventListener("pageshow", onResume);
+    window.addEventListener("focus", onResume);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onResume);
+    }
+
     return () => {
+      window.removeEventListener(LIVE_SYNC_LOCAL_EVENT, onLocalSync);
+      window.removeEventListener("pageshow", onResume);
+      window.removeEventListener("focus", onResume);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onResume);
+      }
       if (channel) {
         try {
           void supabase.removeChannel(channel);

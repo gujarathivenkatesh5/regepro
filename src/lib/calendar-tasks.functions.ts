@@ -8,6 +8,8 @@ import {
   CALENDAR_CATEGORY_META,
   expandTeamShiftSummaries,
   expandUpcomingShiftEntries,
+  extractProjectCalendarTeam,
+  extractSessionCalendarTeam,
   industryRecordCategory,
   recommendedCategoriesForBusiness,
   sortCalendarItems,
@@ -1253,8 +1255,9 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               manager_staff_id: string | null;
               customer_id: string | null;
               description: string;
+              custom: unknown;
             }>("projects")
-            .select("id, name, number, status, start_date, due_date, manager_staff_id, customer_id, description")
+            .select("id, name, number, status, start_date, due_date, manager_staff_id, customer_id, description, custom")
             .eq("business_id", data.businessId)
             .not("status", "in", '("completed","cancelled","archived")')
             .order("due_date", { ascending: true, nullsFirst: false })
@@ -1285,14 +1288,16 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               session_number: number;
               session_name: string;
               session_type: string;
+              categories: string[] | null;
               start_time: string | null;
               end_time: string | null;
               location: string;
               status: string;
               assigned_staff: string[];
               notes: string;
+              custom_values: unknown;
             }>("universal_project_sessions")
-            .select("id, project_id, day_id, session_number, session_name, session_type, start_time, end_time, location, status, assigned_staff, notes")
+            .select("id, project_id, day_id, session_number, session_name, session_type, categories, start_time, end_time, location, status, assigned_staff, notes, custom_values")
             .eq("business_id", data.businessId)
             .not("status", "in", '("completed","cancelled","archived","done")')
             .order("session_number", { ascending: true })
@@ -2882,6 +2887,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
     }
 
     // 21. Parent Projects + Multi-Day Project / Event Sessions
+    const canSeeAllProjectTeam = seeProjects || seeShoots;
     const projectMap = new Map(
       (projectsRes.data ?? []).map((p) => [p.id, p]),
     );
@@ -2889,43 +2895,78 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       (projectDaysRes.data ?? []).map((d) => [d.id, d]),
     );
     for (const p of projectsRes.data ?? []) {
-      const isMine = Boolean(myStaffId && p.manager_staff_id === myStaffId);
-      if (!seeProjects && !seeShoots && !isMine) continue;
-      if (!allowBranchScoped(undefined, isMine, p.manager_staff_id)) continue;
-      const projBranchId = p.manager_staff_id ? (staffBranchMap.get(p.manager_staff_id) ?? null) : null;
+      const projTeamInfo = extractProjectCalendarTeam({
+        managerStaffId: p.manager_staff_id,
+        custom: p.custom,
+        staffNameMap,
+        staffLowerNameMap,
+        fallbackLabel: "Project team",
+      });
+      const isMine = Boolean(myStaffId && projTeamInfo.relatedStaffIds.includes(myStaffId));
+      if (!canSeeAllProjectTeam && !isMine) continue;
+      if (myBranchId && !isMine) {
+        const branchOk = projTeamInfo.relatedStaffIds.some(
+          (id) => staffBranchMap.get(id) === myBranchId,
+        );
+        if (!branchOk) continue;
+      }
+      const projBranchId =
+        (p.manager_staff_id ? (staffBranchMap.get(p.manager_staff_id) ?? null) : null) ??
+        projTeamInfo.relatedStaffIds
+          .map((id) => staffBranchMap.get(id) ?? null)
+          .find(Boolean) ??
+        null;
       const linkedCust = p.customer_id ? customerMap.get(p.customer_id) : undefined;
-      const mgrLabel = p.manager_staff_id
-        ? (staffNameMap.get(p.manager_staff_id) ?? "Project lead")
-        : "Project team";
+      const primaryProjAssigneeId =
+        p.manager_staff_id ?? projTeamInfo.relatedStaffIds[0] ?? null;
+      const projDetailNotes = [
+        projTeamInfo.categorySummary ? `Category teams: ${projTeamInfo.categorySummary}` : "",
+        p.description?.trim() ?? "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const sharedProjFields = {
+        sourceId: p.id,
+        sourceType: "project" as const,
+        categoryKey: "projects" as const,
+        categoryLabel: CALENDAR_CATEGORY_META.projects.label,
+        subtitle: `${p.status.replace(/_/g, " ")}${linkedCust?.name ? ` · ${linkedCust.name}` : ""}`,
+        status: p.status,
+        assignedToMe: isMine,
+        assigneeId: primaryProjAssigneeId,
+        assigneeLabel: projTeamInfo.assigneeLabel,
+        ...(projTeamInfo.relatedStaffIds.length > 0
+          ? { relatedStaffIds: projTeamInfo.relatedStaffIds }
+          : {}),
+        ...(projTeamInfo.categoryTeams.length > 0
+          ? { categoryTeams: projTeamInfo.categoryTeams }
+          : {}),
+        ...(projTeamInfo.assignedCategories.length > 0
+          ? { assignedCategories: projTeamInfo.assignedCategories }
+          : {}),
+        branchId: projBranchId,
+        branchLabel: projBranchId ? (branchMap.get(projBranchId) ?? "") : "",
+        ...(linkedCust?.name ? { customerName: linkedCust.name } : {}),
+        ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
+        ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
+        ...(projDetailNotes ? { detailNotes: projDetailNotes } : {}),
+        moduleLabel: "Projects",
+        manageTab: "projects",
+        workView: "projects",
+        canToggleTask: false,
+        taskAllowedStatuses: [] as const,
+      };
 
       if (p.due_date && p.due_date <= horizonYmd) {
         items.push({
+          ...sharedProjFields,
           id: `project-due:${p.id}`,
-          sourceId: p.id,
-          sourceType: "project",
-          categoryKey: "projects",
-          categoryLabel: CALENDAR_CATEGORY_META.projects.label,
           date: p.due_date,
           timeLabel: "Project due",
           title: `Project due: ${p.name}${p.number ? ` (${p.number})` : ""}`,
-          subtitle: `${p.status.replace(/_/g, " ")}${linkedCust?.name ? ` · ${linkedCust.name}` : ""}`,
           priority: p.due_date < todayYmd ? "high" : "normal",
-          status: p.status,
           overdue: p.due_date < todayYmd,
-          assignedToMe: isMine,
-          assigneeId: p.manager_staff_id ?? null,
-          assigneeLabel: mgrLabel,
-          branchId: projBranchId,
-          branchLabel: projBranchId ? (branchMap.get(projBranchId) ?? "") : "",
-          ...(linkedCust?.name ? { customerName: linkedCust.name } : {}),
-          ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
-          ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
-          ...(p.description ? { detailNotes: p.description } : {}),
-          moduleLabel: "Projects",
-          manageTab: "projects",
-          workView: "projects",
-          canToggleTask: false,
-          taskAllowedStatuses: [],
         });
       }
       if (
@@ -2935,32 +2976,13 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         p.start_date !== p.due_date
       ) {
         items.push({
+          ...sharedProjFields,
           id: `project-start:${p.id}`,
-          sourceId: p.id,
-          sourceType: "project",
-          categoryKey: "projects",
-          categoryLabel: CALENDAR_CATEGORY_META.projects.label,
           date: p.start_date,
           timeLabel: "Project start",
           title: `Project start: ${p.name}${p.number ? ` (${p.number})` : ""}`,
-          subtitle: `${p.status.replace(/_/g, " ")}${linkedCust?.name ? ` · ${linkedCust.name}` : ""}`,
           priority: "normal",
-          status: p.status,
           overdue: false,
-          assignedToMe: isMine,
-          assigneeId: p.manager_staff_id ?? null,
-          assigneeLabel: mgrLabel,
-          branchId: projBranchId,
-          branchLabel: projBranchId ? (branchMap.get(projBranchId) ?? "") : "",
-          ...(linkedCust?.name ? { customerName: linkedCust.name } : {}),
-          ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
-          ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
-          ...(p.description ? { detailNotes: p.description } : {}),
-          moduleLabel: "Projects",
-          manageTab: "projects",
-          workView: "projects",
-          canToggleTask: false,
-          taskAllowedStatuses: [],
         });
       }
     }
@@ -2971,25 +2993,23 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       const dateYmd = day?.day_date || parentProj?.start_date || null;
       if (!dateYmd || dateYmd > horizonYmd) continue;
 
-      const relatedStaffIds: string[] = [];
-      const seenStaff = new Set<string>();
-      for (const rawStaff of Array.isArray(sess.assigned_staff) ? sess.assigned_staff : []) {
-        const token = String(rawStaff ?? "").trim();
-        if (!token) continue;
-        const resolvedId = staffNameMap.has(token)
-          ? token
-          : (staffLowerNameMap.get(token.toLowerCase()) ?? null);
-        if (resolvedId && !seenStaff.has(resolvedId)) {
-          seenStaff.add(resolvedId);
-          relatedStaffIds.push(resolvedId);
-        }
-      }
-
+      const parentMgrLabel = parentProj?.manager_staff_id
+        ? (staffNameMap.get(parentProj.manager_staff_id) ?? "Project team")
+        : "Project team";
+      const sessTeamInfo = extractSessionCalendarTeam({
+        categories: sess.categories,
+        assignedStaff: sess.assigned_staff,
+        customValues: sess.custom_values,
+        staffNameMap,
+        staffLowerNameMap,
+        fallbackLabel: parentMgrLabel,
+      });
+      const relatedStaffIds = sessTeamInfo.relatedStaffIds;
       const primaryAssigneeId = relatedStaffIds[0] ?? parentProj?.manager_staff_id ?? null;
       const isMine = Boolean(
         myStaffId && (relatedStaffIds.includes(myStaffId) || primaryAssigneeId === myStaffId),
       );
-      if (!seeProjects && !seeShoots && !isMine) continue;
+      if (!canSeeAllProjectTeam && !isMine) continue;
 
       if (myBranchId && !isMine) {
         const branchOk =
@@ -3015,16 +3035,14 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
           : sess.start_time.slice(0, 5)
         : "Session";
       const loc = sess.location || day?.location || "";
-      const notes = sess.notes || day?.notes || "";
+      const rawNotes = sess.notes || day?.notes || "";
+      const detailNotes = [
+        sessTeamInfo.categorySummary ? `Category teams: ${sessTeamInfo.categorySummary}` : "",
+        rawNotes.trim(),
+      ]
+        .filter(Boolean)
+        .join("\n");
       const linkedCust = parentProj?.customer_id ? customerMap.get(parentProj.customer_id) : undefined;
-      const assigneeLabel =
-        relatedStaffIds.length > 0
-          ? relatedStaffIds.map((id) => staffNameMap.get(id)).filter(Boolean).join(", ")
-          : Array.isArray(sess.assigned_staff) && sess.assigned_staff.length > 0
-            ? sess.assigned_staff.join(", ")
-            : parentProj?.manager_staff_id
-              ? (staffNameMap.get(parentProj.manager_staff_id) ?? "Project team")
-              : "Project team";
 
       items.push({
         id: `session:${sess.id}`,
@@ -3041,15 +3059,21 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         overdue: dateYmd < todayYmd,
         assignedToMe: isMine,
         assigneeId: primaryAssigneeId,
-        assigneeLabel,
+        assigneeLabel: sessTeamInfo.assigneeLabel,
         ...(relatedStaffIds.length > 0 ? { relatedStaffIds } : {}),
+        ...(sessTeamInfo.categoryTeams.length > 0
+          ? { categoryTeams: sessTeamInfo.categoryTeams }
+          : {}),
+        ...(sessTeamInfo.assignedCategories.length > 0
+          ? { assignedCategories: sessTeamInfo.assignedCategories }
+          : {}),
         branchId: sessBranchId,
         branchLabel: sessBranchId ? (branchMap.get(sessBranchId) ?? "") : "",
         ...(linkedCust?.name ? { customerName: linkedCust.name } : {}),
         ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
         ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
         ...(loc ? { location: loc } : {}),
-        ...(notes ? { detailNotes: notes } : {}),
+        ...(detailNotes ? { detailNotes } : {}),
         moduleLabel: "Project Sessions",
         manageTab: "projects",
         workView: "projects",

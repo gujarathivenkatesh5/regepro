@@ -29,6 +29,13 @@ import {
 } from "@/lib/guest-session";
 import { formatMoney } from "@/lib/crm-rules";
 import { lineTotals } from "@/lib/ops-rules";
+import {
+  makeOrderRequestId,
+  normalizeOrderItemsSignature,
+  ORDER_PUBLIC_MIN_INTERVAL_SEC,
+  readClientOrderCooldownUntil,
+  saveClientOrderCooldown,
+} from "@/lib/order-dedup";
 import { effectivePrice, enquiryHref, filterListings, formatDuration, isOrderable, LISTING_TYPES, listingImages, listingKind, shopCategories, type ListingFilter } from "@/lib/digital-shop";
 
 export const Route = createFileRoute("/shop/$businessId")({
@@ -81,8 +88,35 @@ function ShopPage() {
   const [guestSession, setGuestSession] = useState<GuestVisitSession | null>(null);
   const [shopOrders, setShopOrders] = useState<GuestTrackedOrderRef[]>([]);
   const [showOrders, setShowOrders] = useState(false);
+  const submitLockRef = useRef(false);
+  const draftKeyRef = useRef<{ sig: string; key: string }>({
+    sig: "",
+    key: makeOrderRequestId("shp"),
+  });
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const allowOrders = shop?.allow_orders !== false;
   const prevBusinessIdRef = useRef(businessId);
+  useEffect(() => {
+    setCooldownUntil(readClientOrderCooldownUntil(`shop:${resolvedId}`));
+    setNowTick(Date.now());
+  }, [resolvedId]);
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) return;
+    const id = window.setInterval(() => setNowTick(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [cooldownUntil]);
+  const cooldownSec = Math.max(0, Math.ceil((cooldownUntil - nowTick) / 1000));
+  const cartSig = useMemo(
+    () =>
+      `${f.fulfilment}|${normalizeOrderItemsSignature(Object.entries(cart).map(([product_id, qty]) => ({ product_id, qty })))}|${f.notes.trim().toLowerCase()}`,
+    [cart, f.fulfilment, f.notes],
+  );
+  useEffect(() => {
+    if (draftKeyRef.current.sig !== cartSig) {
+      draftKeyRef.current = { sig: cartSig, key: makeOrderRequestId("shp") };
+    }
+  }, [cartSig]);
   useEffect(() => {
     const sess = readGuestSession(resolvedId);
     const savedOrders = readGuestShopOrders(resolvedId);
@@ -161,12 +195,31 @@ function ShopPage() {
     setF((prev) => ({ ...prev, name: "", phone: "", address: "" }));
   }
   async function submit(e: FormEvent) {
-    e.preventDefault(); setErr("");
+    e.preventDefault();
+    if (submitLockRef.current || busy) return;
+    if (cooldownSec > 0) {
+      setErr(`Please wait ${cooldownSec}s before placing another order.`);
+      return;
+    }
+    setErr("");
     if (!hasFulfilment) { setErr("Online delivery and pickup are currently unavailable for this shop."); return; }
     if (belowMinOrder) { setErr(`Add ${formatMoney(minOrder - total, shopCurrency)} more to meet the minimum order of ${formatMoney(minOrder, shopCurrency)}.`); return; }
+    submitLockRef.current = true;
     setBusy(true);
     try {
-      const orderRes = await place({ data: { businessId: resolvedId, items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })), name: f.name, phone: f.phone, email: f.email, address: f.address, notes: f.notes, fulfilment: f.fulfilment as "delivery" | "pickup" } });
+      const orderRes = await place({
+        data: {
+          businessId: resolvedId,
+          items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })),
+          name: f.name,
+          phone: f.phone,
+          email: f.email,
+          address: f.address,
+          notes: f.notes,
+          fulfilment: f.fulfilment as "delivery" | "pickup",
+          idempotencyKey: draftKeyRef.current.key,
+        },
+      });
       const saved = updateGuestProfile(resolvedId, {
         customerName: f.name,
         customerPhone: f.phone,
@@ -182,11 +235,18 @@ function ShopPage() {
           }),
         );
       }
+      const until = saveClientOrderCooldown(`shop:${resolvedId}`, ORDER_PUBLIC_MIN_INTERVAL_SEC);
+      setCooldownUntil(until);
+      setNowTick(Date.now());
+      draftKeyRef.current = { sig: "", key: makeOrderRequestId("shp") };
       setDone(orderRes);
       setCart({});
     }
     catch (x) { setErr(x instanceof Error ? x.message : "Couldn't place the order"); }
-    setBusy(false);
+    finally {
+      submitLockRef.current = false;
+      setBusy(false);
+    }
   }
   if (done) return <PublicShell title={name}><div className="grid gap-4"><div className="glass rounded-2xl p-6 text-center"><ShoppingBag className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 font-semibold">Order {done.orderNumber} placed</p><p className="text-sm text-muted-foreground">The business will contact you to confirm. Pay on {f.fulfilment === "pickup" ? "pickup" : "delivery"}.</p>{guestSession && <p className="mt-2 text-xs text-muted-foreground">Details saved on this device ({guestSession.guestId}) for faster checkout. <button type="button" onClick={clearSavedGuest} className="underline hover:text-foreground">Clear saved details</button></p>}<div className="mt-4 flex flex-wrap justify-center gap-2"><Button type="button" variant="outline" size="sm" onClick={() => setDone(null)}>Back to shop</Button>{shopOrders.length > 0 && <Button type="button" variant="glass" size="sm" onClick={() => { setDone(null); setShowOrders(true); }}><Receipt className="size-3.5" /> View my orders ({shopOrders.length})</Button>}</div></div><NextVisitLoopCard businessId={resolvedId} {...(done.orderId && done.token ? { reviewSearch: { order: done.orderId, t: done.token } } : {})} /></div></PublicShell>;
   const chip = (on: boolean) => `rounded-full border px-3 py-1 text-xs ${on ? "border-primary bg-primary/15 text-foreground" : "border-border text-muted-foreground hover:border-primary/50"}`;
@@ -337,7 +397,7 @@ function ShopPage() {
             {!hasFulfilment && <p role="status" className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Neither delivery nor pickup is currently enabled. Please contact the business to order.</p>}
             {belowMinOrder && <p role="status" className="text-xs text-destructive tabular-nums">Minimum order is {formatMoney(minOrder, shopCurrency)}. Add {formatMoney(minOrder - total, shopCurrency)} more to continue.</p>}
             {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
-            <Button type="submit" variant="hero" disabled={busy || !lines.length || !hasFulfilment || belowMinOrder}>{busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} Place order</Button>
+            <Button type="submit" variant="hero" disabled={busy || cooldownSec > 0 || !lines.length || !hasFulfilment || belowMinOrder}>{busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} {cooldownSec > 0 ? `Wait ${cooldownSec}s` : "Place order"}</Button>
           </form>
         )}
       </div>

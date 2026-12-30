@@ -4,6 +4,12 @@
 // fields so PostgreSQL `quotations_calc`, `quote_public`, and `convert_quote_to_invoice` work seamlessly).
 import { parseStrictDecimal, roundMoney } from "./crm-rules";
 
+export type CategoryTeamAssignment = {
+  category: string;
+  staffIds: string[];
+  staffNames: string[];
+};
+
 export type MultiSessionQuoteItem = {
   name: string;
   description?: string;
@@ -954,7 +960,189 @@ export type DerivedProjectSession = {
   assigned_resources: string[];
   deliverables: string[];
   day_date: string | null;
+  category_teams: CategoryTeamAssignment[];
 };
+
+const UUID_LIKE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function normalizeCategoryTeams(raw: unknown): CategoryTeamAssignment[] {
+  if (!Array.isArray(raw)) return [];
+  const byCategory = new Map<string, CategoryTeamAssignment>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const rec = entry as Record<string, unknown>;
+    const cat = String(rec["category"] ?? rec["role"] ?? "").trim().slice(0, 80);
+    if (!cat) continue;
+    const idsRaw = Array.isArray(rec["staffIds"])
+      ? rec["staffIds"]
+      : Array.isArray(rec["staff_ids"])
+        ? rec["staff_ids"]
+        : [];
+    const namesRaw = Array.isArray(rec["staffNames"])
+      ? rec["staffNames"]
+      : Array.isArray(rec["staff_names"])
+        ? rec["staff_names"]
+        : [];
+    const existing = byCategory.get(cat.toLowerCase()) ?? {
+      category: cat,
+      staffIds: [],
+      staffNames: [],
+    };
+    for (const id of idsRaw) {
+      const cleanId = String(id ?? "").trim().slice(0, 80);
+      if (cleanId && !existing.staffIds.includes(cleanId)) {
+        existing.staffIds.push(cleanId);
+      }
+    }
+    for (const nm of namesRaw) {
+      const cleanNm = String(nm ?? "").trim().slice(0, 80);
+      if (cleanNm && !existing.staffNames.includes(cleanNm)) {
+        existing.staffNames.push(cleanNm);
+      }
+    }
+    byCategory.set(cat.toLowerCase(), existing);
+  }
+  return [...byCategory.values()];
+}
+
+export function mergeCategoryTeamsIntoSessionFields(opts: {
+  categoryTeams?: readonly CategoryTeamAssignment[] | undefined;
+  categories?: readonly string[] | undefined;
+  assignedStaff?: readonly string[] | undefined;
+  extraStaff?: readonly string[] | undefined;
+}): {
+  categories: string[];
+  assignedStaff: string[];
+  categoryTeams: CategoryTeamAssignment[];
+} {
+  const cleanTeams = normalizeCategoryTeams(opts.categoryTeams ?? []);
+  const catList: string[] = [];
+  const seenCats = new Set<string>();
+  const pushCat = (raw: string) => {
+    const clean = raw.trim().slice(0, 80);
+    const key = clean.toLowerCase();
+    if (!clean || seenCats.has(key) || catList.length >= 30) return;
+    seenCats.add(key);
+    catList.push(clean);
+  };
+
+  for (const row of cleanTeams) pushCat(row.category);
+  for (const c of opts.categories ?? []) pushCat(String(c ?? ""));
+
+  const staffList: string[] = [];
+  const seenStaff = new Set<string>();
+  const pushStaff = (raw: string) => {
+    const clean = raw.trim().slice(0, 80);
+    const key = clean.toLowerCase();
+    if (!clean || seenStaff.has(key) || staffList.length >= 40) return;
+    seenStaff.add(key);
+    staffList.push(clean);
+  };
+
+  for (const row of cleanTeams) {
+    for (const id of row.staffIds) pushStaff(id);
+    if (row.staffIds.length === 0) {
+      for (const nm of row.staffNames) pushStaff(nm);
+    } else {
+      for (const nm of row.staffNames) {
+        if (!UUID_LIKE_RE.test(nm) && !staffList.some((x) => x.toLowerCase() === nm.toLowerCase())) {
+          // Keep UUID tokens as canonical IDs, and retain any external non-staff crew names.
+          if (!row.staffIds.some((id) => UUID_LIKE_RE.test(id))) pushStaff(nm);
+        }
+      }
+    }
+  }
+  for (const s of opts.assignedStaff ?? []) pushStaff(String(s ?? ""));
+  for (const s of opts.extraStaff ?? []) pushStaff(String(s ?? ""));
+
+  return {
+    categories: catList,
+    assignedStaff: staffList,
+    categoryTeams: cleanTeams,
+  };
+}
+
+export function extractSessionCategoryTeams(session: {
+  categories?: unknown;
+  assigned_staff?: unknown;
+  custom_values?: unknown;
+}): CategoryTeamAssignment[] {
+  const cv =
+    session.custom_values && typeof session.custom_values === "object" && !Array.isArray(session.custom_values)
+      ? (session.custom_values as Record<string, unknown>)
+      : null;
+  const fromCustom = normalizeCategoryTeams(cv?.["category_teams"]);
+  if (fromCustom.length > 0) return fromCustom;
+
+  const cats = Array.isArray(session.categories)
+    ? session.categories.map((c) => String(c ?? "").trim()).filter(Boolean)
+    : [];
+  const staff = Array.isArray(session.assigned_staff)
+    ? session.assigned_staff.map((s) => String(s ?? "").trim()).filter(Boolean)
+    : [];
+  if (cats.length === 0) return [];
+  return cats.map((category) => ({
+    category,
+    staffIds: staff.filter((s) => UUID_LIKE_RE.test(s)),
+    staffNames: staff.filter((s) => !UUID_LIKE_RE.test(s)),
+  }));
+}
+
+export function aggregateProjectTeamFromSessions(
+  sessions: readonly {
+    assigned_staff?: unknown;
+    categories?: unknown;
+    custom_values?: unknown;
+  }[],
+  existingCustom?: unknown,
+): { teamIds: string[]; teamNames: string[]; categoryTeams: CategoryTeamAssignment[] } {
+  const existingObj =
+    existingCustom && typeof existingCustom === "object" && !Array.isArray(existingCustom)
+      ? (existingCustom as Record<string, unknown>)
+      : {};
+  const existingCategoryTeams = normalizeCategoryTeams(existingObj["category_teams"]);
+  const allRows: CategoryTeamAssignment[] = [...existingCategoryTeams];
+
+  const teamIdSet = new Set<string>(
+    Array.isArray(existingObj["team_ids"])
+      ? existingObj["team_ids"].map((x) => String(x ?? "").trim()).filter((x) => UUID_LIKE_RE.test(x))
+      : [],
+  );
+  const teamNameSet = new Set<string>(
+    Array.isArray(existingObj["team_names"])
+      ? existingObj["team_names"].map((x) => String(x ?? "").trim()).filter(Boolean)
+      : [],
+  );
+
+  for (const s of sessions) {
+    const sesTeams = extractSessionCategoryTeams(s);
+    allRows.push(...sesTeams);
+    if (Array.isArray(s.assigned_staff)) {
+      for (const raw of s.assigned_staff) {
+        const clean = String(raw ?? "").trim();
+        if (!clean) continue;
+        if (UUID_LIKE_RE.test(clean)) teamIdSet.add(clean);
+        else teamNameSet.add(clean);
+      }
+    }
+  }
+
+  const mergedTeams = normalizeCategoryTeams(allRows);
+  for (const row of mergedTeams) {
+    for (const id of row.staffIds) {
+      if (UUID_LIKE_RE.test(id)) teamIdSet.add(id);
+    }
+    for (const nm of row.staffNames) {
+      if (nm.trim()) teamNameSet.add(nm.trim());
+    }
+  }
+
+  return {
+    teamIds: [...teamIdSet],
+    teamNames: [...teamNameSet],
+    categoryTeams: mergedTeams,
+  };
+}
 
 /** Converts multi-day quotation items into universal_project_days & universal_project_sessions payloads. */
 export function buildProjectScheduleFromQuote(rawItems: unknown): {
@@ -963,6 +1151,9 @@ export function buildProjectScheduleFromQuote(rawItems: unknown): {
   startDate: string | null;
   dueDate: string | null;
   totalBudget: number;
+  teamIds: string[];
+  teamNames: string[];
+  projectCategoryTeams: CategoryTeamAssignment[];
 } {
   const analysis = groupQuoteItemsBySession(rawItems);
   const days: DerivedProjectDay[] = [];
@@ -981,44 +1172,64 @@ export function buildProjectScheduleFromQuote(rawItems: unknown): {
     });
 
     for (const ses of day.sessions) {
-      const categories = cleanStringArray(
-        ses.items.map((it) => (it.service_role || ses.sessionType || it.name).trim()),
-        30,
-        80,
-      );
+      const catTeamRows: CategoryTeamAssignment[] = [];
+      for (const it of ses.items) {
+        const category = (it.service_role || ses.sessionType || it.name).trim();
+        if (!category) continue;
+        catTeamRows.push({
+          category,
+          staffIds: [...(it.assigned_staff_ids ?? [])],
+          staffNames: [...(it.assigned_staff_names ?? [])],
+        });
+      }
+      const mergedSession = mergeCategoryTeamsIntoSessionFields({
+        categoryTeams: catTeamRows,
+        categories: ses.items.map((it) => (it.service_role || ses.sessionType || it.name).trim()),
+        assignedStaff: ses.staffIds.length > 0 ? ses.staffIds : ses.staffNames,
+      });
       const deliverables = cleanStringArray(
         ses.items.map((it) => (it.qty > 1 ? `${it.qty}× ${it.name}` : it.name)),
         30,
         120,
       );
-      const assignedStaff = ses.staffIds.length > 0 ? ses.staffIds : ses.staffNames;
 
       sessions.push({
         day_number: day.dayNumber,
         session_number: sessionCounter++,
         session_name: `${day.dayLabel}: ${ses.sessionName}`.slice(0, 160),
-        session_type: (ses.sessionType || categories[0] || "Session").slice(0, 80),
+        session_type: (ses.sessionType || mergedSession.categories[0] || "Session").slice(0, 80),
         start_time: ses.startTime || null,
         end_time: ses.endTime || null,
         location: (ses.location || day.location).slice(0, 200),
         budget: ses.clientSubtotal,
         estimated_cost: ses.estimatedCostTotal,
-        categories,
-        assigned_staff: assignedStaff.slice(0, 30),
+        categories: mergedSession.categories,
+        assigned_staff: mergedSession.assignedStaff.slice(0, 30),
         assigned_resources: ses.resources.slice(0, 30),
         deliverables,
         day_date: cleanDate,
+        category_teams: mergedSession.categoryTeams,
       });
     }
   }
 
   dates.sort();
+  const projectAgg = aggregateProjectTeamFromSessions(
+    sessions.map((s) => ({
+      assigned_staff: s.assigned_staff,
+      categories: s.categories,
+      custom_values: { category_teams: s.category_teams },
+    })),
+  );
   return {
     days,
     sessions,
     startDate: dates[0] ?? null,
     dueDate: dates[dates.length - 1] ?? null,
     totalBudget: analysis.clientSubtotal,
+    teamIds: projectAgg.teamIds,
+    teamNames: projectAgg.teamNames,
+    projectCategoryTeams: projectAgg.categoryTeams,
   };
 }
 

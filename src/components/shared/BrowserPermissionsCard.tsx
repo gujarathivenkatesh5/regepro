@@ -30,12 +30,15 @@ import { Button } from "@/components/ui/button";
 import {
   detectBrowserEnv,
   formatStorageBytes,
+  getCapabilitiesForProfile,
   getPermissionLabel,
   getPermissionRecoveryGuide,
+  measureLocalWalletUsageBytes,
   normalizePermissionState,
   summarizePermissions,
   type BrowserCapabilityKey,
   type BrowserEnvInfo,
+  type PermissionProfile,
   type PermissionStateValue,
 } from "@/lib/browser-permissions";
 import { detectMobileNfcSupport } from "@/lib/smart-connect";
@@ -98,6 +101,8 @@ export interface LiveGeoReading {
 export interface BrowserPermissionsCardProps {
   /** Compact mode starts collapsed to a summary header (ideal for Customer Wallet). */
   compact?: boolean;
+  /** Controls which capabilities and storage checks are probed and rendered. */
+  profile?: PermissionProfile;
   title?: string;
   description?: string;
   /** Optional hook to also sync server Web Push subscription when Notifications are granted (owner console only). */
@@ -200,12 +205,26 @@ async function ensureSwRegistration(): Promise<ExtendedSwRegistration | null> {
 
 export function BrowserPermissionsCard({
   compact = false,
-  title = "Full Web App Permissions & Device Capabilities",
-  description = "Check and enable Notifications, Location (GPS), Camera, Microphone, Background Sync, Periodic Sync, Persistent Storage, Wake Lock, Clipboard, Motion, and App Badging.",
+  profile = "full",
+  title,
+  description,
   onEnablePushSubscription,
   onLocationCaptured,
   className,
 }: BrowserPermissionsCardProps) {
+  const allowedKeys = useMemo(() => getCapabilitiesForProfile(profile), [profile]);
+  const allowedSet = useMemo(() => new Set<BrowserCapabilityKey>(allowedKeys), [allowedKeys]);
+  const resolvedTitle =
+    title ??
+    (profile === "wallet"
+      ? "Wallet Alerts & Essential Permissions"
+      : "Full Web App Permissions & Device Capabilities");
+  const resolvedDescription =
+    description ??
+    (profile === "wallet"
+      ? "Minimal permissions for reward notifications, alert chimes, offline pass sync & code copy — lightweight cache only."
+      : "Check and enable Notifications, Location (GPS), Camera, Microphone, Background Sync, Periodic Sync, Persistent Storage, Wake Lock, Clipboard, Motion, and App Badging.");
+
   const [expanded, setExpanded] = useState(!compact);
   const [env, setEnv] = useState<BrowserEnvInfo>(DEFAULT_ENV);
   const [states, setStates] = useState<Partial<Record<BrowserCapabilityKey, PermissionStateValue>>>({});
@@ -215,6 +234,9 @@ export function BrowserPermissionsCard({
     quota: null,
     persisted: false,
   });
+  const [walletBytes, setWalletBytes] = useState<number>(() =>
+    profile === "wallet" ? measureLocalWalletUsageBytes() : 0,
+  );
   const [syncTags, setSyncTags] = useState<string[]>([]);
   const [periodicTags, setPeriodicTags] = useState<string[]>([]);
   const [geoReading, setGeoReading] = useState<LiveGeoReading | null>(null);
@@ -240,132 +262,173 @@ export function BrowserPermissionsCard({
     });
     setEnv(detected);
 
+    if (profile === "wallet") {
+      setWalletBytes(measureLocalWalletUsageBytes());
+    }
+
     const next: Partial<Record<BrowserCapabilityKey, PermissionStateValue>> = {};
 
     // Notifications
-    if (!("Notification" in window)) {
-      next.notifications = "unsupported";
-    } else {
-      next.notifications = normalizePermissionState(Notification.permission);
+    if (allowedSet.has("notifications")) {
+      if (!("Notification" in window)) {
+        next.notifications = "unsupported";
+      } else {
+        next.notifications = normalizePermissionState(Notification.permission);
+      }
     }
 
     // Geolocation
-    if (!("geolocation" in navigator)) {
-      next.geolocation = "unsupported";
-    } else {
-      const qGeo = await queryPermissionSafe("geolocation");
-      next.geolocation = qGeo === "unknown" ? "prompt" : qGeo;
+    if (allowedSet.has("geolocation")) {
+      if (!("geolocation" in navigator)) {
+        next.geolocation = "unsupported";
+      } else {
+        const qGeo = await queryPermissionSafe("geolocation");
+        next.geolocation = qGeo === "unknown" ? "prompt" : qGeo;
+      }
     }
 
     // Camera & Microphone
-    const hasMedia = Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === "function");
-    if (!hasMedia) {
-      next.camera = "unsupported";
-      next.microphone = "unsupported";
-    } else {
-      const [qCam, qMic] = await Promise.all([
-        queryPermissionSafe("camera"),
-        queryPermissionSafe("microphone"),
-      ]);
-      next.camera = qCam === "unknown" ? "prompt" : qCam;
-      next.microphone = qMic === "unknown" ? "prompt" : qMic;
+    if (allowedSet.has("camera") || allowedSet.has("microphone")) {
+      const hasMedia = Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === "function");
+      if (!hasMedia) {
+        if (allowedSet.has("camera")) next.camera = "unsupported";
+        if (allowedSet.has("microphone")) next.microphone = "unsupported";
+      } else {
+        const [qCam, qMic] = await Promise.all([
+          allowedSet.has("camera") ? queryPermissionSafe("camera") : Promise.resolve<PermissionStateValue>("unknown"),
+          allowedSet.has("microphone") ? queryPermissionSafe("microphone") : Promise.resolve<PermissionStateValue>("unknown"),
+        ]);
+        if (allowedSet.has("camera")) next.camera = qCam === "unknown" ? "prompt" : qCam;
+        if (allowedSet.has("microphone")) next.microphone = qMic === "unknown" ? "prompt" : qMic;
+      }
     }
 
     // Service Worker & Sync / Periodic Sync
-    if (!("serviceWorker" in navigator)) {
-      setSwState("unsupported");
-      next.background_sync = "unsupported";
-      next.periodic_sync = "unsupported";
-    } else {
-      const reg = await getActiveSwRegistration();
-      setSwState(reg?.active ? "active" : reg ? "pending" : "missing");
-      const hasSync = reg ? "sync" in reg : "SyncManager" in window;
-      const hasPeriodic = reg ? "periodicSync" in reg : "PeriodicSyncManager" in window;
-      if (hasSync) {
-        const tags = await reg?.sync?.getTags?.().catch(() => []) ?? [];
-        setSyncTags(tags);
-        next.background_sync = tags.length > 0 ? "granted" : "prompt";
+    if (allowedSet.has("notifications") || allowedSet.has("background_sync") || allowedSet.has("periodic_sync")) {
+      if (!("serviceWorker" in navigator)) {
+        setSwState("unsupported");
+        if (allowedSet.has("background_sync")) next.background_sync = "unsupported";
+        if (allowedSet.has("periodic_sync")) next.periodic_sync = "unsupported";
       } else {
-        next.background_sync = "unsupported";
-      }
-      if (hasPeriodic) {
-        const qPeriodic = await queryPermissionSafe("periodic-background-sync");
-        const pTags = await reg?.periodicSync?.getTags?.().catch(() => []) ?? [];
-        setPeriodicTags(pTags);
-        next.periodic_sync = pTags.length > 0 || qPeriodic === "granted" ? "granted" : qPeriodic === "denied" ? "denied" : "prompt";
-      } else {
-        next.periodic_sync = "unsupported";
+        const reg = await getActiveSwRegistration();
+        setSwState(reg?.active ? "active" : reg ? "pending" : "missing");
+        if (allowedSet.has("background_sync")) {
+          const hasSync = reg ? "sync" in reg : "SyncManager" in window;
+          if (hasSync) {
+            const tags = (await reg?.sync?.getTags?.().catch(() => [])) ?? [];
+            setSyncTags(tags);
+            next.background_sync = tags.length > 0 ? "granted" : "prompt";
+          } else {
+            next.background_sync = "unsupported";
+          }
+        }
+        if (allowedSet.has("periodic_sync")) {
+          const hasPeriodic = reg ? "periodicSync" in reg : "PeriodicSyncManager" in window;
+          if (hasPeriodic) {
+            const qPeriodic = await queryPermissionSafe("periodic-background-sync");
+            const pTags = (await reg?.periodicSync?.getTags?.().catch(() => [])) ?? [];
+            setPeriodicTags(pTags);
+            next.periodic_sync =
+              pTags.length > 0 || qPeriodic === "granted"
+                ? "granted"
+                : qPeriodic === "denied"
+                  ? "denied"
+                  : "prompt";
+          } else {
+            next.periodic_sync = "unsupported";
+          }
+        }
       }
     }
 
-    // Persistent Storage
-    if (navigator.storage && typeof navigator.storage.persisted === "function") {
-      try {
-        const [persisted, estimate] = await Promise.all([
-          navigator.storage.persisted(),
-          typeof navigator.storage.estimate === "function"
-            ? navigator.storage.estimate()
-            : Promise.resolve({ usage: undefined, quota: undefined }),
-        ]);
-        setStorageInfo({
-          persisted,
-          usage: typeof estimate.usage === "number" ? estimate.usage : null,
-          quota: typeof estimate.quota === "number" ? estimate.quota : null,
-        });
-        next.persistent_storage = persisted ? "granted" : "prompt";
-      } catch {
-        next.persistent_storage = "unknown";
+    // Persistent Storage (strictly omitted in wallet/staff profiles so 10 GB origin quota is never probed)
+    if (allowedSet.has("persistent_storage")) {
+      if (navigator.storage && typeof navigator.storage.persisted === "function") {
+        try {
+          const [persisted, estimate] = await Promise.all([
+            navigator.storage.persisted(),
+            typeof navigator.storage.estimate === "function"
+              ? navigator.storage.estimate()
+              : Promise.resolve({ usage: undefined, quota: undefined }),
+          ]);
+          setStorageInfo({
+            persisted,
+            usage: typeof estimate.usage === "number" ? estimate.usage : null,
+            quota: typeof estimate.quota === "number" ? estimate.quota : null,
+          });
+          next.persistent_storage = persisted ? "granted" : "prompt";
+        } catch {
+          next.persistent_storage = "unknown";
+        }
+      } else {
+        next.persistent_storage = "unsupported";
       }
     } else {
-      next.persistent_storage = "unsupported";
+      setStorageInfo({ usage: null, quota: null, persisted: false });
     }
 
     // Clipboard
-    if (!navigator.clipboard) {
-      next.clipboard_write = "unsupported";
-      next.clipboard_read = "unsupported";
-    } else {
-      const [cw, cr] = await Promise.all([
-        queryPermissionSafe("clipboard-write"),
-        queryPermissionSafe("clipboard-read"),
-      ]);
-      next.clipboard_write = cw === "unknown" ? "granted" : cw;
-      next.clipboard_read = cr === "unknown" ? "prompt" : cr;
+    if (allowedSet.has("clipboard_write") || allowedSet.has("clipboard_read")) {
+      if (!navigator.clipboard) {
+        if (allowedSet.has("clipboard_write")) next.clipboard_write = "unsupported";
+        if (allowedSet.has("clipboard_read")) next.clipboard_read = "unsupported";
+      } else {
+        const [cw, cr] = await Promise.all([
+          allowedSet.has("clipboard_write") ? queryPermissionSafe("clipboard-write") : Promise.resolve<PermissionStateValue>("unknown"),
+          allowedSet.has("clipboard_read") ? queryPermissionSafe("clipboard-read") : Promise.resolve<PermissionStateValue>("unknown"),
+        ]);
+        if (allowedSet.has("clipboard_write")) next.clipboard_write = cw === "unknown" ? "granted" : cw;
+        if (allowedSet.has("clipboard_read")) next.clipboard_read = cr === "unknown" ? "prompt" : cr;
+      }
     }
 
     // Wake Lock & App Badging
-    next.wake_lock = "wakeLock" in nav ? (wakeLockRef.current && !wakeLockRef.current.released ? "granted" : "prompt") : "unsupported";
-    next.app_badge = typeof nav.setAppBadge === "function" ? "granted" : "unsupported";
+    if (allowedSet.has("wake_lock")) {
+      next.wake_lock = "wakeLock" in nav ? (wakeLockRef.current && !wakeLockRef.current.released ? "granted" : "prompt") : "unsupported";
+    }
+    if (allowedSet.has("app_badge")) {
+      next.app_badge = typeof nav.setAppBadge === "function" ? "granted" : "unsupported";
+    }
 
     // Device Motion
-    if ("DeviceMotionEvent" in window) {
-      const ctor = window.DeviceMotionEvent as DeviceMotionPermissionConstructor;
-      next.device_motion = typeof ctor.requestPermission === "function" ? "prompt" : "granted";
-    } else {
-      next.device_motion = "unsupported";
+    if (allowedSet.has("device_motion")) {
+      if ("DeviceMotionEvent" in window) {
+        const ctor = window.DeviceMotionEvent as DeviceMotionPermissionConstructor;
+        next.device_motion = typeof ctor.requestPermission === "function" ? "prompt" : "granted";
+      } else {
+        next.device_motion = "unsupported";
+      }
     }
 
     // Web NFC
-    const nfc = detectMobileNfcSupport({
-      hasNdefReader: "NDEFReader" in window,
-      isSecureContext: Boolean(window.isSecureContext),
-      userAgent: nav.userAgent ?? "",
-    });
-    next.web_nfc = nfc.supported ? "granted" : "unsupported";
+    if (allowedSet.has("web_nfc")) {
+      const nfc = detectMobileNfcSupport({
+        hasNdefReader: "NDEFReader" in window,
+        isSecureContext: Boolean(window.isSecureContext),
+        userAgent: nav.userAgent ?? "",
+      });
+      next.web_nfc = nfc.supported ? "granted" : "unsupported";
+    }
 
     // Notification Sounds / Web Audio
-    next.audio_output = notificationAudioSupported()
-      ? loadSoundPrefs().enabled
-        ? "granted"
-        : "prompt"
-      : "unsupported";
+    if (allowedSet.has("audio_output")) {
+      next.audio_output = notificationAudioSupported()
+        ? loadSoundPrefs().enabled
+          ? "granted"
+          : "prompt"
+        : "unsupported";
+    }
 
     // Bluetooth & USB Serial Printers
-    next.bluetooth = supportsWebBluetooth() ? "prompt" : "unsupported";
-    next.serial_usb = supportsWebSerial() ? "prompt" : "unsupported";
+    if (allowedSet.has("bluetooth")) {
+      next.bluetooth = supportsWebBluetooth() ? "prompt" : "unsupported";
+    }
+    if (allowedSet.has("serial_usb")) {
+      next.serial_usb = supportsWebSerial() ? "prompt" : "unsupported";
+    }
 
     setStates(next);
-  }, []);
+  }, [allowedSet, profile]);
 
   useEffect(() => {
     void refreshAll();
@@ -392,6 +455,7 @@ export function BrowserPermissionsCard({
     const cleanups: Array<() => void> = [];
     if ("permissions" in navigator) {
       for (const name of ["notifications", "geolocation", "camera", "microphone"] as const) {
+        if (!allowedSet.has(name)) continue;
         void navigator.permissions
           .query({ name: name as PermissionName })
           .then((status) => {
@@ -408,7 +472,7 @@ export function BrowserPermissionsCard({
       }
       cleanups.forEach((fn) => fn());
     };
-  }, [refreshAll]);
+  }, [allowedSet, refreshAll]);
 
   // Clean up GPS watcher and Wake Lock on unmount.
   useEffect(() => {
@@ -424,7 +488,16 @@ export function BrowserPermissionsCard({
     };
   }, []);
 
-  const summary = useMemo(() => summarizePermissions(states), [states]);
+  const scopedStates = useMemo(() => {
+    const out: Partial<Record<BrowserCapabilityKey, PermissionStateValue>> = {};
+    for (const key of allowedKeys) {
+      const val = states[key];
+      if (val !== undefined) out[key] = val;
+    }
+    return out;
+  }, [allowedKeys, states]);
+
+  const summary = useMemo(() => summarizePermissions(scopedStates), [scopedStates]);
 
   const requestNotifications = useCallback(async (silent = false): Promise<boolean> => {
     if (typeof window === "undefined" || !("Notification" in window)) {
@@ -684,6 +757,7 @@ export function BrowserPermissionsCard({
   }, []);
 
   const requestPersistentStorage = useCallback(async (silent = false): Promise<boolean> => {
+    if (!allowedSet.has("persistent_storage")) return false;
     if (typeof navigator === "undefined" || !navigator.storage?.persist) {
       if (!silent) toast.info("Persistent Storage API is not available here.");
       return false;
@@ -709,7 +783,7 @@ export function BrowserPermissionsCard({
     } finally {
       setBusyKey(null);
     }
-  }, [storageInfo.quota, storageInfo.usage]);
+  }, [allowedSet, storageInfo.quota, storageInfo.usage]);
 
   const toggleWakeLock = useCallback(async () => {
     const nav = navigator as ExtendedNavigator;
@@ -806,35 +880,35 @@ export function BrowserPermissionsCard({
     setEnableAllBusy(true);
     const results: string[] = [];
     try {
-      if (states.notifications !== "granted" && states.notifications !== "unsupported") {
+      if (allowedSet.has("notifications") && states.notifications !== "granted" && states.notifications !== "unsupported") {
         const ok = await requestNotifications(true);
         results.push(`Notifications: ${ok ? "Allowed" : "Skipped/Blocked"}`);
       }
-      if (states.geolocation !== "granted" && states.geolocation !== "unsupported") {
+      if (allowedSet.has("geolocation") && states.geolocation !== "granted" && states.geolocation !== "unsupported") {
         const ok = await requestLocation(true);
         results.push(`Location: ${ok ? "Allowed" : "Skipped/Blocked"}`);
       }
-      if (states.camera !== "granted" && states.camera !== "unsupported") {
+      if (allowedSet.has("camera") && states.camera !== "granted" && states.camera !== "unsupported") {
         const ok = await requestMedia("camera", true);
         results.push(`Camera: ${ok ? "Allowed" : "Skipped/Blocked"}`);
       }
-      if (states.microphone !== "granted" && states.microphone !== "unsupported") {
+      if (allowedSet.has("microphone") && states.microphone !== "granted" && states.microphone !== "unsupported") {
         const ok = await requestMedia("microphone", true);
         results.push(`Microphone: ${ok ? "Allowed" : "Skipped/Blocked"}`);
       }
-      if (states.persistent_storage !== "granted" && states.persistent_storage !== "unsupported") {
+      if (allowedSet.has("persistent_storage") && states.persistent_storage !== "granted" && states.persistent_storage !== "unsupported") {
         const ok = await requestPersistentStorage(true);
         results.push(`Storage: ${ok ? "Persisted" : "Standard"}`);
       }
-      if (states.background_sync !== "unsupported") {
+      if (allowedSet.has("background_sync") && states.background_sync !== "unsupported") {
         const ok = await requestBackgroundSync(true);
         results.push(`Background Sync: ${ok ? "Registered" : "Unavailable"}`);
       }
-      if (states.periodic_sync !== "unsupported") {
+      if (allowedSet.has("periodic_sync") && states.periodic_sync !== "unsupported") {
         const ok = await requestPeriodicSync(true);
         results.push(`Periodic Sync: ${ok ? "Registered" : "PWA install required"}`);
       }
-      if (notificationAudioSupported()) {
+      if (allowedSet.has("audio_output") && notificationAudioSupported()) {
         saveSoundPrefs({ enabled: true });
         const audioOk = await unlockNotificationAudio();
         if (audioOk) void playNotificationSound("notification", { force: true });
@@ -846,6 +920,7 @@ export function BrowserPermissionsCard({
       setEnableAllBusy(false);
     }
   }, [
+    allowedSet,
     refreshAll,
     requestBackgroundSync,
     requestLocation,
@@ -1116,7 +1191,9 @@ export function BrowserPermissionsCard({
     },
   ];
 
-  const blockedKeys = (Object.entries(states) as Array<[BrowserCapabilityKey, PermissionStateValue]>)
+  const visibleRows = rows.filter((r) => allowedSet.has(r.key));
+
+  const blockedKeys = (Object.entries(scopedStates) as Array<[BrowserCapabilityKey, PermissionStateValue]>)
     .filter(([, s]) => s === "denied")
     .map(([k]) => k);
 
@@ -1126,14 +1203,19 @@ export function BrowserPermissionsCard({
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <ShieldCheck className="size-4 shrink-0 text-primary" />
-            <h3 className="text-sm font-semibold text-foreground sm:text-base">{title}</h3>
+            <h3 className="text-sm font-semibold text-foreground sm:text-base">{resolvedTitle}</h3>
             <Badge variant={summary.denied > 0 ? "destructive" : "default"} className="tabular-nums">
               {summary.granted}/{summary.requestableTotal || 0} allowed
             </Badge>
             {env.isStandalone && <Badge variant="secondary">Installed PWA</Badge>}
             {!env.isSecureContext && <Badge variant="destructive">HTTPS required</Badge>}
           </div>
-          <p className="text-xs text-muted-foreground">{description}</p>
+          <p className="text-xs text-muted-foreground">{resolvedDescription}</p>
+          {profile === "wallet" && (
+            <p className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-alt px-2.5 py-0.5 text-[11px] text-muted-foreground tabular-nums">
+              Minimal wallet cache ({formatStorageBytes(walletBytes)} local · No 10 GB persistent quota)
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="hero" disabled={enableAllBusy || busyKey !== null} onClick={() => void enableAllRecommended()}>
@@ -1168,8 +1250,8 @@ export function BrowserPermissionsCard({
       {expanded && (
         <div className="mt-4 space-y-3">
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-            {rows.map((row) => {
-              const state = states[row.key] ?? "unknown";
+            {visibleRows.map((row) => {
+              const state = scopedStates[row.key] ?? "unknown";
               const badge = badgeForState(state);
               return (
                 <div
@@ -1212,7 +1294,15 @@ export function BrowserPermissionsCard({
           )}
 
           <p className="text-[11px] text-muted-foreground">
-            <strong>Browser &amp; Privacy Guarantee:</strong> All requests use official browser APIs triggered by you. Camera &amp; microphone tracks are stopped immediately after verification. Browsers never allow silent permission bypass or hidden background GPS on standard web pages.
+            {profile === "wallet" ? (
+              <>
+                <strong>Browser &amp; Privacy Guarantee:</strong> Customer wallets only use lightweight local pass storage and essential alert permissions triggered by you.
+              </>
+            ) : (
+              <>
+                <strong>Browser &amp; Privacy Guarantee:</strong> All requests use official browser APIs triggered by you. Camera &amp; microphone tracks are stopped immediately after verification. Browsers never allow silent permission bypass or hidden background GPS on standard web pages.
+              </>
+            )}
           </p>
         </div>
       )}

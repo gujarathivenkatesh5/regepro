@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { ShareLink } from "@/components/operations/ShareLink";
 import { ScanDialog } from "@/components/loyalty/StampCards";
+import { emitLiveSync } from "@/lib/live-sync";
 import { db, errorMessage } from "@/lib/db";
 import { formatMoney } from "@/lib/crm-rules";
 import { ProgramLifecycle } from "./ProgramLifecycle";
@@ -44,6 +45,7 @@ export function VisitPacks({ businessId, canWrite, access, currency }: { busines
   const [openCode, setOpenCode] = useState<string | null>(null);
   const [sell, setSell] = useState<{ programId: string; name: string; phone: string } | null>(null);
   const refresh = () => {
+    emitLiveSync({ businessId, domains: ["loyalty", "notifications"] });
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: ["unified-wallets", businessId] });
     void qc.invalidateQueries({ queryKey: ["business-wallet-passes", businessId] });

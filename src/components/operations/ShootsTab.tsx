@@ -168,6 +168,7 @@ export function ShootsTab({
   const totalDue = data.shoots
     .filter((s) => s.status !== "cancelled")
     .reduce((a, s) => a + Math.max(0, dueOf(s)), 0);
+  const canWrite = data.canWrite !== false;
 
   return (
     <div className="space-y-4">
@@ -228,32 +229,34 @@ export function ShootsTab({
               </select>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {onNavigate && canWrite && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onNavigate("customisation_engine")}
+                >
+                  Multi-day sessions &amp; schedules
+                </Button>
+              )}
               {onNavigate && (
-                <>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onNavigate("customisation_engine")}
-                  >
-                    Multi-day sessions &amp; schedules
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onNavigate("calendars")}
-                  >
-                    <Calendar className="size-3.5" /> Calendar
-                  </Button>
-                </>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onNavigate("calendars")}
+                >
+                  <Calendar className="size-3.5" /> Calendar
+                </Button>
               )}
               <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
                 <RefreshCw className="size-3.5" /> Refresh
               </Button>
-              <Button type="button" variant="hero" onClick={() => setEdit("new")}>
-                <Plus /> New shoot
-              </Button>
+              {canWrite && (
+                <Button type="button" variant="hero" onClick={() => setEdit("new")}>
+                  <Plus /> New shoot
+                </Button>
+              )}
             </div>
           </div>
           <p className="text-sm">
@@ -318,7 +321,7 @@ export function ShootsTab({
                         />
                       )}
                       <Button type="button" size="sm" variant="glass" onClick={() => setEdit(s)}>
-                        <Pencil /> Open
+                        <Pencil /> {canWrite ? "Open" : "Details"}
                       </Button>
                     </div>
                   </li>
@@ -328,7 +331,7 @@ export function ShootsTab({
           )}
         </TabsContent>
         <TabsContent value="packages" className="mt-4">
-          <Packages businessId={businessId} packages={data.packages} onChange={invalidate} />
+          <Packages businessId={businessId} packages={data.packages} canWrite={canWrite} onChange={invalidate} />
         </TabsContent>
       </Tabs>
       {edit && (
@@ -346,6 +349,7 @@ export function ShootsTab({
               : (shootCategories[edit.id] ?? crewByShoot[edit.id]?.[0]?.shoot_category ?? "")
           }
           initialCrew={edit === "new" ? [] : (crewByShoot[edit.id] ?? [])}
+          canWrite={canWrite}
           onClose={() => setEdit(null)}
           onChange={invalidate}
         />
@@ -357,10 +361,12 @@ export function ShootsTab({
 function Packages({
   businessId,
   packages,
+  canWrite = true,
   onChange,
 }: {
   businessId: string;
   packages: Pkg[];
+  canWrite?: boolean;
   onChange: () => void;
 }) {
   const bizLocale = useBusinessLocale(businessId);
@@ -412,67 +418,71 @@ function Packages({
   });
   return (
     <div className="space-y-3">
-      <Button
-        type="button"
-        variant="glass"
-        size="sm"
-        disabled={importSetup.isPending}
-        onClick={() => importSetup.mutate()}
-      >
-        Copy services from Business setup
-      </Button>
-      <div className="glass grid gap-2 rounded-2xl p-3 sm:grid-cols-3">
-        <div>
-          <Label htmlFor="pk-name">Package</Label>
-          <Input
-            id="pk-name"
-            value={f.name}
-            onChange={(e) => setF({ ...f, name: e.target.value })}
-            placeholder="e.g. Wedding Gold"
-            maxLength={120}
-          />
-        </div>
-        <div>
-          <Label htmlFor="pk-price">Price ({bizLocale.symbol})</Label>
-          <Input
-            id="pk-price"
-            type="number"
-            min={0}
-            value={f.price}
-            onChange={(e) => setF({ ...f, price: e.target.value })}
-          />
-        </div>
-        <div>
-          <Label htmlFor="pk-hours">Hours</Label>
-          <Input
-            id="pk-hours"
-            type="number"
-            min={0}
-            step="0.5"
-            value={f.hours}
-            onChange={(e) => setF({ ...f, hours: e.target.value })}
-          />
-        </div>
-        <div className="sm:col-span-3">
-          <Label htmlFor="pk-del">Deliverables</Label>
-          <Textarea
-            id="pk-del"
-            rows={2}
-            value={f.deliverables}
-            onChange={(e) => setF({ ...f, deliverables: e.target.value })}
-            placeholder="e.g. 300 edited photos, 1 album, 5-min highlight film"
-          />
-        </div>
-        <Button
-          type="button"
-          variant="hero"
-          className="sm:col-span-3 sm:justify-self-start"
-          disabled={!f.name.trim() || add.isPending}
-          onClick={() => add.mutate()}
-        >
-          <Plus /> Add package
-        </Button>
-      </div>
+      {canWrite && (
+        <>
+          <Button
+            type="button"
+            variant="glass"
+            size="sm"
+            disabled={importSetup.isPending}
+            onClick={() => importSetup.mutate()}
+          >
+            Copy services from Business setup
+          </Button>
+          <div className="glass grid gap-2 rounded-2xl p-3 sm:grid-cols-3">
+            <div>
+              <Label htmlFor="pk-name">Package</Label>
+              <Input
+                id="pk-name"
+                value={f.name}
+                onChange={(e) => setF({ ...f, name: e.target.value })}
+                placeholder="e.g. Wedding Gold"
+                maxLength={120}
+              />
+            </div>
+            <div>
+              <Label htmlFor="pk-price">Price ({bizLocale.symbol})</Label>
+              <Input
+                id="pk-price"
+                type="number"
+                min={0}
+                value={f.price}
+                onChange={(e) => setF({ ...f, price: e.target.value })}
+              />
+            </div>
+            <div>
+              <Label htmlFor="pk-hours">Hours</Label>
+              <Input
+                id="pk-hours"
+                type="number"
+                min={0}
+                step="0.5"
+                value={f.hours}
+                onChange={(e) => setF({ ...f, hours: e.target.value })}
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <Label htmlFor="pk-del">Deliverables</Label>
+              <Textarea
+                id="pk-del"
+                rows={2}
+                value={f.deliverables}
+                onChange={(e) => setF({ ...f, deliverables: e.target.value })}
+                placeholder="e.g. 300 edited photos, 1 album, 5-min highlight film"
+              />
+            </div>
+            <Button
+              type="button"
+              variant="hero"
+              className="sm:col-span-3 sm:justify-self-start"
+              disabled={!f.name.trim() || add.isPending}
+              onClick={() => add.mutate()}
+            >
+              <Plus /> Add package
+            </Button>
+          </div>
+        </>
+      )}
       <ul className="space-y-2">
         {packages.map((p) => (
           <li
@@ -486,22 +496,24 @@ function Packages({
                 <span className="block text-xs text-muted-foreground">{p.deliverables}</span>
               )}
             </span>
-            <span className="flex items-center gap-2">
-              <Switch
-                checked={p.is_active}
-                onCheckedChange={(v) => upd.mutate({ id: p.id, is_active: v })}
-                aria-label={`${p.name} offered`}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                aria-label="Delete"
-                onClick={() => confirm(`Delete ${p.name}?`) && upd.mutate({ id: p.id, remove: true })}
-              >
-                <Trash2 />
-              </Button>
-            </span>
+            {canWrite && (
+              <span className="flex items-center gap-2">
+                <Switch
+                  checked={p.is_active}
+                  onCheckedChange={(v) => upd.mutate({ id: p.id, is_active: v })}
+                  aria-label={`${p.name} offered`}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Delete"
+                  onClick={() => confirm(`Delete ${p.name}?`) && upd.mutate({ id: p.id, remove: true })}
+                >
+                  <Trash2 />
+                </Button>
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -517,6 +529,7 @@ function ShootDialog({
   staff,
   initialCategory,
   initialCrew,
+  canWrite = true,
   onClose,
   onChange,
 }: {
@@ -527,6 +540,7 @@ function ShootDialog({
   staff: StaffOption[];
   initialCategory: string;
   initialCrew: CrewItem[];
+  canWrite?: boolean;
   onClose: () => void;
   onChange: () => void;
 }) {
@@ -1092,7 +1106,7 @@ function ShootDialog({
             </div>
           )}
           <DialogFooter className="gap-2">
-            {shoot && (
+            {shoot && canWrite && (
               <Button
                 type="button"
                 variant="destructive"
@@ -1106,14 +1120,16 @@ function ShootDialog({
             <Button type="button" variant="ghost" onClick={onClose}>
               Close
             </Button>
-            <Button
-              type="button"
-              variant="hero"
-              disabled={!f.title.trim() || !f.client_name.trim() || badUrl || save.isPending}
-              onClick={() => save.mutate()}
-            >
-              {save.isPending && <Loader2 className="animate-spin" />} Save
-            </Button>
+            {canWrite && (
+              <Button
+                type="button"
+                variant="hero"
+                disabled={!f.title.trim() || !f.client_name.trim() || badUrl || save.isPending}
+                onClick={() => save.mutate()}
+              >
+                {save.isPending && <Loader2 className="animate-spin" />} Save
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

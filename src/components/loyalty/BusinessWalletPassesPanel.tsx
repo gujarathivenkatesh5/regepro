@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/table";
 import { SectionCard } from "@/components/manage/shared";
 import { WalletManagementPanel } from "@/components/admin/WalletManagementPanel";
+import { emitLiveSync } from "@/lib/live-sync";
 import {
   listBusinessWalletPasses,
   retryOwnerWallet,
@@ -64,6 +65,7 @@ export function BusinessWalletPassesPanel({
     try {
       const r = await retryFn({ data: { kind: row.kind, code: row.code } });
       (r.ok ? toast.success : toast.error)(r.message);
+      emitLiveSync({ businessId, domains: ["loyalty", "notifications"] });
       await Promise.all([
         qc.invalidateQueries({ queryKey: qKey }),
         qc.invalidateQueries({ queryKey: ["unified-wallets", businessId] }),

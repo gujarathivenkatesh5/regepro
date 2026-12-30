@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -86,6 +86,13 @@ import { hasAnyAdminAccess } from "@/lib/platform-admin";
 import { ALL_COUNTRY_OPTIONS } from "@/lib/world-locale";
 import { InstallApp } from "@/components/system/InstallApp";
 import { BrowserPermissionsCard } from "@/components/shared/BrowserPermissionsCard";
+import {
+  LIVE_SYNC_CHANNEL_NAME,
+  LIVE_SYNC_LOCAL_EVENT,
+  LIVE_SYNC_STORAGE_KEY,
+  emitLiveSync,
+  parseLiveSyncPayload,
+} from "@/lib/live-sync";
 import { publicOrigin } from "@/lib/public-origin";
 import { cn } from "@/lib/utils";
 
@@ -824,7 +831,7 @@ function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined
       subtitle="All your stamp cards, visit packs, vouchers and rewards on any phone or computer"
     >
       <InstallApp />
-      <BrowserPermissionsCard compact />
+      <BrowserPermissionsCard compact profile="wallet" />
       {add && (
         <p className="rounded-xl border border-border bg-card p-4 text-center text-sm">
           Sign in to save card <span className="code-text">{add}</span> to your wallet.
@@ -874,6 +881,9 @@ function WalletHome({
   const key = ["wallet-cards", userId];
   const { data, error, isLoading } = useQuery({
     queryKey: key,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const { data, error } = await db.rpc("wallet_my_cards");
       if (error) throw error;
@@ -1020,117 +1030,206 @@ function WalletHome({
     if (!quiet) toast.success("Stamp card added to your wallet");
     setCode("");
     await qc.invalidateQueries({ queryKey: key });
+    emitLiveSync({ userId, domains: ["loyalty", "notifications"] });
     return true;
   }
 
   // Refresh live balances/titles for saved passes and prune passes confirmed deleted by the server.
+  const refreshSavedPasses = useCallback(async (isCancelled?: () => boolean) => {
+    const entries = readSavedPasses(userId);
+    if (!userId || entries.length === 0) return;
+    for (const entry of entries) {
+      if (isCancelled?.()) return;
+      try {
+        if (entry.kind === "pack") {
+          const pack = await fetchPack({ data: { code: entry.code } });
+          if (isCancelled?.()) return;
+          if (!pack) {
+            setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
+            continue;
+          }
+          setSavedPasses(
+            savePassEntry(userId, {
+              kind: "pack",
+              code: pack.code,
+              title: pack.program_name,
+              businessName: pack.business_name,
+              subtitle: `${remainingVisits(pack)} of ${pack.visits_total} visits left`,
+            }),
+          );
+        } else if (entry.kind === "voucher") {
+          const v = await fetchVoucher({ data: { code: entry.code } });
+          if (isCancelled?.()) return;
+          if (!v) {
+            setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
+            continue;
+          }
+          setSavedPasses(
+            savePassEntry(userId, {
+              kind: "voucher",
+              code: v.code,
+              title: v.title,
+              businessName: v.business_name,
+              subtitle:
+                v.reward ||
+                (v.value
+                  ? v.discount_type === "percent"
+                    ? `${v.value}% off`
+                    : formatMoney(Number(v.value), v.currency || "INR")
+                  : v.status),
+            }),
+          );
+        } else if (entry.kind === "spin") {
+          const spin = await fetchSpinCard({ data: { code: entry.code } });
+          if (isCancelled?.()) return;
+          if (!spin) {
+            setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
+            continue;
+          }
+          setSavedPasses(
+            savePassEntry(userId, {
+              kind: "spin",
+              code: spin.code,
+              title: spin.program_name,
+              businessName: spin.business_name,
+              subtitle: `${spin.visits_balance}/${spin.visits_per_spin} visits`,
+            }),
+          );
+        } else if (entry.kind === "challenge") {
+          const chal = await fetchChallengeCard({ data: { code: entry.code } });
+          if (isCancelled?.()) return;
+          if (!chal) {
+            setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
+            continue;
+          }
+          setSavedPasses(
+            savePassEntry(userId, {
+              kind: "challenge",
+              code: chal.code,
+              title: chal.program_name,
+              businessName: chal.business_name,
+              subtitle: `${chal.balance}/${chal.days} days`,
+            }),
+          );
+        } else {
+          const acct = await fetchLoyaltyAcct({ data: { code: entry.code } });
+          if (isCancelled?.()) return;
+          if (!acct) {
+            setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
+            continue;
+          }
+          setSavedPasses(
+            savePassEntry(userId, {
+              kind: "account",
+              code: acct.code,
+              title: acct.program_name,
+              businessName: acct.business_name,
+              cardType: acct.type,
+              subtitle: formatAccountSubtitle(acct),
+            }),
+          );
+        }
+      } catch {
+        // Keep cached pass entry on transient network/server failure.
+      }
+    }
+  }, [fetchChallengeCard, fetchLoyaltyAcct, fetchPack, fetchSpinCard, fetchVoucher, userId]);
+
   const refreshedPassbookRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!userId || savedPasses.length === 0 || refreshedPassbookRef.current === userId) return;
+    if (!userId || refreshedPassbookRef.current === userId) return;
     refreshedPassbookRef.current = userId;
     let cancelled = false;
-    void (async () => {
-      for (const entry of savedPasses) {
-        if (cancelled) return;
-        try {
-          if (entry.kind === "pack") {
-            const pack = await fetchPack({ data: { code: entry.code } });
-            if (cancelled) return;
-            if (!pack) {
-              setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
-              continue;
-            }
-            setSavedPasses(
-              savePassEntry(userId, {
-                kind: "pack",
-                code: pack.code,
-                title: pack.program_name,
-                businessName: pack.business_name,
-                subtitle: `${remainingVisits(pack)} of ${pack.visits_total} visits left`,
-              }),
-            );
-          } else if (entry.kind === "voucher") {
-            const v = await fetchVoucher({ data: { code: entry.code } });
-            if (cancelled) return;
-            if (!v) {
-              setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
-              continue;
-            }
-            setSavedPasses(
-              savePassEntry(userId, {
-                kind: "voucher",
-                code: v.code,
-                title: v.title,
-                businessName: v.business_name,
-                subtitle:
-                  v.reward ||
-                  (v.value
-                    ? v.discount_type === "percent"
-                      ? `${v.value}% off`
-                      : formatMoney(Number(v.value), v.currency || "INR")
-                    : v.status),
-              }),
-            );
-          } else if (entry.kind === "spin") {
-            const spin = await fetchSpinCard({ data: { code: entry.code } });
-            if (cancelled) return;
-            if (!spin) {
-              setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
-              continue;
-            }
-            setSavedPasses(
-              savePassEntry(userId, {
-                kind: "spin",
-                code: spin.code,
-                title: spin.program_name,
-                businessName: spin.business_name,
-                subtitle: `${spin.visits_balance}/${spin.visits_per_spin} visits`,
-              }),
-            );
-          } else if (entry.kind === "challenge") {
-            const chal = await fetchChallengeCard({ data: { code: entry.code } });
-            if (cancelled) return;
-            if (!chal) {
-              setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
-              continue;
-            }
-            setSavedPasses(
-              savePassEntry(userId, {
-                kind: "challenge",
-                code: chal.code,
-                title: chal.program_name,
-                businessName: chal.business_name,
-                subtitle: `${chal.balance}/${chal.days} days`,
-              }),
-            );
-          } else {
-            const acct = await fetchLoyaltyAcct({ data: { code: entry.code } });
-            if (cancelled) return;
-            if (!acct) {
-              setSavedPasses(removeSavedPassEntry(userId, entry.kind, entry.code));
-              continue;
-            }
-            setSavedPasses(
-              savePassEntry(userId, {
-                kind: "account",
-                code: acct.code,
-                title: acct.program_name,
-                businessName: acct.business_name,
-                cardType: acct.type,
-                subtitle: formatAccountSubtitle(acct),
-              }),
-            );
-          }
-        } catch {
-          // Keep cached pass entry on transient network/server failure.
-        }
-      }
-    })();
+    void refreshSavedPasses(() => cancelled);
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
+  }, [userId, refreshSavedPasses]);
+
+  const lastWalletSyncAtRef = useRef(0);
+  useEffect(() => {
+    if (!userId || typeof window === "undefined") return;
+    let cancelled = false;
+
+    const triggerLiveWalletRefresh = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastWalletSyncAtRef.current < 2000) return;
+      lastWalletSyncAtRef.current = now;
+      void qc.invalidateQueries({ queryKey: ["wallet-cards", userId] });
+      void refreshSavedPasses(() => cancelled);
+    };
+
+    const handleSyncPayload = (raw: unknown) => {
+      const parsed = parseLiveSyncPayload(raw);
+      if (!parsed) return;
+      if (!parsed.domains.includes("loyalty") && !parsed.domains.includes("all")) return;
+      triggerLiveWalletRefresh(true);
+    };
+
+    const onLocalSync = (event: Event) => {
+      handleSyncPayload((event as CustomEvent).detail);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== LIVE_SYNC_STORAGE_KEY || !event.newValue) return;
+      handleSyncPayload(event.newValue);
+    };
+    const onFocus = () => {
+      if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+        triggerLiveWalletRefresh();
+      }
+    };
+    const onPageShow = () => {
+      if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+        triggerLiveWalletRefresh();
+      }
+    };
+    const onVisibility = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        triggerLiveWalletRefresh();
+      }
+    };
+    const onOnline = () => {
+      triggerLiveWalletRefresh(true);
+    };
+
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== "undefined") {
+        channel = new BroadcastChannel(LIVE_SYNC_CHANNEL_NAME);
+        channel.onmessage = (event: MessageEvent) => handleSyncPayload(event.data);
+      }
+    } catch {
+      channel = null;
+    }
+
+    window.addEventListener(LIVE_SYNC_LOCAL_EVENT, onLocalSync);
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("online", onOnline);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+
+    return () => {
+      cancelled = true;
+      if (channel) {
+        try {
+          channel.close();
+        } catch {
+          // Ignore close errors.
+        }
+      }
+      window.removeEventListener(LIVE_SYNC_LOCAL_EVENT, onLocalSync);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("online", onOnline);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+    };
+  }, [qc, refreshSavedPasses, userId]);
 
   async function saveNonStampByCode(targetCode: string, order: PassKind[], silent = false): Promise<boolean> {
     for (const candidate of order) {
@@ -1154,6 +1253,7 @@ function WalletHome({
           );
           setCode("");
           setPassFilter("pack");
+          emitLiveSync({ userId, domains: ["loyalty", "notifications"] });
           if (!silent) toast.success(`Saved visit pack from ${pack.business_name}`);
           return true;
         }
@@ -1177,6 +1277,7 @@ function WalletHome({
           );
           setCode("");
           setPassFilter("voucher");
+          emitLiveSync({ userId, domains: ["loyalty", "notifications"] });
           if (!silent) toast.success(`Saved voucher from ${v.business_name}`);
           return true;
         }
@@ -1194,6 +1295,7 @@ function WalletHome({
           );
           setCode("");
           setPassFilter("spin");
+          emitLiveSync({ userId, domains: ["loyalty", "notifications"] });
           if (!silent) toast.success(`Saved Spin-to-Win card from ${spin.business_name}`);
           return true;
         }
@@ -1211,6 +1313,7 @@ function WalletHome({
           );
           setCode("");
           setPassFilter("challenge");
+          emitLiveSync({ userId, domains: ["loyalty", "notifications"] });
           if (!silent) toast.success(`Saved challenge card from ${chal.business_name}`);
           return true;
         }
@@ -1229,6 +1332,7 @@ function WalletHome({
           );
           setCode("");
           setPassFilter("account");
+          emitLiveSync({ userId, domains: ["loyalty", "notifications"] });
           if (!silent) toast.success(`Saved ${ACCOUNT_TYPES.find((t) => t.id === acct.type)?.label ?? "loyalty card"} from ${acct.business_name}`);
           return true;
         }
@@ -1358,7 +1462,7 @@ function WalletHome({
       </div>
 
       <InstallApp />
-      <BrowserPermissionsCard compact />
+      <BrowserPermissionsCard compact profile="wallet" />
 
       {/* Stitch KPI Summary Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -1494,7 +1598,10 @@ function WalletHome({
             <WalletCardView
               key={c.code}
               card={c}
-              onRemoved={() => qc.invalidateQueries({ queryKey: key })}
+              onRemoved={() => {
+                emitLiveSync({ userId, domains: ["loyalty", "notifications"] });
+                void qc.invalidateQueries({ queryKey: key });
+              }}
             />
           ))}
           {filteredPasses.map((p) => (
@@ -1535,6 +1642,7 @@ function WalletHome({
                   aria-label={`Remove ${p.title} from saved passes`}
                   onClick={() => {
                     setSavedPasses(removeSavedPassEntry(userId, p.kind, p.code));
+                    emitLiveSync({ userId, domains: ["loyalty", "notifications"] });
                     toast.success("Removed from saved passes");
                   }}
                 >
@@ -1701,6 +1809,7 @@ function WalletHome({
                 document.activeElement.blur();
               }
               setSwitchOpen(false);
+              emitLiveSync({ domains: ["loyalty", "notifications"] });
               void qc.invalidateQueries({ queryKey: ["wallet-cards"] });
             }}
           />

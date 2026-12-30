@@ -26,15 +26,18 @@ import { buildPriceList, calcQuoteDiscount, canConvertToInvoice, findPrice, quot
 import { MultiSessionQuoteBuilder } from "./MultiSessionQuoteBuilder";
 import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
 import {
+  buildProjectScheduleFromQuote,
   createDraftDaysFromBlueprint,
   draftDaysFromSavedItems,
   flattenDraftDaysToSavedItems,
   groupQuoteItemsBySession,
   isMultiSessionQuote,
   validateMultiSessionDays,
+  type CategoryTeamAssignment,
   type MultiSessionDraftDay,
   type MultiSessionQuoteItem,
 } from "@/lib/multi-session-quote";
+import { formatCategoryTeamNames } from "@/lib/calendar-tasks-rules";
 import { syncQuoteToProjectSchedule } from "@/lib/customisation-engine.functions";
 import { emitLiveSync } from "@/lib/live-sync";
 import { invitationOrigin } from "@/lib/public-origin";
@@ -88,6 +91,35 @@ function humanEventLabel(event: string): string {
     return `Status → ${STATUS_LABEL_MAP.get(st) ?? st}`;
   }
   return EVENT_LABELS[event] ?? event.replace(/[._]/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+}
+
+function formatQuoteDateRange(startDate: string | null, dueDate: string | null): string | null {
+  if (!startDate) return null;
+  return dueDate && dueDate !== startDate ? `${startDate} → ${dueDate}` : startDate;
+}
+
+function QuoteCategoryTeamBadges({
+  categoryTeams,
+  teamMap,
+  className = "flex flex-wrap gap-1",
+}: {
+  categoryTeams: readonly CategoryTeamAssignment[];
+  teamMap: ReadonlyMap<string, string>;
+  className?: string;
+}) {
+  if (categoryTeams.length === 0) return null;
+  return (
+    <div className={className}>
+      {categoryTeams.map((ct) => {
+        const names = formatCategoryTeamNames(ct, teamMap);
+        return (
+          <Badge key={ct.category} variant="secondary" className="text-[10px]">
+            {ct.category}: {names.length > 0 ? names.join(", ") : "Open"}
+          </Badge>
+        );
+      })}
+    </div>
+  );
 }
 
 export function QuotationsTab({ businessId, perms }: { businessId: string; perms: PermissionSet }) {
@@ -200,7 +232,8 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
 
   const currency = refs.data?.currency ?? "INR";
   const timezone = refs.data?.timezone;
-  const team = refs.data?.team ?? [];
+  const team = useMemo(() => refs.data?.team ?? [], [refs.data?.team]);
+  const teamMap = useMemo(() => new Map(team.map((t) => [t.id, t.full_name])), [team]);
   const quotes = data?.quotes ?? [];
   const customerMap = useMemo(() => new Map((data?.customers ?? []).map((c) => [c.id, c])), [data?.customers]);
   const leadMap = useMemo(() => new Map((data?.leads ?? []).map((l) => [l.id, l])), [data?.leads]);
@@ -303,6 +336,10 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
                 }
               }
               const summary = groupQuoteItemsBySession(x.items);
+              const schedule = summary.isMultiSession ? buildProjectScheduleFromQuote(x.items) : null;
+              const dateRangeLabel = schedule
+                ? formatQuoteDateRange(schedule.startDate, schedule.dueDate)
+                : null;
               return (
                 <li key={x.id} className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm">
                   <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpenId(x.id)}>
@@ -310,11 +347,25 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
                     <p className="text-xs text-muted-foreground">
                       {new Date(x.created_at).toLocaleDateString()}
                       {x.valid_until ? ` · valid until ${x.valid_until}` : ""}
-                      {summary.isMultiSession ? ` · ${summary.totalDays} day(s), ${summary.totalSessions} session(s)` : ""}
+                      {summary.isMultiSession
+                        ? ` · ${dateRangeLabel ? `${dateRangeLabel} · ` : ""}${summary.totalDays} day(s), ${summary.totalSessions} session(s)`
+                        : ""}
                     </p>
+                    {schedule && (
+                      <QuoteCategoryTeamBadges
+                        categoryTeams={schedule.projectCategoryTeams}
+                        teamMap={teamMap}
+                        className="mt-1.5 flex flex-wrap gap-1"
+                      />
+                    )}
                   </button>
                   <span className="font-medium">{formatMoney(Number(x.total), x.currency)}</span>
-                  {summary.isMultiSession && <Badge variant="outline">Multi-day ({summary.totalSessions})</Badge>}
+                  {summary.isMultiSession && (
+                    <Badge variant="outline">
+                      {dateRangeLabel ? `${dateRangeLabel} · ` : ""}
+                      {summary.totalDays}d / {summary.totalSessions}s
+                    </Badge>
+                  )}
                   {invBadge && <Badge variant={invBadge.variant}>{invBadge.label}</Badge>}
                   <Badge variant={x.status === "accepted" ? "default" : "secondary"}>{STATUS_LABEL_MAP.get(x.status) ?? x.status}</Badge>
                   {["sent", "accepted"].includes(x.status) && (
@@ -349,11 +400,19 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
           onClose={() => setOpenId(null)}
           onSaved={() => {
             void qc.invalidateQueries({ queryKey: key });
+            void qc.invalidateQueries({ queryKey: ["quotations", businessId] });
             void qc.invalidateQueries({ queryKey: ["invoices", businessId] });
             void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
             void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
             void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
             void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+            void qc.invalidateQueries({ queryKey: ["uni-projects", businessId] });
+            void qc.invalidateQueries({ queryKey: ["uni-timeline", businessId] });
+            void qc.invalidateQueries({ queryKey: ["staff-projects", businessId] });
+            void qc.invalidateQueries({ queryKey: ["staff-assigned-work", businessId] });
+            void qc.invalidateQueries({ queryKey: ["shoots-workspace", businessId] });
+            void qc.invalidateQueries({ queryKey: ["ops", "shoots", businessId] });
+            void qc.invalidateQueries({ queryKey: ["universal-ops", businessId] });
             void qc.invalidateQueries({ queryKey: ["leads", businessId] });
             void qc.invalidateQueries({ queryKey: ["customers", businessId] });
             void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
@@ -398,6 +457,7 @@ function QuoteEditor({
   onSaved: () => void;
 }) {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const syncScheduleFn = useServerFn(syncQuoteToProjectSchedule);
   const docCurrency = quote?.currency || currency;
   const teamMap = useMemo(() => new Map(team.map((t) => [t.id, t.full_name])), [team]);
@@ -738,7 +798,7 @@ function QuoteEditor({
         onClose();
         return;
       }
-      emitLiveSync({ businessId, domains: ["crm", "calendar", "ops", "notifications"] });
+      emitLiveSync({ businessId, domains: ["crm", "calendar", "shoots", "ops", "notifications"] });
       toast.success(copy ? "Copy created as a new draft" : quote ? "Saved" : "Quotation created");
       onSaved();
       onClose();
@@ -756,7 +816,13 @@ function QuoteEditor({
     setActionBusy("sync");
     try {
       const res = await syncScheduleFn({ data: { businessId, quotationId: quote.id } });
-      emitLiveSync({ businessId, domains: ["calendar", "ops", "notifications"] });
+      emitLiveSync({ businessId, domains: ["crm", "calendar", "shoots", "ops", "notifications"] });
+      void qc.invalidateQueries({ queryKey: ["uni-projects", businessId] });
+      void qc.invalidateQueries({ queryKey: ["staff-projects", businessId] });
+      void qc.invalidateQueries({ queryKey: ["staff-assigned-work", businessId] });
+      void qc.invalidateQueries({ queryKey: ["shoots-workspace", businessId] });
+      void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+      void qc.invalidateQueries({ queryKey: ["quotations", businessId] });
       onSaved();
       if (res.conflictsCount > 0) {
         toast.warning(
@@ -889,6 +955,29 @@ function QuoteEditor({
             </div>
             {builderMode === "multi" ? (
               <>
+                {(() => {
+                  const liveSchedule = buildProjectScheduleFromQuote(items);
+                  const liveRange =
+                    formatQuoteDateRange(liveSchedule.startDate, liveSchedule.dueDate) ??
+                    "Dates not set";
+                  return (
+                    <div className="space-y-1.5 rounded-xl border border-border bg-secondary/20 px-3 py-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                          <Calendar className="size-3.5 text-primary" />
+                          {liveRange}
+                        </span>
+                        <span className="text-muted-foreground">
+                          · {liveSchedule.days.length} day(s) · {liveSchedule.sessions.length} session(s)
+                        </span>
+                      </div>
+                      <QuoteCategoryTeamBadges
+                        categoryTeams={liveSchedule.projectCategoryTeams}
+                        teamMap={teamMap}
+                      />
+                    </div>
+                  );
+                })()}
                 <datalist id="qt-price-list">{priceList.map((p) => <option key={p.name} value={p.name}>{formatMoney(p.price, docCurrency)}{p.unit ? ` / ${p.unit}` : ""}</option>)}</datalist>
                 <MultiSessionQuoteBuilder
                   days={sessionDays}

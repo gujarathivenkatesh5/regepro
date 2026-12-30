@@ -60,6 +60,7 @@ import {
   buildWeekGrid,
   bucketForDate,
   filterCalendarItems,
+  formatCategoryTeamNames,
   recommendedCategoriesForBusiness,
   summarizeByCategory,
   summarizeByTeamMember,
@@ -77,7 +78,7 @@ import {
   updateCalendarEntryStatus,
   updateCalendarTaskStatus,
 } from "@/lib/calendar-tasks.functions";
-import { emitLiveSync } from "@/lib/live-sync";
+import { LIVE_SYNC_LOCAL_EVENT, emitLiveSync, parseLiveSyncPayload } from "@/lib/live-sync";
 import { can, type PermissionSet } from "@/lib/people-rules";
 import { TASK_CATEGORIES, TASK_PRIORITIES, type TaskPriority } from "@/lib/task-rules";
 import { cn } from "@/lib/utils";
@@ -180,6 +181,60 @@ function statusDisplayLabel(status: string): string {
   return TASK_STATUS_LABEL[status] ?? status.replace(/_/g, " ");
 }
 
+function CategoryTeamBadges({
+  item,
+  staffNameMap,
+  myStaffId,
+  maxBadges,
+}: {
+  item: RoleCalendarItem;
+  staffNameMap: ReadonlyMap<string, string>;
+  myStaffId: string | null;
+  maxBadges?: number | undefined;
+}) {
+  if (item.sourceType !== "project" && item.sourceType !== "project_session") {
+    return null;
+  }
+  const catTeams = item.categoryTeams ?? [];
+  const teamCategoryKeys = new Set(catTeams.map((ct) => ct.category.toLowerCase()));
+  const extraCats = (item.assignedCategories ?? []).filter(
+    (c) => c.trim() && !teamCategoryKeys.has(c.trim().toLowerCase()),
+  );
+  if (catTeams.length === 0 && extraCats.length === 0) return null;
+
+  const shownTeams = maxBadges ? catTeams.slice(0, maxBadges) : catTeams;
+  const remainingCount = maxBadges ? Math.max(0, catTeams.length - shownTeams.length) : 0;
+
+  return (
+    <div className="flex flex-wrap gap-1 pt-0.5">
+      {shownTeams.map((ct) => {
+        const names = formatCategoryTeamNames(ct, staffNameMap);
+        const isMeHere = Boolean(myStaffId && ct.staffIds.includes(myStaffId));
+        return (
+          <Badge
+            key={ct.category}
+            variant={isMeHere ? "default" : "secondary"}
+            className="text-[10px]"
+          >
+            {ct.category}: {names.length > 0 ? names.join(", ") : "Open"}
+          </Badge>
+        );
+      })}
+      {!maxBadges &&
+        extraCats.map((cat) => (
+          <Badge key={`cat-${cat}`} variant="outline" className="text-[10px]">
+            {cat}
+          </Badge>
+        ))}
+      {remainingCount > 0 && (
+        <Badge variant="outline" className="text-[10px]">
+          +{remainingCount} more
+        </Badge>
+      )}
+    </div>
+  );
+}
+
 export interface RoleCalendarPanelProps {
   businessId: string;
   perms?: PermissionSet | undefined;
@@ -259,13 +314,33 @@ export function RoleCalendarPanel({
         void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
       }
     };
+    const handleLiveSync = (ev: Event) => {
+      const parsed = parseLiveSyncPayload((ev as CustomEvent).detail);
+      if (!parsed) return;
+      if (parsed.businessId && parsed.businessId !== businessId) return;
+      const affectsCalendar = parsed.domains.some((d) =>
+        ["calendar", "ops", "shoots", "crm", "leads", "tasks", "bookings", "all"].includes(d),
+      );
+      if (affectsCalendar) {
+        void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+      }
+    };
     window.addEventListener("rgp:calendar-mutated", handleMutated);
-    return () => window.removeEventListener("rgp:calendar-mutated", handleMutated);
+    window.addEventListener(LIVE_SYNC_LOCAL_EVENT, handleLiveSync);
+    return () => {
+      window.removeEventListener("rgp:calendar-mutated", handleMutated);
+      window.removeEventListener(LIVE_SYNC_LOCAL_EVENT, handleLiveSync);
+    };
   }, [businessId, panelInstanceId, qc]);
 
   const invalidateCalendarCaches = () => {
     void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
     void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+    void qc.invalidateQueries({ queryKey: ["uni-projects", businessId] });
+    void qc.invalidateQueries({ queryKey: ["uni-timeline", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-projects", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-assigned-work", businessId] });
+    void qc.invalidateQueries({ queryKey: ["shoots-workspace", businessId] });
     void qc.invalidateQueries({ queryKey: ["appt-day", businessId] });
     void qc.invalidateQueries({ queryKey: ["records", "appointments", businessId] });
     void qc.invalidateQueries({ queryKey: ["leads", businessId] });
@@ -283,7 +358,10 @@ export function RoleCalendarPanel({
         }),
       );
     }
-    emitLiveSync({ businessId, domains: ["calendar", "tasks", "crm", "leads", "ops", "bookings", "notifications"] });
+    emitLiveSync({
+      businessId,
+      domains: ["calendar", "tasks", "crm", "leads", "ops", "shoots", "bookings", "notifications"],
+    });
   };
 
   const calQ = useQuery({
@@ -1031,6 +1109,11 @@ export function RoleCalendarPanel({
             {it.branchLabel ? ` · ${it.branchLabel}` : ""}
             {` · ${statusDisplayLabel(it.status)}`}
           </p>
+          <CategoryTeamBadges
+            item={it}
+            staffNameMap={staffNameMap}
+            myStaffId={resolvedMyStaffId}
+          />
         </button>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -1245,6 +1328,12 @@ export function RoleCalendarPanel({
                         <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
                           {it.customerName || it.assigneeLabel}
                         </p>
+                        <CategoryTeamBadges
+                          item={it}
+                          staffNameMap={staffNameMap}
+                          myStaffId={resolvedMyStaffId}
+                          maxBadges={2}
+                        />
                       </button>
                     ))}
                     {compactMode && items.length > visibleItems.length && (
@@ -1892,6 +1981,23 @@ export function RoleCalendarPanel({
               </div>
             )}
           </div>
+
+          {(liveSelectedItem.sourceType === "project" ||
+            liveSelectedItem.sourceType === "project_session") &&
+            ((liveSelectedItem.categoryTeams?.length ?? 0) > 0 ||
+              (liveSelectedItem.assignedCategories?.length ?? 0) > 0) && (
+              <div className="space-y-1.5 rounded-xl border border-border bg-background p-3 text-sm">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <Users className="h-3.5 w-3.5 text-primary" />
+                  <span>Category-wise team &amp; roles</span>
+                </div>
+                <CategoryTeamBadges
+                  item={liveSelectedItem}
+                  staffNameMap={staffNameMap}
+                  myStaffId={resolvedMyStaffId}
+                />
+              </div>
+            )}
 
           {notesText && (
             <div className="space-y-1 rounded-xl border border-border bg-background p-3 text-sm">

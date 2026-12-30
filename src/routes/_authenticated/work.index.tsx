@@ -3,6 +3,7 @@ import { Briefcase, ChevronRight, Shield, Store } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { usePlatformAccess, useSession } from "@/hooks/use-auth";
+import { useLiveAppSync } from "@/hooks/use-live-sync";
 import { useWorkplaces } from "@/hooks/use-workplaces";
 import { hasAnyAdminAccess } from "@/lib/platform-admin";
 
@@ -23,6 +24,7 @@ export const Route = createFileRoute("/_authenticated/work/")({
 
 function WorkList() {
   const { user } = useSession();
+  useLiveAppSync({ userId: user?.id ?? null });
   const { data: access } = usePlatformAccess(user?.id);
   const showAdmin = !!access && hasAnyAdminAccess(access);
   const { data = [], isLoading } = useWorkplaces();

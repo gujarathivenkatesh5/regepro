@@ -45,8 +45,10 @@ import {
 } from "./common";
 import type { ModuleScreenProps } from "./registry";
 import { db, errorMessage } from "@/lib/db";
+import { emitLiveSync } from "@/lib/live-sync";
 import { formatMoney } from "@/lib/crm-rules";
 import { canStartItem, projectProgress } from "@/lib/ops-rules";
+import { normalizeCategoryTeams } from "@/lib/multi-session-quote";
 import { localDateIn } from "@/lib/people-rules";
 import { listProjectDetailForStaff, listProjectsForStaff } from "@/lib/ops-suite.functions";
 
@@ -195,7 +197,7 @@ export function ProjectsScreen({
     return (
       <SectionCard
         title="My assigned projects"
-        description="Projects where you are assigned a task or managing delivery."
+        description="Projects where you are managing, assigned deliverables, or assigned on multi-category session teams."
       >
         {staffProjectsQ.error ? (
           <div
@@ -218,27 +220,45 @@ export function ProjectsScreen({
           <p className="text-sm text-muted-foreground">No projects assigned yet.</p>
         ) : (
           <ul className="space-y-2">
-            {rows.map((p) => (
-              <li
-                key={p.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"
-              >
-                <div>
-                  <p className="font-medium">{String(p["name"])}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {[p["number"], p["due_date"] ? `Due ${String(p["due_date"])}` : ""]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <StatusBadge value={String(p["status"] ?? "active")} />
-                  <Button type="button" size="sm" variant="outline" onClick={() => setOpen(p)}>
-                    Open
-                  </Button>
-                </div>
-              </li>
-            ))}
+            {rows.map((p) => {
+              const catTeams = normalizeCategoryTeams(
+                (p["custom"] as Record<string, unknown> | undefined)?.["category_teams"],
+              );
+              return (
+                <li
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-medium">{String(p["name"])}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {[
+                        p["number"],
+                        p["start_date"] ? `Start ${String(p["start_date"])}` : "",
+                        p["due_date"] ? `Due ${String(p["due_date"])}` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                    {catTeams.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {catTeams.map((ct) => (
+                          <Badge key={ct.category} variant="secondary" className="text-[10px]">
+                            {ct.category}: {ct.staffNames.join(", ") || `${ct.staffIds.length} staff`}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <StatusBadge value={String(p["status"] ?? "active")} />
+                    <Button type="button" size="sm" variant="outline" onClick={() => setOpen(p)}>
+                      Open
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </SectionCard>
@@ -452,7 +472,12 @@ function ProjectDetail({
     void qc.invalidateQueries({ queryKey: ["project-detail", project.id] });
     void qc.invalidateQueries({ queryKey: ["project-items", project.id] });
     void qc.invalidateQueries({ queryKey: ["project-time", project.id] });
+    void qc.invalidateQueries({ queryKey: ["uni-projects", businessId] });
+    void qc.invalidateQueries({ queryKey: ["uni-timeline", businessId, project.id] });
+    void qc.invalidateQueries({ queryKey: ["staff-projects", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-assigned-work", businessId] });
     void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    emitLiveSync({ businessId, domains: ["ops", "tasks", "calendar", "shoots"] });
   };
 
   async function bill() {
@@ -638,12 +663,13 @@ function ProjectDetail({
         </div>
       </SectionCard>
 
-      {/* Multi-Day & Multi-Session Schedule (Days, Sessions, Team Assignments, Conflicts) */}
+      {/* Multi-Day & Multi-Session Schedule (Days, Sessions, Category Team Assignments, Conflicts) */}
       <MultiDaySessionsPanel
         businessId={businessId}
         preselectedProjectId={project.id}
         hideProjectSelector
         canWrite={write}
+        myStaffId={effectiveStaffId}
       />
 
       {/* Live localStorage-backed Work Timer */}

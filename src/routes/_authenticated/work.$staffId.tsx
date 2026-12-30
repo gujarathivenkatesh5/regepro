@@ -59,8 +59,10 @@ import { HrDocumentsTab, MyDocumentsTab } from "@/components/people/HrDocumentsT
 import { AnnouncementsTab } from "@/components/people/AnnouncementsTab";
 import { MODULES, MODULE_IDS, ModuleView, canSeeModule } from "@/components/ops/registry";
 import { LiveOpsDeskBanner } from "@/components/ops/LiveOpsDeskBanner";
+import { AssignedWorkPanel } from "@/components/ops/AssignedWorkPanel";
 import { RoleCalendarPanel } from "@/components/ops/RoleCalendarPanel";
 import { hasStaffAssignedLeads } from "@/lib/crm-leads.functions";
+import { getStaffAssignedWork } from "@/lib/ops-suite.functions";
 import { getGoogleStatus } from "@/lib/google-reviews.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkplaces } from "@/hooks/use-workplaces";
@@ -218,6 +220,14 @@ function WorkPage() {
     queryFn: () => hasAssignedLeadsFn({ data: { businessId: w!.business_id } }),
   });
   const assignedCount = assignedLeadsQ.data?.assignedCount ?? 0;
+  const assignedWorkFn = useServerFn(getStaffAssignedWork);
+  const assignedWorkQ = useQuery({
+    queryKey: ["staff-assigned-work", w?.business_id],
+    enabled: Boolean(w?.business_id),
+    retry: false,
+    queryFn: () => assignedWorkFn({ data: { businessId: w!.business_id } }),
+  });
+  const assignedSummary = assignedWorkQ.data?.summary;
 
   if (isLoading)
     return (
@@ -293,7 +303,11 @@ function WorkPage() {
       show: crm.own || crm.seeAll || assignedCount > 0,
     },
     { id: "customers", label: "Customers", show: crm.own || crm.seeAll },
-    { id: "quotes", label: "Quotations", show: crm.own || crm.seeAll },
+    {
+      id: "quotes",
+      label: "Quotations",
+      show: crm.own || crm.seeAll || (assignedSummary?.quotesCount ?? 0) > 0,
+    },
     { id: "reports", label: "Sales reports", show: crm.reports },
     {
       id: "team_appreciation",
@@ -313,14 +327,21 @@ function WorkPage() {
   ];
   const moduleTabs: { id: View; label: string; show: boolean }[] = MODULES.filter(
     (m) => m.id !== "calendars" && (m.id !== "reports" || !crm.reports),
-  ).map((m) => ({
-    id: m.id as View,
-    label:
-      m.everyone && !(m.view ?? []).some((p) => can(perms, p as never))
-        ? `My ${m.label.toLowerCase()}`
-        : m.label,
-    show: canSeeModule(m, perms),
-  }));
+  ).map((m) => {
+    const hasAssignedModuleWork =
+      (m.id === "projects" && (assignedSummary?.projectsCount ?? 0) > 0) ||
+      (m.id === "shoots" && (assignedSummary?.shootsCount ?? 0) > 0) ||
+      (m.id === "service_jobs" && (assignedSummary?.customWorkCount ?? 0) > 0) ||
+      (m.id === "workflows" && (assignedSummary?.workflowsCount ?? 0) > 0);
+    return {
+      id: m.id as View,
+      label:
+        m.everyone && !(m.view ?? []).some((p) => can(perms, p as never))
+          ? `My ${m.label.toLowerCase()}`
+          : m.label,
+      show: canSeeModule(m, perms) || hasAssignedModuleWork,
+    };
+  });
   const tabs = [...coreTabs, ...moduleTabs];
   // Team views follow the business's Modules & Features settings; personal views (my tasks, payslips…) always stay.
   const visible = tabs.filter((t, i) => {
@@ -451,6 +472,17 @@ function WorkPage() {
             businessId={w.business_id}
             allowed={(target) => visible.some((t) => t.id === target)}
             onJump={(target) => {
+              if (visible.some((t) => t.id === target)) {
+                void navigate({ search: { view: target }, replace: true, resetScroll: false });
+              }
+            }}
+          />
+          <AssignedWorkPanel
+            businessId={w.business_id}
+            mode="staff"
+            myStaffId={w.staff_id}
+            allowed={(target) => visible.some((t) => t.id === target)}
+            onNavigate={(target) => {
               if (visible.some((t) => t.id === target)) {
                 void navigate({ search: { view: target }, replace: true, resetScroll: false });
               }

@@ -12,8 +12,27 @@ import { asUntypedDb, type JsonValue } from "./untyped-db";
 import { chunkIds } from "./chunk";
 import { readAllPages } from "./complete-read";
 import { assertBusinessCapability } from "./industry-capabilities.functions";
-import { buildMenuImportRowsFromSetup } from "./operations";
+import {
+  formatQuoteScheduleDigest,
+  groupQuoteItemsBySession,
+  normalizeCategoryTeams,
+  type CategoryTeamAssignment,
+} from "./multi-session-quote";
 import { countryLocale } from "./world-locale";
+import { buildMenuImportRowsFromSetup } from "./operations";
+import {
+  buildOrderContentKey,
+  normalizeOrderItemsSignature,
+  normalizeOrderPhone,
+  ORDER_POS_IDENTICAL_INTERVAL_SEC,
+  ORDER_POS_TABLE_INTERVAL_SEC,
+  ORDER_POS_WALKIN_INTERVAL_SEC,
+} from "./order-dedup";
+import {
+  assertCustomerOrderIntervalGap,
+  orderAlreadyHasKotTickets,
+  withOrderSubmissionLock,
+} from "./order-dedup.server";
 import {
   calculateGstBill,
   computeDrawerVariance,
@@ -1644,21 +1663,70 @@ export const createPosOrder = createServerFn({ method: "POST" })
     const db = await dbAdmin();
     await assertOpsModuleEnabled(db, data.businessId, "restaurant_pos");
 
-    // Idempotency guard: duplicate POS taps never create duplicate orders or KOTs
-    const existingOrder = await db
-      .from<{ id: string; order_no: number }>("customer_orders")
-      .select("id, order_no")
-      .eq("business_id", data.businessId)
-      .eq("idempotency_key", data.idempotencyKey)
-      .maybeSingle();
-    if (existingOrder.error) throw new Error(`Couldn't check existing order: ${existingOrder.error.message}`);
-    if (existingOrder.data) {
-      return {
-        orderId: existingOrder.data.id,
-        orderNo: existingOrder.data.order_no,
-        duplicate: true,
-      };
-    }
+    const posItemsSig = normalizeOrderItemsSignature(data.items);
+    const posContentHash = crypto
+      .createHash("sha256")
+      .update(
+        `${data.businessId}|${data.tableId ?? "counter"}|${data.customerId ?? data.customerName}|${buildOrderContentKey({ mode: data.orderType, itemsSignature: posItemsSig, note: data.note })}`,
+      )
+      .digest("hex")
+      .slice(0, 32);
+
+    return withOrderSubmissionLock(
+      {
+        scope: "pos",
+        businessId: data.businessId,
+        idempotencyKey: data.idempotencyKey,
+        payloadLockKey: posContentHash,
+      },
+      async () => {
+        // Idempotency guard: duplicate POS taps never create duplicate orders or KOTs
+        const existingOrder = await db
+          .from<{ id: string; order_no: number }>("customer_orders")
+          .select("id, order_no")
+          .eq("business_id", data.businessId)
+          .eq("idempotency_key", data.idempotencyKey)
+          .maybeSingle();
+        if (existingOrder.error) {
+          throw new Error(`Couldn't check existing order: ${existingOrder.error.message}`);
+        }
+        if (existingOrder.data) {
+          return {
+            orderId: existingOrder.data.id,
+            orderNo: existingOrder.data.order_no,
+            duplicate: true,
+          };
+        }
+
+        const isNamedOrTableOrder = Boolean(
+          data.tableId ||
+            data.customerId ||
+            (data.customerName.trim() && data.customerName.trim().toLowerCase() !== "walk-in"),
+        );
+        const cleanPosPhone = normalizeOrderPhone(data.customerPhone);
+        const posActorKeys = [
+          data.customerId ? `cust:${data.customerId}` : "",
+          cleanPosPhone ? `p:${cleanPosPhone}` : "",
+        ].filter(Boolean);
+
+        await assertCustomerOrderIntervalGap({
+          scope: "pos",
+          businessId: data.businessId,
+          items: data.items,
+          mode: data.orderType,
+          note: data.note,
+          tableId: data.tableId,
+          phone: cleanPosPhone,
+          actorKeys: posActorKeys,
+          minActorIntervalSec: data.tableId
+            ? ORDER_POS_TABLE_INTERVAL_SEC
+            : isNamedOrTableOrder
+              ? ORDER_POS_TABLE_INTERVAL_SEC
+              : ORDER_POS_WALKIN_INTERVAL_SEC,
+          sameOrderIntervalSec: isNamedOrTableOrder
+            ? ORDER_POS_IDENTICAL_INTERVAL_SEC
+            : ORDER_POS_WALKIN_INTERVAL_SEC * 3,
+        });
 
     await Promise.all([
       assertTenantRef(db, "branches", data.branchId, data.businessId, "Branch", { activeOnly: true }),
@@ -1836,49 +1904,52 @@ export const createPosOrder = createServerFn({ method: "POST" })
 
     if (!order) throw new Error(lastOrdErr?.message ?? "Failed to create order.");
 
-    // Split order automatically into KOT / BOT station tickets using DB-assigned order_no
+    // Split order automatically into KOT / BOT station tickets using DB-assigned order_no (if not already created)
     const ticketGroups = splitItemsIntoStationTickets(routable);
-    let ticketIdx = 1;
-    for (const grp of ticketGroups) {
-      const prefix = grp.ticketKind === "bot" ? "BOT" : "KOT";
-      const ticketNo = `${prefix}-${order.order_no}-${ticketIdx++}`;
-      const { data: ticket, error: ticketErr } = await db
-        .from<{ id: string }>("kot_tickets")
-        .insert({
-          business_id: data.businessId,
-          branch_id: data.branchId,
-          order_id: order.id,
-          station_id: grp.stationId,
-          station_name: grp.stationName,
-          ticket_kind: grp.ticketKind,
-          ticket_no: ticketNo,
-          table_label: tableRes.data?.label ?? "",
-          order_type: data.orderType,
-          waiter_name: staffRes.data?.full_name ?? "",
-          priority: data.priority,
-          status: "new",
-          target_prep_min: grp.targetPrepMin,
-          note: data.note,
-          created_by: userId,
-          updated_by: userId,
-        })
-        .select("id")
-        .single();
-      if (ticketErr || !ticket) {
-        throw new Error(ticketErr?.message ?? `Failed to create ${prefix} ticket.`);
+    const hasExistingTickets = await orderAlreadyHasKotTickets(data.businessId, order.id);
+    if (!hasExistingTickets) {
+      let ticketIdx = 1;
+      for (const grp of ticketGroups) {
+        const prefix = grp.ticketKind === "bot" ? "BOT" : "KOT";
+        const ticketNo = `${prefix}-${order.order_no}-${ticketIdx++}`;
+        const { data: ticket, error: ticketErr } = await db
+          .from<{ id: string }>("kot_tickets")
+          .insert({
+            business_id: data.businessId,
+            branch_id: data.branchId,
+            order_id: order.id,
+            station_id: grp.stationId,
+            station_name: grp.stationName,
+            ticket_kind: grp.ticketKind,
+            ticket_no: ticketNo,
+            table_label: tableRes.data?.label ?? "",
+            order_type: data.orderType,
+            waiter_name: staffRes.data?.full_name ?? "",
+            priority: data.priority,
+            status: "new",
+            target_prep_min: grp.targetPrepMin,
+            note: data.note,
+            created_by: userId,
+            updated_by: userId,
+          })
+          .select("id")
+          .single();
+        if (ticketErr || !ticket) {
+          throw new Error(ticketErr?.message ?? `Failed to create ${prefix} ticket.`);
+        }
+        const { error: itemsErr } = await db.from("kot_ticket_items").insert(
+          grp.items.map((it) => ({
+            ticket_id: ticket.id,
+            business_id: data.businessId,
+            item_name: it.name,
+            qty: it.qty,
+            customizations: it.customizations ?? "",
+            special_note: it.specialNote ?? "",
+            status: "new",
+          })),
+        );
+        if (itemsErr) throw new Error(itemsErr.message);
       }
-      const { error: itemsErr } = await db.from("kot_ticket_items").insert(
-        grp.items.map((it) => ({
-          ticket_id: ticket.id,
-          business_id: data.businessId,
-          item_name: it.name,
-          qty: it.qty,
-          customizations: it.customizations ?? "",
-          special_note: it.specialNote ?? "",
-          status: "new",
-        })),
-      );
-      if (itemsErr) throw new Error(itemsErr.message);
     }
 
     if (tableRes.data) {
@@ -1906,6 +1977,9 @@ export const createPosOrder = createServerFn({ method: "POST" })
       ticketsCreated: ticketGroups.length,
       duplicate: false,
     };
+      },
+      (first) => ({ ...first, duplicate: true }),
+    );
   });
 
 export const advanceKotTicketStatus = createServerFn({ method: "POST" })
@@ -4100,6 +4174,11 @@ export interface StaffOpsPulse {
   serviceJobsOpen: number | null;
   ticketsOpen: number | null;
   lowStockCount: number | null;
+  projectsActive: number | null;
+  sessionsActive: number | null;
+  shootsActive: number | null;
+  workflowsOpen: number | null;
+  assetsOut: number | null;
 }
 
 export const getStaffOpsPulse = createServerFn({ method: "POST" })
@@ -4114,7 +4193,7 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
       context.supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
       context.supabase
         .from("staff_members")
-        .select("business_roles(permissions)")
+        .select("id, full_name, display_name, business_roles(permissions)")
         .eq("business_id", data.businessId)
         .eq("user_id", userId)
         .eq("status", "active")
@@ -4125,10 +4204,16 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
     if (canBiz.error) throw new Error(`Couldn't verify business access: ${canBiz.error.message}`);
     if (isAdmin.error) throw new Error(`Couldn't verify admin role: ${isAdmin.error.message}`);
     if (permRes.error) throw new Error(`Couldn't load staff permissions: ${permRes.error.message}`);
+    const staffRec = permRes.data as {
+      id?: string;
+      full_name?: string;
+      display_name?: string | null;
+      business_roles?: { permissions?: string[] } | null;
+    } | null;
+    const myStaffId = staffRec?.id ?? null;
     const isAll = canBiz.data === true || isAdmin.data === true;
     const rolePerms = new Set<string>(
-      ((permRes.data as { business_roles?: { permissions?: string[] } | null } | null)?.business_roles
-        ?.permissions ?? []) as string[],
+      (staffRec?.business_roles?.permissions ?? []) as string[],
     );
     const hasAny = (...ps: string[]) => isAll || ps.some((p) => rolePerms.has(p));
 
@@ -4139,9 +4224,13 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
     const showRooms = hasAny("rooms.manage", "bookings.view", "bookings.manage");
     const showHousekeeping = hasAny("housekeeping.manage", "rooms.manage", "bookings.manage");
     const showQueue = hasAny("queue.manage", "bookings.view", "bookings.manage");
-    const showJobs = hasAny("service_jobs.manage", "bookings.manage");
+    const showJobsAll = hasAny("service_jobs.manage", "bookings.manage", "projects.manage");
+    const showJobs = showJobsAll || Boolean(myStaffId);
     const showTickets = hasAny("support.view", "support.manage");
     const showStock = hasAny("inventory.view", "inventory.manage", "purchasing.manage");
+    const showProjectsAll = hasAny("projects.view", "projects.manage");
+    const showShootsAll = hasAny("shoots.manage", "projects.view", "projects.manage");
+    const showWorkflowsAll = hasAny("workflows.manage");
 
     const db = await dbAdmin();
     const today = new Date().toISOString().slice(0, 10);
@@ -4158,6 +4247,11 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
       queueRes,
       supportRes,
       prodRes,
+      projectsRes,
+      projSessRes,
+      shootsRes,
+      wfRes,
+      allocRes,
     ] = await Promise.all([
       showKot || showBot
         ? db
@@ -4223,10 +4317,10 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
         : Promise.resolve({ data: null, error: null }),
       showHousekeeping || showJobs
         ? db
-            .from<{ industry_key: string; record_type: string; status: string }>(
+            .from<{ industry_key: string; record_type: string; status: string; staff_id: string | null; meta: unknown }>(
               "industry_module_records",
             )
-            .select("industry_key, record_type, status")
+            .select("industry_key, record_type, status, staff_id, meta")
             .eq("business_id", data.businessId)
             .in("status", ["open", "in_progress", "approved"])
             .limit(300)
@@ -4253,6 +4347,46 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
             .select("stock_qty, reorder_level")
             .eq("business_id", data.businessId)
             .limit(500)
+        : Promise.resolve({ data: null, error: null }),
+      showProjectsAll || myStaffId
+        ? db
+            .from<{ id: string; manager_staff_id: string | null; status: string; custom: unknown }>("projects")
+            .select("id, manager_staff_id, status, custom")
+            .eq("business_id", data.businessId)
+            .not("status", "in", '("completed","cancelled")')
+            .limit(200)
+        : Promise.resolve({ data: null, error: null }),
+      showProjectsAll || myStaffId
+        ? db
+            .from<{ id: string; project_id: string; assigned_staff: unknown; custom_values: unknown }>("universal_project_sessions")
+            .select("id, project_id, assigned_staff, custom_values")
+            .eq("business_id", data.businessId)
+            .not("status", "in", '("completed","delivered","cancelled")')
+            .limit(400)
+        : Promise.resolve({ data: null, error: null }),
+      showShootsAll || myStaffId
+        ? db
+            .from<{ id: string }>("studio_shoots")
+            .select("id")
+            .eq("business_id", data.businessId)
+            .not("status", "in", '("delivered","cancelled")')
+            .limit(200)
+        : Promise.resolve({ data: null, error: null }),
+      showWorkflowsAll || myStaffId
+        ? db
+            .from<{ id: string; assignee_staff_id: string | null }>("workflow_items")
+            .select("id, assignee_staff_id")
+            .eq("business_id", data.businessId)
+            .not("status", "in", '("completed","done","cancelled","rejected","closed")')
+            .limit(200)
+        : Promise.resolve({ data: null, error: null }),
+      isAll || myStaffId
+        ? db
+            .from<{ id: string; staff_id: string | null; status: string }>("asset_allocations")
+            .select("id, staff_id, status")
+            .eq("business_id", data.businessId)
+            .in("status", ["reserved", "checked_out"])
+            .limit(200)
         : Promise.resolve({ data: null, error: null }),
     ]);
 
@@ -4290,9 +4424,88 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
     const hkOpen = indList.filter(
       (r) => r.industry_key === "hotel" && r.record_type === "housekeeping",
     ).length;
-    const jobsOpen = indList.filter(
-      (r) => !(r.industry_key === "hotel" && r.record_type === "housekeeping"),
-    ).length;
+    const jobsAllOpen = indList.filter(
+      (r) => r.record_type !== "shoot_crew" && !(r.industry_key === "hotel" && r.record_type === "housekeeping"),
+    );
+    const jobsOpen = showJobsAll
+      ? jobsAllOpen.length
+      : myStaffId
+        ? jobsAllOpen.filter((r) => r.staff_id === myStaffId).length
+        : 0;
+
+    const staffNameTokens = new Set(
+      [staffRec?.full_name ?? "", staffRec?.display_name ?? "", myStaffId ?? ""]
+        .map((x) => x.trim().toLowerCase())
+        .filter(Boolean),
+    );
+    const sessionForStaff = (s: { assigned_staff?: unknown; custom_values?: unknown }) => {
+      if (!myStaffId) return false;
+      if (Array.isArray(s.assigned_staff)) {
+        for (const v of s.assigned_staff) {
+          const clean = String(v ?? "").trim().toLowerCase();
+          if (clean && staffNameTokens.has(clean)) return true;
+        }
+      }
+      const cv =
+        s.custom_values && typeof s.custom_values === "object" && !Array.isArray(s.custom_values)
+          ? (s.custom_values as Record<string, unknown>)
+          : null;
+      for (const ct of normalizeCategoryTeams(cv?.["category_teams"])) {
+        if (ct.staffIds.includes(myStaffId) || ct.staffNames.some((n) => staffNameTokens.has(n.trim().toLowerCase()))) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const allSessions = projSessRes.data ?? [];
+    const mySessionProjIds = new Set(allSessions.filter(sessionForStaff).map((s) => s.project_id));
+    const allProjects = projectsRes.data ?? [];
+    const projectsCount = showProjectsAll
+      ? allProjects.length
+      : myStaffId
+        ? allProjects.filter((p) => {
+            if (p.manager_staff_id === myStaffId || mySessionProjIds.has(p.id)) return true;
+            const custom = p.custom && typeof p.custom === "object" && !Array.isArray(p.custom) ? (p.custom as Record<string, unknown>) : {};
+            if (Array.isArray(custom["team_ids"]) && custom["team_ids"].some((id) => String(id) === myStaffId)) return true;
+            return normalizeCategoryTeams(custom["category_teams"]).some((ct) => ct.staffIds.includes(myStaffId));
+          }).length
+        : 0;
+    const sessionsCount = showProjectsAll
+      ? allSessions.length
+      : myStaffId
+        ? allSessions.filter(sessionForStaff).length
+        : 0;
+
+    const myCrewShootIds = new Set<string>();
+    if (myStaffId) {
+      for (const rec of indList) {
+        if (rec.record_type !== "shoot_crew" || rec.staff_id !== myStaffId) continue;
+        const meta = rec.meta && typeof rec.meta === "object" && !Array.isArray(rec.meta) ? (rec.meta as Record<string, unknown>) : {};
+        const sid = typeof meta["shoot_id"] === "string" ? meta["shoot_id"] : "";
+        if (sid) myCrewShootIds.add(sid);
+      }
+    }
+    const allShoots = shootsRes.data ?? [];
+    const shootsCount = showShootsAll
+      ? allShoots.length
+      : myCrewShootIds.size > 0
+        ? allShoots.filter((s) => myCrewShootIds.has(s.id)).length
+        : 0;
+
+    const allWfs = wfRes.data ?? [];
+    const workflowsCount = showWorkflowsAll
+      ? allWfs.length
+      : myStaffId
+        ? allWfs.filter((w) => w.assignee_staff_id === myStaffId).length
+        : 0;
+
+    const allAllocs = allocRes.data ?? [];
+    const assetsCount = isAll
+      ? allAllocs.length
+      : myStaffId
+        ? allAllocs.filter((a) => a.staff_id === myStaffId).length
+        : 0;
 
     const dOrders = (ordersRes.data ?? []).filter((o) =>
       ["takeaway", "pickup", "delivery", "online"].includes(o.mode),
@@ -4341,9 +4554,14 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
         : null,
       housekeepingOpen: showHousekeeping ? hkOpen : null,
       queueWaiting: showQueue ? (queueRes.data?.length ?? 0) : null,
-      serviceJobsOpen: showJobs ? jobsOpen : null,
+      serviceJobsOpen: showJobs && (showJobsAll || jobsOpen > 0) ? jobsOpen : null,
       ticketsOpen: showTickets ? (supportRes.data?.length ?? 0) : null,
       lowStockCount: showStock ? lowStock : null,
+      projectsActive: showProjectsAll || projectsCount > 0 ? projectsCount : null,
+      sessionsActive: showProjectsAll || sessionsCount > 0 ? sessionsCount : null,
+      shootsActive: showShootsAll || shootsCount > 0 ? shootsCount : null,
+      workflowsOpen: showWorkflowsAll || workflowsCount > 0 ? workflowsCount : null,
+      assetsOut: isAll || assetsCount > 0 ? assetsCount : null,
     };
   });
 
@@ -4762,9 +4980,45 @@ export const listShootsWorkspaceForStaff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
   .handler(async ({ data, context }) => {
-    await requireOpsPermission(context.supabase, data.businessId, SHOOT_READ_PERMS, {
-      write: false,
-    });
+    const { data: userData, error: userErr } = await context.supabase.auth.getUser();
+    if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+    const userId = userData.user?.id ?? "";
+    const [canBiz, isAdmin, permOk, staffSelfRes] = await Promise.all([
+      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
+      context.supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+      context.supabase.rpc("has_any_business_permission", {
+        _business_id: data.businessId,
+        _permissions: SHOOT_READ_PERMS,
+      }),
+      context.supabase
+        .from("staff_members")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("user_id", userId)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle(),
+    ]);
+    if (canBiz.error) throw new Error(canBiz.error.message);
+    if (isAdmin.error) throw new Error(isAdmin.error.message);
+    if (permOk.error) throw new Error(permOk.error.message);
+
+    const canViewAll = canBiz.data === true || isAdmin.data === true || permOk.data === true;
+    const canWriteRes =
+      canBiz.data === true || isAdmin.data === true
+        ? { data: true }
+        : await context.supabase.rpc("has_any_business_permission", {
+            _business_id: data.businessId,
+            _permissions: SHOOT_WRITE_PERMS,
+          });
+    const canWrite = canWriteRes.data === true;
+    const myStaffId = (staffSelfRes.data as { id?: string } | null)?.id ?? null;
+
+    if (!canViewAll && !myStaffId) {
+      throw new Error("You don't have permission to access this operations view.");
+    }
+
     const db = await dbAdmin();
     const [shoots, pkgRes, payments, staffRes, crewRows] = await Promise.all([
       readAllPages<StaffShootRow>((from, to) =>
@@ -4782,14 +5036,16 @@ export const listShootsWorkspaceForStaff = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId)
         .order("position")
         .order("name"),
-      readAllPages<StaffShootPaymentRow>((from, to) =>
-        db
-          .from<StaffShootPaymentRow>("studio_payments")
-          .select("*")
-          .eq("business_id", data.businessId)
-          .order("id")
-          .range(from, to),
-      ),
+      canViewAll
+        ? readAllPages<StaffShootPaymentRow>((from, to) =>
+            db
+              .from<StaffShootPaymentRow>("studio_payments")
+              .select("*")
+              .eq("business_id", data.businessId)
+              .order("id")
+              .range(from, to),
+          )
+        : Promise.resolve([] as StaffShootPaymentRow[]),
       db
         .from<{
           id: string;
@@ -4874,12 +5130,14 @@ export const listShootsWorkspaceForStaff = createServerFn({ method: "POST" })
       }[]
     > = {};
     const shootCategories: Record<string, string> = {};
+    const myShootIds = new Set<string>();
 
     for (const row of crewRows) {
       const meta =
         row.meta && typeof row.meta === "object" && !Array.isArray(row.meta) ? row.meta : {};
       const shootId = typeof meta["shoot_id"] === "string" ? meta["shoot_id"].trim() : "";
       if (!shootId) continue;
+      if (myStaffId && row.staff_id === myStaffId) myShootIds.add(shootId);
       const shootCategory =
         typeof meta["shoot_category"] === "string" ? meta["shoot_category"].trim() : "";
       if (shootCategory && !shootCategories[shootId]) {
@@ -4901,13 +5159,16 @@ export const listShootsWorkspaceForStaff = createServerFn({ method: "POST" })
       crewByShoot[shootId] = list;
     }
 
+    const filteredShoots = canViewAll ? shoots : shoots.filter((s) => myShootIds.has(s.id));
+
     return {
-      shoots,
+      shoots: filteredShoots,
       packages: pkgRes.data ?? [],
       payments,
       staff,
       crewByShoot,
       shootCategories,
+      canWrite,
     };
   });
 
@@ -5269,7 +5530,7 @@ export const listProjectsForStaff = createServerFn({ method: "POST" })
       }),
       context.supabase
         .from("staff_members")
-        .select("id")
+        .select("id, full_name, display_name")
         .eq("business_id", data.businessId)
         .eq("user_id", userId)
         .eq("status", "active")
@@ -5283,7 +5544,13 @@ export const listProjectsForStaff = createServerFn({ method: "POST" })
     if (staffRes.error) throw new Error(staffRes.error.message);
 
     const db = await dbAdmin();
-    const staffId = (staffRes.data as { id?: string } | null)?.id ?? null;
+    const staffRec = staffRes.data as { id?: string; full_name?: string; display_name?: string | null } | null;
+    const staffId = staffRec?.id ?? null;
+    const staffTokens = new Set(
+      [staffId ?? "", staffRec?.full_name ?? "", staffRec?.display_name ?? ""]
+        .map((x) => x.trim().toLowerCase())
+        .filter(Boolean),
+    );
     const canViewAll = canBiz.data === true || isAdmin.data === true || permOk.data === true;
 
     if (canViewAll) {
@@ -5300,37 +5567,52 @@ export const listProjectsForStaff = createServerFn({ method: "POST" })
       throw new Error("You don't have permission to view projects for this business.");
     }
 
-    const [assignedItemsRes, managedRes] = await Promise.all([
+    const [assignedItemsRes, allBizProjRes, sessRes] = await Promise.all([
       db
         .from<{ project_id: string }>("project_items")
         .select("project_id")
         .eq("business_id", data.businessId)
         .eq("assignee_staff_id", staffId),
       db
-        .from<{ id: string }>("projects")
-        .select("id")
+        .from<StaffProjectJsonRow>("projects")
+        .select("*")
         .eq("business_id", data.businessId)
-        .eq("manager_staff_id", staffId),
+        .order("created_at", { ascending: false }),
+      db
+        .from<{ project_id: string; assigned_staff: unknown; custom_values: unknown }>("universal_project_sessions")
+        .select("project_id, assigned_staff, custom_values")
+        .eq("business_id", data.businessId)
+        .limit(500),
     ]);
     if (assignedItemsRes.error) throw new Error(assignedItemsRes.error.message);
-    if (managedRes.error) throw new Error(managedRes.error.message);
-    const projectIds = [
-      ...new Set([
-        ...(assignedItemsRes.data ?? []).map((x) => x.project_id),
-        ...(managedRes.data ?? []).map((x) => x.id),
-      ]),
-    ];
-    if (projectIds.length === 0) {
-      return { projects: [], myStaffId: staffId, canViewAll: false };
+    if (allBizProjRes.error) throw new Error(allBizProjRes.error.message);
+
+    const projectIds = new Set((assignedItemsRes.data ?? []).map((x) => x.project_id));
+    for (const s of sessRes.data ?? []) {
+      const inStaffArr =
+        Array.isArray(s.assigned_staff) &&
+        s.assigned_staff.some((v) => staffTokens.has(String(v ?? "").trim().toLowerCase()));
+      const cv =
+        s.custom_values && typeof s.custom_values === "object" && !Array.isArray(s.custom_values)
+          ? (s.custom_values as Record<string, unknown>)
+          : null;
+      const inCatTeams = normalizeCategoryTeams(cv?.["category_teams"]).some(
+        (ct) => ct.staffIds.includes(staffId) || ct.staffNames.some((n) => staffTokens.has(n.trim().toLowerCase())),
+      );
+      if (inStaffArr || inCatTeams) projectIds.add(s.project_id);
     }
-    const { data: rows, error } = await db
-      .from<StaffProjectJsonRow>("projects")
-      .select("*")
-      .eq("business_id", data.businessId)
-      .in("id", projectIds)
-      .order("created_at", { ascending: false });
-    if (error) throw new Error(error.message);
-    return { projects: rows ?? [], myStaffId: staffId, canViewAll: false };
+    const matchedRows = (allBizProjRes.data ?? []).filter((p) => {
+      if (p["manager_staff_id"] === staffId || projectIds.has(p.id)) return true;
+      const custom =
+        p["custom"] && typeof p["custom"] === "object" && !Array.isArray(p["custom"])
+          ? (p["custom"] as Record<string, unknown>)
+          : {};
+      if (Array.isArray(custom["team_ids"]) && custom["team_ids"].some((id) => String(id) === staffId)) {
+        return true;
+      }
+      return normalizeCategoryTeams(custom["category_teams"]).some((ct) => ct.staffIds.includes(staffId));
+    });
+    return { projects: matchedRows, myStaffId: staffId, canViewAll: false };
   });
 
 export const listProjectDetailForStaff = createServerFn({ method: "POST" })
@@ -5371,10 +5653,10 @@ export const listProjectDetailForStaff = createServerFn({ method: "POST" })
     const staffId = (staffRes.data as { id?: string } | null)?.id ?? null;
     const canViewAll = canBiz.data === true || isAdmin.data === true || permOk.data === true;
 
-    const [projRes, itemsRes, timeRes] = await Promise.all([
+    const [projRes, itemsRes, timeRes, sessRes] = await Promise.all([
       db
-        .from<{ id: string; manager_staff_id: string | null }>("projects")
-        .select("id, manager_staff_id")
+        .from<{ id: string; manager_staff_id: string | null; custom?: unknown }>("projects")
+        .select("id, manager_staff_id, custom")
         .eq("id", data.projectId)
         .eq("business_id", data.businessId)
         .maybeSingle(),
@@ -5390,6 +5672,12 @@ export const listProjectDetailForStaff = createServerFn({ method: "POST" })
         .eq("project_id", data.projectId)
         .eq("business_id", data.businessId)
         .order("work_date", { ascending: false }),
+      db
+        .from<{ assigned_staff: unknown; custom_values: unknown }>("universal_project_sessions")
+        .select("assigned_staff, custom_values")
+        .eq("project_id", data.projectId)
+        .eq("business_id", data.businessId)
+        .limit(300),
     ]);
     if (projRes.error) throw new Error(projRes.error.message);
     if (!projRes.data) throw new Error("Project not found.");
@@ -5397,9 +5685,37 @@ export const listProjectDetailForStaff = createServerFn({ method: "POST" })
     if (timeRes.error) throw new Error(timeRes.error.message);
 
     const items = itemsRes.data ?? [];
+    const projCustom =
+      projRes.data.custom && typeof projRes.data.custom === "object" && !Array.isArray(projRes.data.custom)
+        ? (projRes.data.custom as Record<string, unknown>)
+        : {};
+    const onProjectTeam = Boolean(
+      staffId &&
+        ((Array.isArray(projCustom["team_ids"]) &&
+          projCustom["team_ids"].some((id) => String(id) === staffId)) ||
+          normalizeCategoryTeams(projCustom["category_teams"]).some((ct) =>
+            ct.staffIds.includes(staffId),
+          ) ||
+          (sessRes.data ?? []).some((s) => {
+            const inArr =
+              Array.isArray(s.assigned_staff) &&
+              s.assigned_staff.some((v) => String(v ?? "").trim() === staffId);
+            const cv =
+              s.custom_values && typeof s.custom_values === "object" && !Array.isArray(s.custom_values)
+                ? (s.custom_values as Record<string, unknown>)
+                : null;
+            return (
+              inArr ||
+              normalizeCategoryTeams(cv?.["category_teams"]).some((ct) =>
+                ct.staffIds.includes(staffId),
+              )
+            );
+          })),
+    );
     const isAssigned = Boolean(
       staffId &&
         (projRes.data.manager_staff_id === staffId ||
+          onProjectTeam ||
           items.some((i) => i.assignee_staff_id === staffId)),
     );
     if (!canViewAll && !isAssigned) {
@@ -5508,3 +5824,600 @@ export function makeOpsKey(prefix = "ops"): string {
   globalThis.crypto.getRandomValues(bytes);
   return `${prefix}:${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
+
+// ---------- Cross-Module Assigned Projects, Category Teams & Custom Work ----------
+export interface AssignedWorkProjectSession {
+  id: string;
+  project_id: string;
+  day_date: string | null;
+  day_label: string;
+  session_name: string;
+  session_type: string;
+  start_time: string | null;
+  end_time: string | null;
+  location: string;
+  status: string;
+  budget: number;
+  deliverables: string[];
+  resources: string[];
+  categoryTeams: CategoryTeamAssignment[];
+  assignedToMe: boolean;
+}
+
+export interface AssignedWorkProject {
+  id: string;
+  name: string;
+  number: string;
+  status: string;
+  start_date: string | null;
+  due_date: string | null;
+  budget: number;
+  manager_staff_id: string | null;
+  manager_name: string;
+  categoryTeams: CategoryTeamAssignment[];
+  sessions: AssignedWorkProjectSession[];
+  assignedToMe: boolean;
+}
+
+export interface AssignedWorkShoot {
+  id: string;
+  title: string;
+  client_name: string;
+  shoot_date: string | null;
+  shoot_time: string;
+  location: string;
+  status: string;
+  shootCategory: string;
+  crew: { staff_id: string; staff_name: string; role_category: string }[];
+  myRoles: string[];
+  assignedToMe: boolean;
+}
+
+export interface AssignedCustomWorkItem {
+  id: string;
+  title: string;
+  industry_key: string;
+  record_type: string;
+  status: string;
+  due_date: string | null;
+  scheduled_time: string;
+  location: string;
+  priority: string;
+  tag: string;
+  staff_id: string | null;
+  staff_name: string;
+  assignedToMe: boolean;
+}
+
+export interface AssignedWorkflowWorkItem {
+  id: string;
+  title: string;
+  workflow_name: string;
+  status: string;
+  stage_index: number;
+  due_at: string | null;
+  assignee_staff_id: string | null;
+  assignee_name: string;
+  assignedToMe: boolean;
+}
+
+export interface AssignedWorkAssetItem {
+  id: string;
+  purpose: string;
+  asset_name: string;
+  start_at: string;
+  end_at: string;
+  status: string;
+  staff_id: string | null;
+  staff_name: string;
+  assignedToMe: boolean;
+}
+
+export interface AssignedWorkQuoteItem {
+  id: string;
+  number: string;
+  title: string;
+  status: string;
+  next_date: string | null;
+  digest: string;
+  staffNames: string[];
+  assignedToMe: boolean;
+}
+
+export interface StaffAssignedWorkSnapshot {
+  myStaffId: string | null;
+  canManageAll: boolean;
+  activePackages: string[];
+  enabledWidgets: string[];
+  staffNames: Record<string, string>;
+  projects: AssignedWorkProject[];
+  shoots: AssignedWorkShoot[];
+  customWork: AssignedCustomWorkItem[];
+  workflows: AssignedWorkflowWorkItem[];
+  assets: AssignedWorkAssetItem[];
+  quotes: AssignedWorkQuoteItem[];
+  summary: {
+    projectsCount: number;
+    sessionsCount: number;
+    shootsCount: number;
+    customWorkCount: number;
+    workflowsCount: number;
+    assetsCount: number;
+    quotesCount: number;
+    assignedToMeCount: number;
+  };
+}
+
+export const getStaffAssignedWork = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
+  .handler(async ({ data, context }): Promise<StaffAssignedWorkSnapshot> => {
+    const { data: userData, error: userErr } = await context.supabase.auth.getUser();
+    if (userErr) throw new Error(`Couldn't verify session: ${userErr.message}`);
+    const userId = userData.user?.id ?? "";
+    const [canBiz, isAdmin, staffRes] = await Promise.all([
+      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
+      context.supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+      context.supabase
+        .from("staff_members")
+        .select("id, full_name, display_name, business_roles(permissions)")
+        .eq("business_id", data.businessId)
+        .eq("user_id", userId)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .maybeSingle(),
+    ]);
+    if (canBiz.error) throw new Error(canBiz.error.message);
+    if (isAdmin.error) throw new Error(isAdmin.error.message);
+
+    const staffRec = staffRes.data as {
+      id?: string;
+      full_name?: string;
+      display_name?: string | null;
+      business_roles?: { permissions?: string[] } | null;
+    } | null;
+    const myStaffId = staffRec?.id ?? null;
+    const isAll = canBiz.data === true || isAdmin.data === true;
+    const perms = new Set<string>((staffRec?.business_roles?.permissions ?? []) as string[]);
+    const hasAny = (...ps: string[]) => isAll || ps.some((p) => perms.has(p));
+
+    if (!isAll && !myStaffId) {
+      throw new Error("You don't have access to this workspace.");
+    }
+
+    const db = await dbAdmin();
+    const [
+      allStaffRes,
+      cfgRes,
+      projRes,
+      daysRes,
+      sessRes,
+      projItemsRes,
+      shootsRes,
+      indRes,
+      wfRes,
+      wfItemsRes,
+      allocRes,
+      assetsRes,
+      quotesRes,
+    ] = await Promise.all([
+      db
+        .from<{ id: string; full_name: string; display_name?: string | null }>("staff_members")
+        .select("id, full_name, display_name")
+        .eq("business_id", data.businessId)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null),
+      db
+        .from<{ active_package_keys?: string[]; enabled_widgets?: string[] }>("business_feature_configs")
+        .select("active_package_keys, enabled_widgets")
+        .eq("business_id", data.businessId)
+        .maybeSingle(),
+      db
+        .from<{
+          id: string;
+          name: string;
+          number: string;
+          status: string;
+          start_date: string | null;
+          due_date: string | null;
+          budget: number;
+          manager_staff_id: string | null;
+          custom: unknown;
+        }>("projects")
+        .select("id, name, number, status, start_date, due_date, budget, manager_staff_id, custom")
+        .eq("business_id", data.businessId)
+        .not("status", "in", '("completed","cancelled")')
+        .order("start_date", { ascending: true, nullsFirst: false })
+        .limit(120),
+      db
+        .from<{ id: string; project_id: string; day_number: number; day_date: string | null; label: string; location: string }>(
+          "universal_project_days",
+        )
+        .select("id, project_id, day_number, day_date, label, location")
+        .eq("business_id", data.businessId)
+        .order("day_number", { ascending: true })
+        .limit(400),
+      db
+        .from<{
+          id: string;
+          project_id: string;
+          day_id: string | null;
+          session_number: number;
+          session_name: string;
+          session_type: string;
+          start_time: string | null;
+          end_time: string | null;
+          location: string;
+          status: string;
+          budget: number;
+          categories: string[];
+          assigned_staff: string[];
+          assigned_resources: string[];
+          deliverables: string[];
+          custom_values: unknown;
+        }>("universal_project_sessions")
+        .select("id, project_id, day_id, session_number, session_name, session_type, start_time, end_time, location, status, budget, categories, assigned_staff, assigned_resources, deliverables, custom_values")
+        .eq("business_id", data.businessId)
+        .not("status", "in", '("cancelled","archived")')
+        .order("session_number", { ascending: true })
+        .limit(400),
+      db
+        .from<{ id: string; project_id: string; assignee_staff_id: string | null }>("project_items")
+        .select("id, project_id, assignee_staff_id")
+        .eq("business_id", data.businessId)
+        .neq("status", "done")
+        .limit(300),
+      db
+        .from<{
+          id: string;
+          title: string;
+          client_name: string;
+          shoot_date: string | null;
+          shoot_time: string;
+          location: string;
+          status: string;
+        }>("studio_shoots")
+        .select("id, title, client_name, shoot_date, shoot_time, location, status")
+        .eq("business_id", data.businessId)
+        .not("status", "in", '("delivered","cancelled")')
+        .order("shoot_date", { ascending: true, nullsFirst: false })
+        .limit(120),
+      db
+        .from<{
+          id: string;
+          title: string;
+          industry_key: string;
+          record_type: string;
+          status: string;
+          due_date: string | null;
+          staff_id: string | null;
+          meta: unknown;
+        }>("industry_module_records")
+        .select("id, title, industry_key, record_type, status, due_date, staff_id, meta")
+        .eq("business_id", data.businessId)
+        .not("status", "in", '("completed","cancelled")')
+        .order("due_date", { ascending: true, nullsFirst: false })
+        .limit(300),
+      db
+        .from<{ id: string; name: string }>("workflows")
+        .select("id, name")
+        .eq("business_id", data.businessId),
+      db
+        .from<{
+          id: string;
+          workflow_id: string;
+          title: string;
+          status: string;
+          stage_index: number;
+          due_at: string | null;
+          assignee_staff_id: string | null;
+        }>("workflow_items")
+        .select("id, workflow_id, title, status, stage_index, due_at, assignee_staff_id")
+        .eq("business_id", data.businessId)
+        .not("status", "in", '("completed","done","cancelled","rejected","closed")')
+        .order("due_at", { ascending: true, nullsFirst: false })
+        .limit(150),
+      db
+        .from<{
+          id: string;
+          asset_id: string;
+          staff_id: string | null;
+          purpose: string;
+          start_at: string;
+          end_at: string;
+          status: string;
+        }>("asset_allocations")
+        .select("id, asset_id, staff_id, purpose, start_at, end_at, status")
+        .eq("business_id", data.businessId)
+        .in("status", ["reserved", "checked_out"])
+        .order("start_at", { ascending: true })
+        .limit(150),
+      db
+        .from<{ id: string; name: string; asset_code: string }>("business_assets")
+        .select("id, name, asset_code")
+        .eq("business_id", data.businessId),
+      db
+        .from<{
+          id: string;
+          number: string;
+          title: string;
+          status: string;
+          valid_until: string | null;
+          assigned_staff_id: string | null;
+          items: unknown;
+        }>("quotations")
+        .select("id, number, title, status, valid_until, assigned_staff_id, items")
+        .eq("business_id", data.businessId)
+        .in("status", ["draft", "sent", "accepted"])
+        .order("created_at", { ascending: false })
+        .limit(100),
+    ]);
+
+    const staffNameMap = new Map<string, string>();
+    const staffNames: Record<string, string> = {};
+    for (const s of allStaffRes.data ?? []) {
+      const label = (s.display_name ?? "").trim() || s.full_name;
+      staffNameMap.set(s.id, label);
+      staffNames[s.id] = label;
+    }
+
+    const myTokens = new Set(
+      [myStaffId ?? "", staffRec?.full_name ?? "", staffRec?.display_name ?? ""]
+        .map((x) => x.trim().toLowerCase())
+        .filter(Boolean),
+    );
+    const matchesMeToken = (val: string) => {
+      const clean = val.trim().toLowerCase();
+      return Boolean(clean && myTokens.has(clean));
+    };
+
+    const seeProjectsAll = hasAny("projects.view", "projects.manage");
+    const seeShootsAll = hasAny("shoots.manage", "projects.view", "projects.manage");
+    const seeCustomAll = hasAny("service_jobs.manage", "bookings.manage", "housekeeping.manage", "projects.manage");
+    const seeWorkflowsAll = hasAny("workflows.manage");
+    const seeQuotesAll = hasAny("crm.view", "crm.manage");
+
+    const dayMap = new Map((daysRes.data ?? []).map((d) => [d.id, d]));
+    const assignedItemProjIds = new Set(
+      (projItemsRes.data ?? [])
+        .filter((pi) => myStaffId && pi.assignee_staff_id === myStaffId)
+        .map((pi) => pi.project_id),
+    );
+
+    const sessionsByProj = new Map<string, AssignedWorkProjectSession[]>();
+    for (const s of sessRes.data ?? []) {
+      const day = s.day_id ? dayMap.get(s.day_id) : undefined;
+      const cv =
+        s.custom_values && typeof s.custom_values === "object" && !Array.isArray(s.custom_values)
+          ? (s.custom_values as Record<string, unknown>)
+          : null;
+      const catTeams = normalizeCategoryTeams(cv?.["category_teams"]);
+      const sesMine = Boolean(
+        myStaffId &&
+          (s.assigned_staff.some((tok) => matchesMeToken(tok)) ||
+            catTeams.some(
+              (ct) => ct.staffIds.includes(myStaffId) || ct.staffNames.some((n) => matchesMeToken(n)),
+            )),
+      );
+      const list = sessionsByProj.get(s.project_id) ?? [];
+      list.push({
+        id: s.id,
+        project_id: s.project_id,
+        day_date: day?.day_date ?? null,
+        day_label: day ? `Day ${day.day_number}: ${day.label}` : "",
+        session_name: s.session_name,
+        session_type: s.session_type,
+        start_time: s.start_time,
+        end_time: s.end_time,
+        location: s.location || day?.location || "",
+        status: s.status,
+        budget: Number(s.budget ?? 0),
+        deliverables: s.deliverables ?? [],
+        resources: s.assigned_resources ?? [],
+        categoryTeams: catTeams,
+        assignedToMe: sesMine,
+      });
+      sessionsByProj.set(s.project_id, list);
+    }
+
+    const projects: AssignedWorkProject[] = [];
+    for (const p of projRes.data ?? []) {
+      const custom =
+        p.custom && typeof p.custom === "object" && !Array.isArray(p.custom)
+          ? (p.custom as Record<string, unknown>)
+          : {};
+      const catTeams = normalizeCategoryTeams(custom["category_teams"]);
+      const teamIds = Array.isArray(custom["team_ids"]) ? custom["team_ids"].map(String) : [];
+      const projSessions = sessionsByProj.get(p.id) ?? [];
+      const assignedToMe = Boolean(
+        myStaffId &&
+          (p.manager_staff_id === myStaffId ||
+            assignedItemProjIds.has(p.id) ||
+            teamIds.includes(myStaffId) ||
+            catTeams.some((ct) => ct.staffIds.includes(myStaffId)) ||
+            projSessions.some((s) => s.assignedToMe)),
+      );
+      if (!seeProjectsAll && !assignedToMe) continue;
+      projects.push({
+        id: p.id,
+        name: p.name,
+        number: p.number ?? "",
+        status: p.status,
+        start_date: p.start_date,
+        due_date: p.due_date,
+        budget: Number(p.budget ?? 0),
+        manager_staff_id: p.manager_staff_id,
+        manager_name: p.manager_staff_id ? (staffNameMap.get(p.manager_staff_id) ?? "Lead") : "",
+        categoryTeams: catTeams,
+        sessions: seeProjectsAll ? projSessions : projSessions.filter((s) => s.assignedToMe || assignedToMe),
+        assignedToMe,
+      });
+    }
+
+    const crewByShoot = new Map<string, { crew: { staff_id: string; staff_name: string; role_category: string }[]; shootCat: string }>();
+    const customWork: AssignedCustomWorkItem[] = [];
+    for (const rec of indRes.data ?? []) {
+      const meta =
+        rec.meta && typeof rec.meta === "object" && !Array.isArray(rec.meta)
+          ? (rec.meta as Record<string, unknown>)
+          : {};
+      if (rec.record_type === "shoot_crew") {
+        const shootId = typeof meta["shoot_id"] === "string" ? meta["shoot_id"].trim() : "";
+        if (!shootId || !rec.staff_id) continue;
+        const shootCat = typeof meta["shoot_category"] === "string" ? meta["shoot_category"].trim() : "";
+        const roleCat = typeof meta["role_category"] === "string" && meta["role_category"].trim() ? meta["role_category"].trim() : "Crew";
+        const cur = crewByShoot.get(shootId) ?? { crew: [], shootCat: "" };
+        if (shootCat && !cur.shootCat) cur.shootCat = shootCat;
+        cur.crew.push({
+          staff_id: rec.staff_id,
+          staff_name: staffNameMap.get(rec.staff_id) ?? "Team member",
+          role_category: roleCat,
+        });
+        crewByShoot.set(shootId, cur);
+        continue;
+      }
+      const isMine = Boolean(myStaffId && rec.staff_id === myStaffId);
+      if (!seeCustomAll && !isMine) continue;
+      customWork.push({
+        id: rec.id,
+        title: rec.title,
+        industry_key: rec.industry_key,
+        record_type: rec.record_type,
+        status: rec.status,
+        due_date: rec.due_date,
+        scheduled_time: typeof meta["scheduled_time"] === "string" ? meta["scheduled_time"] : "",
+        location: typeof meta["location"] === "string" ? meta["location"] : "",
+        priority: typeof meta["priority"] === "string" ? meta["priority"] : "normal",
+        tag: typeof meta["tag"] === "string" ? meta["tag"] : "",
+        staff_id: rec.staff_id,
+        staff_name: rec.staff_id ? (staffNameMap.get(rec.staff_id) ?? "Assigned") : "Unassigned",
+        assignedToMe: isMine,
+      });
+    }
+
+    const shoots: AssignedWorkShoot[] = [];
+    for (const sh of shootsRes.data ?? []) {
+      const info = crewByShoot.get(sh.id);
+      const crew = info?.crew ?? [];
+      const myRoles = myStaffId
+        ? crew.filter((c) => c.staff_id === myStaffId).map((c) => c.role_category)
+        : [];
+      const assignedToMe = myRoles.length > 0;
+      if (!seeShootsAll && !assignedToMe) continue;
+      shoots.push({
+        id: sh.id,
+        title: sh.title,
+        client_name: sh.client_name,
+        shoot_date: sh.shoot_date,
+        shoot_time: sh.shoot_time,
+        location: sh.location,
+        status: sh.status,
+        shootCategory: info?.shootCat ?? "",
+        crew,
+        myRoles,
+        assignedToMe,
+      });
+    }
+
+    const wfNameMap = new Map((wfRes.data ?? []).map((w) => [w.id, w.name]));
+    const workflows: AssignedWorkflowWorkItem[] = [];
+    for (const wi of wfItemsRes.data ?? []) {
+      const isMine = Boolean(myStaffId && wi.assignee_staff_id === myStaffId);
+      if (!seeWorkflowsAll && !isMine) continue;
+      workflows.push({
+        id: wi.id,
+        title: wi.title,
+        workflow_name: wfNameMap.get(wi.workflow_id) ?? "Workflow",
+        status: wi.status,
+        stage_index: wi.stage_index,
+        due_at: wi.due_at,
+        assignee_staff_id: wi.assignee_staff_id,
+        assignee_name: wi.assignee_staff_id ? (staffNameMap.get(wi.assignee_staff_id) ?? "Team") : "Unassigned",
+        assignedToMe: isMine,
+      });
+    }
+
+    const assetNameMap = new Map(
+      (assetsRes.data ?? []).map((a) => [a.id, `${a.asset_code ? `${a.asset_code} · ` : ""}${a.name}`]),
+    );
+    const assets: AssignedWorkAssetItem[] = [];
+    for (const al of allocRes.data ?? []) {
+      const isMine = Boolean(myStaffId && al.staff_id === myStaffId);
+      if (!isAll && !isMine) continue;
+      assets.push({
+        id: al.id,
+        purpose: al.purpose || "Asset allocation",
+        asset_name: assetNameMap.get(al.asset_id) ?? "Equipment / Asset",
+        start_at: al.start_at,
+        end_at: al.end_at,
+        status: al.status,
+        staff_id: al.staff_id,
+        staff_name: al.staff_id ? (staffNameMap.get(al.staff_id) ?? "Team") : "Unassigned",
+        assignedToMe: isMine,
+      });
+    }
+
+    const quotes: AssignedWorkQuoteItem[] = [];
+    for (const qt of quotesRes.data ?? []) {
+      const analysis = groupQuoteItemsBySession(qt.items);
+      if (!analysis.isMultiSession) continue;
+      const isCoord = Boolean(myStaffId && qt.assigned_staff_id === myStaffId);
+      const isOnTeam = Boolean(
+        myStaffId &&
+          (analysis.allStaffIds.includes(myStaffId) ||
+            analysis.allStaffNames.some((n) => matchesMeToken(n))),
+      );
+      const assignedToMe = isCoord || isOnTeam;
+      if (!seeQuotesAll && !assignedToMe) continue;
+      const nextDate =
+        analysis.days
+          .map((d) => d.dayDate)
+          .filter(Boolean)
+          .sort()[0] ?? qt.valid_until;
+      quotes.push({
+        id: qt.id,
+        number: qt.number,
+        title: qt.title || `Quote ${qt.number}`,
+        status: qt.status,
+        next_date: nextDate,
+        digest: formatQuoteScheduleDigest(qt.items),
+        staffNames: analysis.allStaffNames,
+        assignedToMe,
+      });
+    }
+
+    const sessionsCount = projects.reduce((acc, p) => acc + p.sessions.length, 0);
+    const assignedToMeCount =
+      projects.filter((p) => p.assignedToMe).length +
+      shoots.filter((s) => s.assignedToMe).length +
+      customWork.filter((c) => c.assignedToMe).length +
+      workflows.filter((w) => w.assignedToMe).length +
+      assets.filter((a) => a.assignedToMe).length +
+      quotes.filter((q) => q.assignedToMe).length;
+
+    return {
+      myStaffId,
+      canManageAll: isAll,
+      activePackages: cfgRes.data?.active_package_keys ?? [],
+      enabledWidgets: cfgRes.data?.enabled_widgets ?? [],
+      staffNames,
+      projects,
+      shoots,
+      customWork,
+      workflows,
+      assets,
+      quotes,
+      summary: {
+        projectsCount: projects.length,
+        sessionsCount,
+        shootsCount: shoots.length,
+        customWorkCount: customWork.length,
+        workflowsCount: workflows.length,
+        assetsCount: assets.length,
+        quotesCount: quotes.length,
+        assignedToMeCount,
+      },
+    };
+  });

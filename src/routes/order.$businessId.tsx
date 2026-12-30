@@ -61,6 +61,13 @@ import {
   type GuestVisitSession,
 } from "@/lib/guest-session";
 import { foodOrderNoteTarget, usesFoodDietaryCategory } from "@/lib/feature-registry";
+import {
+  makeOrderRequestId,
+  normalizeOrderItemsSignature,
+  ORDER_PUBLIC_MIN_INTERVAL_SEC,
+  readClientOrderCooldownUntil,
+  saveClientOrderCooldown,
+} from "@/lib/order-dedup";
 import { PHONE_RE } from "@/lib/review-rules";
 import { NotAvailable, PublicShell, formatMoney } from "@/components/operations/PublicShell";
 import { NextVisitLoopCard } from "@/components/public/NextVisitLoopCard";
@@ -158,6 +165,35 @@ function OrderPage() {
   const contextKey = `${businessId}:${table ?? ""}`;
   const prevContextRef = useRef(contextKey);
   const sessionReadyBizRef = useRef<string | null>(null);
+  const submitLockRef = useRef(false);
+  const draftKeyRef = useRef<{ sig: string; key: string }>({
+    sig: "",
+    key: makeOrderRequestId("qr"),
+  });
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    setCooldownUntil(readClientOrderCooldownUntil(`qr:${resolvedId}`));
+    setNowTick(Date.now());
+  }, [resolvedId]);
+
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) return;
+    const id = window.setInterval(() => setNowTick(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [cooldownUntil]);
+
+  const cooldownSec = Math.max(0, Math.ceil((cooldownUntil - nowTick) / 1000));
+  const cartSig = useMemo(
+    () => `${mode}|${normalizeOrderItemsSignature(cart)}|${form.note.trim().toLowerCase()}`,
+    [cart, mode, form.note],
+  );
+  useEffect(() => {
+    if (draftKeyRef.current.sig !== cartSig) {
+      draftKeyRef.current = { sig: cartSig, key: makeOrderRequestId("qr") };
+    }
+  }, [cartSig]);
 
   const activeTableToken = data?.table && table ? table : "";
 
@@ -377,6 +413,11 @@ function OrderPage() {
   }
 
   async function submit() {
+    if (submitLockRef.current || busy) return;
+    if (cooldownSec > 0) {
+      toast.error(`Please wait ${cooldownSec}s before placing another order.`);
+      return;
+    }
     const trimmedName = form.name.trim();
     const trimmedPhone = form.phone.trim();
     const trimmedAddr = form.address.trim();
@@ -397,6 +438,7 @@ function OrderPage() {
       document.getElementById("o-addr")?.focus();
       return;
     }
+    submitLockRef.current = true;
     setBusy(true);
     try {
       let latestCoords = coords;
@@ -404,6 +446,7 @@ function OrderPage() {
         latestCoords = await captureDeviceGps();
         setCoords(latestCoords);
       }
+      const idempotencyKey = draftKeyRef.current.key;
       const r = await place({
         data: {
           businessId: resolvedId,
@@ -415,6 +458,8 @@ function OrderPage() {
           address: trimmedAddr,
           note: form.note.trim(),
           coords: isTableOrder ? latestCoords : null,
+          idempotencyKey,
+          ...(guestSession?.guestId ? { guestId: guestSession.guestId } : {}),
         },
       });
       const resolvedLabel = r.tableLabel || data?.table?.label || "";
@@ -436,7 +481,24 @@ function OrderPage() {
       sessionReadyBizRef.current = resolvedId;
       setGuestSession(nextSession);
       setSessionCleared(false);
-      toast.success(`Order #${r.orderNo} placed`);
+      const nextCooldown = saveClientOrderCooldown(`qr:${resolvedId}`, ORDER_PUBLIC_MIN_INTERVAL_SEC);
+      setCooldownUntil(nextCooldown);
+      setNowTick(Date.now());
+      draftKeyRef.current = { sig: "", key: makeOrderRequestId("qr") };
+      try {
+        if (typeof BroadcastChannel !== "undefined") {
+          const ch = new BroadcastChannel("reviewgeniepro:live-sync");
+          ch.postMessage({ businessId: resolvedId, domains: ["orders", "ops", "notifications"] });
+          ch.close();
+        }
+      } catch {
+        /* ignore */
+      }
+      if (r.duplicate) {
+        toast.info(`Order #${r.orderNo} was already received.`);
+      } else {
+        toast.success(`Order #${r.orderNo} placed`);
+      }
       setCart([]);
       setForm((prev) => ({ ...prev, note: "" }));
       navigate({
@@ -446,6 +508,7 @@ function OrderPage() {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not place the order");
     } finally {
+      submitLockRef.current = false;
       setBusy(false);
     }
   }
@@ -1114,8 +1177,9 @@ function OrderPage() {
                 <p className="font-semibold tabular-nums">
                   {count} item{count > 1 ? "s" : ""} · {money(total)}
                 </p>
-                <Button type="button" variant="hero" disabled={busy} onClick={submit}>
-                  {busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} Place order
+                <Button type="button" variant="hero" disabled={busy || cooldownSec > 0} onClick={submit}>
+                  {busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />}{" "}
+                  {cooldownSec > 0 ? `Wait ${cooldownSec}s` : "Place order"}
                 </Button>
               </div>
             </div>

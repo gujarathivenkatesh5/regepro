@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -95,7 +95,17 @@ export function RestaurantFloorPosPanel({
   const fmt = bizLocale.format;
   const [tab, setTab] = useState<SubTab>(initialTab);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [posCooldownUntil, setPosCooldownUntil] = useState(0);
+  const [posNowTick, setPosNowTick] = useState(() => Date.now());
   const [printerOpen, setPrinterOpen] = useState(false);
+
+  useEffect(() => {
+    if (posCooldownUntil <= Date.now()) return;
+    const id = window.setInterval(() => setPosNowTick(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [posCooldownUntil]);
+  const posCooldownSec = Math.max(0, Math.ceil((posCooldownUntil - posNowTick) / 1000));
 
   useEffect(() => {
     setTab(initialTab);
@@ -271,10 +281,23 @@ export function RestaurantFloorPosPanel({
   }, [d?.payments]);
 
   async function run(fn: () => Promise<unknown>, okMsg: string) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
-      await fn();
-      toast.success(okMsg);
+      const res = await fn();
+      const dup = Boolean(
+        res && typeof res === "object" && "duplicate" in res && (res as { duplicate?: boolean }).duplicate,
+      );
+      if (dup) {
+        const orderNo =
+          "orderNo" in (res as Record<string, unknown>)
+            ? (res as { orderNo?: number | string }).orderNo
+            : undefined;
+        toast.info(orderNo != null ? `Order #${orderNo} was already sent.` : okMsg);
+      } else {
+        toast.success(okMsg);
+      }
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
         qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] }),
@@ -294,6 +317,7 @@ export function RestaurantFloorPosPanel({
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Operation failed");
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -1252,11 +1276,11 @@ export function RestaurantFloorPosPanel({
                   type="button"
                   variant="hero"
                   className="w-full"
-                  disabled={busy || cart.length === 0}
+                  disabled={busy || posCooldownSec > 0 || cart.length === 0}
                   onClick={() =>
                     void run(
-                      () =>
-                        createOrderFn({
+                      async () => {
+                        const res = await createOrderFn({
                           data: {
                             businessId,
                             tableId: posTableId || null,
@@ -1267,17 +1291,22 @@ export function RestaurantFloorPosPanel({
                             note: posNote,
                             idempotencyKey: draftOrderKey,
                           },
-                        }).then(() => {
-                          setCart([]);
-                          setPosNote("");
-                          setPosDiscount("0");
-                          setDraftOrderKey(makeOpsKey("ord"));
-                        }),
+                        });
+                        setCart([]);
+                        setPosNote("");
+                        setPosDiscount("0");
+                        setDraftOrderKey(makeOpsKey("ord"));
+                        const now = Date.now();
+                        setPosCooldownUntil(now + 4000);
+                        setPosNowTick(now);
+                        return res;
+                      },
                       "Order sent & KOT/BOT tickets generated!",
                     )
                   }
                 >
-                  <CheckCircle2 className="size-4" /> Send Order &amp; Generate KOT
+                  <CheckCircle2 className="size-4" />{" "}
+                  {posCooldownSec > 0 ? `Order Sent · Wait ${posCooldownSec}s` : "Send Order & Generate KOT"}
                 </Button>
                 <Button
                   type="button"

@@ -17,6 +17,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { CardHolders, ReasonPrompt } from "./CardHolders";
 import { REFERRAL_ACTION_HINT, REFERRAL_ACTION_LABEL, cardHolderMessage, holdState, referralActions, type ReferralAction } from "@/lib/card-holders";
 import { ProgramLifecycle } from "./ProgramLifecycle";
+import { emitLiveSync } from "@/lib/live-sync";
 import { pushWalletCard } from "@/lib/wallet.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { cardCodeFrom, cooldownMinutesLeft, limitAwareMessage, loyaltyErrorMessage, REFERRAL_REJECT_LABEL, REFERRAL_STATUS_LABEL } from "@/lib/loyalty-stamps";
@@ -52,6 +53,7 @@ export function StampCards({ businessId, canWrite, access }: { businessId: strin
   });
   const [edit, setEdit] = useState<(Omit<Program, "id"> & { id?: string }) | null>(null);
   const refresh = () => {
+    emitLiveSync({ businessId, domains: ["loyalty", "notifications"] });
     for (const k of [
       "stamp-cards",
       "stamp-referrals",
@@ -555,6 +557,7 @@ function Referrals({ businessId, programs, canWrite }: { businessId: string; pro
         const { error } = await db.rpc("owner_referral_decide", { _referral_id: act.id, _action: act.action, _reason: reason });
         if (error) { toast.error(cardHolderMessage(error)); return false; }
         toast.success("Saved");
+        emitLiveSync({ businessId, domains: ["loyalty", "notifications"] });
         for (const k of ["stamp-referrals", "stamp-cards", "card-holders"]) void qc.invalidateQueries({ queryKey: [k, businessId] });
         return true;
       }} />}

@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { AppHeader } from "@/components/AppHeader";
 import { RegisterBusinessDialog } from "@/components/RegisterBusinessDialog";
 import { useIsAdmin, usePlatformAccess, useSession } from "@/hooks/use-auth";
+import { useLiveAppSync } from "@/hooks/use-live-sync";
 import { hasAnyAdminAccess } from "@/lib/platform-admin";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { useWorkplaces } from "@/hooks/use-workplaces";
@@ -71,6 +72,7 @@ function Dashboard() {
   const { data: isAdmin, isLoading: adminLoading } = useIsAdmin(user?.id);
   const { data: access, isLoading: accessLoading } = usePlatformAccess(user?.id);
   const hasAdmin = !!isAdmin || (!!access && hasAnyAdminAccess(access));
+  useLiveAppSync({ userId: user?.id ?? null, isAdmin: hasAdmin });
   const { data = [], isLoading, error, refetch } = usePortfolio();
   const { data: workplaces, isLoading: wpLoading } = useWorkplaces();
   const navigate = useNavigate();

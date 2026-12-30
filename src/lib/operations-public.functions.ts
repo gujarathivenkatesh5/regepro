@@ -8,6 +8,13 @@ import type { GuestBillOrderRow, GuestKitchenStage } from "./guest-session";
 import { allowRateLimit, redisConfigured } from "./redis.server";
 import { visitorHash } from "./visitor.server";
 import { countryLocale } from "./world-locale";
+import {
+  buildOrderContentKey,
+  normalizeOrderItemsSignature,
+  normalizeOrderPhone,
+  ORDER_PUBLIC_MIN_INTERVAL_SEC,
+  ORDER_SAME_PAYLOAD_INTERVAL_SEC,
+} from "./order-dedup";
 
 // Public (visitor) side of the industry tools. Everything goes through security-definer functions that
 // re-check prices, capacity and availability; visitors can never read other customers' records.
@@ -172,6 +179,20 @@ export const getPublicMenu = createServerFn({ method: "GET" })
     };
   });
 
+export type PlacedCustomerOrderResult = {
+  orderId: string;
+  orderNo: number;
+  subtotal: number;
+  taxTotal: number;
+  serviceCharge: number;
+  grandTotal: number;
+  paymentStatus: "unpaid";
+  tableLabel: string;
+  placedAt: string;
+  token: string;
+  duplicate?: boolean;
+};
+
 export const placeOrder = createServerFn({ method: "POST" })
   .inputValidator((i: unknown) =>
     z
@@ -188,231 +209,366 @@ export const placeOrder = createServerFn({ method: "POST" })
         address: z.string().trim().max(300).default(""),
         note: z.string().trim().max(300).default(""),
         coords: callerCoordsSchema.nullable().optional(),
+        idempotencyKey: z.string().trim().min(6).max(120).optional(),
+        guestId: z.string().trim().max(40).optional(),
       })
       .parse(i),
   )
-  .handler(async ({ data }) => {
-    await enforcePublicActionRateLimit("place-order", data.businessId, data.table, 15, 20, 300);
-    if (data.mode === "dine_in" || data.table.trim().length > 0) {
-      const { requireCallerWithinBusinessPremises } = await import("./premises-geofence.server");
-      await requireCallerWithinBusinessPremises({
-        businessId: data.businessId,
-        feature: "table_order",
-        coords: data.coords,
-      });
-    }
-    const sb = createPublicClient();
-    const { data: rows, error } = await sb.rpc("place_customer_order", {
-      _business_id: data.businessId,
-      _table_token: data.table,
-      _mode: data.mode,
-      _items: data.items,
-      _name: data.name,
-      _phone: data.phone,
-      _address: data.address,
-      _note: data.note,
-    });
-    if (error) fail(error);
-    const r = rows?.[0];
-    if (!r) throw new Error("Order could not be placed");
-    let resolvedTableLabel = "";
-    let computedBill: { taxTotal: number; serviceCharge: number; grandTotal: number } | null = null;
-    // Auto-route placed QR order items into KOT/BOT station tickets
-    try {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { asUntypedDb } = await import("./untyped-db");
-      const { splitItemsIntoStationTickets } = await import("./ops-suite-rules");
-      const db = asUntypedDb(supabaseAdmin);
-      const [ordRes, catRes, stRes, taxRes] = await Promise.all([
-        db
-          .from<{ table_label: string; table_id: string | null }>("customer_orders")
-          .select("table_label, table_id")
-          .eq("id", r.order_id)
-          .eq("business_id", data.businessId)
-          .maybeSingle(),
-        db
-          .from<{
-            id: string;
-            name: string;
-            price: number | string;
-            tax_rate?: number | string | null;
-            kot_station_id: string | null;
-            prep_time_min: number;
-          }>("catalog_items")
-          .select("id, name, price, tax_rate, kot_station_id, prep_time_min")
-          .eq("business_id", data.businessId),
-        db
-          .from<{ id: string; name: string; station_kind: "kot" | "bot"; target_prep_min: number }>(
-            "kitchen_stations",
-          )
-          .select("id, name, station_kind, target_prep_min")
-          .eq("business_id", data.businessId),
-        db
-          .from<{
-            default_tax_rate?: number | null;
-            prices_include_tax?: boolean | null;
-            interstate_mode?: boolean | null;
-            service_charge_enabled?: boolean | null;
-            service_charge_pct?: number | null;
-          }>("tax_configurations")
-          .select(
-            "default_tax_rate, prices_include_tax, interstate_mode, service_charge_enabled, service_charge_pct",
-          )
-          .eq("business_id", data.businessId)
-          .maybeSingle(),
-      ]);
-      if (ordRes.error) console.error("[placeOrder] order lookup failed:", ordRes.error.message);
-      if (catRes.error) console.error("[placeOrder] catalog lookup failed:", catRes.error.message);
-      if (stRes.error) console.error("[placeOrder] kitchen_stations lookup failed:", stRes.error.message);
-      resolvedTableLabel = ordRes.data?.table_label ?? "";
-      const catMap = new Map((catRes.data ?? []).map((c) => [c.id, c]));
-      const stMap = new Map((stRes.data ?? []).map((s) => [s.id, s]));
+  .handler(async ({ data }): Promise<PlacedCustomerOrderResult> => {
+    const {
+      assertCustomerOrderIntervalGap,
+      getCachedIdempotentOrder,
+      orderAlreadyHasKotTickets,
+      recordRecentActorOrder,
+      resolvePublicCustomerOrderByIdem,
+      setCachedIdempotentOrder,
+      withOrderSubmissionLock,
+    } = await import("./order-dedup.server");
+    const { orderToken } = await import("./order-token.server");
 
-      // Compute & persist tax + grand_total so QR table and online orders match POS billing & invoices.
-      let tableSvcPct: number | undefined;
-      if (ordRes.data?.table_id) {
-        const tSvcRes = await db
-          .from<{ service_charge_pct?: number | null }>("dining_tables")
-          .select("service_charge_pct")
-          .eq("id", ordRes.data.table_id)
-          .eq("business_id", data.businessId)
-          .maybeSingle();
-        if (!tSvcRes.error && tSvcRes.data?.service_charge_pct != null) {
-          tableSvcPct = Number(tSvcRes.data.service_charge_pct);
-        }
-      }
-      const billLines = data.items
-        .map((it) => {
-          const cat = catMap.get(it.id);
-          if (!cat) return null;
-          return {
-            price: Number(cat.price ?? 0),
-            qty: it.qty,
-            taxRate: cat.tax_rate != null ? Number(cat.tax_rate) : null,
-          };
-        })
-        .filter((x): x is NonNullable<typeof x> => x !== null);
-      if (billLines.length > 0) {
-        const taxCfg = taxRes.error || !taxRes.data ? null : taxRes.data;
-        const bill = calculateGstBill(
-          billLines,
-          0,
-          {
-            defaultTaxRate: Number(taxCfg?.default_tax_rate ?? 5),
-            pricesIncludeTax: Boolean(taxCfg?.prices_include_tax),
-            interstateMode: Boolean(taxCfg?.interstate_mode),
-            serviceChargeEnabled: Boolean(taxCfg?.service_charge_enabled),
-            serviceChargePct: Number(taxCfg?.service_charge_pct ?? 0),
-          },
-          data.mode === "dine_in" ? tableSvcPct : 0,
-        );
-        computedBill = {
-          taxTotal: bill.taxTotal,
-          serviceCharge: bill.serviceCharge,
-          grandTotal: bill.grandTotal,
-        };
-        const totUpd = await db
-          .from("customer_orders")
-          .update({
-            order_type: data.mode,
-            cgst: bill.cgst,
-            sgst: bill.sgst,
-            igst: bill.igst,
-            service_charge: bill.serviceCharge,
-            tax_total: bill.taxTotal,
-            grand_total: bill.grandTotal,
-          })
-          .eq("id", r.order_id)
-          .eq("business_id", data.businessId);
-        if (totUpd.error) {
-          console.error("[placeOrder] order total sync failed:", totUpd.error.message);
-        }
-      }
-      const groups = splitItemsIntoStationTickets(
-        data.items
-          .map((it) => {
-            const cat = catMap.get(it.id);
-            if (!cat) return null;
-            const st = cat.kot_station_id ? stMap.get(cat.kot_station_id) : undefined;
-            return {
-              name: cat.name,
-              qty: it.qty,
-              specialNote: data.note,
-              stationId: st?.id ?? null,
-              stationName: st?.name ?? "Main Kitchen",
-              stationKind: (st?.station_kind ?? "kot") as "kot" | "bot",
-              targetPrepMin: st?.target_prep_min ?? cat.prep_time_min ?? 15,
-            };
-          })
-          .filter((x): x is NonNullable<typeof x> => x !== null),
+    const vHash = await visitorHash(data.businessId);
+    const itemsSig = normalizeOrderItemsSignature(data.items);
+    const cleanPhone = normalizeOrderPhone(data.phone);
+    const cleanGuest = (data.guestId ?? "").trim();
+    const actorKeys = [
+      vHash ? `v:${vHash}` : "",
+      cleanGuest ? `g:${cleanGuest}` : "",
+      cleanPhone ? `p:${cleanPhone}` : "",
+    ].filter(Boolean);
+
+    if (data.idempotencyKey) {
+      const cached = await getCachedIdempotentOrder<PlacedCustomerOrderResult>(
+        "qr",
+        data.businessId,
+        data.idempotencyKey,
       );
-      let idx = 1;
-      for (const grp of groups) {
-        const prefix = grp.ticketKind === "bot" ? "BOT" : "KOT";
-        const { data: ticket, error: ticketErr } = await db
-          .from<{ id: string }>("kot_tickets")
-          .insert({
-            business_id: data.businessId,
-            order_id: r.order_id,
-            station_id: grp.stationId,
-            station_name: grp.stationName,
-            ticket_kind: grp.ticketKind,
-            ticket_no: `${prefix}-${r.order_no}-${idx++}`,
-            table_label: ordRes.data?.table_label ?? "",
-            order_type: data.mode,
-            status: "new",
-            target_prep_min: grp.targetPrepMin,
-            note: data.note,
-          })
-          .select("id")
-          .single();
-        if (ticketErr) {
-          console.error("[placeOrder] kot_tickets insert failed:", ticketErr.message);
-          continue;
-        }
-        if (ticket) {
-          const { error: itemsErr } = await db.from("kot_ticket_items").insert(
-            grp.items.map((it) => ({
-              ticket_id: ticket.id,
-              business_id: data.businessId,
-              item_name: it.name,
-              qty: it.qty,
-              special_note: it.specialNote ?? "",
-              status: "new",
-            })),
+      if (cached) {
+        return { ...cached, duplicate: true };
+      }
+      const existingRow = await resolvePublicCustomerOrderByIdem(
+        data.businessId,
+        data.idempotencyKey,
+      );
+      if (existingRow) {
+        const existingResult: PlacedCustomerOrderResult = {
+          orderId: existingRow.id,
+          orderNo: existingRow.order_no,
+          subtotal: existingRow.subtotal,
+          taxTotal: existingRow.tax_total,
+          serviceCharge: existingRow.service_charge,
+          grandTotal: existingRow.grand_total,
+          paymentStatus: "unpaid",
+          tableLabel: existingRow.table_label,
+          placedAt: existingRow.created_at,
+          token: await orderToken(existingRow.id),
+          duplicate: true,
+        };
+        await setCachedIdempotentOrder("qr", data.businessId, data.idempotencyKey, existingResult);
+        return existingResult;
+      }
+    }
+
+    const scopeLockToken = await sha256Hex(
+      `${data.businessId}|${data.table.trim() || "notbl"}|${actorKeys.join(",")}|${buildOrderContentKey({ mode: data.mode, itemsSignature: itemsSig, note: data.note })}`,
+    );
+
+    return withOrderSubmissionLock(
+      {
+        scope: "qr",
+        businessId: data.businessId,
+        idempotencyKey: data.idempotencyKey,
+        payloadLockKey: scopeLockToken.slice(0, 40),
+      },
+      async () => {
+        if (data.idempotencyKey) {
+          const cached = await getCachedIdempotentOrder<PlacedCustomerOrderResult>(
+            "qr",
+            data.businessId,
+            data.idempotencyKey,
           );
-          if (itemsErr) {
-            console.error("[placeOrder] kot_ticket_items insert failed:", itemsErr.message);
+          if (cached) return { ...cached, duplicate: true };
+        }
+
+        await enforcePublicActionRateLimit("place-order", data.businessId, data.table, 15, 20, 300);
+        if (data.mode === "dine_in" || data.table.trim().length > 0) {
+          const { requireCallerWithinBusinessPremises } = await import("./premises-geofence.server");
+          await requireCallerWithinBusinessPremises({
+            businessId: data.businessId,
+            feature: "table_order",
+            coords: data.coords,
+          });
+        }
+
+        const sb = createPublicClient();
+        let resolvedTableId: string | null = null;
+        if (data.table.trim()) {
+          const tRes = await sb.rpc("public_table", {
+            _business_id: data.businessId,
+            _token: data.table,
+          });
+          if (!tRes.error && tRes.data?.[0]?.id) {
+            resolvedTableId = tRes.data[0].id;
           }
         }
-      }
-      if (ordRes.data?.table_id) {
-        const { error: tblErr } = await db
-          .from("dining_tables")
-          .update({ status: "order_placed", updated_at: new Date().toISOString() })
-          .eq("id", ordRes.data.table_id)
-          .eq("business_id", data.businessId);
-        if (tblErr) {
-          console.error("[placeOrder] dining_tables update failed:", tblErr.message);
+
+        await assertCustomerOrderIntervalGap({
+          scope: "qr",
+          businessId: data.businessId,
+          items: data.items,
+          mode: data.mode,
+          note: data.note,
+          tableId: resolvedTableId,
+          tableTokenOrLabel: data.table,
+          phone: cleanPhone,
+          actorKeys,
+          minActorIntervalSec: ORDER_PUBLIC_MIN_INTERVAL_SEC,
+          sameOrderIntervalSec: ORDER_SAME_PAYLOAD_INTERVAL_SEC,
+        });
+
+        const { data: rows, error } = await sb.rpc("place_customer_order", {
+          _business_id: data.businessId,
+          _table_token: data.table,
+          _mode: data.mode,
+          _items: data.items,
+          _name: data.name,
+          _phone: data.phone,
+          _address: data.address,
+          _note: data.note,
+        });
+        if (error) fail(error);
+        const r = rows?.[0];
+        if (!r) throw new Error("Order could not be placed");
+        let resolvedTableLabel = "";
+        let computedBill: { taxTotal: number; serviceCharge: number; grandTotal: number } | null = null;
+        // Auto-route placed QR order items into KOT/BOT station tickets
+        try {
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const { asUntypedDb } = await import("./untyped-db");
+          const { splitItemsIntoStationTickets } = await import("./ops-suite-rules");
+          const db = asUntypedDb(supabaseAdmin);
+          const [ordRes, catRes, stRes, taxRes, alreadyKot] = await Promise.all([
+            db
+              .from<{ table_label: string; table_id: string | null }>("customer_orders")
+              .select("table_label, table_id")
+              .eq("id", r.order_id)
+              .eq("business_id", data.businessId)
+              .maybeSingle(),
+            db
+              .from<{
+                id: string;
+                name: string;
+                price: number | string;
+                tax_rate?: number | string | null;
+                kot_station_id: string | null;
+                prep_time_min: number;
+              }>("catalog_items")
+              .select("id, name, price, tax_rate, kot_station_id, prep_time_min")
+              .eq("business_id", data.businessId),
+            db
+              .from<{ id: string; name: string; station_kind: "kot" | "bot"; target_prep_min: number }>(
+                "kitchen_stations",
+              )
+              .select("id, name, station_kind, target_prep_min")
+              .eq("business_id", data.businessId),
+            db
+              .from<{
+                default_tax_rate?: number | null;
+                prices_include_tax?: boolean | null;
+                interstate_mode?: boolean | null;
+                service_charge_enabled?: boolean | null;
+                service_charge_pct?: number | null;
+              }>("tax_configurations")
+              .select(
+                "default_tax_rate, prices_include_tax, interstate_mode, service_charge_enabled, service_charge_pct",
+              )
+              .eq("business_id", data.businessId)
+              .maybeSingle(),
+            orderAlreadyHasKotTickets(data.businessId, r.order_id),
+          ]);
+          if (ordRes.error) console.error("[placeOrder] order lookup failed:", ordRes.error.message);
+          if (catRes.error) console.error("[placeOrder] catalog lookup failed:", catRes.error.message);
+          if (stRes.error) console.error("[placeOrder] kitchen_stations lookup failed:", stRes.error.message);
+          resolvedTableLabel = ordRes.data?.table_label ?? "";
+          if (ordRes.data?.table_id) resolvedTableId = ordRes.data.table_id;
+          const catMap = new Map((catRes.data ?? []).map((c) => [c.id, c]));
+          const stMap = new Map((stRes.data ?? []).map((s) => [s.id, s]));
+
+          // Compute & persist tax + grand_total so QR table and online orders match POS billing & invoices.
+          let tableSvcPct: number | undefined;
+          if (ordRes.data?.table_id) {
+            const tSvcRes = await db
+              .from<{ service_charge_pct?: number | null }>("dining_tables")
+              .select("service_charge_pct")
+              .eq("id", ordRes.data.table_id)
+              .eq("business_id", data.businessId)
+              .maybeSingle();
+            if (!tSvcRes.error && tSvcRes.data?.service_charge_pct != null) {
+              tableSvcPct = Number(tSvcRes.data.service_charge_pct);
+            }
+          }
+          const billLines = data.items
+            .map((it) => {
+              const cat = catMap.get(it.id);
+              if (!cat) return null;
+              return {
+                price: Number(cat.price ?? 0),
+                qty: it.qty,
+                taxRate: cat.tax_rate != null ? Number(cat.tax_rate) : null,
+              };
+            })
+            .filter((x): x is NonNullable<typeof x> => x !== null);
+          const orderPatch: Record<string, unknown> = {
+            order_type: data.mode,
+            ...(data.idempotencyKey ? { idempotency_key: data.idempotencyKey } : {}),
+          };
+          if (billLines.length > 0) {
+            const taxCfg = taxRes.error || !taxRes.data ? null : taxRes.data;
+            const bill = calculateGstBill(
+              billLines,
+              0,
+              {
+                defaultTaxRate: Number(taxCfg?.default_tax_rate ?? 5),
+                pricesIncludeTax: Boolean(taxCfg?.prices_include_tax),
+                interstateMode: Boolean(taxCfg?.interstate_mode),
+                serviceChargeEnabled: Boolean(taxCfg?.service_charge_enabled),
+                serviceChargePct: Number(taxCfg?.service_charge_pct ?? 0),
+              },
+              data.mode === "dine_in" ? tableSvcPct : 0,
+            );
+            computedBill = {
+              taxTotal: bill.taxTotal,
+              serviceCharge: bill.serviceCharge,
+              grandTotal: bill.grandTotal,
+            };
+            orderPatch["cgst"] = bill.cgst;
+            orderPatch["sgst"] = bill.sgst;
+            orderPatch["igst"] = bill.igst;
+            orderPatch["service_charge"] = bill.serviceCharge;
+            orderPatch["tax_total"] = bill.taxTotal;
+            orderPatch["grand_total"] = bill.grandTotal;
+          }
+          const totUpd = await db
+            .from("customer_orders")
+            .update(orderPatch)
+            .eq("id", r.order_id)
+            .eq("business_id", data.businessId);
+          if (totUpd.error) {
+            console.error("[placeOrder] order total/idempotency sync failed:", totUpd.error.message);
+          }
+
+          if (!alreadyKot) {
+            const groups = splitItemsIntoStationTickets(
+              data.items
+                .map((it) => {
+                  const cat = catMap.get(it.id);
+                  if (!cat) return null;
+                  const st = cat.kot_station_id ? stMap.get(cat.kot_station_id) : undefined;
+                  return {
+                    name: cat.name,
+                    qty: it.qty,
+                    specialNote: data.note,
+                    stationId: st?.id ?? null,
+                    stationName: st?.name ?? "Main Kitchen",
+                    stationKind: (st?.station_kind ?? "kot") as "kot" | "bot",
+                    targetPrepMin: st?.target_prep_min ?? cat.prep_time_min ?? 15,
+                  };
+                })
+                .filter((x): x is NonNullable<typeof x> => x !== null),
+            );
+            let idx = 1;
+            for (const grp of groups) {
+              const prefix = grp.ticketKind === "bot" ? "BOT" : "KOT";
+              const { data: ticket, error: ticketErr } = await db
+                .from<{ id: string }>("kot_tickets")
+                .insert({
+                  business_id: data.businessId,
+                  order_id: r.order_id,
+                  station_id: grp.stationId,
+                  station_name: grp.stationName,
+                  ticket_kind: grp.ticketKind,
+                  ticket_no: `${prefix}-${r.order_no}-${idx++}`,
+                  table_label: ordRes.data?.table_label ?? "",
+                  order_type: data.mode,
+                  status: "new",
+                  target_prep_min: grp.targetPrepMin,
+                  note: data.note,
+                })
+                .select("id")
+                .single();
+              if (ticketErr) {
+                console.error("[placeOrder] kot_tickets insert failed:", ticketErr.message);
+                continue;
+              }
+              if (ticket) {
+                const { error: itemsErr } = await db.from("kot_ticket_items").insert(
+                  grp.items.map((it) => ({
+                    ticket_id: ticket.id,
+                    business_id: data.businessId,
+                    item_name: it.name,
+                    qty: it.qty,
+                    special_note: it.specialNote ?? "",
+                    status: "new",
+                  })),
+                );
+                if (itemsErr) {
+                  console.error("[placeOrder] kot_ticket_items insert failed:", itemsErr.message);
+                }
+              }
+            }
+          }
+          if (ordRes.data?.table_id) {
+            const { error: tblErr } = await db
+              .from("dining_tables")
+              .update({ status: "order_placed", updated_at: new Date().toISOString() })
+              .eq("id", ordRes.data.table_id)
+              .eq("business_id", data.businessId);
+            if (tblErr) {
+              console.error("[placeOrder] dining_tables update failed:", tblErr.message);
+            }
+          }
+        } catch (err) {
+          // Ticket routing failure never drops a valid accepted customer order
+          console.error("[placeOrder] KOT/BOT routing failed:", err instanceof Error ? err.message : err);
         }
-      }
-    } catch (err) {
-      // Ticket routing failure never drops a valid accepted customer order
-      console.error("[placeOrder] KOT/BOT routing failed:", err instanceof Error ? err.message : err);
-    }
-    const { orderToken } = await import("./order-token.server");
-    return {
-      orderId: r.order_id,
-      orderNo: r.order_no,
-      subtotal: Number(r.subtotal),
-      taxTotal: computedBill?.taxTotal ?? 0,
-      serviceCharge: computedBill?.serviceCharge ?? 0,
-      grandTotal: computedBill?.grandTotal ?? Number(r.subtotal),
-      paymentStatus: "unpaid" as const,
-      tableLabel: resolvedTableLabel,
-      placedAt: new Date().toISOString(),
-      token: await orderToken(r.order_id),
-    };
+
+        const placedAt = new Date().toISOString();
+        const result: PlacedCustomerOrderResult = {
+          orderId: r.order_id,
+          orderNo: r.order_no,
+          subtotal: Number(r.subtotal),
+          taxTotal: computedBill?.taxTotal ?? 0,
+          serviceCharge: computedBill?.serviceCharge ?? 0,
+          grandTotal: computedBill?.grandTotal ?? Number(r.subtotal),
+          paymentStatus: "unpaid",
+          tableLabel: resolvedTableLabel,
+          placedAt,
+          token: await orderToken(r.order_id),
+          duplicate: false,
+        };
+
+        await Promise.all([
+          recordRecentActorOrder("qr", data.businessId, actorKeys, {
+            id: r.order_id,
+            orderNo: r.order_no,
+            createdAt: placedAt,
+            status: "placed",
+            mode: data.mode,
+            tableKey: resolvedTableId || resolvedTableLabel || data.table,
+            phone: cleanPhone,
+            actorKey: actorKeys[0] ?? "",
+            actorKeys,
+            itemsSignature: itemsSig,
+            note: data.note,
+          }),
+          data.idempotencyKey
+            ? setCachedIdempotentOrder("qr", data.businessId, data.idempotencyKey, result)
+            : Promise.resolve(),
+        ]);
+
+        return result;
+      },
+      (first) => ({ ...first, duplicate: true }),
+    );
   });
 
 export const requestTableAction = createServerFn({ method: "POST" })

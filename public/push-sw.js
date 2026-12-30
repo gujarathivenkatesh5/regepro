@@ -233,5 +233,9 @@ self.addEventListener("message", (event) => {
   if (msg.type === "SHOW_LOCAL_NOTIFICATION" && self.registration && typeof self.registration.showNotification === "function") {
     const title = typeof msg.title === "string" && msg.title.trim() ? msg.title.trim() : "ReviewGeniePro";
     event.waitUntil(self.registration.showNotification(title, buildNotificationOptions(msg)));
+    return;
+  }
+  if (msg.type === "RGP_LIVE_SYNC_PING") {
+    event.waitUntil(broadcastToClients({ type: "RGP_LIVE_SYNC_PING", payload: msg.payload || null }));
   }
 });

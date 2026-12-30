@@ -13,6 +13,7 @@ export type LiveSyncDomain =
   | "shoots"
   | "bookings"
   | "rooms"
+  | "loyalty"
   | "notifications"
   | "admin"
   | "logs"
@@ -34,6 +35,7 @@ const CONCRETE_DOMAINS: readonly Exclude<LiveSyncDomain, "all">[] = [
   "shoots",
   "bookings",
   "rooms",
+  "loyalty",
   "notifications",
   "admin",
   "logs",
@@ -55,16 +57,67 @@ export const REALTIME_TABLE_DOMAIN_MAP: Record<string, LiveSyncDomain[]> = {
   staff_tasks: ["tasks", "calendar"],
   leads: ["leads", "crm", "calendar"],
   crm_activities: ["crm", "leads", "calendar"],
+  quotations: ["crm", "leads", "calendar", "ops"],
   appointments: ["bookings", "calendar", "ops"],
   customer_orders: ["orders", "ops"],
   kot_tickets: ["orders", "ops"],
+  shop_orders: ["orders", "ops"],
   industry_module_records: ["ops", "shoots", "calendar"],
   studio_shoots: ["shoots", "ops", "calendar"],
+  projects: ["ops", "shoots", "calendar"],
+  project_items: ["ops", "tasks", "calendar"],
+  universal_project_days: ["ops", "shoots", "calendar"],
+  universal_project_sessions: ["ops", "shoots", "calendar"],
+  workflow_items: ["ops", "tasks", "calendar"],
+  workflows: ["ops", "calendar"],
+  module_categories: ["ops", "calendar"],
+  category_workflow_stages: ["ops", "calendar"],
+  business_feature_configs: ["ops", "calendar"],
   room_reservations: ["rooms", "ops", "calendar"],
+  rooms: ["rooms", "ops", "calendar"],
+  room_bookings: ["rooms", "ops", "calendar"],
+  bookings: ["bookings", "calendar", "ops"],
   restaurant_reservations: ["bookings", "ops", "calendar"],
   queue_tokens: ["bookings", "ops"],
   support_tickets: ["ops", "notifications"],
   notifications: ["notifications"],
+  staff_members: ["ops", "tasks", "crm", "calendar"],
+  leave_requests: ["tasks", "calendar"],
+  shifts: ["tasks", "calendar"],
+  invoices: ["ops", "crm", "calendar"],
+  customers: ["crm", "leads"],
+  products: ["ops", "orders"],
+  stock_movements: ["ops"],
+  stock_levels: ["ops"],
+  inventory_items: ["ops"],
+  subscription_payments: ["orders", "ops", "admin"],
+  business_plans: ["orders", "ops", "admin"],
+  subscription_plan_changes: ["orders", "ops", "admin"],
+  loyalty_programs: ["loyalty"],
+  loyalty_cards: ["loyalty"],
+  loyalty_card_events: ["loyalty"],
+  loyalty_accounts: ["loyalty"],
+  loyalty_account_events: ["loyalty"],
+  loyalty_transactions: ["loyalty"],
+  loyalty_transactions_ext: ["loyalty"],
+  visit_packs: ["loyalty"],
+  loyalty_visit_packs: ["loyalty"],
+  loyalty_visit_pack_events: ["loyalty"],
+  customer_vouchers: ["loyalty"],
+  customer_voucher_events: ["loyalty"],
+  spin_cards: ["loyalty"],
+  loyalty_spin_cards: ["loyalty"],
+  challenge_cards: ["loyalty"],
+  loyalty_challenge_cards: ["loyalty"],
+  wallet_passes: ["loyalty"],
+  loyalty_account_wallet_passes: ["loyalty"],
+  visit_pack_wallet_passes: ["loyalty"],
+  customer_voucher_wallet_passes: ["loyalty"],
+  wallet_sync_queue: ["loyalty"],
+  loyalty_referrals: ["loyalty"],
+  loyalty_gifts: ["loyalty"],
+  loyalty_ledger: ["loyalty"],
+  customer_points: ["loyalty", "crm"],
   log_cleanup_runs: ["logs"],
   ai_log_cleanup_runs: ["logs"],
   automation_runs: ["logs"],
@@ -92,7 +145,9 @@ function keysForSingleDomain(
 ): (readonly unknown[])[] {
   switch (domain) {
     case "calendar":
-      return businessId ? [["role-calendar", businessId]] : [];
+      return businessId
+        ? [["role-calendar", businessId], ["staff-assigned-work", businessId]]
+        : [];
     case "tasks":
       return [
         ...(businessId
@@ -100,6 +155,8 @@ function keysForSingleDomain(
               ["staff-tasks", businessId],
               ["role-calendar", businessId],
               ["staff-ops-pulse", businessId],
+              ["staff-assigned-work", businessId],
+              ["workflows", businessId],
             ]
           : []),
         ["my-day"],
@@ -109,12 +166,17 @@ function keysForSingleDomain(
       return businessId
         ? [
             ["leads", businessId],
+            ["crm-leads-board", businessId],
+            ["crm-refs", businessId],
+            ["quotations", businessId],
             ["crm-followups", businessId],
             ["ready-followups", businessId],
             ["crm-activities", businessId],
             ["sales-report", businessId],
             ["work-assigned-leads-count", businessId],
             ["role-calendar", businessId],
+            ["customers", businessId],
+            ["invoices", businessId],
           ]
         : [];
     case "orders":
@@ -124,22 +186,54 @@ function keysForSingleDomain(
             ["order-kot-badges", businessId],
             ["ops-suite", businessId],
             ["staff-ops-pulse", businessId],
+            ["billing", businessId],
+            ["subscription-status", businessId],
+            ["entitlements", businessId],
+            ["pending-payments", businessId],
+            ["dashboard-pending-payments"],
           ]
         : [];
     case "ops":
-      return businessId
-        ? [
-            ["ops-suite", businessId],
-            ["staff-ops-pulse", businessId],
-            ["role-calendar", businessId],
-          ]
-        : [];
+      return [
+        ...(businessId
+          ? [
+              ["ops-suite", businessId],
+              ["staff-ops-pulse", businessId],
+              ["role-calendar", businessId],
+              ["uni-projects", businessId],
+              ["uni-timeline", businessId],
+              ["uni-project-team", businessId],
+              ["staff-projects", businessId],
+              ["staff-assigned-work", businessId],
+              ["project-detail"],
+              ["records", "projects", businessId],
+              ["universal-ops", businessId],
+              ["customisation-state", businessId],
+              ["mod-cats", businessId],
+              ["cwf-stages", businessId],
+              ["workflows", businessId],
+              ["overview", businessId],
+              ["overview-ops", businessId],
+              ["stock", businessId],
+              ["ops", "menu", businessId],
+              ["ops", "tables", businessId],
+              ["billing", businessId],
+              ["subscription-status", businessId],
+              ["entitlements", businessId],
+              ["manage", businessId],
+            ]
+          : []),
+        ["workplaces"],
+      ];
     case "shoots":
       return businessId
         ? [
             ["ops", "shoots", businessId],
             ["role-calendar", businessId],
             ["universal-ops", businessId],
+            ["uni-timeline", businessId],
+            ["staff-projects", businessId],
+            ["staff-assigned-work", businessId],
           ]
         : [];
     case "bookings":
@@ -158,6 +252,36 @@ function keysForSingleDomain(
             ["role-calendar", businessId],
           ]
         : [];
+    case "loyalty":
+      return [
+        ...(businessId
+          ? [
+              ["loyalty-programs", businessId],
+              ["loyalty-cards", businessId],
+              ["visit-packs", businessId],
+              ["customer-vouchers", businessId],
+              ["loyalty-accounts", businessId],
+              ["wallet-passes", businessId],
+              ["overview", businessId],
+              ["manage", businessId],
+              ["loyalty", businessId],
+              ["stamp-cards", businessId],
+              ["stamppass-suite", businessId],
+              ["card-holders", businessId],
+              ["stamp-referrals", businessId],
+              ["unified-wallets", businessId],
+              ["business-wallet-passes", businessId],
+              ["footfall-engine", businessId],
+              ["loyalty-counter-terminals", businessId],
+            ]
+          : []),
+        ["loyalty-account-detail"],
+        ["wallet-cards"],
+        ["stamp-card"],
+        ["owner-wallet-status"],
+        ["admin-wallets"],
+        ["workplaces"],
+      ];
     case "notifications":
       return [
         ...(userId
@@ -169,7 +293,16 @@ function keysForSingleDomain(
         ["admin-notifications"],
       ];
     case "admin":
-      return [["master-bi"], ["admin-businesses"], ["admin-notifications"]];
+      return [
+        ["master-bi"],
+        ["admin-businesses"],
+        ["admin-notifications"],
+        ["admin-wallets"],
+        ["admin-digital-wallets"],
+        ["admin-wallet-status"],
+        ["admin-loyalty-overview"],
+        ["unified-wallets"],
+      ];
     case "logs":
       return [
         ["log-retention-center"],
@@ -401,6 +534,25 @@ export function useLiveSyncStatus(): LiveSyncSnapshot {
 }
 
 /**
+ * Compares previous and next cross-device domain stamps and returns only domains whose server stamp changed.
+ */
+export function diffLiveSyncStamps(
+  prev: Readonly<Record<string, string | undefined>>,
+  next: Readonly<Record<string, string | undefined>>,
+): Exclude<LiveSyncDomain, "all">[] {
+  const changed: Exclude<LiveSyncDomain, "all">[] = [];
+  for (const domain of CONCRETE_DOMAINS) {
+    const prevVal = prev[domain];
+    const nextVal = next[domain];
+    if (nextVal === undefined) continue;
+    if (prevVal !== undefined && prevVal !== nextVal) {
+      changed.push(domain);
+    }
+  }
+  return changed;
+}
+
+/**
  * Emits a live sync ping across same-tab listeners, BroadcastChannel, localStorage fallback,
  * and Background Sync registration without throwing in unsupported or restricted browsers.
  */
@@ -454,21 +606,27 @@ export function emitLiveSync(opts: {
   }
 
   try {
-    if (
-      typeof navigator !== "undefined" &&
-      "serviceWorker" in navigator &&
-      navigator.serviceWorker?.ready
-    ) {
-      void Promise.resolve(navigator.serviceWorker.ready)
-        .then((reg) => {
-          const syncMgr = (
-            reg as ServiceWorkerRegistration & {
-              sync?: { register?: (tag: string) => Promise<void> };
-            }
-          )?.sync;
-          return syncMgr?.register?.("reviewgeniepro-sync");
-        })
-        .catch(() => undefined);
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      try {
+        navigator.serviceWorker.controller?.postMessage?.({
+          type: "RGP_LIVE_SYNC_PING",
+          payload,
+        });
+      } catch {
+        // Service worker controller messaging unavailable.
+      }
+      if (navigator.serviceWorker?.ready) {
+        void Promise.resolve(navigator.serviceWorker.ready)
+          .then((reg) => {
+            const syncMgr = (
+              reg as ServiceWorkerRegistration & {
+                sync?: { register?: (tag: string) => Promise<void> };
+              }
+            )?.sync;
+            return syncMgr?.register?.("reviewgeniepro-sync");
+          })
+          .catch(() => undefined);
+      }
     }
   } catch {
     // Background Sync API unavailable.

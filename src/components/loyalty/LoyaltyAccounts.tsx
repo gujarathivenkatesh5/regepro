@@ -15,6 +15,7 @@ import { ProgramLifecycle } from "./ProgramLifecycle";
 import { SourceRulesDialog } from "./SourceRulesDialog";
 import { SourceActionDialog } from "./SourceActionDialog";
 import { sourceRulesFor } from "@/lib/loyalty-source";
+import { emitLiveSync } from "@/lib/live-sync";
 import { db, errorMessage } from "@/lib/db";
 import { listLoyaltyAccounts,issueLoyaltyAccount,actLoyaltyAccount } from "@/lib/loyalty-accounts.functions";
 import { retryOwnerWallet } from "@/lib/owner-wallet.functions";
@@ -31,7 +32,7 @@ export function LoyaltyAccounts({businessId,access,currency}:{businessId:string;
  const qc=useQueryClient(),load=useServerFn(listLoyaltyAccounts);
  const [offset,setOffset]=useState(0),[query,setQuery]=useState(""),[program,setProgram]=useState<AccountProgram|null|"new">(null),[issuing,setIssuing]=useState(false),[selected,setSelected]=useState<LoyaltyAccount|null>(null),[unlinked,setUnlinked]=useState(false);
  const q=useQuery({queryKey:["loyalty-accounts",businessId,offset,query,unlinked],queryFn:()=>load({data:{businessId,offset,query,unlinked}})});
- const refresh=async()=>{await Promise.all([qc.invalidateQueries({queryKey:["loyalty-accounts",businessId]}),qc.invalidateQueries({queryKey:["loyalty",businessId]}),qc.invalidateQueries({queryKey:["unified-wallets",businessId]}),qc.invalidateQueries({queryKey:["business-wallet-passes",businessId]}),qc.invalidateQueries({queryKey:["footfall-engine",businessId]})]);};
+ const refresh=async()=>{emitLiveSync({businessId,domains:["loyalty","notifications"]});await Promise.all([qc.invalidateQueries({queryKey:["loyalty-accounts",businessId]}),qc.invalidateQueries({queryKey:["loyalty",businessId]}),qc.invalidateQueries({queryKey:["unified-wallets",businessId]}),qc.invalidateQueries({queryKey:["business-wallet-passes",businessId]}),qc.invalidateQueries({queryKey:["footfall-engine",businessId]})]);};
  const [rulesProgram,setRulesProgram]=useState<AccountProgram|null>(null);
  const pmap=new Map((q.data?.programs??[]).map(p=>[p.id,p]));
  return <div id="balance-cards" className="grid scroll-mt-20 gap-4"><SectionCard title="Balance cards & memberships" description="Points, prepaid, gift, cashback, rewards, custom balances and membership tiers. Transactions are recorded here; issuing or loading a card does not collect a payment." actions={canWrite||access.enrol?<div className="flex flex-wrap gap-2">{canWrite&&<Button size="sm" variant="outline" onClick={()=>setProgram("new")}>New balance programme</Button>}{access.enrol&&<Button size="sm" disabled={!q.data?.programs.some(p=>p.active)} onClick={()=>setIssuing(true)}>Issue a customer card</Button>}</div>:undefined}>

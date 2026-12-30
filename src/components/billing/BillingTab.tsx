@@ -15,6 +15,7 @@ import { OffersCard } from "@/components/growth/OffersCard";
 import { OrgLinksCard } from "@/components/growth/OrgLinksCard";
 import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/db";
+import { emitLiveSync } from "@/lib/live-sync";
 import { clearPromoCode, parsePromoCode, storedPromoCode } from "@/lib/promo-capture";
 import { loadRazorpayCheckout } from "@/lib/razorpay-checkout";
 
@@ -68,6 +69,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
   const schedule = useServerFn(scheduleDowngrade);
   const cancelChange = useServerFn(cancelScheduledChange);
   const refresh = () => {
+    emitLiveSync({ businessId, domains: ["orders", "ops", "admin", "notifications"] });
     void qc.invalidateQueries({ queryKey: ["billing", businessId] });
     void qc.invalidateQueries({ queryKey: ["subscription-status", businessId] });
     void qc.invalidateQueries({ queryKey: ["plan-prices", businessId] });

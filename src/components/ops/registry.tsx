@@ -182,6 +182,7 @@ export const MODULES: ModuleDef[] = [
             <m.ShootsTab
               businessId={props.businessId}
               {...(props.hideHeading !== undefined ? { hideHeading: props.hideHeading } : {})}
+              {...(props.onNavigate ? { onNavigate: props.onNavigate } : {})}
             />
           );
         },

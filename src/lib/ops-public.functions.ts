@@ -150,39 +150,120 @@ export const placeShopOrder = createServerFn({ method: "POST" })
     businessId: bid, items: z.array(z.object({ product_id: z.string().uuid(), qty: z.number().positive().max(999) })).min(1).max(50),
     name: z.string().trim().min(1).max(120), phone: z.string().trim().min(8).max(30), email: z.string().trim().max(200), address: z.string().max(500),
     fulfilment: z.enum(["delivery", "pickup"]), notes: z.string().max(1000),
+    idempotencyKey: z.string().trim().min(6).max(120).optional(),
   }).parse(d))
-  .handler(async ({ data }): Promise<{ orderNumber: string; orderId: string | null; token: string | null }> => {
-    const orderNumber = await call<string>("place_shop_order", {
-      _business_id: data.businessId,
-      _items: data.items,
-      _name: data.name,
-      _phone: data.phone,
-      _email: data.email,
-      _address: data.address,
-      _fulfilment: data.fulfilment,
-      _notes: data.notes,
-    });
-    let orderId: string | null = null;
-    let token: string | null = null;
-    try {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { data: row } = await supabaseAdmin
-        .from("shop_orders")
-        .select("id")
-        .eq("business_id", data.businessId)
-        .eq("number", orderNumber)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (row?.id) {
-        orderId = row.id;
-        const { orderToken } = await import("./order-token.server");
-        token = await orderToken(row.id);
-      }
-    } catch {
-      // Non-fatal: still return confirmation even if review link lookup fails
+  .handler(async ({ data }): Promise<{ orderNumber: string; orderId: string | null; token: string | null; duplicate?: boolean }> => {
+    const {
+      assertShopOrderIntervalGap,
+      getCachedIdempotentOrder,
+      recordRecentActorOrder,
+      setCachedIdempotentOrder,
+      withOrderSubmissionLock,
+    } = await import("./order-dedup.server");
+    const {
+      buildOrderContentKey,
+      normalizeOrderItemsSignature,
+      normalizeOrderPhone,
+      ORDER_PUBLIC_MIN_INTERVAL_SEC,
+      ORDER_SAME_PAYLOAD_INTERVAL_SEC,
+    } = await import("./order-dedup");
+    const { visitorHash } = await import("./visitor.server");
+
+    type ShopOrderOut = { orderNumber: string; orderId: string | null; token: string | null; duplicate?: boolean };
+
+    if (data.idempotencyKey) {
+      const cached = await getCachedIdempotentOrder<ShopOrderOut>("shop", data.businessId, data.idempotencyKey);
+      if (cached) return { ...cached, duplicate: true };
     }
-    return { orderNumber, orderId, token };
+
+    const vHash = await visitorHash(data.businessId);
+    const cleanPhone = normalizeOrderPhone(data.phone);
+    const cleanEmail = data.email.trim().toLowerCase();
+    const actorKeys = [
+      vHash ? `v:${vHash}` : "",
+      cleanPhone ? `p:${cleanPhone}` : "",
+      cleanEmail ? `email:${cleanEmail}` : "",
+    ].filter(Boolean);
+    const itemsSig = normalizeOrderItemsSignature(data.items);
+    const payloadKey = `${data.businessId}|${actorKeys.join(",")}|${buildOrderContentKey({ mode: data.fulfilment, itemsSignature: itemsSig, note: data.notes })}`;
+
+    return withOrderSubmissionLock<ShopOrderOut>(
+      {
+        scope: "shop",
+        businessId: data.businessId,
+        idempotencyKey: data.idempotencyKey,
+        payloadLockKey: payloadKey.slice(0, 80),
+      },
+      async () => {
+        if (data.idempotencyKey) {
+          const cached = await getCachedIdempotentOrder<ShopOrderOut>("shop", data.businessId, data.idempotencyKey);
+          if (cached) return { ...cached, duplicate: true };
+        }
+
+        await assertShopOrderIntervalGap({
+          businessId: data.businessId,
+          items: data.items,
+          fulfilment: data.fulfilment,
+          notes: data.notes,
+          phone: cleanPhone,
+          email: cleanEmail,
+          actorKeys,
+          minActorIntervalSec: ORDER_PUBLIC_MIN_INTERVAL_SEC,
+          sameOrderIntervalSec: ORDER_SAME_PAYLOAD_INTERVAL_SEC,
+        });
+
+        const orderNumber = await call<string>("place_shop_order", {
+          _business_id: data.businessId,
+          _items: data.items,
+          _name: data.name,
+          _phone: data.phone,
+          _email: data.email,
+          _address: data.address,
+          _fulfilment: data.fulfilment,
+          _notes: data.notes,
+        });
+        let orderId: string | null = null;
+        let token: string | null = null;
+        try {
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const { data: row } = await supabaseAdmin
+            .from("shop_orders")
+            .select("id")
+            .eq("business_id", data.businessId)
+            .eq("number", orderNumber)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (row?.id) {
+            orderId = row.id;
+            const { orderToken } = await import("./order-token.server");
+            token = await orderToken(row.id);
+          }
+        } catch {
+          // Non-fatal: still return confirmation even if review link lookup fails
+        }
+        const out: ShopOrderOut = { orderNumber, orderId, token, duplicate: false };
+        await Promise.all([
+          recordRecentActorOrder("shop", data.businessId, actorKeys, {
+            id: orderId ?? orderNumber,
+            orderNo: orderNumber,
+            createdAt: new Date().toISOString(),
+            status: "placed",
+            mode: data.fulfilment,
+            phone: cleanPhone,
+            actorKey: actorKeys[0] ?? "",
+            actorKeys,
+            itemsSignature: itemsSig,
+            note: data.notes,
+          }),
+          data.idempotencyKey
+            ? setCachedIdempotentOrder("shop", data.businessId, data.idempotencyKey, out)
+            : Promise.resolve(),
+        ]);
+        return out;
+      },
+      (first) => ({ ...first, duplicate: true }),
+    );
   });
 
 export type GuestShopOrderSummary = {

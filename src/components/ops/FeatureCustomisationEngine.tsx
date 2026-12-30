@@ -23,9 +23,16 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { SectionCard } from "@/components/manage/shared";
-import { type ModuleProps } from "./common";
+import { has } from "./common";
+import type { ModuleScreenProps } from "./registry";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  getCategorySpecialisation,
+  type BusinessCategorySpecialisation,
+} from "@/lib/business-category-specialisation";
 import { errorMessage } from "@/lib/db";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
+import { emitLiveSync } from "@/lib/live-sync";
 import {
   filterWidgetsForModels,
   MODULE_SCOPES,
@@ -47,6 +54,11 @@ import {
   type FeaturePackageRow,
 } from "@/lib/customisation-engine.functions";
 
+export type FeatureCustomisationEngineProps = ModuleScreenProps & {
+  businessType?: string | null | undefined;
+  industryCategory?: string | null | undefined;
+};
+
 /**
  * Universal Business Feature Customisation Engine:
  * 1. Dynamic Feature Packages, Operational Models, Smart Dashboard Widgets & 13-Step Setup Tracker
@@ -54,22 +66,108 @@ import {
  * 3. Contextual Category & Subcategory Builder (strictly scoped by module)
  * 4. Dynamic Workflow Stage Builder (per module)
  */
-export function FeatureCustomisationEngine({ businessId }: ModuleProps) {
+export function FeatureCustomisationEngine({
+  businessId,
+  perms,
+  myStaffId,
+  businessType,
+  industryCategory,
+}: FeatureCustomisationEngineProps) {
+  const metaQ = useQuery({
+    queryKey: ["business-category-meta", businessId],
+    enabled:
+      Boolean(businessId) &&
+      businessType === undefined &&
+      industryCategory === undefined,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("businesses")
+        .select("business_type, industry_category, custom_business_type_name, name")
+        .eq("id", businessId)
+        .maybeSingle();
+      if (error) return null;
+      return data;
+    },
+  });
+
+  const resolvedBusinessType = businessType ?? metaQ.data?.business_type;
+  const resolvedIndustryCategory =
+    industryCategory ??
+    (metaQ.data?.industry_category || metaQ.data?.custom_business_type_name || undefined);
+
+  const spec = useMemo(
+    () =>
+      getCategorySpecialisation(
+        resolvedBusinessType ?? null,
+        resolvedIndustryCategory ?? null,
+      ),
+    [resolvedBusinessType, resolvedIndustryCategory],
+  );
+
+  const canManageConfig =
+    !perms ||
+    perms.all ||
+    has(perms, "projects.manage") ||
+    has(perms, "shoots.manage") ||
+    has(perms, "bookings.manage") ||
+    has(perms, "crm.manage");
+
+  if (!canManageConfig) {
+    return (
+      <div className="space-y-4">
+        <div className="glass rounded-2xl p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-bold">
+                <CalendarDays className="size-5 text-primary" /> Assigned {spec.projectNoun}s &amp;{" "}
+                {spec.sessionNoun}s
+              </h2>
+              <p className="text-sm text-muted-foreground">{spec.summary}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="secondary">
+                Specialized for {spec.icon} {spec.sectorBadge}
+              </Badge>
+              <Badge variant="outline">Live Team Sync</Badge>
+            </div>
+          </div>
+        </div>
+        <MultiDaySessionsPanel
+          businessId={businessId}
+          canWrite={false}
+          myStaffId={myStaffId ?? null}
+          businessType={resolvedBusinessType}
+          industryCategory={resolvedIndustryCategory}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="glass rounded-2xl p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
             <h2 className="flex items-center gap-2 text-xl font-bold">
               <SlidersHorizontal className="size-5 text-primary" /> Business Feature Customisation
               Engine
             </h2>
-            <p className="text-sm text-muted-foreground">
-              Adapt packages, operational models, multi-day/multi-session workflows, contextual
-              categories, and custom stages to any industry without code changes.
-            </p>
+            <p className="text-sm text-muted-foreground">{spec.summary}</p>
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              {spec.keyModules.map((mod) => (
+                <Badge key={mod} variant="outline" className="text-[11px]">
+                  {mod}
+                </Badge>
+              ))}
+            </div>
           </div>
-          <Badge variant="secondary">Zero-Hardcode Architecture</Badge>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant="secondary">
+              Specialized for {spec.icon} {spec.sectorBadge}
+            </Badge>
+            <Badge variant="outline">Zero-Hardcode Architecture</Badge>
+          </div>
         </div>
       </div>
 
@@ -92,16 +190,22 @@ export function FeatureCustomisationEngine({ businessId }: ModuleProps) {
         </div>
 
         <TabsContent value="packages">
-          <PackagesAndDashboardPanel businessId={businessId} />
+          <PackagesAndDashboardPanel businessId={businessId} spec={spec} />
         </TabsContent>
         <TabsContent value="sessions">
-          <MultiDaySessionsPanel businessId={businessId} />
+          <MultiDaySessionsPanel
+            businessId={businessId}
+            canWrite
+            myStaffId={myStaffId ?? null}
+            businessType={resolvedBusinessType}
+            industryCategory={resolvedIndustryCategory}
+          />
         </TabsContent>
         <TabsContent value="categories">
-          <CategoryBuilderPanel businessId={businessId} />
+          <CategoryBuilderPanel businessId={businessId} spec={spec} />
         </TabsContent>
         <TabsContent value="workflows">
-          <WorkflowBuilderPanel businessId={businessId} />
+          <WorkflowBuilderPanel businessId={businessId} spec={spec} />
         </TabsContent>
       </Tabs>
     </div>
@@ -109,7 +213,13 @@ export function FeatureCustomisationEngine({ businessId }: ModuleProps) {
 }
 
 // ---------- 1. Packages, Models, Widgets & 13-Step Wizard ----------
-function PackagesAndDashboardPanel({ businessId }: { businessId: string }) {
+function PackagesAndDashboardPanel({
+  businessId,
+  spec,
+}: {
+  businessId: string;
+  spec: BusinessCategorySpecialisation;
+}) {
   const qc = useQueryClient();
   const loadFn = useServerFn(loadCustomisationState);
   const saveFn = useServerFn(saveBusinessFeatureConfig);
@@ -173,6 +283,7 @@ function PackagesAndDashboardPanel({ businessId }: { businessId: string }) {
       setPkgs(null);
       setSteps(null);
       await invalidateBusinessConfig(qc, businessId, ["customisation"]);
+      emitLiveSync({ businessId, domains: ["ops", "calendar", "shoots"] });
       toast.success(`Saved (${res.enabled_widgets.length} compatible dashboard widget(s) active).`);
     } catch (e) {
       toast.error(errorMessage(e));
@@ -184,8 +295,8 @@ function PackagesAndDashboardPanel({ businessId }: { businessId: string }) {
   return (
     <div className="grid gap-4">
       <SectionCard
-        title="Dynamic industry feature packages"
-        description="Activate one or combine multiple packages (e.g., Photography + Equipment Rental). Entitlements stay separate from user permissions."
+        title={`Dynamic feature packages (${spec.icon} ${spec.sectorBadge})`}
+        description={`Recommended capabilities for ${spec.label}: ${spec.keyModules.join(", ")}. Activate one or combine multiple packages; entitlements stay separate from user permissions.`}
         actions={
           <Button size="sm" variant="hero" disabled={busy || q.isLoading} onClick={save}>
             {busy ? <Loader2 className="animate-spin" /> : <Save />} Save configuration
@@ -335,7 +446,13 @@ function PackagesAndDashboardPanel({ businessId }: { businessId: string }) {
 // Rendered via exported MultiDaySessionsPanel component.
 
 // ---------- 3. Contextual Category & Subcategory Builder ----------
-function CategoryBuilderPanel({ businessId }: { businessId: string }) {
+function CategoryBuilderPanel({
+  businessId,
+  spec,
+}: {
+  businessId: string;
+  spec: BusinessCategorySpecialisation;
+}) {
   const qc = useQueryClient();
   const listFn = useServerFn(listModuleCategories);
   const saveFn = useServerFn(saveModuleCategory);
@@ -375,6 +492,7 @@ function CategoryBuilderPanel({ businessId }: { businessId: string }) {
       });
       setF({ ...f, name: "", default_price: "", default_duration_min: "", description: "" });
       await qc.invalidateQueries({ queryKey: ["mod-cats", businessId, moduleKey] });
+      emitLiveSync({ businessId, domains: ["ops", "calendar"] });
       toast.success("Category saved (isolated to this module)");
     } catch (err) {
       toast.error(errorMessage(err));
@@ -405,7 +523,7 @@ function CategoryBuilderPanel({ businessId }: { businessId: string }) {
       >
         <Input
           required
-          placeholder="Category / subcategory name *"
+          placeholder={`Category name (e.g. ${spec.teamRolePresets[0] ?? "Service"}) *`}
           value={f.name}
           onChange={(e) => setF({ ...f, name: e.target.value })}
         />
@@ -438,6 +556,21 @@ function CategoryBuilderPanel({ businessId }: { businessId: string }) {
           <Button type="submit" variant="hero" className="flex-1">
             <Plus /> Add
           </Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 sm:col-span-4">
+          <span className="text-[11px] text-muted-foreground">
+            {spec.icon} {spec.sectorBadge} quick presets:
+          </span>
+          {spec.teamRolePresets.map((role) => (
+            <button
+              key={role}
+              type="button"
+              onClick={() => setF((prev) => ({ ...prev, name: role }))}
+              className="rounded-full border border-dashed border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
+            >
+              + {role}
+            </button>
+          ))}
         </div>
       </form>
 
@@ -499,7 +632,13 @@ function CategoryBuilderPanel({ businessId }: { businessId: string }) {
 }
 
 // ---------- 4. Dynamic Workflow Builder ----------
-function WorkflowBuilderPanel({ businessId }: { businessId: string }) {
+function WorkflowBuilderPanel({
+  businessId,
+  spec,
+}: {
+  businessId: string;
+  spec: BusinessCategorySpecialisation;
+}) {
   const qc = useQueryClient();
   const listFn = useServerFn(listWorkflowStages);
   const seedFn = useServerFn(seedDefaultWorkflow);
@@ -534,6 +673,7 @@ function WorkflowBuilderPanel({ businessId }: { businessId: string }) {
       setApproval(false);
       setNotify(false);
       await qc.invalidateQueries({ queryKey: ["cwf-stages", businessId, moduleKey] });
+      emitLiveSync({ businessId, domains: ["ops", "calendar"] });
       toast.success("Workflow stage added");
     } catch (err) {
       toast.error(errorMessage(err));
@@ -582,7 +722,7 @@ function WorkflowBuilderPanel({ businessId }: { businessId: string }) {
         <Input
           required
           className="max-w-xs"
-          placeholder="Stage label (e.g. Album Proofing)"
+          placeholder={`Stage label (e.g. ${spec.sessionNoun} Ready)`}
           value={label}
           onChange={(e) => setLabel(e.target.value)}
         />

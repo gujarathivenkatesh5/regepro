@@ -31,12 +31,13 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
-import { useLiveAppSync } from "@/hooks/use-live-sync";
+import { REALTIME_BUSINESS_TABLES, useLiveAppSync } from "@/hooks/use-live-sync";
 import {
   CALENDAR_MUTATED_EVENT,
   LIVE_SYNC_CHANNEL_NAME,
   LIVE_SYNC_STORAGE_KEY,
   REALTIME_TABLE_DOMAIN_MAP,
+  diffLiveSyncStamps,
   emitLiveSync,
   getLastLiveSyncAt,
   getLiveSyncSnapshot,
@@ -87,21 +88,31 @@ describe("live-sync core registry & event bus", () => {
     const bid = "BIZ123";
     const uid = "USR456";
 
-    expect(queryKeysForLiveSync(["calendar"], bid, uid)).toEqual([["role-calendar", bid]]);
+    expect(queryKeysForLiveSync(["calendar"], bid, uid)).toEqual([
+      ["role-calendar", bid],
+      ["staff-assigned-work", bid],
+    ]);
     expect(queryKeysForLiveSync(["tasks"], bid, uid)).toEqual([
       ["staff-tasks", bid],
       ["role-calendar", bid],
       ["staff-ops-pulse", bid],
+      ["staff-assigned-work", bid],
+      ["workflows", bid],
       ["my-day"],
     ]);
     expect(queryKeysForLiveSync(["crm"], bid, uid)).toEqual([
       ["leads", bid],
+      ["crm-leads-board", bid],
+      ["crm-refs", bid],
+      ["quotations", bid],
       ["crm-followups", bid],
       ["ready-followups", bid],
       ["crm-activities", bid],
       ["sales-report", bid],
       ["work-assigned-leads-count", bid],
       ["role-calendar", bid],
+      ["customers", bid],
+      ["invoices", bid],
     ]);
     expect(queryKeysForLiveSync(["leads"], bid, uid)).toEqual(
       queryKeysForLiveSync(["crm"], bid, uid),
@@ -111,16 +122,46 @@ describe("live-sync core registry & event bus", () => {
       ["order-kot-badges", bid],
       ["ops-suite", bid],
       ["staff-ops-pulse", bid],
+      ["billing", bid],
+      ["subscription-status", bid],
+      ["entitlements", bid],
+      ["pending-payments", bid],
+      ["dashboard-pending-payments"],
     ]);
     expect(queryKeysForLiveSync(["ops"], bid, uid)).toEqual([
       ["ops-suite", bid],
       ["staff-ops-pulse", bid],
       ["role-calendar", bid],
+      ["uni-projects", bid],
+      ["uni-timeline", bid],
+      ["uni-project-team", bid],
+      ["staff-projects", bid],
+      ["staff-assigned-work", bid],
+      ["project-detail"],
+      ["records", "projects", bid],
+      ["universal-ops", bid],
+      ["customisation-state", bid],
+      ["mod-cats", bid],
+      ["cwf-stages", bid],
+      ["workflows", bid],
+      ["overview", bid],
+      ["overview-ops", bid],
+      ["stock", bid],
+      ["ops", "menu", bid],
+      ["ops", "tables", bid],
+      ["billing", bid],
+      ["subscription-status", bid],
+      ["entitlements", bid],
+      ["manage", bid],
+      ["workplaces"],
     ]);
     expect(queryKeysForLiveSync(["shoots"], bid, uid)).toEqual([
       ["ops", "shoots", bid],
       ["role-calendar", bid],
       ["universal-ops", bid],
+      ["uni-timeline", bid],
+      ["staff-projects", bid],
+      ["staff-assigned-work", bid],
     ]);
     expect(queryKeysForLiveSync(["bookings"], bid, uid)).toEqual([
       ["appt-day", bid],
@@ -132,6 +173,31 @@ describe("live-sync core registry & event bus", () => {
       ["ops", "rooms", bid],
       ["role-calendar", bid],
     ]);
+    expect(queryKeysForLiveSync(["loyalty"], bid, uid)).toEqual([
+      ["loyalty-programs", bid],
+      ["loyalty-cards", bid],
+      ["visit-packs", bid],
+      ["customer-vouchers", bid],
+      ["loyalty-accounts", bid],
+      ["wallet-passes", bid],
+      ["overview", bid],
+      ["manage", bid],
+      ["loyalty", bid],
+      ["stamp-cards", bid],
+      ["stamppass-suite", bid],
+      ["card-holders", bid],
+      ["stamp-referrals", bid],
+      ["unified-wallets", bid],
+      ["business-wallet-passes", bid],
+      ["footfall-engine", bid],
+      ["loyalty-counter-terminals", bid],
+      ["loyalty-account-detail"],
+      ["wallet-cards"],
+      ["stamp-card"],
+      ["owner-wallet-status"],
+      ["admin-wallets"],
+      ["workplaces"],
+    ]);
     expect(queryKeysForLiveSync(["notifications"], bid, uid)).toEqual([
       ["notifications", uid],
       ["notification-unread", uid],
@@ -141,6 +207,11 @@ describe("live-sync core registry & event bus", () => {
       ["master-bi"],
       ["admin-businesses"],
       ["admin-notifications"],
+      ["admin-wallets"],
+      ["admin-digital-wallets"],
+      ["admin-wallet-status"],
+      ["admin-loyalty-overview"],
+      ["unified-wallets"],
     ]);
     expect(queryKeysForLiveSync(["logs"], bid, uid)).toEqual([
       ["log-retention-center"],
@@ -208,7 +279,22 @@ describe("live-sync core registry & event bus", () => {
 
   it("produces strictly duplicate-free key lists across overlapping domains and 'all'", () => {
     const combined = queryKeysForLiveSync(
-      ["calendar", "tasks", "crm", "leads", "orders", "ops", "shoots", "bookings", "rooms", "notifications", "admin", "logs", "ai"],
+      [
+        "calendar",
+        "tasks",
+        "crm",
+        "leads",
+        "orders",
+        "ops",
+        "shoots",
+        "bookings",
+        "rooms",
+        "loyalty",
+        "notifications",
+        "admin",
+        "logs",
+        "ai",
+      ],
       "BIZ1",
       "USR1",
     );
@@ -223,6 +309,14 @@ describe("live-sync core registry & event bus", () => {
 
   it("omits businessId/userId-scoped keys safely when null or empty", () => {
     expect(queryKeysForLiveSync(["calendar", "orders", "bookings", "rooms"], null, null)).toEqual([]);
+    expect(queryKeysForLiveSync(["loyalty"], null, null)).toEqual([
+      ["loyalty-account-detail"],
+      ["wallet-cards"],
+      ["stamp-card"],
+      ["owner-wallet-status"],
+      ["admin-wallets"],
+      ["workplaces"],
+    ]);
     expect(queryKeysForLiveSync(["ai"], null, null)).toEqual([
       ["ai-setup"],
       ["ai-overview"],
@@ -247,24 +341,60 @@ describe("live-sync core registry & event bus", () => {
       ["admin-notifications"],
       ["master-bi"],
       ["admin-businesses"],
+      ["admin-wallets"],
+      ["admin-digital-wallets"],
+      ["admin-wallet-status"],
+      ["admin-loyalty-overview"],
+      ["unified-wallets"],
     ]);
   });
 
-  it("covers all 13 operational, CRM, booking, shoot, room, queue, support & notification tables in REALTIME_TABLE_DOMAIN_MAP", () => {
+  it("covers operational, CRM, booking, shoot, room, loyalty, billing, queue, support & notification tables in REALTIME_TABLE_DOMAIN_MAP and REALTIME_BUSINESS_TABLES", () => {
     const expectedTables = [
       "staff_tasks",
       "leads",
       "crm_activities",
+      "quotations",
+      "customers",
       "appointments",
+      "bookings",
       "customer_orders",
       "kot_tickets",
+      "shop_orders",
+      "subscription_payments",
+      "business_plans",
       "industry_module_records",
       "studio_shoots",
+      "projects",
+      "universal_project_days",
+      "universal_project_sessions",
+      "workflow_items",
+      "products",
+      "stock_movements",
+      "inventory_items",
       "room_reservations",
+      "rooms",
+      "room_bookings",
       "restaurant_reservations",
       "queue_tokens",
       "support_tickets",
       "notifications",
+      "loyalty_programs",
+      "loyalty_cards",
+      "loyalty_accounts",
+      "loyalty_account_events",
+      "loyalty_transactions",
+      "visit_packs",
+      "customer_vouchers",
+      "spin_cards",
+      "challenge_cards",
+      "wallet_passes",
+      "loyalty_account_wallet_passes",
+      "wallet_sync_queue",
+      "loyalty_visit_packs",
+      "loyalty_spin_cards",
+      "loyalty_challenge_cards",
+      "loyalty_transactions_ext",
       "ai_providers",
       "ai_provider_keys",
       "ai_models",
@@ -290,6 +420,7 @@ describe("live-sync core registry & event bus", () => {
       "shoots",
       "bookings",
       "rooms",
+      "loyalty",
       "notifications",
       "admin",
       "logs",
@@ -307,6 +438,50 @@ describe("live-sync core registry & event bus", () => {
       const keys = queryKeysForLiveSync(mapped!, "BIZ1", "USR1");
       expect(keys.length).toBeGreaterThan(0);
     }
+
+    const realtimeBizSet = new Set<string>(REALTIME_BUSINESS_TABLES);
+    for (const table of [
+      "loyalty_programs",
+      "loyalty_cards",
+      "loyalty_accounts",
+      "loyalty_account_events",
+      "loyalty_visit_packs",
+      "customer_vouchers",
+      "loyalty_spin_cards",
+      "loyalty_challenge_cards",
+      "loyalty_transactions_ext",
+      "subscription_payments",
+      "customers",
+      "products",
+      "stock_movements",
+    ]) {
+      expect(realtimeBizSet.has(table), `missing ${table} in REALTIME_BUSINESS_TABLES`).toBe(true);
+      expect(REALTIME_TABLE_DOMAIN_MAP[table]).toBeDefined();
+    }
+  });
+
+  it("diffLiveSyncStamps detects changed cross-device stamps including loyalty, bookings, rooms, orders, ops, crm, shoots", () => {
+    const prev: Record<string, string | undefined> = {
+      loyalty: "4:2026-01-01T10:00:00Z",
+      bookings: "2:2026-01-01T10:00:00Z",
+      rooms: "1:2026-01-01T10:00:00Z",
+      orders: "5:2026-01-01T10:00:00Z",
+      ops: "7:2026-01-01T10:00:00Z",
+      crm: "3:2026-01-01T10:00:00Z",
+      shoots: "1:2026-01-01T10:00:00Z",
+    };
+    const next: Record<string, string | undefined> = {
+      loyalty: "5:2026-01-01T10:05:00Z",
+      bookings: "2:2026-01-01T10:00:00Z",
+      rooms: "2:2026-01-01T10:03:00Z",
+      orders: "5:2026-01-01T10:00:00Z",
+      ops: "8:2026-01-01T10:04:00Z",
+      crm: "3:2026-01-01T10:00:00Z",
+      shoots: "1:2026-01-01T10:00:00Z",
+      admin: "1:2026-01-01T10:00:00Z",
+    };
+    expect(diffLiveSyncStamps(prev, next)).toEqual(["ops", "rooms", "loyalty"]);
+    expect(diffLiveSyncStamps({}, next)).toEqual([]);
   });
 
   it("emitLiveSync safely degrades when BroadcastChannel, localStorage, and ServiceWorker are missing or throw", () => {
@@ -482,6 +657,7 @@ describe("useLiveAppSync hook", () => {
       window.dispatchEvent(new CustomEvent(CALENDAR_MUTATED_EVENT, { detail: { businessId: "BIZ77" } }));
       channelHandlers["staff_tasks"]?.[0]?.();
       channelHandlers["kot_tickets"]?.[0]?.();
+      channelHandlers["loyalty_cards"]?.[0]?.();
     });
     expect(invalidateSpy).not.toHaveBeenCalled();
 
@@ -494,6 +670,8 @@ describe("useLiveAppSync hook", () => {
     expect(calledKeys).toContain(JSON.stringify(["staff-tasks", "BIZ77"]));
     expect(calledKeys).toContain(JSON.stringify(["ops", "orders", "BIZ77"]));
     expect(calledKeys).toContain(JSON.stringify(["staff-ops-pulse", "BIZ77"]));
+    expect(calledKeys).toContain(JSON.stringify(["loyalty-cards", "BIZ77"]));
+    expect(calledKeys).toContain(JSON.stringify(["wallet-cards"]));
     expect(new Set(calledKeys).size).toBe(calledKeys.length);
 
     // Service worker push received message triggers notification invalidation

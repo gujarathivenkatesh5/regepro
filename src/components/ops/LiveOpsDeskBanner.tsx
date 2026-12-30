@@ -7,9 +7,13 @@ import {
   BedDouble,
   BellRing,
   Boxes,
+  Camera,
   ChefHat,
   Clock,
+  FolderKanban,
+  GitBranch,
   Headphones,
+  Package,
   RefreshCw,
   Sparkles,
   Truck,
@@ -234,11 +238,52 @@ export function LiveOpsDeskBanner({
   if (p.serviceJobsOpen !== null) {
     cards.push({
       id: "jobs",
-      label: "Service job cards",
+      label: "Service & custom work",
       value: p.serviceJobsOpen,
       hint: "Open work orders",
       target: "service_jobs",
       icon: Wrench,
+    });
+  }
+  if (p.projectsActive !== null && p.projectsActive !== undefined) {
+    cards.push({
+      id: "projects",
+      label: "Multi-day projects",
+      value: p.projectsActive,
+      hint: `${p.sessionsActive ?? 0} scheduled session(s)`,
+      target: "projects",
+      alert: (p.sessionsActive ?? 0) > 0,
+      icon: FolderKanban,
+    });
+  }
+  if (p.shootsActive !== null && p.shootsActive !== undefined) {
+    cards.push({
+      id: "shoots",
+      label: "Active shoots",
+      value: p.shootsActive,
+      hint: "Scheduled crew & delivery",
+      target: "shoots",
+      icon: Camera,
+    });
+  }
+  if (p.workflowsOpen !== null && p.workflowsOpen !== undefined) {
+    cards.push({
+      id: "workflows",
+      label: "Custom workflows",
+      value: p.workflowsOpen,
+      hint: "In progress items",
+      target: "workflows",
+      icon: GitBranch,
+    });
+  }
+  if (p.assetsOut !== null && p.assetsOut !== undefined) {
+    cards.push({
+      id: "assets",
+      label: "Booked equipment",
+      value: p.assetsOut,
+      hint: "Reserved / checked out",
+      target: "universal_workspace",
+      icon: Package,
     });
   }
   if (p.ticketsOpen !== null) {

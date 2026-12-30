@@ -52,6 +52,7 @@ import {
   walletAdminMessage,
   type WalletKind,
 } from "@/lib/wallet-admin";
+import { emitLiveSync } from "@/lib/live-sync";
 
 const KIND_FILTERS = [
   { value: "all", label: "All wallets" },
@@ -140,6 +141,10 @@ export function WalletManagementPanel({
   });
 
   const refresh = async () => {
+    emitLiveSync({
+      businessId: businessId ?? null,
+      domains: ["loyalty", "admin", "notifications"],
+    });
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["unified-wallets"] }),
       qc.invalidateQueries({ queryKey: ["admin-wallets"] }),

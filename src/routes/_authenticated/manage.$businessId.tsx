@@ -65,6 +65,7 @@ import { AnnouncementsTab } from "@/components/people/AnnouncementsTab";
 import { MenuToolsDialog } from "@/components/manage/MenuToolsDialog";
 import { MODULES, MODULE_IDS, ModuleView } from "@/components/ops/registry";
 import { LiveOpsDeskBanner } from "@/components/ops/LiveOpsDeskBanner";
+import { AssignedWorkPanel } from "@/components/ops/AssignedWorkPanel";
 import { RoleCalendarPanel } from "@/components/ops/RoleCalendarPanel";
 import {
   CATEGORY_MODULE_TOOLS,
@@ -1138,7 +1139,13 @@ function ManagePage() {
                                 allowed={(target) => capAllowed(target) && !sectionHidden(target, moduleAccess)}
                                 onJump={(t) => go(t as Tab)}
                                 title="Active queues & tools"
-                                description="Updates every 30 seconds while visible."
+                                description="Updates every 15 seconds while visible."
+                              />
+                              <AssignedWorkPanel
+                                businessId={businessId}
+                                mode="owner"
+                                allowed={(target) => capAllowed(target) && !sectionHidden(target, moduleAccess)}
+                                onNavigate={(t) => go(t as Tab)}
                               />
                               <RoleCalendarPanel
                                 businessId={businessId}

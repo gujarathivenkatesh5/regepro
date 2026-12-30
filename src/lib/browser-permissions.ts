@@ -3,6 +3,8 @@
 
 export type PermissionStateValue = "granted" | "prompt" | "denied" | "unsupported" | "unknown";
 
+export type PermissionProfile = "full" | "staff" | "wallet";
+
 export type BrowserCapabilityKey =
   | "notifications"
   | "audio_output"
@@ -20,6 +22,90 @@ export type BrowserCapabilityKey =
   | "app_badge"
   | "device_motion"
   | "web_nfc";
+
+export const WALLET_MINIMAL_CAPABILITIES: readonly BrowserCapabilityKey[] = [
+  "notifications",
+  "audio_output",
+  "background_sync",
+  "clipboard_write",
+  "clipboard_read",
+  "app_badge",
+];
+
+const STAFF_CAPABILITIES: readonly BrowserCapabilityKey[] = [
+  "notifications",
+  "audio_output",
+  "geolocation",
+  "camera",
+  "microphone",
+  "background_sync",
+  "clipboard_write",
+  "clipboard_read",
+  "wake_lock",
+  "app_badge",
+  "device_motion",
+  "web_nfc",
+  "bluetooth",
+  "serial_usb",
+];
+
+const ALL_BROWSER_CAPABILITIES: readonly BrowserCapabilityKey[] = [
+  "notifications",
+  "audio_output",
+  "geolocation",
+  "camera",
+  "microphone",
+  "background_sync",
+  "periodic_sync",
+  "persistent_storage",
+  "clipboard_write",
+  "clipboard_read",
+  "wake_lock",
+  "bluetooth",
+  "serial_usb",
+  "app_badge",
+  "device_motion",
+  "web_nfc",
+];
+
+export function getCapabilitiesForProfile(
+  profile: PermissionProfile = "full",
+): BrowserCapabilityKey[] {
+  if (profile === "wallet") return [...WALLET_MINIMAL_CAPABILITIES];
+  if (profile === "staff") return [...STAFF_CAPABILITIES];
+  return [...ALL_BROWSER_CAPABILITIES];
+}
+
+export function measureLocalWalletUsageBytes(
+  storage?: Pick<Storage, "length" | "key" | "getItem"> | null,
+): number {
+  const store =
+    storage === undefined
+      ? typeof window !== "undefined"
+        ? window.localStorage
+        : null
+      : storage;
+  if (!store) return 0;
+  try {
+    let total = 0;
+    const enc = typeof TextEncoder !== "undefined" ? new TextEncoder() : null;
+    const len = Number(store.length) || 0;
+    for (let i = 0; i < len; i += 1) {
+      const key = store.key(i);
+      if (typeof key !== "string" || !key.startsWith("rgp.wallet.")) continue;
+      const val = store.getItem(key);
+      if (val === null) continue;
+      if (enc) {
+        total += enc.encode(key).length + enc.encode(val).length;
+      } else {
+        total += key.length + val.length;
+      }
+    }
+    return total;
+  } catch {
+    return 0;
+  }
+}
 
 export type BrowserName = "chrome" | "edge" | "safari" | "firefox" | "samsung" | "other";
 

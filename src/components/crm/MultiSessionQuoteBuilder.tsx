@@ -1,14 +1,20 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Calendar, Clock, Copy, Layers, MapPin, Plus, Sparkles, Trash2, Users, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  createDraftDaysFromSpecBlueprint,
+  findBlueprintForCategory,
+  getCategorySpecialisation,
+  UNIVERSAL_MULTI_DAY_PRESETS,
+} from "@/lib/business-category-specialisation";
 import { formatMoney, parseStrictDecimal, roundMoney } from "@/lib/crm-rules";
 import {
   ALL_SUGGESTED_SERVICE_ROLES,
-  createDraftDaysFromBlueprint,
-  MULTI_SESSION_BLUEPRINTS,
   nextDraftUid,
   UNIVERSAL_SERVICE_ROLE_PRESETS,
   type MultiSessionDraftDay,
@@ -64,6 +70,9 @@ export function MultiSessionQuoteBuilder({
   currency,
   disabled,
   onApplyDefaultTitle,
+  businessId,
+  businessType,
+  industryCategory,
 }: {
   days: MultiSessionDraftDay[];
   onChange: (days: MultiSessionDraftDay[]) => void;
@@ -72,17 +81,90 @@ export function MultiSessionQuoteBuilder({
   currency: string;
   disabled: boolean;
   onApplyDefaultTitle?: (title: string) => void;
+  businessId?: string | undefined;
+  businessType?: string | null | undefined;
+  industryCategory?: string | null | undefined;
 }) {
-  const [blueprintId, setBlueprintId] = useState<string>("wedding_photo_video");
+  const qc = useQueryClient();
+  const resolvedBusinessId = useMemo(() => {
+    if (businessId) return businessId;
+    const activeQueries = qc.getQueryCache().findAll({
+      predicate: (q) =>
+        Array.isArray(q.queryKey) &&
+        (q.queryKey[0] === "crm-refs" ||
+          q.queryKey[0] === "quotations" ||
+          q.queryKey[0] === "business-category-meta" ||
+          q.queryKey[0] === "business-capabilities" ||
+          q.queryKey[0] === "business-locale") &&
+        typeof q.queryKey[1] === "string" &&
+        q.queryKey[1].trim().length > 0 &&
+        q.getObserversCount() > 0,
+    });
+    const sorted = [...activeQueries].sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
+    const hit = sorted[0]?.queryKey?.[1];
+    if (typeof hit === "string") return hit;
+    if (typeof window !== "undefined") {
+      const m = /^\/manage\/([^/?#]+)/.exec(window.location.pathname);
+      if (m?.[1]) return decodeURIComponent(m[1]);
+    }
+    return undefined;
+  }, [businessId, qc]);
+
+  const metaQ = useQuery({
+    queryKey: ["business-category-meta", resolvedBusinessId ?? ""],
+    enabled:
+      Boolean(resolvedBusinessId) &&
+      businessType === undefined &&
+      industryCategory === undefined,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("businesses")
+        .select("business_type, industry_category, custom_business_type_name, name")
+        .eq("id", resolvedBusinessId!)
+        .maybeSingle();
+      if (error) return null;
+      return data;
+    },
+  });
+
+  const spec = useMemo(
+    () =>
+      getCategorySpecialisation(
+        businessType ?? metaQ.data?.business_type ?? null,
+        industryCategory ??
+          (metaQ.data?.industry_category || metaQ.data?.custom_business_type_name || null),
+      ),
+    [
+      businessType,
+      industryCategory,
+      metaQ.data?.business_type,
+      metaQ.data?.industry_category,
+      metaQ.data?.custom_business_type_name,
+    ],
+  );
+
+  const defaultBlueprintId =
+    spec.multiDayBlueprintPresets[0]?.id ?? UNIVERSAL_MULTI_DAY_PRESETS[0]?.id ?? "custom_schedule";
+  const [manualBlueprintId, setManualBlueprintId] = useState<string | null>(null);
+  const blueprintId = manualBlueprintId ?? defaultBlueprintId;
   const [startDate, setStartDate] = useState<string>("");
-  const [rolePresetGroup, setRolePresetGroup] = useState<string>("all");
+  const [rolePresetGroup, setRolePresetGroup] = useState<string>("specialized");
   const [staffPickerLineId, setStaffPickerLineId] = useState<string | null>(null);
   const [resourceInputs, setResourceInputs] = useState<Record<string, string>>({});
 
   const suggestedRoles =
-    rolePresetGroup === "all"
-      ? ALL_SUGGESTED_SERVICE_ROLES.slice(0, 12)
-      : (UNIVERSAL_SERVICE_ROLE_PRESETS.find((g) => g.group === rolePresetGroup)?.roles ?? []);
+    rolePresetGroup === "specialized"
+      ? spec.teamRolePresets
+      : rolePresetGroup === "all"
+        ? ALL_SUGGESTED_SERVICE_ROLES.slice(0, 12)
+        : (UNIVERSAL_SERVICE_ROLE_PRESETS.find((g) => g.group === rolePresetGroup)?.roles ??
+          spec.teamRolePresets);
+
+  const universalExtraPresets = useMemo(() => {
+    const specIds = new Set(spec.multiDayBlueprintPresets.map((b) => b.id));
+    return UNIVERSAL_MULTI_DAY_PRESETS.filter((b) => !specIds.has(b.id));
+  }, [spec.multiDayBlueprintPresets]);
 
   function updateDay(dayId: string, patch: Partial<MultiSessionDraftDay>) {
     onChange(days.map((d) => (d.id === dayId ? { ...d, ...patch } : d)));
@@ -277,11 +359,11 @@ export function MultiSessionQuoteBuilder({
     setResourceInputs((prev) => ({ ...prev, [line.id]: "" }));
   }
 
-  function applyBlueprint() {
-    const next = createDraftDaysFromBlueprint(blueprintId, startDate);
+  function applyBlueprint(targetId?: string) {
+    const bp = findBlueprintForCategory(targetId ?? blueprintId, spec);
+    const next = createDraftDaysFromSpecBlueprint(bp, startDate);
     onChange(next);
-    const bp = MULTI_SESSION_BLUEPRINTS.find((b) => b.id === blueprintId);
-    if (bp?.defaultTitle && onApplyDefaultTitle) {
+    if (bp.defaultTitle && onApplyDefaultTitle) {
       onApplyDefaultTitle(bp.defaultTitle);
     }
   }
@@ -312,12 +394,26 @@ export function MultiSessionQuoteBuilder({
 
   return (
     <div className="grid gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-alt/40 px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="secondary" className="gap-1 font-medium">
+            Specialized for {spec.icon} {spec.sectorBadge}
+          </Badge>
+          <span className="text-muted-foreground">{spec.summary}</span>
+        </div>
+        <span className="text-[11px] text-muted-foreground">
+          {spec.projectNoun} · {spec.dayNoun} · {spec.sessionNoun}
+        </span>
+      </div>
+
       {!disabled && (
         <div className="grid gap-2 rounded-xl border border-primary/25 bg-primary/[0.03] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold">
               <Sparkles className="size-3.5 text-primary" />
-              <span>Universal Multi-Day Blueprint (optional quick-start — fully editable)</span>
+              <span>
+                {spec.icon} {spec.sectorBadge} Templates &amp; Universal Blueprints (fully editable)
+              </span>
             </div>
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <span>Quick roles palette:</span>
@@ -327,6 +423,9 @@ export function MultiSessionQuoteBuilder({
                 value={rolePresetGroup}
                 onChange={(e) => setRolePresetGroup(e.target.value)}
               >
+                <option value="specialized">
+                  {spec.icon} {spec.sectorBadge} Roles
+                </option>
                 <option value="all">All industries</option>
                 {UNIVERSAL_SERVICE_ROLE_PRESETS.map((g) => (
                   <option key={g.group} value={g.group}>
@@ -341,13 +440,24 @@ export function MultiSessionQuoteBuilder({
               aria-label="Multi-day quotation template"
               className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
               value={blueprintId}
-              onChange={(e) => setBlueprintId(e.target.value)}
+              onChange={(e) => setManualBlueprintId(e.target.value)}
             >
-              {MULTI_SESSION_BLUEPRINTS.map((bp) => (
-                <option key={bp.id} value={bp.id}>
-                  {bp.label} — {bp.audience}
-                </option>
-              ))}
+              <optgroup label={`${spec.icon} ${spec.sectorBadge} Templates`}>
+                {spec.multiDayBlueprintPresets.map((bp) => (
+                  <option key={bp.id} value={bp.id}>
+                    {bp.label} — {bp.audience}
+                  </option>
+                ))}
+              </optgroup>
+              {universalExtraPresets.length > 0 && (
+                <optgroup label="Universal & Other Industry Templates">
+                  {universalExtraPresets.map((bp) => (
+                    <option key={bp.id} value={bp.id}>
+                      {bp.label} — {bp.audience}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
             <Input
               aria-label="Day 1 start date"
@@ -356,9 +466,29 @@ export function MultiSessionQuoteBuilder({
               onChange={(e) => setStartDate(e.target.value)}
               title="Optional start date to auto-fill Day 1, Day 2, Day 3 dates"
             />
-            <Button type="button" size="sm" variant="glass" onClick={applyBlueprint}>
-              <Layers className="size-3.5" /> Load schedule
+            <Button type="button" size="sm" variant="glass" onClick={() => applyBlueprint()}>
+              <Layers className="size-3.5" /> Load Industry Template
             </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground">Recommended templates:</span>
+            {spec.multiDayBlueprintPresets.map((bp) => (
+              <button
+                key={bp.id}
+                type="button"
+                onClick={() => {
+                  setManualBlueprintId(bp.id);
+                  applyBlueprint(bp.id);
+                }}
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
+                  blueprintId === bp.id
+                    ? "border-primary bg-primary/10 font-medium text-primary"
+                    : "border-border text-muted-foreground hover:border-primary hover:text-foreground"
+                }`}
+              >
+                {bp.label}
+              </button>
+            ))}
           </div>
         </div>
       )}
@@ -396,7 +526,7 @@ export function MultiSessionQuoteBuilder({
                     className="h-8 w-56 font-medium"
                     maxLength={100}
                     disabled={disabled}
-                    placeholder="e.g. Day 1 — Haldi & Mehendi / Phase 1"
+                    placeholder={`e.g. ${spec.dayNoun} 1`}
                     value={day.dayLabel}
                     onChange={(e) => updateDay(day.id, { dayLabel: e.target.value })}
                   />
@@ -474,7 +604,7 @@ export function MultiSessionQuoteBuilder({
                           className="h-8 w-48 text-xs font-medium"
                           maxLength={120}
                           disabled={disabled}
-                          placeholder="e.g. Morning Haldi / Civil Work / Bridal Trial"
+                          placeholder={`e.g. ${spec.sessionNoun}`}
                           value={ses.sessionName}
                           onChange={(e) =>
                             updateSession(day.id, ses.id, { sessionName: e.target.value })
@@ -791,7 +921,7 @@ export function MultiSessionQuoteBuilder({
                         >
                           <Plus className="size-3" /> Add custom deliverable
                         </Button>
-                        {suggestedRoles.slice(0, 6).map((role) => (
+                        {suggestedRoles.slice(0, 10).map((role) => (
                           <button
                             key={role}
                             type="button"

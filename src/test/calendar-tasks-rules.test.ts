@@ -11,7 +11,11 @@ import {
   CALENDAR_SOURCE_LABELS,
   expandTeamShiftSummaries,
   expandUpcomingShiftEntries,
+  extractProjectCalendarTeam,
+  extractSessionCalendarTeam,
   filterCalendarItems,
+  formatCategoryTeamNames,
+  formatCategoryTeamsSummary,
   industryRecordCategory,
   recommendedCategoriesForBusiness,
   sortCalendarItems,
@@ -44,6 +48,8 @@ function makeItem(overrides: Partial<RoleCalendarItem> = {}): RoleCalendarItem {
     assigneeId: overrides.assigneeId ?? null,
     assigneeLabel: overrides.assigneeLabel ?? "Team",
     ...(overrides.relatedStaffIds !== undefined ? { relatedStaffIds: overrides.relatedStaffIds } : {}),
+    ...(overrides.categoryTeams !== undefined ? { categoryTeams: overrides.categoryTeams } : {}),
+    ...(overrides.assignedCategories !== undefined ? { assignedCategories: overrides.assignedCategories } : {}),
     ...(overrides.branchId !== undefined ? { branchId: overrides.branchId } : {}),
     branchLabel: overrides.branchLabel ?? "",
     ...(overrides.customerName !== undefined ? { customerName: overrides.customerName } : {}),
@@ -912,5 +918,185 @@ describe("buildIcsExport", () => {
     expect(recommendedCategoriesForBusiness("education")).toContain("projects");
     expect(recommendedCategoriesForBusiness("retail")).toContain("inventory");
     expect(recommendedCategoriesForBusiness("services")).toContain("sales");
+  });
+});
+
+describe("extractProjectCalendarTeam & extractSessionCalendarTeam", () => {
+  const STAFF_RAHUL = "11111111-1111-4111-8111-111111111111";
+  const STAFF_KIRAN = "22222222-2222-4222-8222-222222222222";
+  const STAFF_PRIYA = "33333333-3333-4333-8333-333333333333";
+  const STAFF_MGR = "44444444-4444-4444-8444-444444444444";
+
+  const staffNameMap = new Map([
+    [STAFF_RAHUL, "Rahul"],
+    [STAFF_KIRAN, "Kiran"],
+    [STAFF_PRIYA, "Priya"],
+    [STAFF_MGR, "Asha"],
+  ]);
+  const staffLowerNameMap = new Map([
+    ["rahul", STAFF_RAHUL],
+    ["kiran", STAFF_KIRAN],
+    ["priya", STAFF_PRIYA],
+    ["asha", STAFF_MGR],
+  ]);
+
+  it("extracts deduplicated relatedStaffIds, categoryTeams, and formatted summary for parent projects", () => {
+    const res = extractProjectCalendarTeam({
+      managerStaffId: STAFF_MGR,
+      custom: {
+        team_ids: [STAFF_RAHUL, STAFF_MGR],
+        team_names: ["Rahul", "Asha"],
+        category_teams: [
+          { category: "Traditional Photo", staffIds: [STAFF_RAHUL], staffNames: ["Rahul"] },
+          { category: "Drone", staffIds: [STAFF_KIRAN], staffNames: ["Kiran", "Guest Pilot"] },
+        ],
+      },
+      staffNameMap,
+      staffLowerNameMap,
+    });
+
+    expect(res.relatedStaffIds).toEqual([STAFF_MGR, STAFF_RAHUL, STAFF_KIRAN]);
+    expect(res.assignedCategories).toEqual(["Traditional Photo", "Drone"]);
+    expect(res.categorySummary).toBe("Traditional Photo: Rahul; Drone: Kiran, Guest Pilot");
+    expect(res.assigneeLabel).toBe("Traditional Photo: Rahul; Drone: Kiran, Guest Pilot");
+    expect(res.categoryTeams).toEqual([
+      { category: "Traditional Photo", staffIds: [STAFF_RAHUL], staffNames: ["Rahul"] },
+      { category: "Drone", staffIds: [STAFF_KIRAN], staffNames: ["Kiran", "Guest Pilot"] },
+    ]);
+
+    // Project with manager & team_ids only (no category_teams)
+    const simpleProj = extractProjectCalendarTeam({
+      managerStaffId: STAFF_MGR,
+      custom: { team_ids: [STAFF_PRIYA] },
+      staffNameMap,
+      staffLowerNameMap,
+    });
+    expect(simpleProj.relatedStaffIds).toEqual([STAFF_MGR, STAFF_PRIYA]);
+    expect(simpleProj.categoryTeams).toEqual([]);
+    expect(simpleProj.categorySummary).toBe("");
+    expect(simpleProj.assigneeLabel).toBe("Asha, Priya");
+
+    // Empty / malformed custom falls back cleanly
+    const emptyProj = extractProjectCalendarTeam({
+      managerStaffId: null,
+      custom: null,
+      staffNameMap,
+      staffLowerNameMap,
+      fallbackLabel: "Project team",
+    });
+    expect(emptyProj.relatedStaffIds).toEqual([]);
+    expect(emptyProj.assigneeLabel).toBe("Project team");
+  });
+
+  it("extracts session category teams, combines with assigned_staff, and resolves token names", () => {
+    const res = extractSessionCalendarTeam({
+      categories: ["Traditional Photo", "Drone", "Same-Day Edit"],
+      assignedStaff: [STAFF_RAHUL, "Priya (Lead)", "External Sound Guy"],
+      customValues: {
+        category_teams: [
+          { category: "Traditional Photo", staffIds: [STAFF_RAHUL], staffNames: ["Rahul"] },
+          { category: "Drone", staffIds: [STAFF_KIRAN], staffNames: [] },
+        ],
+      },
+      staffNameMap,
+      staffLowerNameMap,
+    });
+
+    expect(res.relatedStaffIds).toEqual([STAFF_RAHUL, STAFF_KIRAN, STAFF_PRIYA]);
+    expect(res.assignedCategories).toEqual(["Traditional Photo", "Drone", "Same-Day Edit"]);
+    expect(res.categorySummary).toBe("Traditional Photo: Rahul; Drone: Kiran");
+    expect(res.assigneeLabel).toBe(
+      "Traditional Photo: Rahul; Drone: Kiran; Team: Priya, External Sound Guy",
+    );
+
+    // Fallback when custom_values.category_teams is absent (e.g. clinic/construction categories + assigned_staff)
+    const nonStudioFallback = extractSessionCalendarTeam({
+      categories: ["Electrical & Lighting Team", "Carpentry & Custom Joinery"],
+      assignedStaff: [STAFF_KIRAN, "Master Electrician"],
+      customValues: {},
+      staffNameMap,
+      staffLowerNameMap,
+    });
+    expect(nonStudioFallback.relatedStaffIds).toEqual([STAFF_KIRAN]);
+    expect(nonStudioFallback.assignedCategories).toEqual([
+      "Electrical & Lighting Team",
+      "Carpentry & Custom Joinery",
+    ]);
+    expect(nonStudioFallback.categorySummary).toBe(
+      "Electrical & Lighting Team: Kiran, Master Electrician; Carpentry & Custom Joinery: Kiran, Master Electrician",
+    );
+
+    expect(
+      formatCategoryTeamNames(
+        { category: "Drone", staffIds: [STAFF_KIRAN], staffNames: ["Kiran", "Guest"] },
+        staffNameMap,
+      ),
+    ).toEqual(["Kiran", "Guest"]);
+    expect(
+      formatCategoryTeamsSummary(
+        [{ category: "Electrical", staffIds: [], staffNames: [] }],
+        staffNameMap,
+      ),
+    ).toBe("Electrical: Unassigned");
+  });
+
+  it("filters, searches, and aggregates workload for multi-category project & session items", () => {
+    const today = "2026-12-28";
+    const projItem = makeItem({
+      id: "project-due:p1",
+      sourceId: "p1",
+      sourceType: "project",
+      categoryKey: "projects",
+      date: "2026-12-30",
+      assigneeId: STAFF_MGR,
+      assigneeLabel: "Traditional Photo: Rahul; Drone: Kiran",
+      relatedStaffIds: [STAFF_MGR, STAFF_RAHUL, STAFF_KIRAN],
+      categoryTeams: [
+        { category: "Traditional Photo", staffIds: [STAFF_RAHUL], staffNames: ["Rahul"] },
+        { category: "Drone", staffIds: [STAFF_KIRAN], staffNames: ["Kiran"] },
+      ],
+      assignedCategories: ["Traditional Photo", "Drone"],
+      title: "Project due: Kapoor Wedding",
+    });
+    const sessItem = makeItem({
+      id: "session:s1",
+      sourceId: "s1",
+      sourceType: "project_session",
+      categoryKey: "shoots",
+      date: "2026-12-28",
+      assigneeId: STAFF_RAHUL,
+      assigneeLabel: "Consultation & Diagnostics: Priya",
+      relatedStaffIds: [STAFF_PRIYA],
+      categoryTeams: [
+        { category: "Consultation & Diagnostics", staffIds: [STAFF_PRIYA], staffNames: ["Priya"] },
+      ],
+      assignedCategories: ["Consultation & Diagnostics"],
+      title: "Day 1: Morning Haldi",
+    });
+
+    // Filtering by any category team member in relatedStaffIds
+    expect(filterCalendarItems([projItem, sessItem], { assigneeId: STAFF_KIRAN, todayYmd: today }).map((x) => x.id)).toEqual([
+      "project-due:p1",
+    ]);
+    // Search matches category role & crew names
+    expect(filterCalendarItems([projItem, sessItem], { search: "diagnostics", todayYmd: today }).map((x) => x.id)).toEqual([
+      "session:s1",
+    ]);
+    expect(filterCalendarItems([projItem, sessItem], { search: "drone", todayYmd: today }).map((x) => x.id)).toEqual([
+      "project-due:p1",
+    ]);
+
+    const workload = summarizeByTeamMember(
+      [projItem, sessItem],
+      [
+        { id: STAFF_MGR, name: "Asha", branchId: null },
+        { id: STAFF_KIRAN, name: "Kiran", branchId: null },
+        { id: STAFF_PRIYA, name: "Priya", branchId: null },
+      ],
+      today,
+    );
+    expect(workload.find((w) => w.id === STAFF_KIRAN)?.total).toBe(1);
+    expect(workload.find((w) => w.id === STAFF_PRIYA)?.shoots).toBe(1);
+    expect(workload.some((w) => w.id === "__unassigned__")).toBe(false);
   });
 });

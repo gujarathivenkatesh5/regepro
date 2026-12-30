@@ -28,10 +28,22 @@ export default defineConfig({
       workbox: {
         importScripts: ["/push-sw.js"],
         navigateFallback: null,
+        clientsClaim: true,
+        skipWaiting: true,
         ignoreURLParametersMatching: [/^v$/],
         globPatterns: ["assets/**/*.{css,woff2}", "offline.html", "favicon.svg", "favicon-48x48.png", "reviewgeniepro-logo.svg", "android-chrome-*.png", "apple-touch-icon.png", "apple-touch-icon-precomposed.png", "site.webmanifest"],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         runtimeCaching: [
+          {
+            // Never cache live sync, API, RPC, auth, or REST calls in mobile PWA Service Workers.
+            urlPattern: ({ url }) =>
+              url.origin === self.location.origin &&
+              (url.pathname.startsWith("/_serverFn/") ||
+                url.pathname.startsWith("/api/") ||
+                url.pathname.startsWith("/rest/v1/") ||
+                url.pathname.startsWith("/auth/v1/")),
+            handler: "NetworkOnly",
+          },
           {
             // Cache code only when used; don't pre-download every business module.
             urlPattern: ({ url }) => url.origin === self.location.origin && /^\/assets\/[^/]+-[a-zA-Z0-9_-]+\.(js|css|woff2)$/.test(url.pathname),

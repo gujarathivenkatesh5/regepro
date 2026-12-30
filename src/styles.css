@@ -608,7 +608,7 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  @media (display-mode: standalone) {
+  @media (display-mode: standalone), (display-mode: fullscreen) {
     html, body {
       overscroll-behavior-y: contain;
     }

@@ -254,7 +254,7 @@ export function BrowserPermissionsCard({
     if (typeof window === "undefined") return;
     const nav = navigator as ExtendedNavigator;
     const standalone =
-      window.matchMedia?.("(display-mode: standalone)").matches || nav.standalone === true;
+      window.matchMedia?.("(display-mode: standalone), (display-mode: fullscreen)").matches || nav.standalone === true;
     const detected = detectBrowserEnv({
       userAgent: nav.userAgent ?? "",
       isSecureContext: Boolean(window.isSecureContext),

@@ -60,7 +60,9 @@ function applyToDocument(a: Appearance, bt?: BusinessThemeChoice | null): "light
       ? document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
       : null;
   if (metaTheme) {
-    metaTheme.setAttribute("content", mode === "dark" ? "#12131B" : "#FFFFFF");
+    const customSurface = mode === "dark" ? a.custom?.card ?? a.custom?.background : a.custom?.card ?? a.custom?.background;
+    const validHex = typeof customSurface === "string" && /^#[0-9a-f]{6}$/i.test(customSurface) ? customSurface : null;
+    metaTheme.setAttribute("content", validHex ?? (mode === "dark" ? "#12131B" : "#FFFFFF"));
   }
   return mode;
 }

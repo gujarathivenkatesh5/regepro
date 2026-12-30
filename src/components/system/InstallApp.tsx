@@ -16,7 +16,7 @@ export function InstallApp({ compact = false }: { compact?: boolean }) {
   const [offlineState, setOfflineState] = useState<"unknown" | "ready" | "error">("unknown");
   useEffect(() => {
     setPreview(isPwaPreview(window.location.hostname) || window.self !== window.top);
-    const media = window.matchMedia("(display-mode: standalone)");
+    const media = window.matchMedia("(display-mode: standalone), (display-mode: fullscreen)");
     const update = () => setInstalled(media.matches || (navigator as Navigator & { standalone?: boolean }).standalone === true);
     const ready = (event: Event) => { event.preventDefault(); setPrompt(event as InstallPrompt); };
     const done = () => { setInstalled(true); setPrompt(null); };

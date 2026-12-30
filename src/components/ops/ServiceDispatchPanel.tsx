@@ -12,7 +12,6 @@ import {
   RefreshCw,
   Trash2,
   UserCheck,
-  Wrench,
   XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -37,7 +36,14 @@ import {
   saveIndustryRecord,
   updateIndustryRecordStatus,
 } from "@/lib/ops-suite.functions";
-import { INDUSTRY_MODULES, type IndustryKey } from "@/lib/ops-suite-rules";
+import {
+  extractIndustryCustomFields,
+  formatIndustryCustomFieldBadges,
+  getIndustryFieldCopy,
+  INDUSTRY_MODULES,
+  type IndustryKey,
+} from "@/lib/ops-suite-rules";
+import { industryModuleIcon } from "@/lib/nav-icons";
 import { useBusinessCategoryMeta, useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 
@@ -122,7 +128,9 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
   const [scheduledTime, setScheduledTime] = useState("");
   const [location, setLocation] = useState("");
   const [priority, setPriority] = useState<JobPriority>("normal");
+  const [extraTag, setExtraTag] = useState("");
   const [notes, setNotes] = useState("");
+  const [customFields, setCustomFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [editJob, setEditJob] = useState<{
     id: string;
@@ -139,7 +147,9 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
     scheduledTime: string;
     location: string;
     priority: JobPriority;
+    extraTag: string;
     notes: string;
+    customFields: Record<string, string>;
   } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
 
@@ -192,6 +202,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
       qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
+      qc.invalidateQueries({ queryKey: ["staff-assigned-work", businessId] }),
       qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
     ]);
     emitLiveSync({ businessId, domains: ["ops", "calendar", "notifications"] });
@@ -217,7 +228,9 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
           scheduledTime: scheduledTime.trim(),
           location: location.trim(),
           priority,
+          extraTag: extraTag.trim(),
           notes: notes.trim(),
+          customFields,
         },
       });
       setTitle("");
@@ -231,7 +244,9 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
       setScheduledTime("");
       setLocation("");
       setPriority("normal");
+      setExtraTag("");
       setNotes("");
+      setCustomFields({});
       toast.success("Job card created");
       await invalidateAll();
     } catch (e) {
@@ -262,7 +277,9 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
           scheduledTime: editJob.scheduledTime.trim(),
           location: editJob.location.trim(),
           priority: editJob.priority,
+          extraTag: editJob.extraTag.trim(),
           notes: editJob.notes.trim(),
+          customFields: editJob.customFields,
         },
       });
       setEditJob(null);
@@ -302,15 +319,29 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
     }
   }
 
+  const jobTypeModules = useMemo(() => {
+    if (!catMeta.businessType || catMeta.businessType === "custom") return orderedIndustries;
+    const activeKeys = new Set(activeJobs.map((j) => j.industry_key));
+    const filtered = orderedIndustries.filter(
+      (m) => m.key === catMeta.defaultIndustryKey || m.key === newInd || activeKeys.has(m.key),
+    );
+    return filtered.length > 0 ? filtered : [orderedIndustries[0]!];
+  }, [catMeta.businessType, catMeta.defaultIndustryKey, orderedIndustries, newInd, activeJobs]);
+
   const editDef = editJob
     ? INDUSTRY_MODULES.find((m) => m.key === editJob.industryKey) ?? INDUSTRY_MODULES[0]!
     : null;
+  const createFieldCopy = getIndustryFieldCopy(newInd);
+  const filterFieldCopy = getIndustryFieldCopy(
+    industry !== "all" ? industry : catMeta.defaultIndustryKey,
+  );
+  const editFieldCopy = getIndustryFieldCopy(editDef?.key ?? newInd);
 
   return (
     <div className="space-y-4">
       <SectionCard
         title="Service jobs & work-order board"
-        description="Kanban workbench for doctors, surgeons, technicians, repair bays, field visits, and service teams."
+        description={filterFieldCopy.boardSubtitle}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -356,14 +387,14 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
               setRecordType(nextDef?.recordTypes[0]?.key ?? "work_order");
             }}
           >
-            {orderedIndustries.map((m) => (
+            {jobTypeModules.map((m) => (
               <option key={m.key} value={m.key}>
                 {m.title}
               </option>
             ))}
           </select>
           <select
-            aria-label="Record type or procedure"
+            aria-label="Job type or category"
             className="h-9 rounded-md border border-border bg-background px-2 text-xs"
             value={recordType}
             onChange={(e) => setRecordType(e.target.value)}
@@ -376,17 +407,17 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
           </select>
           <Input
             className="lg:col-span-2"
-            placeholder="Job / surgery / visit title"
+            placeholder={createFieldCopy.titlePlaceholder}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
           <select
-            aria-label="Assigned doctor, staff, or technician"
+            aria-label={`Assigned ${createFieldCopy.staffLabel.toLowerCase()}`}
             className="h-9 rounded-md border border-border bg-background px-2 text-xs"
             value={staffId}
             onChange={(e) => setStaffId(e.target.value)}
           >
-            <option value="">Unassigned staff / doctor</option>
+            <option value="">Unassigned ({createFieldCopy.staffLabel.toLowerCase()})</option>
             {staffList.map((s) => (
               <option key={s.id} value={s.id}>
                 {staffLabel(s)}
@@ -394,7 +425,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
             ))}
           </select>
           <select
-            aria-label="Patient or customer"
+            aria-label={createFieldCopy.customerLabel}
             className="h-9 rounded-md border border-border bg-background px-2 text-xs"
             value={customerId}
             onChange={(e) => {
@@ -407,7 +438,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
               }
             }}
           >
-            <option value="">Select patient / customer (optional)</option>
+            <option value="">Select {createFieldCopy.customerLabel.toLowerCase()} (optional)</option>
             {customerList.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -416,14 +447,14 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
             ))}
           </select>
           <Input
-            aria-label="Customer or patient name"
-            placeholder="Patient / customer name"
+            aria-label={`${createFieldCopy.customerLabel} name`}
+            placeholder={`${createFieldCopy.customerLabel} name`}
             maxLength={120}
             value={customerName}
             onChange={(e) => setCustomerName(e.target.value)}
           />
           <Input
-            aria-label="Customer or patient phone"
+            aria-label={`${createFieldCopy.customerLabel} phone`}
             placeholder="Phone number"
             maxLength={30}
             value={customerPhone}
@@ -442,8 +473,8 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
             onChange={(e) => setScheduledTime(e.target.value)}
           />
           <Input
-            aria-label="Room, OT, bay, or location"
-            placeholder="Room / OT / Bay / Location"
+            aria-label={createFieldCopy.locationFieldLabel}
+            placeholder={createFieldCopy.locationPlaceholder}
             maxLength={120}
             value={location}
             onChange={(e) => setLocation(e.target.value)}
@@ -476,12 +507,53 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
           <Input
             type="number"
             min={0}
-            placeholder={`Estimate (${bizLocale.symbol})`}
+            aria-label={createFieldCopy.amountPlaceholder}
+            placeholder={`${createFieldCopy.amountPlaceholder} (${bizLocale.symbol})`}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
           />
           <Input
-            placeholder="Short note / instructions"
+            aria-label={createFieldCopy.extraTagLabel}
+            placeholder={createFieldCopy.extraTagPlaceholder}
+            maxLength={120}
+            value={extraTag}
+            onChange={(e) => setExtraTag(e.target.value)}
+          />
+          {createFieldCopy.extraFields.map((cf) =>
+            cf.type === "select" ? (
+              <select
+                key={cf.key}
+                aria-label={cf.label}
+                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                value={customFields[cf.key] ?? ""}
+                onChange={(e) =>
+                  setCustomFields((prev) => ({ ...prev, [cf.key]: e.target.value }))
+                }
+              >
+                <option value="">{cf.label} (select)</option>
+                {(cf.options ?? []).map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <Input
+                key={cf.key}
+                type={cf.type}
+                aria-label={cf.label}
+                placeholder={cf.placeholder ?? cf.label}
+                maxLength={160}
+                value={customFields[cf.key] ?? ""}
+                onChange={(e) =>
+                  setCustomFields((prev) => ({ ...prev, [cf.key]: e.target.value }))
+                }
+              />
+            ),
+          )}
+          <Input
+            className="sm:col-span-2"
+            placeholder={createFieldCopy.notesPlaceholder}
             maxLength={400}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
@@ -509,26 +581,29 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
             </Button>
             {INDUSTRY_MODULES.filter((m) =>
               activeJobs.some((r) => r.industry_key === m.key),
-            ).map((m) => (
-              <Button
-                type="button"
-                key={m.key}
-                size="sm"
-                variant={industry === m.key ? "secondary" : "ghost"}
-                className="min-h-7 text-xs"
-                onClick={() => setIndustry(m.key)}
-              >
-                {m.title}
-              </Button>
-            ))}
+            ).map((m) => {
+              const ModIcon = industryModuleIcon(m.key);
+              return (
+                <Button
+                  type="button"
+                  key={m.key}
+                  size="sm"
+                  variant={industry === m.key ? "secondary" : "ghost"}
+                  className="min-h-7 text-xs"
+                  onClick={() => setIndustry(m.key)}
+                >
+                  <ModIcon className="size-3" aria-hidden /> {m.title}
+                </Button>
+              );
+            })}
           </div>
           <select
-            aria-label="Filter by assigned staff or doctor"
+            aria-label={`Filter by assigned ${filterFieldCopy.staffLabel.toLowerCase()}`}
             className="h-8 rounded-md border border-border bg-background px-2 text-xs"
             value={staffFilter}
             onChange={(e) => setStaffFilter(e.target.value)}
           >
-            <option value="all">Assigned staff / doctor: All</option>
+            <option value="all">{filterFieldCopy.staffLabel}: All</option>
             <option value="unassigned">Unassigned only</option>
             {staffList.map((s) => (
               <option key={s.id} value={s.id}>
@@ -579,6 +654,10 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
                       : "";
                     const branchName = j.branch_id ? (branchMap.get(j.branch_id) ?? "") : "";
                     const scheduleSlot = [timeText, locText].filter(Boolean).join(" · ");
+                    const tagText = typeof meta["tag"] === "string" ? meta["tag"] : "";
+                    const customBadges = formatIndustryCustomFieldBadges(j.industry_key, meta);
+                    const customFieldMap = extractIndustryCustomFields(meta);
+                    const JobIcon = industryModuleIcon(j.industry_key);
 
                     return (
                       <article
@@ -587,7 +666,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
                       >
                         <div className="flex items-start justify-between gap-1">
                           <span className="flex items-center gap-1 font-semibold text-foreground">
-                            <Wrench className="size-3 shrink-0 text-primary" />
+                            <JobIcon className="size-3 shrink-0 text-primary" aria-hidden />
                             {j.title}
                           </span>
                           <div className="flex shrink-0 items-center gap-0.5">
@@ -614,7 +693,9 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
                                   scheduledTime: timeText,
                                   location: locText,
                                   priority: jobPriority,
+                                  extraTag: tagText,
                                   notes: noteText,
+                                  customFields: customFieldMap,
                                 })
                               }
                             >
@@ -660,6 +741,12 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
                             </Badge>
                           )}
                           {branchName && <Badge variant="outline">{branchName}</Badge>}
+                          {tagText && <Badge variant="outline">{tagText}</Badge>}
+                          {customBadges.map((cb) => (
+                            <Badge key={cb.label} variant="outline">
+                              {cb.label}: {cb.value}
+                            </Badge>
+                          ))}
                         </div>
 
                         {(custName || custPhone) && (
@@ -721,8 +808,8 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
           <DialogHeader>
             <DialogTitle>Edit Job Card</DialogTitle>
             <DialogDescription>
-              Update procedure/type, assigned doctor/staff, patient/customer, schedule, room/bay,
-              or notes.
+              Update type, assigned {editFieldCopy.staffLabel.toLowerCase()},{" "}
+              {editFieldCopy.customerLabel.toLowerCase()}, schedule, location, or notes.
             </DialogDescription>
           </DialogHeader>
           {editJob && editDef && (
@@ -758,7 +845,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
                   </select>
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-job-type">Job type / procedure</Label>
+                  <Label htmlFor="edit-job-type">Job / service type</Label>
                   <select
                     id="edit-job-type"
                     className="h-9 rounded-md border border-border bg-background px-2 text-xs"
@@ -780,7 +867,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
               </div>
 
               <div className="grid gap-1.5">
-                <Label htmlFor="edit-job-title">Job title / procedure / vehicle</Label>
+                <Label htmlFor="edit-job-title">Job title / reference</Label>
                 <Input
                   id="edit-job-title"
                   maxLength={120}
@@ -791,7 +878,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-job-staff">Assigned doctor / staff / technician</Label>
+                  <Label htmlFor="edit-job-staff">Assigned {editFieldCopy.staffLabel.toLowerCase()}</Label>
                   <select
                     id="edit-job-staff"
                     className="h-9 rounded-md border border-border bg-background px-2 text-xs"
@@ -829,7 +916,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-job-cust">Linked patient / customer</Label>
+                  <Label htmlFor="edit-job-cust">Linked {editFieldCopy.customerLabel.toLowerCase()}</Label>
                   <select
                     id="edit-job-cust"
                     className="h-9 rounded-md border border-border bg-background px-2 text-xs"
@@ -856,7 +943,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
                   </select>
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-job-cname">Patient / customer name</Label>
+                  <Label htmlFor="edit-job-cname">{editFieldCopy.customerLabel} name</Label>
                   <Input
                     id="edit-job-cname"
                     maxLength={120}
@@ -896,11 +983,11 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
                   />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-job-loc">Room / OT / Bay / Location</Label>
+                  <Label htmlFor="edit-job-loc">{editFieldCopy.locationFieldLabel}</Label>
                   <Input
                     id="edit-job-loc"
                     maxLength={120}
-                    placeholder="e.g. OT-2, Bay 4"
+                    placeholder={editFieldCopy.locationPlaceholder}
                     value={editJob.location}
                     onChange={(e) => setEditJob({ ...editJob, location: e.target.value })}
                   />
@@ -926,7 +1013,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-job-amount">Estimate ({bizLocale.symbol})</Label>
+                  <Label htmlFor="edit-job-amount">{editFieldCopy.amountPlaceholder} ({bizLocale.symbol})</Label>
                   <Input
                     id="edit-job-amount"
                     type="number"
@@ -936,6 +1023,55 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
                   />
                 </div>
                 <div className="grid gap-1.5">
+                  <Label htmlFor="edit-job-tag">{editFieldCopy.extraTagLabel}</Label>
+                  <Input
+                    id="edit-job-tag"
+                    maxLength={120}
+                    placeholder={editFieldCopy.extraTagPlaceholder}
+                    value={editJob.extraTag}
+                    onChange={(e) => setEditJob({ ...editJob, extraTag: e.target.value })}
+                  />
+                </div>
+                {editFieldCopy.extraFields.map((cf) => (
+                  <div key={cf.key} className="grid gap-1.5">
+                    <Label htmlFor={`edit-job-cf-${cf.key}`}>{cf.label}</Label>
+                    {cf.type === "select" ? (
+                      <select
+                        id={`edit-job-cf-${cf.key}`}
+                        className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                        value={editJob.customFields[cf.key] ?? ""}
+                        onChange={(e) =>
+                          setEditJob({
+                            ...editJob,
+                            customFields: { ...editJob.customFields, [cf.key]: e.target.value },
+                          })
+                        }
+                      >
+                        <option value="">Select…</option>
+                        {(cf.options ?? []).map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <Input
+                        id={`edit-job-cf-${cf.key}`}
+                        type={cf.type}
+                        placeholder={cf.placeholder ?? cf.label}
+                        maxLength={160}
+                        value={editJob.customFields[cf.key] ?? ""}
+                        onChange={(e) =>
+                          setEditJob({
+                            ...editJob,
+                            customFields: { ...editJob.customFields, [cf.key]: e.target.value },
+                          })
+                        }
+                      />
+                    )}
+                  </div>
+                ))}
+                <div className="grid gap-1.5 sm:col-span-2">
                   <Label htmlFor="edit-job-notes">Notes</Label>
                   <Textarea
                     id="edit-job-notes"

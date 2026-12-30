@@ -560,6 +560,275 @@ export const INDUSTRY_MODULES: IndustryModuleDef[] = [
   },
 ];
 
+export interface IndustryExtraFieldDef {
+  key: string;
+  label: string;
+  type: "text" | "number" | "date" | "select";
+  placeholder?: string;
+  options?: readonly string[];
+}
+
+export interface IndustryFieldCopy {
+  staffLabel: string;
+  customerLabel: string;
+  titlePlaceholder: string;
+  locationPlaceholder: string;
+  locationFieldLabel: string;
+  extraTagLabel: string;
+  extraTagPlaceholder: string;
+  amountPlaceholder: string;
+  notesPlaceholder: string;
+  boardSubtitle: string;
+  extraFields: readonly IndustryExtraFieldDef[];
+}
+
+const INDUSTRY_FIELD_COPY: Record<IndustryKey, IndustryFieldCopy> = {
+  retail: {
+    staffLabel: "Sales executive",
+    customerLabel: "Customer",
+    titlePlaceholder: "Return, exchange, alteration or credit entry",
+    locationPlaceholder: "Counter / floor section",
+    locationFieldLabel: "Counter / floor",
+    extraTagLabel: "Bill ref / SKU",
+    extraTagPlaceholder: "Bill no / SKU (e.g. INV-204 · Size L)",
+    amountPlaceholder: "Bill / credit value",
+    notesPlaceholder: "Return condition, fitting or customer credit terms",
+    boardSubtitle: "Kanban workbench for store executives, exchanges, alterations, and counters.",
+    extraFields: [
+      {
+        key: "resolution_type",
+        label: "Resolution type",
+        type: "select",
+        options: ["Exchange", "Store Credit", "Refund", "Alteration", "Credit Settlement"],
+      },
+      { key: "item_qty", label: "Variant / qty", type: "text", placeholder: "Variant / size / qty (e.g. Black · 2 pcs)" },
+    ],
+  },
+  supermarket: {
+    staffLabel: "Floor supervisor",
+    customerLabel: "Vendor / customer",
+    titlePlaceholder: "Batch / expiry audit or daily stock reconcile",
+    locationPlaceholder: "Aisle / rack / chiller bay",
+    locationFieldLabel: "Aisle / rack / chiller",
+    extraTagLabel: "Batch / barcode",
+    extraTagPlaceholder: "Batch code / barcode (e.g. B-42 · EAN)",
+    amountPlaceholder: "Stock / variance value",
+    notesPlaceholder: "Cold-chain notes, shelf count or vendor return details",
+    boardSubtitle: "Kanban workbench for floor supervisors, batch expiry audits, and stock bays.",
+    extraFields: [
+      { key: "expiry_date", label: "Batch expiry date", type: "date" },
+      { key: "qty_units", label: "Pack qty & unit", type: "text", placeholder: "Weight / crates (e.g. 25 kg · 6 packs)" },
+    ],
+  },
+  salon: {
+    staffLabel: "Stylist / therapist",
+    customerLabel: "Client",
+    titlePlaceholder: "Service package, bridal slot or treatment",
+    locationPlaceholder: "Chair / therapy suite / styling station",
+    locationFieldLabel: "Chair / suite / station",
+    extraTagLabel: "Shade / formula",
+    extraTagPlaceholder: "Shade / colour formula (e.g. 6N + 20 vol)",
+    amountPlaceholder: "Package / service price",
+    notesPlaceholder: "Client preferences, sensitivity notes or home-care advice",
+    boardSubtitle: "Kanban workbench for stylists, therapists, bridal teams, and beauty chairs.",
+    extraFields: [
+      {
+        key: "visit_mode",
+        label: "Visit mode",
+        type: "select",
+        options: ["In-Salon", "Bridal Home / Venue", "Trial Session", "Package Follow-up"],
+      },
+      { key: "duration_min", label: "Duration (mins)", type: "number", placeholder: "Duration mins (e.g. 60)" },
+      { key: "commission_pct", label: "Commission %", type: "number", placeholder: "Stylist commission % (e.g. 15)" },
+    ],
+  },
+  clinic: {
+    staffLabel: "Doctor / clinician",
+    customerLabel: "Patient",
+    titlePlaceholder: "Admin intake, OPD slot or lab schedule",
+    locationPlaceholder: "Consultation room / OT / diagnostic bay",
+    locationFieldLabel: "Consultation room / OT",
+    extraTagLabel: "OPD token / dept",
+    extraTagPlaceholder: "Token / dept tag (e.g. Dental · OP-14)",
+    amountPlaceholder: "Consultation / receipt fee",
+    notesPlaceholder: "Scheduling notes only (keep clinical diagnoses outside CRM)",
+    boardSubtitle: "Kanban workbench for doctors, surgeons, nurses, consultation rooms, and lab teams.",
+    extraFields: [
+      {
+        key: "visit_kind",
+        label: "Visit category",
+        type: "select",
+        options: ["New Consultation", "Follow-up Visit", "Diagnostics / Lab", "Procedure Slot"],
+      },
+      { key: "referral_dept", label: "Referring dept", type: "text", placeholder: "Referring unit / desk (admin only)" },
+    ],
+  },
+  gym: {
+    staffLabel: "Trainer / coach",
+    customerLabel: "Member",
+    titlePlaceholder: "Membership plan, renewal or PT session",
+    locationPlaceholder: "Workout floor / studio / turf zone",
+    locationFieldLabel: "Studio / zone / floor",
+    extraTagLabel: "Plan tier / goal",
+    extraTagPlaceholder: "Plan tier / goal (e.g. 6M Strength · PT)",
+    amountPlaceholder: "Membership / PT fee",
+    notesPlaceholder: "Batch timing, trainer goals or renewal notes",
+    boardSubtitle: "Kanban workbench for trainers, coaches, PT sessions, and member check-ins.",
+    extraFields: [
+      {
+        key: "batch_slot",
+        label: "Training batch",
+        type: "select",
+        options: ["Morning Batch", "Mid-Day", "Evening Batch", "1-on-1 PT"],
+      },
+      { key: "renewal_date", label: "Renewal date", type: "date" },
+    ],
+  },
+  hotel: {
+    staffLabel: "Housekeeping / concierge",
+    customerLabel: "Guest",
+    titlePlaceholder: "Room folio, housekeeping or check-in task",
+    locationPlaceholder: "Room no / wing / floor",
+    locationFieldLabel: "Room / wing / floor",
+    extraTagLabel: "Booking / folio ID",
+    extraTagPlaceholder: "Booking / folio ref (e.g. RES-308)",
+    amountPlaceholder: "Folio / extra charge",
+    notesPlaceholder: "Guest preference, extra linen or check-out instructions",
+    boardSubtitle: "Kanban workbench for front desk, housekeeping, concierge, and room-service teams.",
+    extraFields: [
+      {
+        key: "housekeeping_state",
+        label: "Room state",
+        type: "select",
+        options: ["Ready / Clean", "Turn-down", "Deep Clean", "Guest In-Room"],
+      },
+      { key: "pax_count", label: "Guest count", type: "text", placeholder: "Guests (e.g. 2 Adults · Extra bed)" },
+    ],
+  },
+  education: {
+    staffLabel: "Faculty / mentor",
+    customerLabel: "Student",
+    titlePlaceholder: "Admission, batch enrollment or fee record",
+    locationPlaceholder: "Classroom / lab / campus hall",
+    locationFieldLabel: "Classroom / batch room",
+    extraTagLabel: "Roll no / student ID",
+    extraTagPlaceholder: "Roll no / ID (e.g. BATCH-B2-019)",
+    amountPlaceholder: "Tuition / installment fee",
+    notesPlaceholder: "Guardian contact, timetable or exam schedule notes",
+    boardSubtitle: "Kanban workbench for faculty, mentors, admissions, and student batches.",
+    extraFields: [
+      {
+        key: "fee_cycle",
+        label: "Fee cycle",
+        type: "select",
+        options: ["Admission", "Monthly Installment", "Term Fee", "Exam / Material Fee"],
+      },
+      { key: "batch_name", label: "Course / batch", type: "text", placeholder: "Course / batch (e.g. Foundation Morning)" },
+    ],
+  },
+  jewellery: {
+    staffLabel: "Showroom exec / goldsmith",
+    customerLabel: "Customer",
+    titlePlaceholder: "Custom ornament, repair or weight SKU",
+    locationPlaceholder: "Showroom counter / artisan workshop",
+    locationFieldLabel: "Counter / workshop",
+    extraTagLabel: "HUID / hallmark tag",
+    extraTagPlaceholder: "HUID / design tag (e.g. HUID-916-A12)",
+    amountPlaceholder: "Metal + making value",
+    notesPlaceholder: "Design engraving, stone setting or resizing instructions",
+    boardSubtitle: "Kanban workbench for showroom executives, goldsmiths, custom orders, and appraisals.",
+    extraFields: [
+      {
+        key: "metal_purity",
+        label: "Metal & purity",
+        type: "select",
+        options: ["22K Gold (916)", "24K Gold", "18K Gold", "Diamond / Solitaire", "925 Silver", "Platinum"],
+      },
+      { key: "net_weight_g", label: "Weight (grams)", type: "text", placeholder: "Gross / net grams (e.g. 18.45 g)" },
+    ],
+  },
+  automobile: {
+    staffLabel: "Service advisor / mechanic",
+    customerLabel: "Vehicle owner",
+    titlePlaceholder: "Job card, periodic service or repair item",
+    locationPlaceholder: "Service bay / lift / wash bay",
+    locationFieldLabel: "Service bay / ramp",
+    extraTagLabel: "Vehicle reg & model",
+    extraTagPlaceholder: "Vehicle reg & model (e.g. TS09AB1234 · Swift)",
+    amountPlaceholder: "Parts + labour estimate",
+    notesPlaceholder: "Customer complaints, spare parts needed or delivery notes",
+    boardSubtitle: "Kanban workbench for service advisors, mechanics, repair bays, and quality checks.",
+    extraFields: [
+      { key: "odometer_km", label: "Odometer (km)", type: "number", placeholder: "Odometer km (e.g. 42500)" },
+      {
+        key: "fuel_level",
+        label: "Fuel level",
+        type: "select",
+        options: ["Reserve", "1/4 Tank", "1/2 Tank", "3/4 Tank", "Full"],
+      },
+      { key: "parts_status", label: "Parts / spares note", type: "text", placeholder: "Spares needed / oil grade" },
+    ],
+  },
+  services: {
+    staffLabel: "Technician / specialist",
+    customerLabel: "Customer",
+    titlePlaceholder: "Work order, installation or inspection",
+    locationPlaceholder: "Client site / workshop / zone",
+    locationFieldLabel: "Site / address / zone",
+    extraTagLabel: "Asset / warranty ref",
+    extraTagPlaceholder: "Asset / warranty ID (e.g. AC-Split-2T)",
+    amountPlaceholder: "Quote / service charge",
+    notesPlaceholder: "Scope of work, spare materials or warranty notes",
+    boardSubtitle: "Kanban workbench for field technicians, specialists, site visits, and service teams.",
+    extraFields: [
+      {
+        key: "visit_mode",
+        label: "Service mode",
+        type: "select",
+        options: ["On-Site Visit", "In-Shop Service", "AMC Inspection", "Remote Support"],
+      },
+      { key: "warranty_note", label: "Warranty / AMC", type: "text", placeholder: "Warranty / AMC status (optional)" },
+    ],
+  },
+};
+
+export function getIndustryFieldCopy(key: IndustryKey | string | null | undefined): IndustryFieldCopy {
+  if (key && key in INDUSTRY_FIELD_COPY) {
+    return INDUSTRY_FIELD_COPY[key as IndustryKey];
+  }
+  return INDUSTRY_FIELD_COPY.services;
+}
+
+export function extractIndustryCustomFields(meta: Record<string, unknown> | null | undefined): Record<string, string> {
+  if (!meta || typeof meta !== "object") return {};
+  const raw = meta["custom_fields"];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === "string" && v.trim()) out[k] = v.trim();
+  }
+  return out;
+}
+
+export function formatIndustryCustomFieldBadges(
+  key: IndustryKey | string | null | undefined,
+  meta: Record<string, unknown> | null | undefined,
+): { label: string; value: string }[] {
+  const copy = getIndustryFieldCopy(key);
+  const values = extractIndustryCustomFields(meta);
+  const out: { label: string; value: string }[] = [];
+  for (const def of copy.extraFields) {
+    const val = values[def.key];
+    if (val) out.push({ label: def.label, value: val });
+  }
+  for (const [k, val] of Object.entries(values)) {
+    if (!copy.extraFields.some((f) => f.key === k) && val) {
+      out.push({ label: k.replace(/_/g, " "), value: val });
+    }
+  }
+  return out;
+}
+
 export const SHOOT_CATEGORIES = [
   "Wedding",
   "Pre-Wedding",

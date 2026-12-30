@@ -36,6 +36,7 @@ import {
   Compass,
   ConciergeBell,
   CreditCard,
+  Crown,
   Database,
   DollarSign,
   Dumbbell,
@@ -404,6 +405,10 @@ function resolveContextualNavIcon(id: string, ctx?: NavIconContext): NavIconComp
   }
   if (id === "projects") {
     if (ctx.businessType === "photography_videography") return Camera;
+    if (ctx.businessType === "beauty_personal_care") return Crown;
+    if (ctx.businessType === "healthcare_wellness") return HeartPulse;
+    if (ctx.businessType === "automotive") return Wrench;
+    if (ctx.businessType === "education_coaching") return GraduationCap;
     if (ctx.businessType === "events_entertainment") return PartyPopper;
     if (ctx.businessType === "real_estate_construction") return HardHat;
     if (ctx.businessType === "media_printing_advertising") return Megaphone;
@@ -586,6 +591,23 @@ const WORK_TAB_ICONS: Record<string, NavIconComponent> = {
   campaigns: MessageCircle,
   landmark: Landmark,
 };
+
+const INDUSTRY_MODULE_ICONS: Record<string, NavIconComponent> = {
+  retail: ShoppingBag,
+  supermarket: ShoppingCart,
+  salon: Scissors,
+  clinic: Stethoscope,
+  gym: Dumbbell,
+  hotel: Hotel,
+  education: GraduationCap,
+  jewellery: Gem,
+  automobile: Car,
+  services: Wrench,
+};
+
+export function industryModuleIcon(key: string): NavIconComponent {
+  return INDUSTRY_MODULE_ICONS[key] ?? Wrench;
+}
 
 export function workTabIcon(id: string, ctx?: NavIconContext): NavIconComponent {
   const contextual = resolveContextualNavIcon(id, ctx);

@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { ChefHat, Scissors, Utensils, UtensilsCrossed } from "lucide-react";
+import { ChefHat, Crown, Scissors, Utensils, UtensilsCrossed } from "lucide-react";
 import { BUSINESS_TYPES } from "@/lib/business-types";
 import { INDUSTRY_CATEGORIES } from "@/lib/industry-directory";
+import {
+  formatIndustryCustomFieldBadges,
+  getIndustryFieldCopy,
+  INDUSTRY_MODULES,
+} from "@/lib/ops-suite-rules";
 import { CATEGORY_ICONS, INDUSTRY_ICONS, categoryIcon } from "@/components/icons/CategoryIcon";
-import { manageItemIcon, workTabIcon } from "@/lib/nav-icons";
+import { industryModuleIcon, manageItemIcon, workTabIcon } from "@/lib/nav-icons";
 import {
   UNIVERSAL_ICONS, detectDuplicateKeys, detectMissingMappings, resolveIcon, sanitizeSvg,
 } from "@/lib/icon-registry";
@@ -43,7 +48,38 @@ describe("Universal SVG icon registry", () => {
     const salonCtx = { businessType: "beauty_personal_care", industryCategory: "beauty_salon_personal_care" };
     expect(manageItemIcon("menu", salonCtx)).toBe(Scissors);
     expect(manageItemIcon("pos_floor", salonCtx)).toBe(Scissors);
+    expect(manageItemIcon("projects", salonCtx)).toBe(Crown);
     expect(workTabIcon("menu", salonCtx)).toBe(Scissors);
+
+    // Every one of the 10 INDUSTRY_MODULES tabs has its own strictly unique icon.
+    const moduleIcons = INDUSTRY_MODULES.map((m) => industryModuleIcon(m.key));
+    expect(new Set(moduleIcons).size).toBe(INDUSTRY_MODULES.length);
+
+    // Salons and other non-medical businesses never see doctor/patient/OT field placeholders.
+    const salonCopy = getIndustryFieldCopy("salon");
+    expect(`${salonCopy.staffLabel} ${salonCopy.customerLabel} ${salonCopy.locationPlaceholder}`).not.toMatch(/doctor|patient|\bOT\b/i);
+    // Every industry has its own distinct custom fields, placeholders, and badge formatting.
+    const seenTitlePlaceholders = new Set<string>();
+    const seenExtraTagPlaceholders = new Set<string>();
+    for (const m of INDUSTRY_MODULES) {
+      const copy = getIndustryFieldCopy(m.key);
+      expect(copy.extraFields.length, m.key).toBeGreaterThanOrEqual(2);
+      seenTitlePlaceholders.add(copy.titlePlaceholder);
+      seenExtraTagPlaceholders.add(copy.extraTagPlaceholder);
+    }
+    expect(seenTitlePlaceholders.size).toBe(INDUSTRY_MODULES.length);
+    expect(seenExtraTagPlaceholders.size).toBe(INDUSTRY_MODULES.length);
+
+    const autoBadges = formatIndustryCustomFieldBadges("automobile", {
+      custom_fields: { odometer_km: "42500", fuel_level: "1/2 Tank" },
+    });
+    expect(autoBadges).toEqual([
+      { label: "Odometer (km)", value: "42500" },
+      { label: "Fuel level", value: "1/2 Tank" },
+    ]);
+    const clinicCopyCheck = getIndustryFieldCopy("clinic");
+    expect(clinicCopyCheck.staffLabel).toMatch(/Doctor/);
+    expect(clinicCopyCheck.customerLabel).toBe("Patient");
 
     const foodIcons = new Set<unknown>([Utensils, UtensilsCrossed, ChefHat]);
     for (const bt of BUSINESS_TYPES) {

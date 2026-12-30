@@ -3442,6 +3442,7 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
         priority: z.enum(["urgent", "high", "normal", "low"]).optional(),
         customerName: z.string().max(120).optional(),
         customerPhone: z.string().max(30).optional(),
+        customFields: z.record(z.string().trim().min(1).max(40), z.string().max(160)).optional(),
       })
       .parse(d),
   )
@@ -3479,6 +3480,13 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
         existing.meta && typeof existing.meta === "object" && !Array.isArray(existing.meta)
           ? existing.meta
           : {};
+      const cleanCustomFields = data.customFields
+        ? Object.fromEntries(
+            Object.entries(data.customFields)
+              .map(([k, v]) => [k.trim(), v.trim()] as const)
+              .filter(([k, v]) => Boolean(k && v)),
+          )
+        : undefined;
       const nextMeta: Record<string, JsonValue> = {
         ...baseMeta,
         ...(data.notes !== undefined ? { notes: data.notes } : {}),
@@ -3494,6 +3502,7 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
         ...(data.customerPhone !== undefined
           ? { customer_phone: data.customerPhone.trim() }
           : {}),
+        ...(cleanCustomFields !== undefined ? { custom_fields: cleanCustomFields } : {}),
       };
       const updatePayload: Record<string, unknown> = {
         industry_key: data.industryKey,
@@ -3517,6 +3526,13 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
       if (error || !row) throw new Error(error?.message ?? "Failed to update record.");
       return row;
     }
+    const cleanInsertCustomFields = data.customFields
+      ? Object.fromEntries(
+          Object.entries(data.customFields)
+            .map(([k, v]) => [k.trim(), v.trim()] as const)
+            .filter(([k, v]) => Boolean(k && v)),
+        )
+      : undefined;
     const insertMeta: Record<string, JsonValue> = {
       notes: data.notes ?? "",
       tag: data.extraTag ?? "",
@@ -3530,6 +3546,9 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
         : {}),
       ...(data.customerPhone !== undefined
         ? { customer_phone: data.customerPhone.trim() }
+        : {}),
+      ...(cleanInsertCustomFields && Object.keys(cleanInsertCustomFields).length > 0
+        ? { custom_fields: cleanInsertCustomFields }
         : {}),
     };
     const { data: row, error } = await db

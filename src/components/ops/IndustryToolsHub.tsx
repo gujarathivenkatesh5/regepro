@@ -4,9 +4,9 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
   ArrowUpRight,
-  Briefcase,
   Calendar,
   Clock,
+  Layers,
   MapPin,
   Pencil,
   Plus,
@@ -38,7 +38,14 @@ import {
   toggleBusinessOpsModule,
   updateIndustryRecordStatus,
 } from "@/lib/ops-suite.functions";
-import { INDUSTRY_MODULES, type IndustryKey } from "@/lib/ops-suite-rules";
+import {
+  extractIndustryCustomFields,
+  formatIndustryCustomFieldBadges,
+  getIndustryFieldCopy,
+  INDUSTRY_MODULES,
+  type IndustryKey,
+} from "@/lib/ops-suite-rules";
+import { industryModuleIcon } from "@/lib/nav-icons";
 import { useBusinessCategoryMeta, useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 
@@ -71,6 +78,7 @@ export function IndustryToolsHub({
   const catMeta = useBusinessCategoryMeta(businessId);
   const userPickedTabRef = useRef(false);
   const [selected, setSelected] = useState<IndustryKey>(() => catMeta.defaultIndustryKey);
+  const [showAllIndustries, setShowAllIndustries] = useState(false);
   useEffect(() => {
     if (!userPickedTabRef.current && catMeta.businessType) {
       setSelected(catMeta.defaultIndustryKey);
@@ -102,8 +110,36 @@ export function IndustryToolsHub({
   });
 
   const def = INDUSTRY_MODULES.find((m) => m.key === selected) ?? INDUSTRY_MODULES[0]!;
-  const flagMap = new Map((q.data?.moduleFlags ?? []).map((f) => [f.module_key, f.enabled]));
+  const fieldCopy = getIndustryFieldCopy(def.key);
+  const flagMap = useMemo(
+    () => new Map((q.data?.moduleFlags ?? []).map((f) => [f.module_key, f.enabled])),
+    [q.data?.moduleFlags],
+  );
   const isEnabled = flagMap.get(selected) ?? true;
+  const recordKeysWithData = useMemo(
+    () => new Set((q.data?.industryRecords ?? []).map((r) => r.industry_key)),
+    [q.data?.industryRecords],
+  );
+  const displayedModules = useMemo(() => {
+    if (showAllIndustries || !catMeta.businessType) return orderedModules;
+    const focused = orderedModules.filter(
+      (m) =>
+        m.key === catMeta.defaultIndustryKey ||
+        m.key === selected ||
+        recordKeysWithData.has(m.key) ||
+        flagMap.get(m.key) === true,
+    );
+    return focused.length > 0 ? focused : [orderedModules[0]!];
+  }, [
+    showAllIndustries,
+    catMeta.businessType,
+    catMeta.defaultIndustryKey,
+    orderedModules,
+    selected,
+    recordKeysWithData,
+    flagMap,
+  ]);
+  const allowIndustryPicker = catMeta.businessType === "custom";
 
   const staffList = useMemo(() => q.data?.staff ?? [], [q.data?.staff]);
   const customerList = useMemo(() => q.data?.customers ?? [], [q.data?.customers]);
@@ -146,6 +182,7 @@ export function IndustryToolsHub({
     priority: "normal" as RecordPriority,
     extraTag: "",
     notes: "",
+    customFields: {} as Record<string, string>,
   });
 
   const [form, setForm] = useState(() => emptyForm(def.recordTypes[0]?.key ?? "work_order"));
@@ -167,6 +204,7 @@ export function IndustryToolsHub({
     priority: RecordPriority;
     extraTag: string;
     notes: string;
+    customFields: Record<string, string>;
   } | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
@@ -180,6 +218,7 @@ export function IndustryToolsHub({
         qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
         qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
         qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
+        qc.invalidateQueries({ queryKey: ["staff-assigned-work", businessId] }),
       ]);
       emitLiveSync({ businessId, domains: ["ops", "calendar", "notifications"] });
     } catch (e) {
@@ -191,22 +230,39 @@ export function IndustryToolsHub({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {orderedModules.map((m) => (
+      <div className="flex flex-wrap items-center gap-2">
+        {displayedModules.map((m) => {
+          const ModIcon = industryModuleIcon(m.key);
+          return (
+            <Button
+              type="button"
+              key={m.key}
+              size="sm"
+              variant={selected === m.key ? "hero" : "outline"}
+              onClick={() => {
+                userPickedTabRef.current = true;
+                setSelected(m.key);
+                setForm(emptyForm(m.recordTypes[0]?.key ?? "general"));
+              }}
+            >
+              <ModIcon className="size-3.5" aria-hidden /> {m.title}
+            </Button>
+          );
+        })}
+        {allowIndustryPicker && (orderedModules.length > displayedModules.length || showAllIndustries) ? (
           <Button
             type="button"
-            key={m.key}
             size="sm"
-            variant={selected === m.key ? "hero" : "outline"}
-            onClick={() => {
-              userPickedTabRef.current = true;
-              setSelected(m.key);
-              setForm(emptyForm(m.recordTypes[0]?.key ?? "general"));
-            }}
+            variant="ghost"
+            className="text-xs text-muted-foreground"
+            onClick={() => setShowAllIndustries((v) => !v)}
           >
-            <Briefcase className="size-3.5" /> {m.title}
+            <Layers className="size-3.5" aria-hidden />
+            {showAllIndustries
+              ? "Focus on my industry"
+              : `Browse all templates (+${orderedModules.length - displayedModules.length})`}
           </Button>
-        ))}
+        ) : null}
       </div>
 
       <SectionCard
@@ -265,12 +321,12 @@ export function IndustryToolsHub({
             ))}
           </div>
           <select
-            aria-label="Filter by assigned staff or doctor"
+            aria-label={`Filter by assigned ${fieldCopy.staffLabel.toLowerCase()}`}
             className="h-8 rounded-md border border-border bg-background px-2 text-xs"
             value={staffFilter}
             onChange={(e) => setStaffFilter(e.target.value)}
           >
-            <option value="all">Assigned staff / doctor: All</option>
+            <option value="all">{fieldCopy.staffLabel}: All</option>
             <option value="unassigned">Unassigned only</option>
             {staffList.map((s) => (
               <option key={s.id} value={s.id}>
@@ -295,17 +351,17 @@ export function IndustryToolsHub({
           </select>
           <Input
             className="lg:col-span-2"
-            placeholder="Record title / procedure / reference"
+            placeholder={fieldCopy.titlePlaceholder}
             value={form.title}
             onChange={(e) => setForm({ ...form, title: e.target.value })}
           />
           <select
-            aria-label="Assigned staff or doctor"
+            aria-label={`Assigned ${fieldCopy.staffLabel.toLowerCase()}`}
             className="h-9 rounded-md border border-border bg-background px-2 text-xs"
             value={form.staffId}
             onChange={(e) => setForm({ ...form, staffId: e.target.value })}
           >
-            <option value="">Unassigned staff / doctor</option>
+            <option value="">Unassigned ({fieldCopy.staffLabel.toLowerCase()})</option>
             {staffList.map((s) => (
               <option key={s.id} value={s.id}>
                 {staffLabel(s)}
@@ -314,7 +370,7 @@ export function IndustryToolsHub({
           </select>
 
           <select
-            aria-label="Customer or patient"
+            aria-label={fieldCopy.customerLabel}
             className="h-9 rounded-md border border-border bg-background px-2 text-xs"
             value={form.customerId}
             onChange={(e) => {
@@ -327,7 +383,7 @@ export function IndustryToolsHub({
               });
             }}
           >
-            <option value="">Select customer / patient (optional)</option>
+            <option value="">Select {fieldCopy.customerLabel.toLowerCase()} (optional)</option>
             {customerList.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -336,14 +392,14 @@ export function IndustryToolsHub({
             ))}
           </select>
           <Input
-            aria-label="Customer or patient name"
-            placeholder="Customer / patient name"
+            aria-label={`${fieldCopy.customerLabel} name`}
+            placeholder={`${fieldCopy.customerLabel} name`}
             maxLength={120}
             value={form.customerName}
             onChange={(e) => setForm({ ...form, customerName: e.target.value })}
           />
           <Input
-            aria-label="Customer or patient phone"
+            aria-label={`${fieldCopy.customerLabel} phone`}
             placeholder="Phone number"
             maxLength={30}
             value={form.customerPhone}
@@ -376,8 +432,8 @@ export function IndustryToolsHub({
             onChange={(e) => setForm({ ...form, scheduledTime: e.target.value })}
           />
           <Input
-            aria-label="Room or location"
-            placeholder="Room / OT / Bay / Location"
+            aria-label={fieldCopy.locationFieldLabel}
+            placeholder={fieldCopy.locationPlaceholder}
             maxLength={120}
             value={form.location}
             onChange={(e) => setForm({ ...form, location: e.target.value })}
@@ -398,18 +454,60 @@ export function IndustryToolsHub({
           <Input
             type="number"
             min={0}
-            placeholder={`Amount (${bizLocale.symbol})`}
+            aria-label={fieldCopy.amountPlaceholder}
+            placeholder={`${fieldCopy.amountPlaceholder} (${bizLocale.symbol})`}
             value={form.amount}
             onChange={(e) => setForm({ ...form, amount: e.target.value })}
           />
           <Input
-            placeholder="Tag / category (optional)"
+            aria-label={fieldCopy.extraTagLabel}
+            placeholder={fieldCopy.extraTagPlaceholder}
             maxLength={120}
             value={form.extraTag}
             onChange={(e) => setForm({ ...form, extraTag: e.target.value })}
           />
+          {fieldCopy.extraFields.map((cf) =>
+            cf.type === "select" ? (
+              <select
+                key={cf.key}
+                aria-label={cf.label}
+                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                value={form.customFields[cf.key] ?? ""}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    customFields: { ...form.customFields, [cf.key]: e.target.value },
+                  })
+                }
+              >
+                <option value="">{cf.label} (select)</option>
+                {(cf.options ?? []).map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <Input
+                key={cf.key}
+                type={cf.type}
+                aria-label={cf.label}
+                placeholder={cf.placeholder ?? cf.label}
+                maxLength={160}
+                value={form.customFields[cf.key] ?? ""}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    customFields: { ...form.customFields, [cf.key]: e.target.value },
+                  })
+                }
+              />
+            ),
+          )}
           <Input
-            placeholder="Notes / instructions"
+            className="sm:col-span-2 lg:col-span-3"
+            aria-label="Notes or instructions"
+            placeholder={fieldCopy.notesPlaceholder}
             maxLength={400}
             value={form.notes}
             onChange={(e) => setForm({ ...form, notes: e.target.value })}
@@ -439,6 +537,7 @@ export function IndustryToolsHub({
                       priority: form.priority,
                       extraTag: form.extraTag.trim(),
                       notes: form.notes.trim(),
+                      customFields: form.customFields,
                     },
                   }).then(() => setForm(emptyForm(form.recordType))),
                 `${def.title} record added`,
@@ -481,6 +580,8 @@ export function IndustryToolsHub({
               const recLabel =
                 def.recordTypes.find((rt) => rt.key === r.record_type)?.label ??
                 r.record_type.replace(/_/g, " ");
+              const customBadges = formatIndustryCustomFieldBadges(r.industry_key, meta);
+              const customFieldMap = extractIndustryCustomFields(meta);
 
               return (
                 <div
@@ -519,6 +620,11 @@ export function IndustryToolsHub({
                       )}
                       {branchName && <Badge variant="outline">{branchName}</Badge>}
                       {tagText && <Badge variant="outline">{tagText}</Badge>}
+                      {customBadges.map((cb) => (
+                        <Badge key={cb.label} variant="outline">
+                          {cb.label}: {cb.value}
+                        </Badge>
+                      ))}
                     </div>
                     <p className="text-muted-foreground tabular-nums">
                       {bizLocale.format(Number(r.amount))} · {r.created_at.slice(0, 10)}
@@ -563,7 +669,7 @@ export function IndustryToolsHub({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-8 px-2"
+                      className="min-h-8 px-2"
                       aria-label={`Edit ${r.title}`}
                       disabled={busy}
                       onClick={() =>
@@ -584,6 +690,7 @@ export function IndustryToolsHub({
                           priority: recPriority,
                           extraTag: tagText,
                           notes: notesText,
+                          customFields: customFieldMap,
                         })
                       }
                     >
@@ -593,7 +700,7 @@ export function IndustryToolsHub({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-8 px-2 text-destructive hover:text-destructive"
+                      className="min-h-8 px-2 text-destructive hover:text-destructive"
                       aria-label={`Delete ${r.title}`}
                       disabled={busy}
                       onClick={() => setDeleteTarget({ id: r.id, title: r.title })}
@@ -614,8 +721,8 @@ export function IndustryToolsHub({
           <DialogHeader>
             <DialogTitle>Edit {def.title} Record</DialogTitle>
             <DialogDescription>
-              Update record type, assigned staff/doctor, customer/patient, schedule, location,
-              amount, or notes.
+              Update record type, assigned {fieldCopy.staffLabel.toLowerCase()},{" "}
+              {fieldCopy.customerLabel.toLowerCase()}, schedule, location, amount, or notes.
             </DialogDescription>
           </DialogHeader>
           {editRec && (
@@ -654,7 +761,7 @@ export function IndustryToolsHub({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-ind-staff">Assigned staff / doctor</Label>
+                  <Label htmlFor="edit-ind-staff">Assigned {fieldCopy.staffLabel.toLowerCase()}</Label>
                   <select
                     id="edit-ind-staff"
                     className="h-9 rounded-md border border-border bg-background px-2 text-xs"
@@ -692,7 +799,7 @@ export function IndustryToolsHub({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-ind-cust">Linked customer / patient</Label>
+                  <Label htmlFor="edit-ind-cust">Linked {fieldCopy.customerLabel.toLowerCase()}</Label>
                   <select
                     id="edit-ind-cust"
                     className="h-9 rounded-md border border-border bg-background px-2 text-xs"
@@ -719,7 +826,7 @@ export function IndustryToolsHub({
                   </select>
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-ind-cname">Customer / patient name</Label>
+                  <Label htmlFor="edit-ind-cname">{fieldCopy.customerLabel} name</Label>
                   <Input
                     id="edit-ind-cname"
                     maxLength={120}
@@ -759,10 +866,11 @@ export function IndustryToolsHub({
                   />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-ind-loc">Room / location</Label>
+                  <Label htmlFor="edit-ind-loc">{fieldCopy.locationFieldLabel}</Label>
                   <Input
                     id="edit-ind-loc"
                     maxLength={120}
+                    placeholder={fieldCopy.locationPlaceholder}
                     value={editRec.location}
                     onChange={(e) => setEditRec({ ...editRec, location: e.target.value })}
                   />
@@ -788,7 +896,7 @@ export function IndustryToolsHub({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-ind-amount">Amount ({bizLocale.symbol})</Label>
+                  <Label htmlFor="edit-ind-amount">{fieldCopy.amountPlaceholder} ({bizLocale.symbol})</Label>
                   <Input
                     id="edit-ind-amount"
                     type="number"
@@ -798,15 +906,54 @@ export function IndustryToolsHub({
                   />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="edit-ind-tag">Tag (optional)</Label>
+                  <Label htmlFor="edit-ind-tag">{fieldCopy.extraTagLabel}</Label>
                   <Input
                     id="edit-ind-tag"
                     maxLength={120}
-                    placeholder="Reference tag or category"
+                    placeholder={fieldCopy.extraTagPlaceholder}
                     value={editRec.extraTag}
                     onChange={(e) => setEditRec({ ...editRec, extraTag: e.target.value })}
                   />
                 </div>
+                {fieldCopy.extraFields.map((cf) => (
+                  <div key={cf.key} className="grid gap-1.5">
+                    <Label htmlFor={`edit-ind-cf-${cf.key}`}>{cf.label}</Label>
+                    {cf.type === "select" ? (
+                      <select
+                        id={`edit-ind-cf-${cf.key}`}
+                        className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                        value={editRec.customFields[cf.key] ?? ""}
+                        onChange={(e) =>
+                          setEditRec({
+                            ...editRec,
+                            customFields: { ...editRec.customFields, [cf.key]: e.target.value },
+                          })
+                        }
+                      >
+                        <option value="">Select…</option>
+                        {(cf.options ?? []).map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <Input
+                        id={`edit-ind-cf-${cf.key}`}
+                        type={cf.type}
+                        placeholder={cf.placeholder ?? cf.label}
+                        maxLength={160}
+                        value={editRec.customFields[cf.key] ?? ""}
+                        onChange={(e) =>
+                          setEditRec({
+                            ...editRec,
+                            customFields: { ...editRec.customFields, [cf.key]: e.target.value },
+                          })
+                        }
+                      />
+                    )}
+                  </div>
+                ))}
               </div>
 
               <div className="grid gap-1.5">
@@ -852,6 +999,7 @@ export function IndustryToolsHub({
                         priority: editRec.priority,
                         extraTag: editRec.extraTag.trim(),
                         notes: editRec.notes.trim(),
+                        customFields: editRec.customFields,
                       },
                     }).then(() => setEditRec(null)),
                   `${def.title} record updated`,

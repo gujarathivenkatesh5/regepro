@@ -42,7 +42,7 @@ import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
 import { ShareLink } from "@/components/operations/ShareLink";
 import { copyText } from "@/components/review/copy-text";
-import { has, StatusBadge, useBusinessLocale, type ModuleProps } from "./common";
+import { has, StatusBadge, useBusinessCategoryMeta, useBusinessLocale, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
 import { emitLiveSync } from "@/lib/live-sync";
 import { WEEKDAYS } from "@/lib/people-rules";
@@ -119,6 +119,7 @@ type ResourceOpt = {
 export function AppointmentsScreen({ businessId, perms, timezone }: ModuleProps) {
   const write = has(perms, "bookings.manage");
   const locale = useBusinessLocale(businessId);
+  const catMeta = useBusinessCategoryMeta(businessId);
   const currency = locale.currency;
   const tz = timezone || locale.timezone || "UTC";
   const todayStr = localDateYmd(new Date(), tz);
@@ -338,11 +339,22 @@ export function AppointmentsScreen({ businessId, perms, timezone }: ModuleProps)
     );
   }
 
+  const calendarResourceWords =
+    catMeta.defaultIndustryKey === "salon"
+      ? "stylist, chair or therapy room"
+      : catMeta.defaultIndustryKey === "clinic"
+        ? "doctor, clinician or consultation room"
+        : catMeta.defaultIndustryKey === "gym"
+          ? "trainer, studio or coach"
+          : catMeta.defaultIndustryKey === "automobile"
+            ? "service advisor, technician or bay"
+            : "staff member, room or resource";
+
   return (
     <div className="grid gap-4">
       <SectionCard
         title="Day calendar"
-        description={`Appointments for the chosen day (${tz}), one column per staff member, doctor, room or piece of equipment.`}
+        description={`Appointments for the chosen day (${tz}), one column per ${calendarResourceWords}.`}
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
             <div
@@ -372,7 +384,7 @@ export function AppointmentsScreen({ businessId, perms, timezone }: ModuleProps)
               </Button>
             </div>
             <select
-              aria-label="Filter by staff, doctor, or room calendar"
+              aria-label="Filter by resource or staff calendar"
               className="h-9 rounded-md border border-border bg-background px-2 text-xs"
               value={resourceFilter}
               onChange={(e) => setResourceFilter(e.target.value)}

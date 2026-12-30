@@ -94,12 +94,15 @@ async function assertTenantRef(
   id: string | null | undefined,
   businessId: string,
   label: string,
-  opts?: { activeOnly?: boolean },
+  opts?: { activeOnly?: boolean; status?: string },
 ) {
   if (!id) return;
   let q = db.from<{ id: string }>(table).select("id").eq("id", id).eq("business_id", businessId);
   if (opts?.activeOnly) {
     q = q.is("deleted_at", null).is("archived_at", null);
+  }
+  if (opts?.status) {
+    q = q.eq("status", opts.status);
   }
   const { data, error } = await q.maybeSingle();
   if (error) throw new Error(`Couldn't verify ${label}: ${error.message}`);
@@ -484,7 +487,7 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
       staffRes,
       custRes,
       prodRes,
-      indRes,
+      indRows,
       flagRes,
       globalModRes,
       callEventsRes,
@@ -584,9 +587,16 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
         .is("archived_at", null)
         .order("position"),
       db
-        .from<{ id: string; full_name: string }>("staff_members")
-        .select("id, full_name")
+        .from<{
+          id: string;
+          full_name: string;
+          display_name?: string | null;
+          branch_id: string | null;
+          business_roles?: { name?: string | null } | { name?: string | null }[] | null;
+        }>("staff_members")
+        .select("id, full_name, display_name, branch_id, business_roles(name)")
         .eq("business_id", data.businessId)
+        .eq("status", "active")
         .is("deleted_at", null)
         .is("archived_at", null)
         .order("full_name"),
@@ -604,12 +614,15 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId)
         .order("name")
         .limit(400),
-      db
-        .from<IndustryRecordRow>("industry_module_records")
-        .select("*")
-        .eq("business_id", data.businessId)
-        .order("created_at", { ascending: false })
-        .limit(150),
+      readAllPages<IndustryRecordRow>((from, to) =>
+        db
+          .from<IndustryRecordRow>("industry_module_records")
+          .select("*")
+          .eq("business_id", data.businessId)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
       db
         .from<{ module_key: string; enabled: boolean }>("business_module_flags")
         .select("module_key, enabled")
@@ -663,7 +676,6 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
       ["staff", staffRes],
       ["customers", custRes],
       ["products", prodRes],
-      ["industry records", indRes],
       ["module flags", flagRes],
       ["global modules", globalModRes],
       ["waiter call events", callEventsRes],
@@ -811,14 +823,23 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
       printers: printerRes.data ?? [],
       recipes,
       branches: branchesRes.data ?? [],
-      staff: staffRes.data ?? [],
+      staff: (staffRes.data ?? []).map((s) => {
+        const br = Array.isArray(s.business_roles) ? s.business_roles[0] : s.business_roles;
+        const displayName = (s.display_name ?? "").trim();
+        return {
+          id: s.id,
+          full_name: displayName || s.full_name,
+          branch_id: s.branch_id ?? null,
+          role_name: (br?.name ?? "").trim(),
+        };
+      }),
       customers: custRes.data ?? [],
       products: (prodRes.data ?? []).map((p) => ({
         ...p,
         cost: Number(p.cost ?? 0),
         stock_qty: Number(p.stock_qty ?? 0),
       })),
-      industryRecords: indRes.data ?? [],
+      industryRecords: indRows,
       moduleFlags: flagRes.data ?? [],
       globalModules: globalModRes.data ?? [],
       waiterCalls,
@@ -3092,6 +3113,11 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
         dueDate: z.string().nullable().default(null),
         notes: z.string().max(400).optional(),
         extraTag: z.string().max(120).optional(),
+        scheduledTime: z.string().max(20).optional(),
+        location: z.string().max(120).optional(),
+        priority: z.enum(["urgent", "high", "normal", "low"]).optional(),
+        customerName: z.string().max(120).optional(),
+        customerPhone: z.string().max(30).optional(),
       })
       .parse(d),
   )
@@ -3133,6 +3159,17 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
         ...baseMeta,
         ...(data.notes !== undefined ? { notes: data.notes } : {}),
         ...(data.extraTag !== undefined ? { tag: data.extraTag } : {}),
+        ...(data.scheduledTime !== undefined
+          ? { scheduled_time: data.scheduledTime.trim() }
+          : {}),
+        ...(data.location !== undefined ? { location: data.location.trim() } : {}),
+        ...(data.priority !== undefined ? { priority: data.priority } : {}),
+        ...(data.customerName !== undefined
+          ? { customer_name: data.customerName.trim() }
+          : {}),
+        ...(data.customerPhone !== undefined
+          ? { customer_phone: data.customerPhone.trim() }
+          : {}),
       };
       const updatePayload: Record<string, unknown> = {
         industry_key: data.industryKey,
@@ -3156,6 +3193,21 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
       if (error || !row) throw new Error(error?.message ?? "Failed to update record.");
       return row;
     }
+    const insertMeta: Record<string, JsonValue> = {
+      notes: data.notes ?? "",
+      tag: data.extraTag ?? "",
+      ...(data.scheduledTime !== undefined
+        ? { scheduled_time: data.scheduledTime.trim() }
+        : {}),
+      ...(data.location !== undefined ? { location: data.location.trim() } : {}),
+      ...(data.priority !== undefined ? { priority: data.priority } : {}),
+      ...(data.customerName !== undefined
+        ? { customer_name: data.customerName.trim() }
+        : {}),
+      ...(data.customerPhone !== undefined
+        ? { customer_phone: data.customerPhone.trim() }
+        : {}),
+    };
     const { data: row, error } = await db
       .from<IndustryRecordRow>("industry_module_records")
       .insert({
@@ -3168,7 +3220,7 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
         staff_id: data.staffId ?? null,
         amount: data.amount,
         due_date: cleanDueDate,
-        meta: { notes: data.notes ?? "", tag: data.extraTag ?? "" },
+        meta: insertMeta,
         created_by: userId,
       })
       .select("*")
@@ -4258,7 +4310,7 @@ export const listShootsWorkspaceForStaff = createServerFn({ method: "POST" })
       write: false,
     });
     const db = await dbAdmin();
-    const [shoots, pkgRes, payments] = await Promise.all([
+    const [shoots, pkgRes, payments, staffRes, crewRows] = await Promise.all([
       readAllPages<StaffShootRow>((from, to) =>
         db
           .from<StaffShootRow>("studio_shoots")
@@ -4282,12 +4334,124 @@ export const listShootsWorkspaceForStaff = createServerFn({ method: "POST" })
           .order("id")
           .range(from, to),
       ),
+      db
+        .from<{
+          id: string;
+          full_name: string;
+          display_name?: string | null;
+          branch_id: string | null;
+          business_roles?: { name?: string | null } | { name?: string | null }[] | null;
+        }>("staff_members")
+        .select("id, full_name, display_name, branch_id, business_roles(name)")
+        .eq("business_id", data.businessId)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .order("full_name"),
+      readAllPages<{
+        id: string;
+        staff_id: string | null;
+        meta: Record<string, JsonValue> | null;
+        status: string;
+        due_date: string | null;
+      }>((from, to) =>
+        db
+          .from<{
+            id: string;
+            staff_id: string | null;
+            meta: Record<string, JsonValue> | null;
+            status: string;
+            due_date: string | null;
+          }>("industry_module_records")
+          .select("id, staff_id, meta, status, due_date")
+          .eq("business_id", data.businessId)
+          .eq("record_type", "shoot_crew")
+          .order("id")
+          .range(from, to),
+      ),
     ]);
     if (pkgRes.error) throw new Error(pkgRes.error.message);
+    if (staffRes.error) throw new Error(staffRes.error.message);
+
+    const staff = (staffRes.data ?? []).map((s) => {
+      const br = Array.isArray(s.business_roles) ? s.business_roles[0] : s.business_roles;
+      const displayName = (s.display_name ?? "").trim();
+      return {
+        id: s.id,
+        full_name: displayName || s.full_name,
+        role_name: (br?.name ?? "").trim(),
+        branch_id: s.branch_id ?? null,
+      };
+    });
+
+    const staffNameMap = new Map(staff.map((s) => [s.id, s.full_name]));
+    const missingStaffIds = [
+      ...new Set(
+        crewRows
+          .map((c) => c.staff_id)
+          .filter((id): id is string => Boolean(id && !staffNameMap.has(id))),
+      ),
+    ];
+    if (missingStaffIds.length > 0) {
+      for (const chunk of chunkIds(missingStaffIds, 100)) {
+        const extraStaff = await db
+          .from<{ id: string; full_name: string; display_name?: string | null }>("staff_members")
+          .select("id, full_name, display_name")
+          .eq("business_id", data.businessId)
+          .in("id", chunk);
+        if (extraStaff.error) throw new Error(extraStaff.error.message);
+        for (const s of extraStaff.data ?? []) {
+          const displayName = (s.display_name ?? "").trim();
+          staffNameMap.set(s.id, displayName || s.full_name);
+        }
+      }
+    }
+
+    const crewByShoot: Record<
+      string,
+      {
+        id: string;
+        staff_id: string;
+        staff_name: string;
+        role_category: string;
+        shoot_category: string;
+      }[]
+    > = {};
+    const shootCategories: Record<string, string> = {};
+
+    for (const row of crewRows) {
+      const meta =
+        row.meta && typeof row.meta === "object" && !Array.isArray(row.meta) ? row.meta : {};
+      const shootId = typeof meta["shoot_id"] === "string" ? meta["shoot_id"].trim() : "";
+      if (!shootId) continue;
+      const shootCategory =
+        typeof meta["shoot_category"] === "string" ? meta["shoot_category"].trim() : "";
+      if (shootCategory && !shootCategories[shootId]) {
+        shootCategories[shootId] = shootCategory;
+      }
+      if (!row.staff_id) continue;
+      const roleCategory =
+        typeof meta["role_category"] === "string" && meta["role_category"].trim()
+          ? meta["role_category"].trim()
+          : "Crew";
+      const list = crewByShoot[shootId] ?? [];
+      list.push({
+        id: row.id,
+        staff_id: row.staff_id,
+        staff_name: staffNameMap.get(row.staff_id) ?? "Team member",
+        role_category: roleCategory,
+        shoot_category: shootCategory,
+      });
+      crewByShoot[shootId] = list;
+    }
+
     return {
       shoots,
       packages: pkgRes.data ?? [],
       payments,
+      staff,
+      crewByShoot,
+      shootCategories,
     };
   });
 
@@ -4311,16 +4475,39 @@ export const saveStudioShootForStaff = createServerFn({ method: "POST" })
         gallery_url: z.string().max(1000).default(""),
         gallery_shared: z.boolean().default(false),
         notes: z.string().max(1000).default(""),
+        shootCategory: z.string().max(80).optional(),
+        crewAssignments: z
+          .array(
+            z.object({
+              staffId: uuid,
+              roleCategory: z.string().trim().min(1).max(60),
+            }),
+          )
+          .max(30)
+          .optional(),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireOpsPermission(context.supabase, data.businessId, SHOOT_WRITE_PERMS);
+    const { userId } = await requireOpsPermission(
+      context.supabase,
+      data.businessId,
+      SHOOT_WRITE_PERMS,
+    );
     const db = await dbAdmin();
     if (data.gallery_url && !/^https:\/\/\S+$/.test(data.gallery_url.trim())) {
       throw new Error("Gallery link must be a full https:// URL.");
     }
-    await assertTenantRef(db, "studio_packages", data.package_id, data.businessId, "Package");
+    const uniqueCrewStaffIds = [...new Set((data.crewAssignments ?? []).map((c) => c.staffId))];
+    await Promise.all([
+      assertTenantRef(db, "studio_packages", data.package_id, data.businessId, "Package"),
+      ...uniqueCrewStaffIds.map((staffId) =>
+        assertTenantRef(db, "staff_members", staffId, data.businessId, "Staff member", {
+          activeOnly: true,
+          status: "active",
+        }),
+      ),
+    ]);
     const row = {
       business_id: data.businessId,
       title: data.title,
@@ -4348,6 +4535,94 @@ export const saveStudioShootForStaff = createServerFn({ method: "POST" })
           .single()
       : await db.from<StaffShootRow>("studio_shoots").insert(row).select("*").single();
     if (res.error || !res.data) throw new Error(res.error?.message ?? "Failed to save shoot.");
+
+    const crewStatus =
+      res.data.status === "delivered"
+        ? "completed"
+        : res.data.status === "cancelled"
+          ? "cancelled"
+          : "open";
+    const shootCategory = (data.shootCategory ?? "").trim();
+
+    if (data.crewAssignments !== undefined) {
+      const { error: delErr } = await db
+        .from("industry_module_records")
+        .delete()
+        .eq("business_id", data.businessId)
+        .eq("record_type", "shoot_crew")
+        .eq("meta->>shoot_id", res.data.id);
+      if (delErr) throw new Error(`Couldn't clear previous shoot crew: ${delErr.message}`);
+
+      const seenPairs = new Set<string>();
+      const dedupedCrew = data.crewAssignments.filter((c) => {
+        const key = `${c.staffId}:${c.roleCategory.trim().toLowerCase()}`;
+        if (seenPairs.has(key)) return false;
+        seenPairs.add(key);
+        return true;
+      });
+      if (dedupedCrew.length > 0) {
+        const crewInsert = dedupedCrew.map((c) => ({
+          business_id: data.businessId,
+          industry_key: "services",
+          record_type: "shoot_crew",
+          staff_id: c.staffId,
+          title: res.data!.title,
+          due_date: res.data!.shoot_date,
+          amount: 0,
+          status: crewStatus,
+          created_by: userId,
+          meta: {
+            shoot_id: res.data!.id,
+            shoot_category: shootCategory,
+            role_category: c.roleCategory.trim(),
+            client_name: res.data!.client_name,
+            client_phone: res.data!.client_phone,
+            location: res.data!.location,
+            scheduled_time: res.data!.shoot_time,
+          },
+        }));
+        const { error: insErr } = await db
+          .from("industry_module_records")
+          .insert(crewInsert);
+        if (insErr) throw new Error(`Couldn't save shoot crew: ${insErr.message}`);
+      }
+    } else if (data.id) {
+      const { data: existingCrew, error: existingErr } = await db
+        .from<{ id: string; meta: Record<string, JsonValue> | null }>("industry_module_records")
+        .select("id, meta")
+        .eq("business_id", data.businessId)
+        .eq("record_type", "shoot_crew")
+        .eq("meta->>shoot_id", res.data.id);
+      if (existingErr) throw new Error(`Couldn't load shoot crew: ${existingErr.message}`);
+      const nowIso = new Date().toISOString();
+      await Promise.all(
+        (existingCrew ?? []).map(async (cr) => {
+          const baseMeta =
+            cr.meta && typeof cr.meta === "object" && !Array.isArray(cr.meta) ? cr.meta : {};
+          const nextMeta: Record<string, JsonValue> = {
+            ...baseMeta,
+            client_name: res.data!.client_name,
+            client_phone: res.data!.client_phone,
+            location: res.data!.location,
+            scheduled_time: res.data!.shoot_time,
+            ...(data.shootCategory !== undefined ? { shoot_category: shootCategory } : {}),
+          };
+          const { error: updErr } = await db
+            .from("industry_module_records")
+            .update({
+              title: res.data!.title,
+              due_date: res.data!.shoot_date,
+              status: crewStatus,
+              meta: nextMeta,
+              updated_at: nowIso,
+            })
+            .eq("id", cr.id)
+            .eq("business_id", data.businessId);
+          if (updErr) throw new Error(`Couldn't sync shoot crew: ${updErr.message}`);
+        }),
+      );
+    }
+
     return res.data;
   });
 
@@ -4490,6 +4765,15 @@ export const deleteStudioRowForStaff = createServerFn({ method: "POST" })
       .eq("id", data.id)
       .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);
+    if (data.table === "studio_shoots") {
+      const { error: crewErr } = await db
+        .from("industry_module_records")
+        .delete()
+        .eq("business_id", data.businessId)
+        .eq("record_type", "shoot_crew")
+        .eq("meta->>shoot_id", data.id);
+      if (crewErr) throw new Error(crewErr.message);
+    }
     return { ok: true };
   });
 

@@ -42,6 +42,7 @@ import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { chunkIds } from "@/lib/chunk";
+import { emitLiveSync } from "@/lib/live-sync";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { readAllPages } from "@/lib/complete-read";
@@ -259,6 +260,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     void qc.invalidateQueries({ queryKey: ["quotations", businessId] });
     void qc.invalidateQueries({ queryKey: ["work-assigned-leads-count", businessId] });
     void qc.invalidateQueries({ queryKey: ["crm-refs", businessId] });
+    emitLiveSync({ businessId, domains: ["leads", "crm", "calendar", "notifications"] });
   };
 
   const baseRows = useMemo(() => {

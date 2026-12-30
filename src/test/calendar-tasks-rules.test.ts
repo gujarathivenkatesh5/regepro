@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { BUSINESS_TYPE_IDS } from "@/lib/business-types";
 import {
   addDaysYmd,
+  buildIcsExport,
   buildMonthGrid,
   buildWeekGrid,
   bucketForDate,
   CALENDAR_CATEGORY_META,
+  CALENDAR_GROUP_BUCKETS,
   CALENDAR_SOURCE_LABELS,
   expandTeamShiftSummaries,
   expandUpcomingShiftEntries,
@@ -16,6 +18,7 @@ import {
   summarizeByCategory,
   summarizeByTeamMember,
   taskCategoryKey,
+  timelineSlotForTime,
   type CalendarSourceType,
   type RoleCalendarItem,
 } from "@/lib/calendar-tasks-rules";
@@ -208,6 +211,24 @@ describe("taskCategoryKey & industryRecordCategory", () => {
     expect(industryRecordCategory("education", "batch_plan")).toBe("projects");
     expect(industryRecordCategory("education", "fee_installment")).toBe("finance");
     expect(industryRecordCategory("real_estate", "site_visit")).toBe("sales");
+
+    // Medical / surgery records
+    expect(industryRecordCategory("clinic", "surgery")).toBe("bookings");
+    expect(industryRecordCategory("clinic", "surgery_schedule")).toBe("bookings");
+    expect(industryRecordCategory("clinic", "doctor_round")).toBe("bookings");
+    expect(industryRecordCategory("clinic", "opd_visit")).toBe("bookings");
+    expect(industryRecordCategory("clinic", "diagnostic_slot")).toBe("bookings");
+    expect(industryRecordCategory("healthcare", "consultation")).toBe("bookings");
+    expect(industryRecordCategory("custom", "surgery_schedule")).toBe("bookings");
+
+    // Salon & spa records
+    expect(industryRecordCategory("salon", "bridal_booking")).toBe("bookings");
+    expect(industryRecordCategory("salon", "stylist_session")).toBe("bookings");
+
+    // Service site visits & installations
+    expect(industryRecordCategory("services", "site_visit")).toBe("service");
+    expect(industryRecordCategory("services", "installation")).toBe("service");
+    expect(industryRecordCategory("retail", "installation")).toBe("service");
   });
 });
 
@@ -771,5 +792,125 @@ describe("shift attribution & month-long team shift expansion", () => {
       branchId: "br-2",
       moduleLabel: "Team shifts",
     });
+  });
+});
+
+describe("timelineSlotForTime & CALENDAR_GROUP_BUCKETS", () => {
+  it("classifies morning, afternoon, evening, and all_day accurately", () => {
+    expect(CALENDAR_GROUP_BUCKETS.map((b) => b.key)).toEqual([
+      "all_day",
+      "morning",
+      "afternoon",
+      "evening",
+    ]);
+
+    expect(timelineSlotForTime("00:00")).toBe("morning");
+    expect(timelineSlotForTime("09:30")).toBe("morning");
+    expect(timelineSlotForTime("11:59")).toBe("morning");
+    expect(timelineSlotForTime("09:00–18:00")).toBe("morning");
+    expect(timelineSlotForTime("SLA 08:45")).toBe("morning");
+    expect(timelineSlotForTime("10 am")).toBe("morning");
+
+    expect(timelineSlotForTime("12:00")).toBe("afternoon");
+    expect(timelineSlotForTime("14:15")).toBe("afternoon");
+    expect(timelineSlotForTime("16:59")).toBe("afternoon");
+    expect(timelineSlotForTime("Pickup 13:00")).toBe("afternoon");
+    expect(timelineSlotForTime("2:30 pm")).toBe("afternoon");
+
+    expect(timelineSlotForTime("17:00")).toBe("evening");
+    expect(timelineSlotForTime("19:45")).toBe("evening");
+    expect(timelineSlotForTime("23:59")).toBe("evening");
+    expect(timelineSlotForTime("Return 18:10")).toBe("evening");
+    expect(timelineSlotForTime("6 pm – 11 pm")).toBe("evening");
+
+    expect(timelineSlotForTime("All day")).toBe("all_day");
+    expect(timelineSlotForTime("Due date")).toBe("all_day");
+    expect(timelineSlotForTime("Active")).toBe("all_day");
+    expect(timelineSlotForTime("Shoot day")).toBe("all_day");
+    expect(timelineSlotForTime("")).toBe("all_day");
+    expect(timelineSlotForTime("25:00")).toBe("all_day");
+    expect(timelineSlotForTime("12:75")).toBe("all_day");
+  });
+});
+
+describe("buildIcsExport", () => {
+  it("generates RFC-5545 VCALENDAR with UTC timed events, DATE all-day events, and escaped text", () => {
+    const timed = makeItem({
+      id: "job:123",
+      sourceId: "123",
+      sourceType: "service_job",
+      categoryKey: "bookings",
+      categoryLabel: "Appointments & Queue",
+      date: "2026-12-28",
+      timeLabel: "10:30–12:15",
+      title: "ACL Reconstruction, Patient A; Pre-op",
+      subtitle: "Clinic · Surgery / Procedure Schedule",
+      assigneeLabel: "Dr. Meera (Surgeon)",
+      location: "OT-2, Floor 3; Main Wing",
+      branchLabel: "City Hospital",
+      customerName: "Rohan Das",
+      contactPhone: "+919876543210",
+      detailNotes: "Confirm fasting\\consent\nPrepare kit; sterile tray, extra gowns",
+      moduleLabel: "Clinic · Surgery / Procedure Schedule",
+      status: "in_progress",
+      priority: "urgent",
+    });
+    const allDay = makeItem({
+      id: "task:456",
+      sourceId: "456",
+      sourceType: "task",
+      categoryKey: "general",
+      categoryLabel: "General",
+      date: "2026-12-31",
+      timeLabel: "Due date",
+      title: "Year-end stock audit",
+      subtitle: "Store checklist",
+      status: "cancelled",
+      moduleLabel: "Staff Tasks",
+    });
+
+    const ics = buildIcsExport([timed, allDay], "City Hospital; Main, Calendar");
+    expect(ics.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
+    expect(ics.endsWith("END:VCALENDAR\r\n")).toBe(true);
+    expect(ics).toContain("VERSION:2.0\r\n");
+    expect(ics).toContain("X-WR-CALNAME:City Hospital\\; Main\\, Calendar\r\n");
+
+    // Timed event UTC DTSTART/DTEND
+    expect(ics).toContain("DTSTART:20261228T103000Z\r\n");
+    expect(ics).toContain("DTEND:20261228T121500Z\r\n");
+    expect(ics).toContain("SUMMARY:ACL Reconstruction\\, Patient A\\; Pre-op\r\n");
+    expect(ics).toContain("LOCATION:OT-2\\, Floor 3\\; Main Wing · City Hospital\r\n");
+    expect(ics).toContain("CATEGORIES:Appointments & Queue,Clinic · Surgery / Procedure Schedule\r\n");
+    expect(ics).toContain(
+      "DESCRIPTION:Clinic · Surgery / Procedure Schedule\\nCustomer: Rohan Das\\nPhone: +919876543210\\nAssigned: Dr. Meera (Surgeon)\\nStatus: in_progress\\nPriority: urgent\\nConfirm fasting\\\\consent\\nPrepare kit\\; sterile tray\\, extra gowns\r\n",
+    );
+    expect(ics).toContain("STATUS:CONFIRMED\r\n");
+
+    // All-day event DATE DTSTART/DTEND across year boundary
+    expect(ics).toContain("DTSTART;VALUE=DATE:20261231\r\n");
+    expect(ics).toContain("DTEND;VALUE=DATE:20270101\r\n");
+    expect(ics).toContain("STATUS:CANCELLED\r\n");
+  });
+
+  it("defaults single timed events to 1 hour duration and supports shorthand business aliases", () => {
+    const singleTime = makeItem({
+      id: "appt:789",
+      date: "2026-12-28",
+      timeLabel: "23:30",
+      title: "Late round",
+    });
+    const ics = buildIcsExport([singleTime], "Clinic");
+    expect(ics).toContain("DTSTART:20261228T233000Z\r\n");
+    expect(ics).toContain("DTEND:20261229T003000Z\r\n");
+
+    expect(recommendedCategoriesForBusiness("clinic")).toContain("bookings");
+    expect(recommendedCategoriesForBusiness("studio")).toContain("shoots");
+    expect(recommendedCategoriesForBusiness("salon")).toContain("bookings");
+    expect(recommendedCategoriesForBusiness("restaurant")).toContain("dining");
+    expect(recommendedCategoriesForBusiness("hotel")).toContain("hospitality");
+    expect(recommendedCategoriesForBusiness("automobile")).toContain("service");
+    expect(recommendedCategoriesForBusiness("education")).toContain("projects");
+    expect(recommendedCategoriesForBusiness("retail")).toContain("inventory");
+    expect(recommendedCategoriesForBusiness("services")).toContain("sales");
   });
 });

@@ -13,6 +13,7 @@ import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { isDeletedLead } from "@/lib/crm-lead-assistant";
+import { emitLiveSync } from "@/lib/live-sync";
 import {
   completeCrmFollowupServer,
   listCrmDashboardFollowups,
@@ -171,6 +172,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
     void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
     void qc.invalidateQueries({ queryKey: ["work-assigned-leads-count", businessId] });
     void qc.invalidateQueries({ queryKey: ["crm-refs", businessId] });
+    emitLiveSync({ businessId, domains: ["crm", "leads", "calendar", "notifications"] });
   };
 
   async function confirmDone() {

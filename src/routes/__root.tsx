@@ -197,12 +197,27 @@ function RootComponent() {
   const router = useRouter();
 
   useEffect(() => {
+    const current = queryClient.getDefaultOptions();
+    queryClient.setDefaultOptions({
+      ...current,
+      queries: {
+        ...current.queries,
+        refetchOnReconnect: current.queries?.refetchOnReconnect ?? true,
+      },
+    });
+  }, [queryClient]);
+
+  useEffect(() => {
     void registerAppOfflineSupport().catch(() => undefined);
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
     const onSwMessage = (event: MessageEvent) => {
       const data = event.data;
       if (!data || typeof data !== "object") return;
-      if (data.type === "RGP_BACKGROUND_SYNC" || data.type === "RGP_PERIODIC_SYNC") {
+      if (
+        data.type === "RGP_BACKGROUND_SYNC" ||
+        data.type === "RGP_PERIODIC_SYNC" ||
+        data.type === "RGP_PUSH_RECEIVED"
+      ) {
         void queryClient.invalidateQueries();
       }
     };

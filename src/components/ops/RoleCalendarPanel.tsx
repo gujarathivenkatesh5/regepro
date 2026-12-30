@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -14,6 +14,7 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  Download,
   Eye,
   Layers,
   ListTodo,
@@ -22,6 +23,7 @@ import {
   MapPin,
   Phone,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   User,
@@ -50,8 +52,10 @@ import { getBusinessType } from "@/lib/business-types";
 import {
   AGENDA_BUCKET_LABELS,
   CALENDAR_CATEGORY_META,
+  CALENDAR_GROUP_BUCKETS,
   CALENDAR_SOURCE_LABELS,
   addDaysYmd,
+  buildIcsExport,
   buildMonthGrid,
   buildWeekGrid,
   bucketForDate,
@@ -59,17 +63,21 @@ import {
   recommendedCategoriesForBusiness,
   summarizeByCategory,
   summarizeByTeamMember,
+  timelineSlotForTime,
   type CalendarAgendaBucket,
   type CalendarCategoryKey,
   type CalendarSourceType,
   type RoleCalendarItem,
+  type TimelineSlot,
 } from "@/lib/calendar-tasks-rules";
 import {
   createQuickCalendarTask,
   getRoleUpcomingCalendar,
   reassignCalendarEntity,
+  updateCalendarEntryStatus,
   updateCalendarTaskStatus,
 } from "@/lib/calendar-tasks.functions";
+import { emitLiveSync } from "@/lib/live-sync";
 import { can, type PermissionSet } from "@/lib/people-rules";
 import { TASK_CATEGORIES, TASK_PRIORITIES, type TaskPriority } from "@/lib/task-rules";
 import { cn } from "@/lib/utils";
@@ -92,13 +100,37 @@ const TASK_STATUS_LABEL: Record<string, string> = {
   in_progress: "In progress",
   done: "Done",
   approved: "Approved",
+  open: "Open",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  requested: "Requested",
+  confirmed: "Confirmed",
+  checked_in: "Checked in",
+  no_show: "No-show",
 };
+
+const SERVICE_JOB_STATUS_OPTIONS = [
+  { value: "open", label: "Open / Queued" },
+  { value: "in_progress", label: "In progress" },
+  { value: "approved", label: "Approved / Ready" },
+  { value: "completed", label: "Completed" },
+  { value: "cancelled", label: "Cancelled" },
+] as const;
+
+const LEAD_STAGE_OPTIONS = [
+  { value: "new", label: "New" },
+  { value: "contacted", label: "Contacted" },
+  { value: "qualified", label: "Qualified" },
+  { value: "proposal", label: "Proposal" },
+  { value: "won", label: "Won" },
+  { value: "lost", label: "Lost" },
+] as const;
 
 const UNASSIGNED = "__unassigned__";
 const MINE = "__mine__";
 const NO_BRANCH = "__none__";
 
-type CalendarViewMode = "week" | "month" | "agenda" | "categories" | "team";
+type CalendarViewMode = "timeline" | "week" | "month" | "agenda" | "categories" | "team";
 type TaskCategoryValue = (typeof TASK_CATEGORIES)[number]["value"];
 
 interface QuickTaskFormState {
@@ -167,8 +199,10 @@ export function RoleCalendarPanel({
   onNavigate,
 }: RoleCalendarPanelProps) {
   const qc = useQueryClient();
+  const panelInstanceId = useId();
   const fetchCalendarFn = useServerFn(getRoleUpcomingCalendar);
   const updateTaskFn = useServerFn(updateCalendarTaskStatus);
+  const updateEntryStatusFn = useServerFn(updateCalendarEntryStatus);
   const reassignFn = useServerFn(reassignCalendarEntity);
   const createTaskFn = useServerFn(createQuickCalendarTask);
 
@@ -181,6 +215,7 @@ export function RoleCalendarPanel({
   const [bucketFilter, setBucketFilter] = useState<CalendarAgendaBucket | "all">("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
   const [selectedDay, setSelectedDay] = useState<string>("");
+  const [timelineDay, setTimelineDay] = useState<string>("");
   const [search, setSearch] = useState<string>("");
   const [monthCursor, setMonthCursor] = useState<{ year: number; month0: number } | null>(null);
   const [weekAnchorYmd, setWeekAnchorYmd] = useState<string>("");
@@ -206,6 +241,7 @@ export function RoleCalendarPanel({
     setBucketFilter("all");
     setPriorityFilter("all");
     setSelectedDay("");
+    setTimelineDay("");
     setSearch("");
     setMonthCursor(null);
     setWeekAnchorYmd("");
@@ -214,9 +250,47 @@ export function RoleCalendarPanel({
     setAddTaskDate(null);
   }, [businessId]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleMutated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ businessId?: string; origin?: string }>).detail;
+      if (detail?.origin === panelInstanceId) return;
+      if (!detail?.businessId || detail.businessId === businessId) {
+        void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+      }
+    };
+    window.addEventListener("rgp:calendar-mutated", handleMutated);
+    return () => window.removeEventListener("rgp:calendar-mutated", handleMutated);
+  }, [businessId, panelInstanceId, qc]);
+
+  const invalidateCalendarCaches = () => {
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+    void qc.invalidateQueries({ queryKey: ["appt-day", businessId] });
+    void qc.invalidateQueries({ queryKey: ["records", "appointments", businessId] });
+    void qc.invalidateQueries({ queryKey: ["leads", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-leads-board", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
+    void qc.invalidateQueries({ queryKey: ["ready-followups", businessId] });
+    void qc.invalidateQueries({ queryKey: ["work-assigned-leads-count", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-tasks", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("rgp:calendar-mutated", {
+          detail: { businessId, origin: panelInstanceId },
+        }),
+      );
+    }
+    emitLiveSync({ businessId, domains: ["calendar", "tasks", "crm", "leads", "ops", "bookings", "notifications"] });
+  };
+
   const calQ = useQuery({
     queryKey: ["role-calendar", businessId, daysAhead],
-    refetchInterval: 60_000,
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
     queryFn: () =>
       fetchCalendarFn({
         data: { businessId, daysAhead: Number(daysAhead) || 30 },
@@ -239,12 +313,58 @@ export function RoleCalendarPanel({
           ? { ...prev, status: vars.status }
           : prev,
       );
-      void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
-      void qc.invalidateQueries({ queryKey: ["staff-tasks", businessId] });
-      void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+      invalidateCalendarCaches();
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Could not update task");
+    },
+  });
+
+  const entryStatusMut = useMutation({
+    mutationFn: (vars: {
+      sourceType: "task" | "service_job" | "appointment" | "crm_followup" | "lead";
+      sourceId: string;
+      nextStatus: string;
+      outcome?: string;
+    }) =>
+      updateEntryStatusFn({
+        data: {
+          businessId,
+          sourceType: vars.sourceType,
+          sourceId: vars.sourceId,
+          nextStatus: vars.nextStatus,
+          ...(vars.outcome ? { outcome: vars.outcome } : {}),
+        },
+      }),
+    onSuccess: (_res, vars) => {
+      const msg =
+        vars.sourceType === "crm_followup"
+          ? "Follow-up marked done"
+          : vars.sourceType === "lead"
+            ? "Lead stage updated"
+            : vars.sourceType === "appointment"
+              ? "Appointment updated"
+              : "Record status updated";
+      toast.success(msg);
+      const closesFromCalendar =
+        vars.sourceType === "crm_followup" ||
+        (vars.sourceType === "lead" && (vars.nextStatus === "won" || vars.nextStatus === "lost")) ||
+        (vars.sourceType === "service_job" &&
+          (vars.nextStatus === "completed" || vars.nextStatus === "cancelled")) ||
+        (vars.sourceType === "appointment" &&
+          (vars.nextStatus === "completed" ||
+            vars.nextStatus === "no_show" ||
+            vars.nextStatus === "cancelled"));
+      setSelectedItem((prev) => {
+        if (!prev || prev.sourceId !== vars.sourceId || prev.sourceType !== vars.sourceType) {
+          return prev;
+        }
+        return closesFromCalendar ? null : { ...prev, status: vars.nextStatus };
+      });
+      invalidateCalendarCaches();
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not update item status");
     },
   });
 
@@ -275,12 +395,7 @@ export function RoleCalendarPanel({
             }
           : prev,
       );
-      void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
-      void qc.invalidateQueries({ queryKey: ["staff-tasks", businessId] });
-      void qc.invalidateQueries({ queryKey: ["crm-leads-board", businessId] });
-      void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
-      void qc.invalidateQueries({ queryKey: ["work-assigned-leads-count", businessId] });
-      void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+      invalidateCalendarCaches();
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Could not update assignment");
@@ -312,9 +427,7 @@ export function RoleCalendarPanel({
     onSuccess: () => {
       toast.success("Scheduled task added");
       setAddTaskDate(null);
-      void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
-      void qc.invalidateQueries({ queryKey: ["staff-tasks", businessId] });
-      void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+      invalidateCalendarCaches();
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Could not create task");
@@ -549,7 +662,7 @@ export function RoleCalendarPanel({
     [activeMonth.year, activeMonth.month0],
   );
 
-  const { dayStats, dayItemsMap } = useMemo(() => {
+  const { preBucketItems, dayStats, dayItemsMap } = useMemo(() => {
     const stats = new Map<string, { total: number; overdue: number }>();
     const byDay = new Map<string, RoleCalendarItem[]>();
     const preDay = filterCalendarItems(allItems, {
@@ -572,7 +685,7 @@ export function RoleCalendarPanel({
       list.push(it);
       byDay.set(it.date, list);
     }
-    return { dayStats: stats, dayItemsMap: byDay };
+    return { preBucketItems: preDay, dayStats: stats, dayItemsMap: byDay };
   }, [
     allItems,
     categoryFilter,
@@ -585,6 +698,26 @@ export function RoleCalendarPanel({
     search,
     todayYmd,
   ]);
+
+  const activeTimelineDay = timelineDay || todayYmd;
+
+  const timelineGroups = useMemo(() => {
+    const dayItems = dayItemsMap.get(activeTimelineDay) ?? [];
+    const carriedOverdue =
+      activeTimelineDay === todayYmd
+        ? preBucketItems.filter((it) => it.overdue && it.date < activeTimelineDay)
+        : [];
+    const slotMap: Record<TimelineSlot, RoleCalendarItem[]> = {
+      all_day: [],
+      morning: [],
+      afternoon: [],
+      evening: [],
+    };
+    for (const it of dayItems) {
+      slotMap[timelineSlotForTime(it.timeLabel)].push(it);
+    }
+    return { carriedOverdue, slotMap, totalDayCount: dayItems.length };
+  }, [activeTimelineDay, dayItemsMap, preBucketItems, todayYmd]);
 
   const selectedDayItems = useMemo(
     () => (selectedDay ? (dayItemsMap.get(selectedDay) ?? []) : []),
@@ -1399,11 +1532,156 @@ export function RoleCalendarPanel({
     );
   };
 
+  const renderDayTimelineView = (compactMode: boolean) => {
+    const { carriedOverdue, slotMap, totalDayCount } = timelineGroups;
+    const isViewingToday = activeTimelineDay === todayYmd;
+    const showOverdueBand = isViewingToday || carriedOverdue.length > 0;
+
+    return (
+      <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setTimelineDay(addDaysYmd(activeTimelineDay, -1))}
+            >
+              <ChevronLeft className="mr-1 h-4 w-4" />
+              Prev day
+            </Button>
+            <Input
+              type="date"
+              aria-label="Timeline date"
+              className="h-8 w-36 bg-background text-xs"
+              value={activeTimelineDay}
+              onChange={(e) => setTimelineDay(e.target.value || "")}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant={isViewingToday ? "secondary" : "outline"}
+              onClick={() => setTimelineDay("")}
+            >
+              Today
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setTimelineDay(addDaysYmd(activeTimelineDay, 1))}
+            >
+              Next day
+              <ChevronRight className="ml-1 h-4 w-4" />
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold text-foreground">
+              {formatYmdFriendly(activeTimelineDay)}
+            </p>
+            <Badge variant="outline" className="tabular-nums">
+              {totalDayCount} item{totalDayCount === 1 ? "" : "s"}
+            </Badge>
+            {canManageTasks && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => openAddTaskDialog(activeTimelineDay)}
+              >
+                <Plus className="mr-1 h-3.5 w-3.5" />
+                Add task
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          {showOverdueBand && (
+            <div
+              className={cn(
+                "space-y-2 rounded-xl border p-3",
+                carriedOverdue.length > 0
+                  ? "border-destructive/40 bg-destructive-container/25"
+                  : "border-border bg-card",
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={cn(
+                    "text-xs font-semibold uppercase tracking-wide",
+                    carriedOverdue.length > 0 ? "text-destructive" : "text-muted-foreground",
+                  )}
+                >
+                  Overdue / Carried forward
+                </span>
+                <Badge
+                  variant={carriedOverdue.length > 0 ? "destructive" : "outline"}
+                  className="tabular-nums"
+                >
+                  {carriedOverdue.length}
+                </Badge>
+              </div>
+              {carriedOverdue.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  All earlier deadlines and follow-ups are up to date.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {(compactMode ? carriedOverdue.slice(0, 4) : carriedOverdue).map(renderItemRow)}
+                </div>
+              )}
+            </div>
+          )}
+
+          {CALENDAR_GROUP_BUCKETS.map((slot) => {
+            const slotItems = slotMap[slot.key];
+            const visibleSlotItems = compactMode ? slotItems.slice(0, 4) : slotItems;
+            return (
+              <div key={slot.key} className="space-y-2 rounded-xl border border-border bg-card p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 text-primary" />
+                    <span className="text-xs font-semibold uppercase tracking-wide text-foreground">
+                      {slot.label}
+                    </span>
+                  </div>
+                  <Badge variant={slotItems.length > 0 ? "secondary" : "outline"} className="tabular-nums">
+                    {slotItems.length}
+                  </Badge>
+                </div>
+                {slotItems.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">{slot.emptyHint}</p>
+                ) : (
+                  <div className="space-y-2">{visibleSlotItems.map(renderItemRow)}</div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
   const renderViewSwitcher = (isCompactMode: boolean) => {
     const btnClass = isCompactMode ? "h-7 px-2.5 text-xs" : undefined;
     return (
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            className={btnClass}
+            variant={effectiveViewMode === "timeline" ? "default" : "outline"}
+            onClick={() => {
+              setViewMode("timeline");
+              setSelectedDay("");
+            }}
+          >
+            <Clock className="mr-1.5 h-3.5 w-3.5" />
+            Day timeline
+          </Button>
           <Button
             type="button"
             size="sm"
@@ -1622,10 +1900,70 @@ export function RoleCalendarPanel({
             </div>
           )}
 
-          {(liveSelectedItem.canToggleTask || isReassignable) && (
-            <div className="grid gap-3 rounded-xl border border-border bg-muted/20 p-3 sm:grid-cols-2">
-              {liveSelectedItem.canToggleTask &&
-                liveSelectedItem.taskAllowedStatuses.length > 0 && (
+          {(() => {
+            const canEditServiceJob =
+              liveSelectedItem.sourceType === "service_job" &&
+              Boolean(
+                payload?.canManage ||
+                  liveSelectedItem.assignedToMe ||
+                  (perms &&
+                    (can(perms, "service_jobs.manage") ||
+                      can(perms, "bookings.manage") ||
+                      can(perms, "housekeeping.manage") ||
+                      can(perms, "rooms.manage") ||
+                      can(perms, "projects.manage"))),
+              );
+            const canEditAppointment =
+              liveSelectedItem.sourceType === "appointment" &&
+              Boolean(
+                payload?.canManage ||
+                  liveSelectedItem.assignedToMe ||
+                  (perms && can(perms, "bookings.manage")),
+              );
+            const canEditCrmFollowup =
+              liveSelectedItem.sourceType === "crm_followup" &&
+              Boolean(payload?.canManage || canManageLeads || liveSelectedItem.assignedToMe);
+            const canEditLead =
+              liveSelectedItem.sourceType === "lead" &&
+              Boolean(payload?.canManage || canManageLeads || liveSelectedItem.assignedToMe);
+
+            const hasTaskControls =
+              liveSelectedItem.canToggleTask && liveSelectedItem.taskAllowedStatuses.length > 0;
+            const showActionBox =
+              hasTaskControls ||
+              isReassignable ||
+              canEditServiceJob ||
+              canEditAppointment ||
+              canEditCrmFollowup ||
+              canEditLead;
+
+            if (!showActionBox) return null;
+
+            const leadOptions = LEAD_STAGE_OPTIONS.some((o) => o.value === liveSelectedItem.status)
+              ? [...LEAD_STAGE_OPTIONS]
+              : [
+                  {
+                    value: liveSelectedItem.status,
+                    label: statusDisplayLabel(liveSelectedItem.status),
+                  },
+                  ...LEAD_STAGE_OPTIONS,
+                ];
+
+            const serviceJobOptions = SERVICE_JOB_STATUS_OPTIONS.some(
+              (o) => o.value === liveSelectedItem.status,
+            )
+              ? [...SERVICE_JOB_STATUS_OPTIONS]
+              : [
+                  {
+                    value: liveSelectedItem.status,
+                    label: statusDisplayLabel(liveSelectedItem.status),
+                  },
+                  ...SERVICE_JOB_STATUS_OPTIONS,
+                ];
+
+            return (
+              <div className="grid gap-3 rounded-xl border border-border bg-muted/20 p-3 sm:grid-cols-2">
+                {hasTaskControls && (
                   <SimpleSelect
                     id="cal-detail-status"
                     label="Task status"
@@ -1654,33 +1992,126 @@ export function RoleCalendarPanel({
                   />
                 )}
 
-              {isReassignable && entityTypeForReassign && (
-                <SimpleSelect
-                  id="cal-detail-reassign"
-                  label={
-                    entityTypeForReassign === "lead"
-                      ? "Assign / Reassign lead"
-                      : "Assign / Reassign task"
-                  }
-                  value={liveSelectedItem.assigneeId ?? UNASSIGNED}
-                  disabled={reassignMut.isPending}
-                  onChange={(next) => {
-                    const nextStaffId = next === UNASSIGNED ? null : next;
-                    const nextLabel = nextStaffId
-                      ? (staffNameMap.get(nextStaffId) ?? "Staff")
-                      : "Unassigned";
-                    reassignMut.mutate({
-                      entityType: entityTypeForReassign,
-                      entityId: liveSelectedItem.sourceId,
-                      staffId: nextStaffId,
-                      staffLabel: nextLabel,
-                    });
-                  }}
-                  options={reassignOptions}
-                />
-              )}
-            </div>
-          )}
+                {canEditServiceJob && (
+                  <SimpleSelect
+                    id="cal-detail-service-status"
+                    label="Job / procedure status"
+                    value={liveSelectedItem.status}
+                    disabled={entryStatusMut.isPending}
+                    onChange={(next) =>
+                      entryStatusMut.mutate({
+                        sourceType: "service_job",
+                        sourceId: liveSelectedItem.sourceId,
+                        nextStatus: next,
+                      })
+                    }
+                    options={serviceJobOptions}
+                  />
+                )}
+
+                {canEditAppointment && (
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Quick appointment actions
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {(
+                        [
+                          { status: "confirmed", label: "Confirm" },
+                          { status: "checked_in", label: "Check in" },
+                          { status: "completed", label: "Mark done" },
+                          { status: "no_show", label: "No-show" },
+                        ] as const
+                      ).map((btn) => (
+                        <Button
+                          key={btn.status}
+                          type="button"
+                          size="sm"
+                          variant={liveSelectedItem.status === btn.status ? "default" : "outline"}
+                          disabled={
+                            entryStatusMut.isPending || liveSelectedItem.status === btn.status
+                          }
+                          onClick={() =>
+                            entryStatusMut.mutate({
+                              sourceType: "appointment",
+                              sourceId: liveSelectedItem.sourceId,
+                              nextStatus: btn.status,
+                            })
+                          }
+                        >
+                          {btn.label}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {canEditCrmFollowup && (
+                  <div className="flex items-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={entryStatusMut.isPending}
+                      onClick={() =>
+                        entryStatusMut.mutate({
+                          sourceType: "crm_followup",
+                          sourceId: liveSelectedItem.sourceId,
+                          nextStatus: "completed",
+                          outcome: "completed",
+                        })
+                      }
+                    >
+                      <CheckCircle2 className="mr-1.5 h-4 w-4" />
+                      Mark follow-up done
+                    </Button>
+                  </div>
+                )}
+
+                {canEditLead && (
+                  <SimpleSelect
+                    id="cal-detail-lead-stage"
+                    label="Lead stage"
+                    value={liveSelectedItem.status}
+                    disabled={entryStatusMut.isPending}
+                    onChange={(next) =>
+                      entryStatusMut.mutate({
+                        sourceType: "lead",
+                        sourceId: liveSelectedItem.sourceId,
+                        nextStatus: next,
+                      })
+                    }
+                    options={leadOptions}
+                  />
+                )}
+
+                {isReassignable && entityTypeForReassign && (
+                  <SimpleSelect
+                    id="cal-detail-reassign"
+                    label={
+                      entityTypeForReassign === "lead"
+                        ? "Assign / Reassign lead"
+                        : "Assign / Reassign task"
+                    }
+                    value={liveSelectedItem.assigneeId ?? UNASSIGNED}
+                    disabled={reassignMut.isPending}
+                    onChange={(next) => {
+                      const nextStaffId = next === UNASSIGNED ? null : next;
+                      const nextLabel = nextStaffId
+                        ? (staffNameMap.get(nextStaffId) ?? "Staff")
+                        : "Unassigned";
+                      reassignMut.mutate({
+                        entityType: entityTypeForReassign,
+                        entityId: liveSelectedItem.sourceId,
+                        staffId: nextStaffId,
+                        staffLabel: nextLabel,
+                      });
+                    }}
+                    options={reassignOptions}
+                  />
+                )}
+              </div>
+            );
+          })()}
 
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" onClick={() => setSelectedItem(null)}>
@@ -1880,6 +2311,37 @@ export function RoleCalendarPanel({
     );
   };
 
+  const handleExportIcs = () => {
+    if (filteredItems.length === 0) return;
+    const ics = buildIcsExport(filteredItems, `${businessLabel} — Role Calendar`);
+    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const slug = (businessLabel || "role-calendar")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    link.href = url;
+    link.download = `${slug || "role-calendar"}-${todayYmd}.ics`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success(
+      `Exported ${filteredItems.length} calendar item${filteredItems.length === 1 ? "" : "s"} (.ics)`,
+    );
+  };
+
+  const liveBadge = (
+    <Badge
+      variant="outline"
+      className="gap-1.5 border-success/40 bg-success-container/60 text-success text-xs font-medium"
+    >
+      <span className="h-2 w-2 rounded-full bg-success animate-pulse" />
+      Live
+    </Badge>
+  );
+
   if (calQ.error) {
     return (
       <div
@@ -1910,15 +2372,17 @@ export function RoleCalendarPanel({
           }
           actions={
             <div className="flex flex-wrap items-center gap-2">
+              {liveBadge}
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
-                aria-label="Refresh calendar"
+                aria-label="Sync now"
                 onClick={() => void calQ.refetch()}
                 disabled={calQ.isFetching}
               >
-                <RefreshCw className={cn("h-3.5 w-3.5", calQ.isFetching && "animate-spin")} />
+                <RefreshCw className={cn("mr-1 h-3.5 w-3.5", calQ.isFetching && "animate-spin")} />
+                Sync now
               </Button>
               {canManageTasks && (
                 <Button
@@ -2087,7 +2551,9 @@ export function RoleCalendarPanel({
 
               {renderViewSwitcher(true)}
 
-              {effectiveViewMode === "week" ? (
+              {effectiveViewMode === "timeline" ? (
+                renderDayTimelineView(true)
+              ) : effectiveViewMode === "week" ? (
                 renderWeekView(true)
               ) : effectiveViewMode === "month" ? (
                 renderMonthGridView(true)
@@ -2152,6 +2618,7 @@ export function RoleCalendarPanel({
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {liveBadge}
             {canManageTasks && (
               <Button
                 type="button"
@@ -2181,11 +2648,30 @@ export function RoleCalendarPanel({
               type="button"
               size="sm"
               variant="outline"
+              disabled={calQ.isLoading || filteredItems.length === 0}
+              onClick={handleExportIcs}
+            >
+              <Download className="mr-1.5 h-3.5 w-3.5" />
+              Export .ics
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => window.print()}
+            >
+              <Printer className="mr-1.5 h-3.5 w-3.5" />
+              Print
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
               onClick={() => void calQ.refetch()}
               disabled={calQ.isFetching}
             >
               <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", calQ.isFetching && "animate-spin")} />
-              Refresh
+              Sync now
             </Button>
           </div>
         }
@@ -2387,6 +2873,8 @@ export function RoleCalendarPanel({
 
             {effectiveViewMode === "team" ? (
               renderTeamWorkloadView()
+            ) : effectiveViewMode === "timeline" ? (
+              renderDayTimelineView(false)
             ) : effectiveViewMode === "week" ? (
               renderWeekView(false)
             ) : effectiveViewMode === "month" ? (

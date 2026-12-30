@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { toast } from "sonner";
-import { ArrowLeft, Clock, Loader2, LogIn, LogOut, MapPin, QrCode, Shield } from "lucide-react";
+import { ArrowLeft, Bell, CalendarDays, Clock, Loader2, LogIn, LogOut, MapPin, QrCode, RefreshCw, Shield } from "lucide-react";
 import { ScanDialog } from "@/components/loyalty/StampCards";
 import { attendanceCodeFrom, scanMessage } from "@/lib/attendance-qr";
 import { AppHeader } from "@/components/AppHeader";
@@ -55,6 +55,8 @@ import { getGoogleStatus } from "@/lib/google-reviews.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkplaces } from "@/hooks/use-workplaces";
 import { usePlatformAccess, useSession } from "@/hooks/use-auth";
+import { useLiveAppSync, useLiveSyncStatus } from "@/hooks/use-live-sync";
+import { emitLiveSync } from "@/lib/live-sync";
 import { hasAnyAdminAccess } from "@/lib/platform-admin";
 import {
   can,
@@ -162,6 +164,7 @@ function WorkPage() {
   const { staffId } = Route.useParams();
   const { view = "me" } = Route.useSearch();
   const navigate = Route.useNavigate();
+  const { user } = useSession();
   const {
     data: places = [],
     isLoading,
@@ -169,6 +172,8 @@ function WorkPage() {
     refetch: refetchPlaces,
   } = useWorkplaces();
   const w = places.find((p) => p.staff_id === staffId);
+  useLiveAppSync({ businessId: w?.business_id ?? null, userId: user?.id ?? null });
+  const liveSync = useLiveSyncStatus();
   const moduleAccess = useModuleAccess(w?.business_id);
   const loadCapsFn = useServerFn(getBusinessCapabilities);
   const capsQ = useQuery({
@@ -327,15 +332,59 @@ function WorkPage() {
 
   return (
     <Shell>
-      <div className="mb-6">
-        <p className="text-sm text-muted-foreground">
-          {w.business_name}
-          {w.branch_name ? ` · ${w.branch_name}` : ""}
-        </p>
-        <h1 className="text-3xl font-bold">Hi, {w.full_name.split(" ")[0]}</h1>
-        <p className="text-muted-foreground">
-          {[w.job_title, w.role_name].filter(Boolean).join(" · ") || "Team member"}
-        </p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-sm text-muted-foreground">
+            {w.business_name}
+            {w.branch_name ? ` · ${w.branch_name}` : ""}
+          </p>
+          <h1 className="text-3xl font-bold">Hi, {w.full_name.split(" ")[0]}</h1>
+          <p className="text-muted-foreground">
+            {[w.job_title, w.role_name].filter(Boolean).join(" · ") || "Team member"}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => emitLiveSync({ businessId: w.business_id, userId: user?.id, domains: ["all"] })}
+            title={
+              liveSync.lastSyncedAt
+                ? `Last synced ${new Date(liveSync.lastSyncedAt).toLocaleTimeString()} — click to sync now`
+                : "Live sync active — click to sync now"
+            }
+            className="inline-flex h-8 items-center gap-1.5 rounded-pill border border-border bg-surface-alt px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "size-2 rounded-full",
+                !liveSync.online
+                  ? "bg-warning"
+                  : liveSync.realtimeConnected
+                    ? "bg-success"
+                    : "bg-primary",
+              )}
+            />
+            <span>{liveSync.online ? "Live synced" : "Offline"}</span>
+            <RefreshCw className="size-3 text-muted-foreground" aria-hidden />
+          </button>
+          {current !== "calendars" && visible.some((t) => t.id === "calendars") && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs"
+              onClick={() => void navigate({ search: { view: "calendars" }, replace: true, resetScroll: false })}
+            >
+              <CalendarDays className="size-3.5" /> Calendar
+            </Button>
+          )}
+          <Button asChild variant="outline" size="sm" className="h-8 text-xs">
+            <Link to="/account" hash="permissions">
+              <Bell className="size-3.5" /> Device alerts
+            </Link>
+          </Button>
+        </div>
       </div>
       {groupedHubs.length > 1 && (
         <div
@@ -638,6 +687,7 @@ function MyDay({
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["my-day", staffId] });
     qc.invalidateQueries({ queryKey: ["attendance", businessId] });
+    emitLiveSync({ businessId, domains: ["tasks", "ops"] });
   };
 
   async function punch(kind: "in" | "out") {

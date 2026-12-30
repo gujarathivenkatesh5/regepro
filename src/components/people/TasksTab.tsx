@@ -21,6 +21,7 @@ import { SectionCard, SimpleSelect, Stat, downloadCsv } from "@/components/manag
 import { supabase } from "@/integrations/supabase/client";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { readAllPages } from "@/lib/complete-read";
+import { emitLiveSync } from "@/lib/live-sync";
 import { can, localDateIn, type PermissionSet } from "@/lib/people-rules";
 import {
   awaitingApproval, checklistFromText, checklistProgress, isOverdue, parseChecklist, sortTasks, staffStatusOptions, statusLabel,
@@ -135,6 +136,7 @@ export function TasksTab({
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
     void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+    emitLiveSync({ businessId, domains: ["tasks", "calendar", "ops", "notifications"] });
   };
 
   if (error || refs.error || team.error) return (

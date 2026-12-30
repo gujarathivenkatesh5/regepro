@@ -1,0 +1,380 @@
+// Centralized multi-tab & cross-device Live Sync registry and event bus.
+// Maps operational, CRM, booking, calendar, notification and admin domains to React Query keys
+// and safely broadcasts changes via BroadcastChannel, localStorage fallback, and Service Worker sync.
+import { useSyncExternalStore } from "react";
+
+export type LiveSyncDomain =
+  | "calendar"
+  | "tasks"
+  | "crm"
+  | "leads"
+  | "orders"
+  | "ops"
+  | "shoots"
+  | "bookings"
+  | "rooms"
+  | "notifications"
+  | "admin"
+  | "all";
+
+export const LIVE_SYNC_CHANNEL_NAME = "rgp-live-sync";
+export const LIVE_SYNC_STORAGE_KEY = "rgp:live-sync-ping";
+export const LIVE_SYNC_LOCAL_EVENT = "rgp:live-sync";
+export const CALENDAR_MUTATED_EVENT = "rgp:calendar-mutated";
+
+const CONCRETE_DOMAINS: readonly Exclude<LiveSyncDomain, "all">[] = [
+  "calendar",
+  "tasks",
+  "crm",
+  "leads",
+  "orders",
+  "ops",
+  "shoots",
+  "bookings",
+  "rooms",
+  "notifications",
+  "admin",
+];
+
+const VALID_DOMAIN_SET = new Set<string>([...CONCRETE_DOMAINS, "all"]);
+
+export function isLiveSyncDomain(value: unknown): value is LiveSyncDomain {
+  return typeof value === "string" && VALID_DOMAIN_SET.has(value);
+}
+
+/**
+ * Postgres table -> affected LiveSyncDomain list used by Supabase Realtime subscriptions.
+ */
+export const REALTIME_TABLE_DOMAIN_MAP: Record<string, LiveSyncDomain[]> = {
+  staff_tasks: ["tasks", "calendar"],
+  leads: ["leads", "crm", "calendar"],
+  crm_activities: ["crm", "leads", "calendar"],
+  appointments: ["bookings", "calendar", "ops"],
+  customer_orders: ["orders", "ops"],
+  kot_tickets: ["orders", "ops"],
+  industry_module_records: ["ops", "shoots", "calendar"],
+  studio_shoots: ["shoots", "ops", "calendar"],
+  room_reservations: ["rooms", "ops", "calendar"],
+  restaurant_reservations: ["bookings", "ops", "calendar"],
+  queue_tokens: ["bookings", "ops"],
+  support_tickets: ["ops", "notifications"],
+  notifications: ["notifications"],
+};
+
+function keysForSingleDomain(
+  domain: Exclude<LiveSyncDomain, "all">,
+  businessId: string | null,
+  userId: string | null,
+): (readonly unknown[])[] {
+  switch (domain) {
+    case "calendar":
+      return businessId ? [["role-calendar", businessId]] : [];
+    case "tasks":
+      return [
+        ...(businessId
+          ? [
+              ["staff-tasks", businessId],
+              ["role-calendar", businessId],
+              ["staff-ops-pulse", businessId],
+            ]
+          : []),
+        ["my-day"],
+      ];
+    case "crm":
+    case "leads":
+      return businessId
+        ? [
+            ["leads", businessId],
+            ["crm-followups", businessId],
+            ["ready-followups", businessId],
+            ["crm-activities", businessId],
+            ["sales-report", businessId],
+            ["work-assigned-leads-count", businessId],
+            ["role-calendar", businessId],
+          ]
+        : [];
+    case "orders":
+      return businessId
+        ? [
+            ["ops", "orders", businessId],
+            ["order-kot-badges", businessId],
+            ["ops-suite", businessId],
+            ["staff-ops-pulse", businessId],
+          ]
+        : [];
+    case "ops":
+      return businessId
+        ? [
+            ["ops-suite", businessId],
+            ["staff-ops-pulse", businessId],
+            ["role-calendar", businessId],
+          ]
+        : [];
+    case "shoots":
+      return businessId
+        ? [
+            ["ops", "shoots", businessId],
+            ["role-calendar", businessId],
+            ["universal-ops", businessId],
+          ]
+        : [];
+    case "bookings":
+      return businessId
+        ? [
+            ["appt-day", businessId],
+            ["records", "appointments", businessId],
+            ["queue", businessId],
+            ["role-calendar", businessId],
+          ]
+        : [];
+    case "rooms":
+      return businessId
+        ? [
+            ["ops", "rooms", businessId],
+            ["role-calendar", businessId],
+          ]
+        : [];
+    case "notifications":
+      return [
+        ...(userId
+          ? [
+              ["notifications", userId],
+              ["notification-unread", userId],
+            ]
+          : []),
+        ["admin-notifications"],
+      ];
+    case "admin":
+      return [["master-bi"], ["admin-businesses"], ["admin-notifications"]];
+  }
+}
+
+/**
+ * Pure, duplicate-free map of LiveSyncDomain(s) to React Query invalidation keys.
+ */
+export function queryKeysForLiveSync(
+  domains: readonly LiveSyncDomain[],
+  businessId?: string | null,
+  userId?: string | null,
+): readonly (readonly unknown[])[] {
+  const bid = typeof businessId === "string" && businessId.trim() ? businessId.trim() : null;
+  const uid = typeof userId === "string" && userId.trim() ? userId.trim() : null;
+  const expanded: Exclude<LiveSyncDomain, "all">[] = [];
+  for (const domain of domains) {
+    if (domain === "all") {
+      expanded.push(...CONCRETE_DOMAINS);
+    } else if (VALID_DOMAIN_SET.has(domain)) {
+      expanded.push(domain);
+    }
+  }
+  const seen = new Set<string>();
+  const out: (readonly unknown[])[] = [];
+  for (const domain of expanded) {
+    for (const key of keysForSingleDomain(domain, bid, uid)) {
+      const sig = JSON.stringify(key);
+      if (!seen.has(sig)) {
+        seen.add(sig);
+        out.push(key);
+      }
+    }
+  }
+  return out;
+}
+
+export interface LiveSyncEventPayload {
+  businessId?: string | null | undefined;
+  userId?: string | null | undefined;
+  domains: readonly LiveSyncDomain[];
+  at: number;
+}
+
+export function parseLiveSyncPayload(raw: unknown): LiveSyncEventPayload | null {
+  let obj: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      obj = JSON.parse(raw) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== "object") return null;
+  const rec = obj as Record<string, unknown>;
+  if (!Array.isArray(rec["domains"])) return null;
+  const domains = rec["domains"].filter(isLiveSyncDomain);
+  if (domains.length === 0) return null;
+  const businessId = typeof rec["businessId"] === "string" ? rec["businessId"] : null;
+  const userId = typeof rec["userId"] === "string" ? rec["userId"] : null;
+  const at = typeof rec["at"] === "number" && Number.isFinite(rec["at"]) ? rec["at"] : Date.now();
+  return { businessId, userId, domains, at };
+}
+
+export interface LiveSyncSnapshot {
+  lastSyncedAt: number | null;
+  lastDomain: LiveSyncDomain | null;
+  realtimeConnected: boolean;
+  online: boolean;
+}
+
+const SERVER_SNAPSHOT: LiveSyncSnapshot = {
+  lastSyncedAt: null,
+  lastDomain: null,
+  realtimeConnected: false,
+  online: true,
+};
+
+let currentSnapshot: LiveSyncSnapshot = {
+  lastSyncedAt: null,
+  lastDomain: null,
+  realtimeConnected: false,
+  online: typeof navigator !== "undefined" ? navigator.onLine !== false : true,
+};
+
+const timestampListeners = new Set<() => void>();
+
+function notifySnapshotListeners(): void {
+  timestampListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // Ignore individual subscriber errors.
+    }
+  });
+}
+
+export function getLiveSyncSnapshot(): LiveSyncSnapshot {
+  return currentSnapshot;
+}
+
+export function getServerLiveSyncSnapshot(): LiveSyncSnapshot {
+  return SERVER_SNAPSHOT;
+}
+
+export function getLastLiveSyncAt(): number | null {
+  return currentSnapshot.lastSyncedAt;
+}
+
+export function subscribeLiveSyncTimestamp(listener: () => void): () => void {
+  timestampListeners.add(listener);
+  return () => {
+    timestampListeners.delete(listener);
+  };
+}
+
+export function recordLiveSyncTimestamp(
+  domain: LiveSyncDomain | null = null,
+  at = Date.now(),
+): number {
+  const nextDomain = domain ?? currentSnapshot.lastDomain;
+  if (currentSnapshot.lastSyncedAt === at && currentSnapshot.lastDomain === nextDomain) {
+    return at;
+  }
+  currentSnapshot = {
+    ...currentSnapshot,
+    lastSyncedAt: at,
+    lastDomain: nextDomain,
+  };
+  notifySnapshotListeners();
+  return at;
+}
+
+export function setLiveSyncStatusState(
+  patch: Partial<Pick<LiveSyncSnapshot, "realtimeConnected" | "online">>,
+): void {
+  const nextOnline = patch.online ?? currentSnapshot.online;
+  const nextRealtime = patch.realtimeConnected ?? currentSnapshot.realtimeConnected;
+  if (
+    nextOnline === currentSnapshot.online &&
+    nextRealtime === currentSnapshot.realtimeConnected
+  ) {
+    return;
+  }
+  currentSnapshot = {
+    ...currentSnapshot,
+    online: nextOnline,
+    realtimeConnected: nextRealtime,
+  };
+  notifySnapshotListeners();
+}
+
+export function useLiveSyncStatus(): LiveSyncSnapshot {
+  return useSyncExternalStore(
+    subscribeLiveSyncTimestamp,
+    getLiveSyncSnapshot,
+    getServerLiveSyncSnapshot,
+  );
+}
+
+/**
+ * Emits a live sync ping across same-tab listeners, BroadcastChannel, localStorage fallback,
+ * and Background Sync registration without throwing in unsupported or restricted browsers.
+ */
+export function emitLiveSync(opts: {
+  businessId?: string | null | undefined;
+  userId?: string | null | undefined;
+  domains: readonly LiveSyncDomain[];
+}): void {
+  const domains = [...new Set(opts.domains.filter(isLiveSyncDomain))];
+  if (domains.length === 0) return;
+
+  const at = Date.now();
+  const payload: LiveSyncEventPayload = {
+    businessId: opts.businessId ?? null,
+    userId: opts.userId ?? null,
+    domains,
+    at,
+  };
+
+  recordLiveSyncTimestamp(domains[0] ?? null, at);
+
+  if (typeof window === "undefined") return;
+
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      const ch = new BroadcastChannel(LIVE_SYNC_CHANNEL_NAME);
+      ch.postMessage(payload);
+      ch.close();
+    }
+  } catch {
+    // BroadcastChannel unavailable or blocked.
+  }
+
+  try {
+    if (window.localStorage) {
+      window.localStorage.setItem(
+        LIVE_SYNC_STORAGE_KEY,
+        JSON.stringify({ ...payload, nonce: Math.random().toString(36).slice(2, 8) }),
+      );
+    }
+  } catch {
+    // Storage blocked or quota exceeded.
+  }
+
+  try {
+    if (typeof window.dispatchEvent === "function" && typeof CustomEvent !== "undefined") {
+      window.dispatchEvent(new CustomEvent(LIVE_SYNC_LOCAL_EVENT, { detail: payload }));
+    }
+  } catch {
+    // CustomEvent unavailable.
+  }
+
+  try {
+    if (
+      typeof navigator !== "undefined" &&
+      "serviceWorker" in navigator &&
+      navigator.serviceWorker?.ready
+    ) {
+      void Promise.resolve(navigator.serviceWorker.ready)
+        .then((reg) => {
+          const syncMgr = (
+            reg as ServiceWorkerRegistration & {
+              sync?: { register?: (tag: string) => Promise<void> };
+            }
+          )?.sync;
+          return syncMgr?.register?.("reviewgeniepro-sync");
+        })
+        .catch(() => undefined);
+    }
+  } catch {
+    // Background Sync API unavailable.
+  }
+}

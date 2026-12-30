@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import {
   AlertTriangle,
   Ban,
+  Bell,
   BrainCircuit,
   CheckCircle2,
   ChevronDown,
@@ -16,6 +17,7 @@ import {
   Loader2,
   Plug,
   Plus,
+  RefreshCw,
   Search,
   Settings2,
   SlidersHorizontal,
@@ -122,6 +124,8 @@ import {
 import { AppHeader } from "@/components/AppHeader";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsAdmin, usePlatformAccess, useSession } from "@/hooks/use-auth";
+import { useLiveAppSync, useLiveSyncStatus } from "@/hooks/use-live-sync";
+import { emitLiveSync } from "@/lib/live-sync";
 import { BUSINESS_TYPES, getBusinessType, getDefaultServices } from "@/lib/business-types";
 import {
   ACCOUNT_STATUSES,
@@ -207,6 +211,8 @@ function AdminPage() {
   const { data: access, isLoading: accessLoading, error: accessError, refetch: refetchAccess } = usePlatformAccess(user?.id);
   const roleLoading = adminLoading || accessLoading;
   const qc = useQueryClient();
+  useLiveAppSync({ userId: user?.id ?? null, isAdmin: Boolean(isAdmin) });
+  const liveSync = useLiveSyncStatus();
   const urlSearch = Route.useSearch();
   const navigate = Route.useNavigate();
   const tab = urlSearch.tab;
@@ -330,6 +336,7 @@ function AdminPage() {
     },
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: ["admin-businesses"] });
+      emitLiveSync({ domains: ["admin"] });
       toast.success(v.status === "suspended" ? "Business suspended" : "Business reactivated");
     },
     onError: (e) => toast.error(e.message),
@@ -789,26 +796,58 @@ function AdminPage() {
                   {activeTab === "overview" ? "Platform overview" : activeMeta?.label ?? "Admin Control Tower"}
                 </h1>
               </div>
-              {(isAdmin || hasPerm(access, "bulk.notifications.view")) && (
-                <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    emitLiveSync({ userId: user?.id, domains: ["admin", "notifications"] });
+                    void refetchBusinesses();
+                  }}
+                  title={
+                    liveSync.lastSyncedAt
+                      ? `Last synced ${new Date(liveSync.lastSyncedAt).toLocaleTimeString()} — click to sync now`
+                      : "Live sync active — click to sync now"
+                  }
+                  className="inline-flex h-8 items-center gap-1.5 rounded-pill border border-border bg-surface-alt px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "size-2 rounded-full",
+                      !liveSync.online
+                        ? "bg-warning"
+                        : liveSync.realtimeConnected
+                          ? "bg-success"
+                          : "bg-primary",
+                    )}
+                  />
+                  <span>{liveSync.online ? "Live synced" : "Offline"}</span>
+                  <RefreshCw className="size-3 text-muted-foreground" aria-hidden />
+                </button>
+                <Button asChild variant="outline" size="sm" className="h-8 text-xs">
+                  <Link to="/account" hash="permissions">
+                    <Bell className="size-3.5" /> Device alerts
+                  </Link>
+                </Button>
+                {(isAdmin || hasPerm(access, "bulk.notifications.view")) && (
                   <AdminNotificationBell
                     onOpen={() => {
                       setTab("bulk");
                       setBulkFocus({ section: "notifications", n: Date.now() });
                     }}
                   />
-                  {isAdmin && (
-                    <>
-                      <Button variant="outline" size="sm" onClick={exportCsv} disabled={!data.length}>
-                        <Download className="size-4" /> Export CSV
-                      </Button>
-                      <Button size="sm" onClick={() => setCreateOpen(true)}>
-                        <Plus className="size-4" /> New business
-                      </Button>
-                    </>
-                  )}
-                </div>
-              )}
+                )}
+                {isAdmin && (
+                  <>
+                    <Button type="button" variant="outline" size="sm" onClick={exportCsv} disabled={!data.length}>
+                      <Download className="size-4" /> Export CSV
+                    </Button>
+                    <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+                      <Plus className="size-4" /> New business
+                    </Button>
+                  </>
+                )}
+              </div>
             </div>
             <TabsContent value="overview">
               <MasterBiDashboard onJumpTab={(t) => setTab(t as AdminTab)} />
@@ -1372,6 +1411,7 @@ function CreateBusinessDialog({
         }
       }
       qc.invalidateQueries({ queryKey: ["admin-businesses"] });
+      emitLiveSync({ domains: ["admin"] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't create the business");
     } finally {

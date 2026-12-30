@@ -23,6 +23,7 @@ import { formatMoney, stageLabel } from "./crm-rules";
 import { hasCapability, isModuleAllowedForIndustry } from "./industry-capabilities";
 import { classificationLabel } from "./industry-directory";
 import { sectionHidden } from "./module-catalog";
+import { INDUSTRY_MODULES } from "./ops-suite-rules";
 import { localDateIn } from "./people-rules";
 import { staffStatusOptions, TASK_CATEGORIES, type TaskStatus } from "./task-rules";
 import { asUntypedDb } from "./untyped-db";
@@ -68,6 +69,71 @@ function isoTimeIn(isoOrTime: string | null | undefined, tz: string): string {
 function toPriority(p: string | null | undefined): CalendarPriority {
   if (p === "urgent" || p === "high" || p === "normal" || p === "low") return p;
   return "normal";
+}
+
+function asMetaRecord(raw: unknown): Record<string, unknown> {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  return {};
+}
+
+function readMetaStr(meta: Record<string, unknown>, key: string): string {
+  const val = meta[key];
+  return typeof val === "string" ? val.trim() : "";
+}
+
+function titleCaseSlug(raw: string): string {
+  return raw
+    .trim()
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+const INDUSTRY_LABEL_OVERRIDES: Record<string, string> = {
+  clinic: "Clinic",
+  healthcare: "Healthcare",
+  salon: "Salon & Spa",
+  hotel: "Hotel",
+  automobile: "Auto Service",
+  services: "Field Service",
+  retail: "Retail",
+  supermarket: "Supermarket",
+  gym: "Gym & Fitness",
+  education: "Education",
+  jewellery: "Jewellery",
+  real_estate: "Real Estate",
+  events: "Events",
+};
+
+const RECORD_TYPE_LABEL_OVERRIDES: Record<string, string> = {
+  surgery_schedule: "Surgery / Procedure Schedule",
+  surgery: "Surgery",
+  doctor_round: "Doctor Round",
+  opd_visit: "OPD Visit",
+  diagnostic_slot: "Diagnostic Slot",
+  bridal_booking: "Bridal Booking",
+  stylist_session: "Stylist Session",
+  site_visit: "Site Visit",
+  installation: "Installation",
+};
+
+for (const mod of INDUSTRY_MODULES) {
+  for (const rt of mod.recordTypes) {
+    if (!RECORD_TYPE_LABEL_OVERRIDES[rt.key]) {
+      RECORD_TYPE_LABEL_OVERRIDES[rt.key] = rt.label;
+    }
+  }
+}
+
+function formatIndustryLabel(industryKey: string): string {
+  const clean = (industryKey ?? "").trim().toLowerCase();
+  return INDUSTRY_LABEL_OVERRIDES[clean] ?? (titleCaseSlug(clean) || "Operations");
+}
+
+function formatRecordTypeLabel(recordType: string): string {
+  const clean = (recordType ?? "").trim().toLowerCase();
+  return RECORD_TYPE_LABEL_OVERRIDES[clean] ?? (titleCaseSlug(clean) || "Record");
 }
 
 async function readAllPagesSafe<T>(
@@ -283,6 +349,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       .map((b) => ({ id: b.id, name: b.name }));
 
     const staffNameMap = new Map<string, string>();
+    const staffRoleMap = new Map<string, string>();
     const staffBranchMap = new Map<string, string | null>();
     const staffByUserIdMap = new Map<string, string>();
     const staffLowerNameMap = new Map<string, string>();
@@ -290,7 +357,10 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
     const teamMembers: CalendarTeamMember[] = [];
     for (const s of allStaffRes.data ?? []) {
       const displayName = (s.display_name?.trim() || s.full_name).trim();
+      const br = Array.isArray(s.business_roles) ? s.business_roles[0] : s.business_roles;
+      const roleName = br?.name?.trim() || "";
       staffNameMap.set(s.id, displayName);
+      if (roleName) staffRoleMap.set(s.id, roleName);
       staffBranchMap.set(s.id, s.branch_id ?? null);
       if (s.user_id) staffByUserIdMap.set(s.user_id, s.id);
       const isActiveStaffRow = s.status === "active" && !s.archived_at;
@@ -312,12 +382,11 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
           activeShiftStaff.set(s.shift_id, list);
         }
         if (!myBranchId || s.branch_id === myBranchId) {
-          const br = Array.isArray(s.business_roles) ? s.business_roles[0] : s.business_roles;
           const perms = Array.isArray(br?.permissions) ? br.permissions : [];
           teamMembers.push({
             id: s.id,
             name: displayName,
-            roleName: br?.name?.trim() || "Staff",
+            roleName: roleName || "Staff",
             branchId: s.branch_id ?? null,
             canOwnCrm: perms.includes("crm.own") || perms.includes("crm.manage") || canManage,
           });
@@ -404,7 +473,11 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         "purchasing.manage",
       ) ||
         Boolean(myStaffId)) &&
-      (modOpen("service_jobs") || modOpen("industry_tools") || modOpen("housekeeping") || modOpen("universal_workspace"));
+      (modOpen("service_jobs") ||
+        modOpen("industry_tools") ||
+        modOpen("housekeeping") ||
+        modOpen("universal_workspace") ||
+        modOpen("appointments"));
     const seeProjects = hasPerm("projects.view", "projects.manage") && modOpen("projects");
     const seePOs = hasPerm("purchasing.manage", "inventory.view") && modOpen("purchase_orders");
     const seeStockExpiry = hasPerm("inventory.view", "inventory.manage") && modOpen("stock");
@@ -480,6 +553,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       resvRes,
       roomsRes,
       shootsRes,
+      shootCrewRes,
       indRes,
       projItemsRes,
       poRes,
@@ -803,47 +877,81 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
             .order("check_in", { ascending: true })
             .limit(150)
         : Promise.resolve({ data: [], error: null }),
-      seeShoots
-        ? db
-            .from<{
-              id: string;
-              title: string;
-              client_name: string;
-              client_phone?: string;
-              client_email?: string;
-              shoot_date: string | null;
-              shoot_time: string | null;
-              location: string;
-              notes?: string;
-              status: string;
-              branch_id?: string | null;
-            }>("studio_shoots")
-            .select("*")
-            .eq("business_id", data.businessId)
-            .not("status", "in", '("delivered","cancelled")')
-            .not("shoot_date", "is", null)
-            .lte("shoot_date", horizonYmd)
-            .order("shoot_date", { ascending: true })
-            .limit(150)
+      seeShoots || Boolean(myStaffId)
+        ? readAllPagesSafe<{
+            id: string;
+            title: string;
+            client_name: string;
+            client_phone?: string;
+            client_email?: string;
+            shoot_date: string | null;
+            shoot_time: string | null;
+            location: string;
+            notes?: string;
+            status: string;
+            branch_id?: string | null;
+          }>((from, to) =>
+            db
+              .from("studio_shoots")
+              .select("*")
+              .eq("business_id", data.businessId)
+              .not("status", "in", '("delivered","cancelled")')
+              .not("shoot_date", "is", null)
+              .lte("shoot_date", horizonYmd)
+              .order("shoot_date", { ascending: true })
+              .order("id")
+              .range(from, to) as unknown as Promise<{
+              data: never[] | null;
+              error: { message: string } | null;
+            }>,
+          )
         : Promise.resolve({ data: [], error: null }),
-      seeServiceJobs
-        ? db
-            .from<{
-              id: string;
-              title: string;
-              industry_key: string;
-              record_type: string;
-              status: string;
-              due_date: string | null;
-              customer_id?: string | null;
-              staff_id: string | null;
-              branch_id: string | null;
-            }>("industry_module_records")
-            .select("id, title, industry_key, record_type, status, due_date, customer_id, staff_id, branch_id")
-            .eq("business_id", data.businessId)
-            .in("status", ["open", "in_progress", "approved"])
-            .order("due_date", { ascending: true, nullsFirst: false })
-            .limit(200)
+      seeShoots || Boolean(myStaffId)
+        ? readAllPagesSafe<{
+            id: string;
+            staff_id: string | null;
+            status: string;
+            meta: unknown;
+          }>((from, to) =>
+            db
+              .from("industry_module_records")
+              .select("id, staff_id, status, meta")
+              .eq("business_id", data.businessId)
+              .eq("record_type", "shoot_crew")
+              .order("id")
+              .range(from, to) as unknown as Promise<{
+              data: never[] | null;
+              error: { message: string } | null;
+            }>,
+          )
+        : Promise.resolve({ data: [], error: null }),
+      seeServiceJobs || Boolean(myStaffId)
+        ? readAllPagesSafe<{
+            id: string;
+            title: string;
+            industry_key: string;
+            record_type: string;
+            status: string;
+            amount: number | null;
+            due_date: string | null;
+            customer_id?: string | null;
+            staff_id: string | null;
+            branch_id: string | null;
+            meta: unknown;
+            created_at: string;
+          }>((from, to) =>
+            db
+              .from("industry_module_records")
+              .select("id, title, industry_key, record_type, status, amount, due_date, staff_id, customer_id, branch_id, meta, created_at")
+              .eq("business_id", data.businessId)
+              .in("status", ["open", "in_progress", "approved"])
+              .order("due_date", { ascending: true, nullsFirst: false })
+              .order("id")
+              .range(from, to) as unknown as Promise<{
+              data: never[] | null;
+              error: { message: string } | null;
+            }>,
+          )
         : Promise.resolve({ data: [], error: null }),
       seeProjects || Boolean(myStaffId)
         ? db
@@ -1314,6 +1422,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       ["Reservations", resvRes],
       ["Room stays", roomsRes],
       ["Photo shoots", shootsRes],
+      ["Shoot crew", shootCrewRes],
       ["Service jobs", indRes],
       ["Projects", projItemsRes],
       ["Parent projects", projectsRes],
@@ -2024,10 +2133,57 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       });
     }
 
-    // 11. Photo Shoots
+    // 11. Photo Shoots & Category-Wise Shoot Crew Attribution
+    const crewByShootId = new Map<
+      string,
+      { staffIds: string[]; labels: string[]; shootCategory: string }
+    >();
+    const myCrewShootIds = new Set<string>();
+    for (const crew of shootCrewRes.data ?? []) {
+      if (crew.status === "cancelled") continue;
+      const meta = asMetaRecord(crew.meta);
+      const shootId = readMetaStr(meta, "shoot_id");
+      if (!shootId) continue;
+      const staffId = crew.staff_id ?? (readMetaStr(meta, "staff_id") || null);
+      const shootCategory = readMetaStr(meta, "shoot_category");
+      const roleCategory = readMetaStr(meta, "role_category");
+      const entry = crewByShootId.get(shootId) ?? {
+        staffIds: [],
+        labels: [],
+        shootCategory: "",
+      };
+      if (shootCategory && !entry.shootCategory) {
+        entry.shootCategory = shootCategory;
+      }
+      if (staffId) {
+        if (!entry.staffIds.includes(staffId)) {
+          entry.staffIds.push(staffId);
+          const name = staffNameMap.get(staffId) ?? (readMetaStr(meta, "staff_name") || "Crew");
+          entry.labels.push(roleCategory ? `${name} (${roleCategory})` : name);
+        }
+        if (myStaffId && staffId === myStaffId) {
+          myCrewShootIds.add(shootId);
+        }
+      } else if (roleCategory && !entry.labels.includes(roleCategory)) {
+        entry.labels.push(roleCategory);
+      }
+      crewByShootId.set(shootId, entry);
+    }
+
     for (const sh of shootsRes.data ?? []) {
       if (!sh.shoot_date) continue;
-      if (myBranchId && sh.branch_id !== undefined && sh.branch_id !== myBranchId) continue;
+      const crew = crewByShootId.get(sh.id);
+      const relatedStaffIds = crew?.staffIds ?? [];
+      const isCrewMember = Boolean(
+        myStaffId && (myCrewShootIds.has(sh.id) || relatedStaffIds.includes(myStaffId)),
+      );
+      if (!seeShoots && !isCrewMember) continue;
+      if (myBranchId && !isCrewMember && sh.branch_id !== undefined && sh.branch_id !== myBranchId) continue;
+      const primaryAssigneeId = relatedStaffIds[0] ?? null;
+      const assigneeLabel =
+        crew && crew.labels.length > 0 ? crew.labels.join(", ") : "Studio team";
+      const shootCategory = crew?.shootCategory ?? "";
+      const moduleLabel = shootCategory ? `Shoot · ${shootCategory}` : "Photo shoot";
       items.push({
         id: `shoot:${sh.id}`,
         sourceId: sh.id,
@@ -2041,9 +2197,10 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         priority: sh.shoot_date < todayYmd ? "high" : "normal",
         status: sh.status,
         overdue: sh.shoot_date < todayYmd,
-        assignedToMe: false,
-        assigneeId: null,
-        assigneeLabel: "Studio team",
+        assignedToMe: isCrewMember,
+        assigneeId: primaryAssigneeId,
+        assigneeLabel,
+        ...(relatedStaffIds.length > 0 ? { relatedStaffIds } : {}),
         branchId: sh.branch_id ?? null,
         branchLabel: sh.branch_id ? (branchMap.get(sh.branch_id) ?? "") : "",
         ...(sh.client_name ? { customerName: sh.client_name } : {}),
@@ -2051,7 +2208,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         ...(sh.client_email ? { contactEmail: sh.client_email } : {}),
         ...(sh.location ? { location: sh.location } : {}),
         ...(sh.notes ? { detailNotes: sh.notes } : {}),
-        moduleLabel: "Photo Shoots",
+        moduleLabel,
         manageTab: "shoots",
         workView: "shoots",
         canToggleTask: false,
@@ -2059,7 +2216,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       });
     }
 
-    // 12. Industry Module Records (job cards, clinic intake, salon, real estate, repairs, housekeeping, etc.)
+    // 12. Industry Module Records (surgeries, doctors, clinic, salon, auto, field service, housekeeping, etc.)
     const hasIndustryReadPerm = hasPerm(
       "service_jobs.manage",
       "bookings.manage",
@@ -2071,6 +2228,7 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       "purchasing.manage",
     );
     for (const rec of indRes.data ?? []) {
+      if (rec.record_type === "shoot_crew") continue;
       const isMine = Boolean(myStaffId && rec.staff_id === myStaffId);
       if (!hasIndustryReadPerm && !isMine) continue;
       if (!allowBranchScoped(rec.branch_id, isMine)) continue;
@@ -2089,7 +2247,42 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
             : modOpen("industry_tools")
               ? "industry_tools"
               : "universal_workspace";
+      const meta = asMetaRecord(rec.meta);
+      const scheduledTime = readMetaStr(meta, "scheduled_time");
+      const metaLocation = readMetaStr(meta, "location");
+      const metaPriority = readMetaStr(meta, "priority");
+      const metaNotes = readMetaStr(meta, "notes");
+      const metaTag = readMetaStr(meta, "tag");
+      const metaCustomerName = readMetaStr(meta, "customer_name");
+      const metaCustomerPhone = readMetaStr(meta, "customer_phone");
       const linkedCust = rec.customer_id ? customerMap.get(rec.customer_id) : undefined;
+      const customerName = linkedCust?.name || metaCustomerName;
+      const contactPhone = linkedCust?.phone || metaCustomerPhone;
+      const contactEmail = linkedCust?.email || "";
+      const indLabel = formatIndustryLabel(rec.industry_key);
+      const recTypeLabel = formatRecordTypeLabel(rec.record_type);
+      const moduleLabel = `${indLabel} · ${recTypeLabel}`;
+      const staffName = rec.staff_id ? (staffNameMap.get(rec.staff_id) ?? "Assigned") : "";
+      const staffRole = rec.staff_id ? staffRoleMap.get(rec.staff_id) : undefined;
+      const assigneeLabel = rec.staff_id
+        ? (staffRole ? `${staffName} (${staffRole})` : staffName)
+        : "Ops";
+      const amountNum = Number(rec.amount ?? 0);
+      const subtitle =
+        [
+          indLabel,
+          recTypeLabel,
+          metaTag,
+          amountNum > 0 ? formatMoney(amountNum) : "",
+        ]
+          .filter(Boolean)
+          .join(" · ") || `${rec.industry_key} · ${rec.record_type.replace(/_/g, " ")}`;
+      const detailNotes = [
+        metaNotes,
+        metaTag && !metaNotes.includes(metaTag) ? `Tag: ${metaTag}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
       items.push({
         id: `job:${rec.id}`,
         sourceId: rec.id,
@@ -2097,21 +2290,23 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
         categoryKey: catKey,
         categoryLabel: CALENDAR_CATEGORY_META[catKey].label,
         date: dateYmd,
-        timeLabel: rec.due_date ? "Due" : "Active",
+        timeLabel: scheduledTime || (rec.due_date ? "Due" : "Active"),
         title: rec.title,
-        subtitle: `${rec.industry_key} · ${rec.record_type.replace(/_/g, " ")}`,
-        priority: overdue ? "high" : "normal",
+        subtitle,
+        priority: toPriority(metaPriority || (overdue ? "high" : "normal")),
         status: rec.status,
         overdue,
         assignedToMe: isMine,
         assigneeId: rec.staff_id ?? null,
-        assigneeLabel: rec.staff_id ? (staffNameMap.get(rec.staff_id) ?? "Assigned") : "Ops",
+        assigneeLabel,
         branchId: rec.branch_id ?? null,
         branchLabel: rec.branch_id ? (branchMap.get(rec.branch_id) ?? "") : "",
-        ...(linkedCust?.name ? { customerName: linkedCust.name } : {}),
-        ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
-        ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
-        moduleLabel: "Service & Ops",
+        ...(customerName ? { customerName } : {}),
+        ...(contactPhone ? { contactPhone } : {}),
+        ...(contactEmail ? { contactEmail } : {}),
+        ...(metaLocation ? { location: metaLocation } : {}),
+        ...(detailNotes ? { detailNotes } : {}),
+        moduleLabel,
         manageTab: targetTab,
         workView: targetTab,
         canToggleTask: false,
@@ -3009,14 +3204,18 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
     if (seeInvoices || seeBillingHub || seePortalDocs) activeCategorySet.add("finance");
     if (seeOrders || seeShopOrders) activeCategorySet.add("orders");
     if (seeLeads || seeCrmAll || seeCrmOwn || seeQuotes) activeCategorySet.add("sales");
-    if (seeBookings || seeQueue) activeCategorySet.add("bookings");
-    if (seeReservations) activeCategorySet.add("dining");
+    if (seeBookings || seeQueue || seeBookingRules) activeCategorySet.add("bookings");
+    if (seeReservations || seeWaitlist) activeCategorySet.add("dining");
     if (seeRooms) activeCategorySet.add("hospitality");
     if (seeShoots) activeCategorySet.add("shoots");
+    if (seeServiceJobs || seeUniversalOps) activeCategorySet.add("service");
+    if (seeUniversalOps && (canManage || hasPerm("documents.manage"))) activeCategorySet.add("admin");
     if (seeProjects || seeWorkflows) activeCategorySet.add("projects");
     if (seePOs || seeStockExpiry) activeCategorySet.add("inventory");
     if (seeContent || seeCampaigns) activeCategorySet.add("marketing");
-    if (seeAllLeaves || seeTeamShifts || Boolean(staffRow?.shift_id)) activeCategorySet.add("workforce");
+    if (seeAllLeaves || seeTeamShifts || Boolean(staffRow?.shift_id) || seeHrDocsManager || seeOwnHrDocs) {
+      activeCategorySet.add("workforce");
+    }
     for (const it of items) activeCategorySet.add(it.categoryKey);
 
     const roleLabel = canManage
@@ -3054,6 +3253,62 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
     };
   });
 
+async function applyCalendarTaskStatus(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  businessId: string,
+  taskId: string,
+  status: "todo" | "in_progress" | "done" | "approved",
+) {
+  const { data: userData, error: userErr } = await supabase.auth.getUser();
+  if (userErr || !userData?.user) throw new Error("Not authenticated.");
+  const userId = String(userData.user.id);
+
+  const [canBizRes, isAdminRes, permRes] = await Promise.all([
+    supabase.rpc("can_manage_business", { _business_id: businessId }),
+    supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    supabase.rpc("has_any_business_permission", {
+      _business_id: businessId,
+      _permissions: ["tasks.manage"],
+    }),
+  ]);
+  if (canBizRes.error) throw new Error(canBizRes.error.message);
+  if (isAdminRes.error) throw new Error(isAdminRes.error.message);
+  if (permRes.error) throw new Error(permRes.error.message);
+
+  const isTaskManager =
+    canBizRes.data === true || isAdminRes.data === true || permRes.data === true;
+
+  if (isTaskManager) {
+    const { error } = await supabase
+      .from("staff_tasks")
+      .update({ status })
+      .eq("id", taskId)
+      .eq("business_id", businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  }
+
+  if (status === "approved") {
+    throw new Error("Only a manager can approve completed tasks.");
+  }
+  const taskRes = await supabase
+    .from("staff_tasks")
+    .select("id, checklist")
+    .eq("id", taskId)
+    .eq("business_id", businessId)
+    .maybeSingle();
+  if (taskRes.error) throw new Error(taskRes.error.message);
+  if (!taskRes.data) throw new Error("Task not found or not assigned to you.");
+  const rpcRes = await supabase.rpc("update_my_task", {
+    _id: taskId,
+    _status: status,
+    _checklist: taskRes.data.checklist,
+  });
+  if (rpcRes.error) throw new Error(rpcRes.error.message);
+  return { ok: true };
+}
+
 /** Lets managers or assigned staff update a task's status directly from the Calendar view. */
 export const updateCalendarTaskStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -3066,78 +3321,26 @@ export const updateCalendarTaskStatus = createServerFn({ method: "POST" })
       })
       .parse(d),
   )
-  .handler(async ({ data, context }) => {
-    const { data: userData, error: userErr } = await context.supabase.auth.getUser();
-    if (userErr || !userData.user) throw new Error("Not authenticated.");
-    const userId = userData.user.id;
+  .handler(async ({ data, context }) =>
+    applyCalendarTaskStatus(context.supabase, data.businessId, data.taskId, data.status),
+  );
 
-    const [canBizRes, isAdminRes, permRes] = await Promise.all([
-      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
-      context.supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
-      context.supabase.rpc("has_any_business_permission", {
-        _business_id: data.businessId,
-        _permissions: ["tasks.manage"],
-      }),
-    ]);
-    if (canBizRes.error) throw new Error(canBizRes.error.message);
-    if (isAdminRes.error) throw new Error(isAdminRes.error.message);
-    if (permRes.error) throw new Error(permRes.error.message);
-
-    const isTaskManager =
-      canBizRes.data === true || isAdminRes.data === true || permRes.data === true;
-
-    if (isTaskManager) {
-      const { error } = await context.supabase
-        .from("staff_tasks")
-        .update({ status: data.status })
-        .eq("id", data.taskId)
-        .eq("business_id", data.businessId);
-      if (error) throw new Error(error.message);
-      return { ok: true };
-    }
-
-    if (data.status === "approved") {
-      throw new Error("Only a manager can approve completed tasks.");
-    }
-    const taskRes = await context.supabase
-      .from("staff_tasks")
-      .select("id, checklist")
-      .eq("id", data.taskId)
-      .eq("business_id", data.businessId)
-      .maybeSingle();
-    if (taskRes.error) throw new Error(taskRes.error.message);
-    if (!taskRes.data) throw new Error("Task not found or not assigned to you.");
-    const rpcRes = await context.supabase.rpc("update_my_task", {
-      _id: data.taskId,
-      _status: data.status,
-      _checklist: taskRes.data.checklist,
-    });
-    if (rpcRes.error) throw new Error(rpcRes.error.message);
-    return { ok: true };
-  });
-
-async function resolveCalendarWriteAuth(
+async function resolveCalendarCallerContext(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any,
   businessId: string,
-  requiredPerm: "tasks.manage" | "crm.manage",
-  deniedMsg: string,
 ) {
   const { data: userData, error: userErr } = await supabase.auth.getUser();
   if (userErr || !userData?.user) throw new Error("Not authenticated.");
   const userId = String(userData.user.id);
 
-  const [canBizRes, isAdminRes, permRes, viewAsRes, callerStaffRes] = await Promise.all([
+  const [canBizRes, isAdminRes, viewAsRes, callerStaffRes] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
-    supabase.rpc("has_any_business_permission", {
-      _business_id: businessId,
-      _permissions: [requiredPerm],
-    }),
     supabase.rpc("view_as_active_for", { _business_id: businessId }),
     supabase
       .from("staff_members")
-      .select("id, branch_id, business_roles(scope)")
+      .select("id, branch_id, business_roles(scope, permissions)")
       .eq("business_id", businessId)
       .eq("user_id", userId)
       .eq("status", "active")
@@ -3147,7 +3350,6 @@ async function resolveCalendarWriteAuth(
   ]);
   if (canBizRes.error) throw new Error(canBizRes.error.message);
   if (isAdminRes.error) throw new Error(isAdminRes.error.message);
-  if (permRes.error) throw new Error(permRes.error.message);
   if (viewAsRes.error) throw new Error(viewAsRes.error.message);
   if (callerStaffRes.error) throw new Error(callerStaffRes.error.message);
 
@@ -3156,8 +3358,18 @@ async function resolveCalendarWriteAuth(
   if (viewAsRes.data === true && !isAdmin) {
     throw new Error("Exit View-As before making changes.");
   }
-  if (!canManage && permRes.data !== true) {
-    throw new Error(deniedMsg);
+
+  const staffRow = callerStaffRes.data as {
+    id: string;
+    branch_id: string | null;
+    business_roles?:
+      | { scope?: string | null; permissions?: string[] | null }
+      | { scope?: string | null; permissions?: string[] | null }[]
+      | null;
+  } | null;
+
+  if (!canManage && !staffRow) {
+    throw new Error("You don't have access to modify this business's calendar.");
   }
 
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -3186,18 +3398,266 @@ async function resolveCalendarWriteAuth(
     throw new Error("This business is currently suspended or archived.");
   }
 
-  const staffRow = callerStaffRes.data as {
-    id: string;
-    branch_id: string | null;
-    business_roles?: { scope?: string | null } | { scope?: string | null }[] | null;
-  } | null;
   const br = Array.isArray(staffRow?.business_roles)
     ? staffRow.business_roles[0]
     : staffRow?.business_roles;
+  const rolePerms = new Set<string>(Array.isArray(br?.permissions) ? br.permissions : []);
   const callerBranchId = !canManage && br?.scope === "branch" ? (staffRow?.branch_id ?? null) : null;
 
-  return { userId, canManage, callerBranchId, db };
+  return {
+    userId,
+    isAdmin,
+    canManage,
+    myStaffId: staffRow?.id ?? null,
+    callerBranchId,
+    rolePerms,
+    db,
+  };
 }
+
+async function resolveCalendarWriteAuth(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  businessId: string,
+  requiredPerm: "tasks.manage" | "crm.manage",
+  deniedMsg: string,
+) {
+  const ctx = await resolveCalendarCallerContext(supabase, businessId);
+  if (!ctx.canManage && !ctx.rolePerms.has(requiredPerm)) {
+    throw new Error(deniedMsg);
+  }
+  return {
+    userId: ctx.userId,
+    canManage: ctx.canManage,
+    callerBranchId: ctx.callerBranchId,
+    db: ctx.db,
+  };
+}
+
+const SERVICE_JOB_STATUSES = ["open", "in_progress", "approved", "completed", "cancelled"] as const;
+const APPOINTMENT_STATUSES = [
+  "requested",
+  "confirmed",
+  "checked_in",
+  "completed",
+  "cancelled",
+  "no_show",
+] as const;
+const LEAD_ENTRY_STATUSES = ["new", "contacted", "qualified", "proposal", "won", "lost"] as const;
+
+/** Updates status/stage directly from the Role Calendar for tasks, service/clinic jobs, appointments, CRM follow-ups, and leads. */
+export const updateCalendarEntryStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizIdSchema,
+        sourceType: z.enum(["task", "service_job", "appointment", "crm_followup", "lead"]),
+        sourceId: z.string().uuid(),
+        nextStatus: z.string().min(1).max(40),
+        outcome: z.string().max(300).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    if (data.sourceType === "task") {
+      const taskStatus = z
+        .enum(["todo", "in_progress", "done", "approved"])
+        .parse(data.nextStatus);
+      return applyCalendarTaskStatus(context.supabase, data.businessId, data.sourceId, taskStatus);
+    }
+
+    const { canManage, myStaffId, callerBranchId, rolePerms, db } =
+      await resolveCalendarCallerContext(context.supabase, data.businessId);
+    const hasPerm = (...ps: string[]) => canManage || ps.some((p) => rolePerms.has(p));
+
+    if (data.sourceType === "service_job") {
+      const nextStatus = z.enum(SERVICE_JOB_STATUSES).parse(data.nextStatus);
+      const existing = await db
+        .from<{ id: string; staff_id: string | null; branch_id: string | null }>(
+          "industry_module_records",
+        )
+        .select("id, staff_id, branch_id")
+        .eq("id", data.sourceId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (existing.error) throw new Error(existing.error.message);
+      if (!existing.data) throw new Error("Service job or procedure record not found.");
+      const isMine = Boolean(myStaffId && existing.data.staff_id === myStaffId);
+      const allowed =
+        hasPerm(
+          "housekeeping.manage",
+          "service_jobs.manage",
+          "bookings.manage",
+          "rooms.manage",
+          "projects.manage",
+        ) || isMine;
+      if (!allowed) throw new Error("You don't have permission to update this record.");
+      if (!isMine && callerBranchId && existing.data.branch_id !== callerBranchId) {
+        throw new Error("You can only update records in your branch.");
+      }
+      const { error } = await db
+        .from("industry_module_records")
+        .update({ status: nextStatus, updated_at: new Date().toISOString() })
+        .eq("id", data.sourceId)
+        .eq("business_id", data.businessId);
+      if (error) throw new Error(error.message);
+      return { ok: true, status: nextStatus };
+    }
+
+    if (data.sourceType === "appointment") {
+      const nextStatus = z.enum(APPOINTMENT_STATUSES).parse(data.nextStatus);
+      const existing = await db
+        .from<{ id: string; resource_id: string | null; branch_id: string | null }>(
+          "appointments",
+        )
+        .select("id, resource_id, branch_id")
+        .eq("id", data.sourceId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (existing.error) throw new Error(existing.error.message);
+      if (!existing.data) throw new Error("Appointment not found.");
+
+      const resourceRes = existing.data.resource_id
+        ? await db
+            .from<{ staff_id: string | null; branch_id: string | null }>("resources")
+            .select("staff_id, branch_id")
+            .eq("id", existing.data.resource_id)
+            .eq("business_id", data.businessId)
+            .maybeSingle()
+        : { data: null, error: null };
+      if (resourceRes.error) throw new Error(resourceRes.error.message);
+
+      const isMine = Boolean(myStaffId && resourceRes.data?.staff_id === myStaffId);
+      if (!hasPerm("bookings.manage") && !isMine) {
+        throw new Error("You don't have permission to update this appointment.");
+      }
+      const resolvedBranchId = existing.data.branch_id ?? resourceRes.data?.branch_id ?? null;
+      if (!isMine && callerBranchId && resolvedBranchId !== callerBranchId) {
+        throw new Error("You can only update appointments in your branch.");
+      }
+      const { error } = await db
+        .from("appointments")
+        .update({ status: nextStatus, updated_at: new Date().toISOString() })
+        .eq("id", data.sourceId)
+        .eq("business_id", data.businessId);
+      if (error) throw new Error(error.message);
+      return { ok: true, status: nextStatus };
+    }
+
+    if (data.sourceType === "crm_followup") {
+      const existing = await db
+        .from<{
+          id: string;
+          assigned_staff_id: string | null;
+          lead_id: string | null;
+          customer_id: string | null;
+        }>("crm_activities")
+        .select("id, assigned_staff_id, lead_id, customer_id")
+        .eq("id", data.sourceId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (existing.error) throw new Error(existing.error.message);
+      if (!existing.data) throw new Error("CRM follow-up not found.");
+
+      const isMine = Boolean(myStaffId && existing.data.assigned_staff_id === myStaffId);
+      if (!hasPerm("crm.manage") && !isMine) {
+        throw new Error("You don't have permission to update this follow-up.");
+      }
+      if (!isMine && callerBranchId) {
+        let actBranchId: string | null = null;
+        if (existing.data.lead_id) {
+          const lr = await db
+            .from<{ branch_id: string | null }>("leads")
+            .select("branch_id")
+            .eq("id", existing.data.lead_id)
+            .eq("business_id", data.businessId)
+            .maybeSingle();
+          if (lr.error) throw new Error(lr.error.message);
+          actBranchId = lr.data?.branch_id ?? null;
+        } else if (existing.data.customer_id) {
+          const cr = await db
+            .from<{ branch_id: string | null }>("customers")
+            .select("branch_id")
+            .eq("id", existing.data.customer_id)
+            .eq("business_id", data.businessId)
+            .maybeSingle();
+          if (cr.error) throw new Error(cr.error.message);
+          actBranchId = cr.data?.branch_id ?? null;
+        } else if (existing.data.assigned_staff_id) {
+          const sr = await db
+            .from<{ branch_id: string | null }>("staff_members")
+            .select("branch_id")
+            .eq("id", existing.data.assigned_staff_id)
+            .eq("business_id", data.businessId)
+            .maybeSingle();
+          if (sr.error) throw new Error(sr.error.message);
+          actBranchId = sr.data?.branch_id ?? null;
+        }
+        if (actBranchId !== callerBranchId) {
+          throw new Error("You can only update follow-ups in your branch.");
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const outcomeText = data.outcome?.trim() || "completed";
+      const { error } = await db
+        .from("crm_activities")
+        .update({ done_at: nowIso, outcome: outcomeText })
+        .eq("id", data.sourceId)
+        .eq("business_id", data.businessId);
+      if (error) throw new Error(error.message);
+      return { ok: true, status: "completed" };
+    }
+
+    // "lead"
+    const nextStatus = z.enum(LEAD_ENTRY_STATUSES).parse(data.nextStatus);
+    const existingLead = await db
+      .from<{
+        id: string;
+        status: string;
+        assigned_staff_id: string | null;
+        branch_id: string | null;
+        won_at: string | null;
+        custom: unknown;
+      }>("leads")
+      .select("id, status, assigned_staff_id, branch_id, won_at, custom")
+      .eq("id", data.sourceId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (existingLead.error) throw new Error(existingLead.error.message);
+    if (!existingLead.data || isDeletedLead(existingLead.data)) {
+      throw new Error("Lead not found.");
+    }
+    const isMine = Boolean(myStaffId && existingLead.data.assigned_staff_id === myStaffId);
+    if (!hasPerm("crm.manage") && !isMine) {
+      throw new Error("You don't have permission to update this lead.");
+    }
+    if (!isMine && callerBranchId && existingLead.data.branch_id !== callerBranchId) {
+      throw new Error("You can only update leads in your branch.");
+    }
+    const nowIso = new Date().toISOString();
+    const patch: Record<string, unknown> = {
+      status: nextStatus,
+      updated_at: nowIso,
+    };
+    if (nextStatus !== existingLead.data.status) {
+      patch["stage_changed_at"] = nowIso;
+      patch["won_at"] = nextStatus === "won" ? (existingLead.data.won_at ?? nowIso) : null;
+    }
+    if (nextStatus === "lost" && data.outcome?.trim()) {
+      patch["lost_reason"] = data.outcome.trim().slice(0, 200);
+    } else if (nextStatus !== "lost" && existingLead.data.status === "lost") {
+      patch["lost_reason"] = "";
+    }
+    const { error } = await db
+      .from("leads")
+      .update(patch)
+      .eq("id", data.sourceId)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true, status: nextStatus };
+  });
 
 /** Lets authorized managers reassign a task or lead to an active team member (or unassign). */
 export const reassignCalendarEntity = createServerFn({ method: "POST" })

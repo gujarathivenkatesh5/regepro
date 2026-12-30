@@ -434,6 +434,8 @@ export const INDUSTRY_MODULES: IndustryModuleDef[] = [
       { key: "package_sale", label: "Service Package" },
       { key: "commission_entry", label: "Staff Commission" },
       { key: "no_show", label: "No-Show Follow-up" },
+      { key: "bridal_booking", label: "Bridal / Event Slot" },
+      { key: "stylist_session", label: "Stylist / Therapist Appointment" },
     ],
     existingLinks: [
       { label: "Appointments", tab: "appointments" },
@@ -449,6 +451,10 @@ export const INDUSTRY_MODULES: IndustryModuleDef[] = [
       { key: "admin_intake", label: "Admin Visit Intake" },
       { key: "consultation_bill", label: "Consultation Receipt" },
       { key: "followup_reminder", label: "Follow-up Reminder" },
+      { key: "surgery_schedule", label: "Surgery / Procedure Schedule" },
+      { key: "doctor_round", label: "Doctor Round / Visit" },
+      { key: "opd_visit", label: "OPD Appointment / Slot" },
+      { key: "diagnostic_slot", label: "Lab / Scan / Diagnostic" },
     ],
     existingLinks: [
       { label: "Doctor schedules", tab: "appointments" },
@@ -527,6 +533,7 @@ export const INDUSTRY_MODULES: IndustryModuleDef[] = [
       { key: "job_card", label: "Service Job Card" },
       { key: "vehicle_record", label: "Vehicle Record" },
       { key: "labour_estimate", label: "Parts & Labour Estimate" },
+      { key: "bay_inspection", label: "Bay Inspection / Test Drive" },
     ],
     existingLinks: [
       { label: "Appointments", tab: "appointments" },
@@ -542,6 +549,8 @@ export const INDUSTRY_MODULES: IndustryModuleDef[] = [
       { key: "work_order", label: "Work Order" },
       { key: "quotation_note", label: "Estimate / Approval" },
       { key: "followup", label: "Follow-up Task" },
+      { key: "site_visit", label: "Client Site Visit / Inspection" },
+      { key: "installation", label: "Installation / Setup" },
     ],
     existingLinks: [
       { label: "Projects", tab: "projects" },
@@ -550,3 +559,38 @@ export const INDUSTRY_MODULES: IndustryModuleDef[] = [
     ],
   },
 ];
+
+export const SHOOT_CATEGORIES = [
+  "Wedding",
+  "Pre-Wedding",
+  "Engagement / Reception",
+  "Newborn / Baby",
+  "Maternity",
+  "Portrait / Family",
+  "Product / Commercial",
+  "Brand Launch / Event",
+  "Real Estate / Architecture",
+  "Fashion / Editorial",
+  "Custom",
+] as const;
+
+export const SHOOT_CREW_ROLES = [
+  "Lead Photographer",
+  "Second Photographer",
+  "Candid Specialist",
+  "Videographer / Cinematographer",
+  "Drone Pilot",
+  "Lighting / Assistant",
+  "Photo Editor / Retoucher",
+  "Video Editor / Colorist",
+  "Makeup / Stylist",
+  "Shoot Coordinator",
+] as const;
+
+export type ShootCrewMember = {
+  id?: string;
+  staffId: string;
+  staffName?: string;
+  roleCategory: string;
+  shootCategory?: string;
+};

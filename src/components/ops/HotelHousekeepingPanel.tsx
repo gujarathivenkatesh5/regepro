@@ -1,8 +1,18 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { BedDouble, CheckCircle2, Pencil, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import {
+  BedDouble,
+  CheckCircle2,
+  Clock,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  UserCheck,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
@@ -18,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { SectionCard } from "@/components/manage/shared";
+import { emitLiveSync } from "@/lib/live-sync";
 import {
   deleteIndustryRecord,
   getOpsWorkspace,
@@ -31,6 +42,23 @@ import type { ModuleScreenProps } from "./registry";
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
+type TaskPriority = "urgent" | "high" | "normal" | "low";
+
+const PRIORITY_OPTIONS: { value: TaskPriority; label: string }[] = [
+  { value: "normal", label: "Normal priority" },
+  { value: "high", label: "High priority" },
+  { value: "urgent", label: "Urgent" },
+  { value: "low", label: "Low priority" },
+];
+
+function staffLabel(s: { full_name: string; role_name?: string }) {
+  return s.role_name ? `${s.full_name} · ${s.role_name}` : s.full_name;
+}
+
+function readPriority(raw: unknown): TaskPriority {
+  return raw === "urgent" || raw === "high" || raw === "normal" || raw === "low" ? raw : "normal";
+}
+
 /**
  * Hotel Front Desk & Housekeeping Board: tracks today's check-ins, check-outs,
  * in-house guests, and room turnover tasks backed by industry_module_records.
@@ -40,12 +68,19 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
   const today = todayStr();
   const [roomLabel, setRoomLabel] = useState("");
   const [taskNote, setTaskNote] = useState("");
+  const [staffId, setStaffId] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [scheduledTime, setScheduledTime] = useState("");
+  const [priority, setPriority] = useState<TaskPriority>("normal");
   const [busy, setBusy] = useState<string | null>(null);
   const [editTask, setEditTask] = useState<{
     id: string;
     title: string;
+    staffId: string;
     notes: string;
     dueDate: string;
+    scheduledTime: string;
+    priority: TaskPriority;
     extraTag: string;
     amount: number;
   } | null>(null);
@@ -79,9 +114,16 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
       void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
       void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
       toast.success("Stay status updated");
+      emitLiveSync({ businessId, domains: ["rooms", "ops", "calendar", "notifications"] });
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not update stay"),
   });
+
+  const staffList = useMemo(() => opsQ.data?.staff ?? [], [opsQ.data?.staff]);
+  const staffMap = useMemo(
+    () => new Map(staffList.map((s) => [s.id, staffLabel(s)])),
+    [staffList],
+  );
 
   const hkTasks = (opsQ.data?.industryRecords ?? []).filter(
     (r) => r.industry_key === "hotel" && r.record_type === "housekeeping",
@@ -100,6 +142,7 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
       qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
       qc.invalidateQueries({ queryKey: ["role-calendar", businessId] }),
     ]);
+    emitLiveSync({ businessId, domains: ["rooms", "ops", "calendar", "notifications"] });
   }
 
   async function addTask() {
@@ -112,6 +155,10 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
           industryKey: "hotel",
           recordType: "housekeeping",
           title: roomLabel.trim(),
+          staffId: staffId || null,
+          dueDate: dueDate || null,
+          scheduledTime: scheduledTime.trim(),
+          priority,
           notes: taskNote.trim(),
           extraTag: "turnover",
           amount: 0,
@@ -119,6 +166,10 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
       });
       setRoomLabel("");
       setTaskNote("");
+      setStaffId("");
+      setDueDate("");
+      setScheduledTime("");
+      setPriority("normal");
       toast.success("Housekeeping task added");
       await invalidateHousekeeping();
     } catch (e) {
@@ -139,8 +190,11 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
           industryKey: "hotel",
           recordType: "housekeeping",
           title: editTask.title.trim(),
+          staffId: editTask.staffId || null,
           notes: editTask.notes.trim(),
           dueDate: editTask.dueDate || null,
+          scheduledTime: editTask.scheduledTime.trim(),
+          priority: editTask.priority,
           extraTag: editTask.extraTag,
           amount: editTask.amount,
         },
@@ -188,7 +242,10 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
   return (
     <div className="space-y-4">
       {(opsQ.isError || staysQ.isError) && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+        >
           <span>Couldn&apos;t load all hotel room or housekeeping data.</span>
           <Button
             type="button"
@@ -236,7 +293,9 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
           }
         >
           {arrivals.length === 0 && departures.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No check-ins or check-outs scheduled today.</p>
+            <p className="text-sm text-muted-foreground">
+              No check-ins or check-outs scheduled today.
+            </p>
           ) : (
             <div className="space-y-2 text-sm">
               {arrivals.map((r) => (
@@ -295,23 +354,70 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
 
         <SectionCard
           title="Housekeeping & room turnover board"
-          description="Track dirty rooms, cleaning progress, inspection, and ready rooms."
+          description="Assign housekeepers, track dirty rooms, cleaning progress, inspection, and ready rooms."
+          actions={
+            <Button type="button" size="sm" variant="outline" onClick={() => void opsQ.refetch()}>
+              <RefreshCw className="size-3.5" /> Refresh
+            </Button>
+          }
         >
-          <div className="mb-3 flex flex-wrap gap-2">
+          <div className="mb-3 grid gap-2 rounded-xl border border-border bg-muted/20 p-3 sm:grid-cols-2 lg:grid-cols-3">
             <Input
-              className="flex-1"
               placeholder="Room no. / area (e.g. Room 204)"
               value={roomLabel}
               onChange={(e) => setRoomLabel(e.target.value)}
             />
+            <select
+              aria-label="Assigned housekeeper"
+              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+              value={staffId}
+              onChange={(e) => setStaffId(e.target.value)}
+            >
+              <option value="">Unassigned housekeeper</option>
+              {staffList.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {staffLabel(s)}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Priority"
+              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+              value={priority}
+              onChange={(e) => setPriority(e.target.value as TaskPriority)}
+            >
+              {PRIORITY_OPTIONS.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
             <Input
-              className="flex-1"
+              type="date"
+              aria-label="Due date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+            />
+            <Input
+              type="time"
+              aria-label="Scheduled time"
+              value={scheduledTime}
+              onChange={(e) => setScheduledTime(e.target.value)}
+            />
+            <Input
               placeholder="Note (e.g. deep clean, linen change)"
               value={taskNote}
               onChange={(e) => setTaskNote(e.target.value)}
             />
-            <Button type="button" size="sm" variant="hero" disabled={!roomLabel.trim() || busy === "add"} onClick={() => void addTask()}>
-              <Plus className="size-3.5" /> Add
+            <Button
+              type="button"
+              size="sm"
+              variant="hero"
+              className="sm:col-span-2 lg:col-span-3 lg:justify-self-start"
+              disabled={!roomLabel.trim() || busy === "add"}
+              onClick={() => void addTask()}
+            >
+              <Plus className="size-3.5" /> Add housekeeping task
             </Button>
           </div>
           {hkTasks.length === 0 ? (
@@ -334,22 +440,47 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
                   approved: "completed",
                 };
                 const next = nextMap[t.status] ?? null;
-                const notesText = typeof t.meta?.["notes"] === "string" ? t.meta["notes"] : "";
-                const tagText = typeof t.meta?.["tag"] === "string" ? t.meta["tag"] : "turnover";
+                const meta = t.meta ?? {};
+                const notesText = typeof meta["notes"] === "string" ? meta["notes"] : "";
+                const tagText = typeof meta["tag"] === "string" ? meta["tag"] : "turnover";
+                const timeText =
+                  typeof meta["scheduled_time"] === "string" ? meta["scheduled_time"] : "";
+                const taskPriority = readPriority(meta["priority"]);
+                const assigneeName = t.staff_id
+                  ? (staffMap.get(t.staff_id) ?? "Assigned housekeeper")
+                  : "";
+
                 return (
                   <li
                     key={t.id}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3"
                   >
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <p className="flex items-center gap-1.5 text-sm font-semibold">
                           <Sparkles className="size-3.5 text-primary" />
                           {t.title}
                         </p>
+                        {assigneeName && (
+                          <Badge variant="info" className="gap-1">
+                            <UserCheck className="size-3" />
+                            {assigneeName}
+                          </Badge>
+                        )}
+                        {(taskPriority === "urgent" || taskPriority === "high") && (
+                          <Badge variant={taskPriority === "urgent" ? "destructive" : "warning"}>
+                            {taskPriority === "urgent" ? "Urgent" : "High"}
+                          </Badge>
+                        )}
                         {t.due_date && (
                           <Badge variant="outline" className="tabular-nums">
                             Due {t.due_date}
+                          </Badge>
+                        )}
+                        {timeText && (
+                          <Badge variant="outline" className="gap-1 tabular-nums">
+                            <Clock className="size-3" />
+                            {timeText}
                           </Badge>
                         )}
                       </div>
@@ -384,8 +515,11 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
                           setEditTask({
                             id: t.id,
                             title: t.title,
+                            staffId: t.staff_id ?? "",
                             notes: notesText,
                             dueDate: t.due_date ?? "",
+                            scheduledTime: timeText,
+                            priority: taskPriority,
                             extraTag: tagText,
                             amount: Number(t.amount ?? 0),
                           })
@@ -419,7 +553,8 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
           <DialogHeader>
             <DialogTitle>Edit Housekeeping Task</DialogTitle>
             <DialogDescription>
-              Update room or area label, turnover notes, or due date.
+              Update room or area label, assigned housekeeper, schedule, priority, or turnover
+              notes.
             </DialogDescription>
           </DialogHeader>
           {editTask && (
@@ -433,15 +568,65 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
                   onChange={(e) => setEditTask({ ...editTask, title: e.target.value })}
                 />
               </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="edit-hk-due">Due date</Label>
-                <Input
-                  id="edit-hk-due"
-                  type="date"
-                  aria-label="Due date"
-                  value={editTask.dueDate}
-                  onChange={(e) => setEditTask({ ...editTask, dueDate: e.target.value })}
-                />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-hk-staff">Assigned housekeeper</Label>
+                  <select
+                    id="edit-hk-staff"
+                    className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                    value={editTask.staffId}
+                    onChange={(e) => setEditTask({ ...editTask, staffId: e.target.value })}
+                  >
+                    <option value="">Unassigned</option>
+                    {editTask.staffId && !staffMap.has(editTask.staffId) && (
+                      <option value={editTask.staffId}>Previously assigned housekeeper</option>
+                    )}
+                    {staffList.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {staffLabel(s)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-hk-priority">Priority</Label>
+                  <select
+                    id="edit-hk-priority"
+                    className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                    value={editTask.priority}
+                    onChange={(e) =>
+                      setEditTask({ ...editTask, priority: e.target.value as TaskPriority })
+                    }
+                  >
+                    {PRIORITY_OPTIONS.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-hk-due">Due date</Label>
+                  <Input
+                    id="edit-hk-due"
+                    type="date"
+                    aria-label="Due date"
+                    value={editTask.dueDate}
+                    onChange={(e) => setEditTask({ ...editTask, dueDate: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="edit-hk-time">Scheduled time</Label>
+                  <Input
+                    id="edit-hk-time"
+                    type="time"
+                    aria-label="Scheduled time"
+                    value={editTask.scheduledTime}
+                    onChange={(e) => setEditTask({ ...editTask, scheduledTime: e.target.value })}
+                  />
+                </div>
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="edit-hk-notes">Notes</Label>
@@ -462,9 +647,7 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
             <Button
               type="button"
               variant="hero"
-              disabled={
-                !editTask?.title.trim() || (editTask !== null && busy === editTask.id)
-              }
+              disabled={!editTask?.title.trim() || (editTask !== null && busy === editTask.id)}
               onClick={() => void saveTaskEdit()}
             >
               Save changes

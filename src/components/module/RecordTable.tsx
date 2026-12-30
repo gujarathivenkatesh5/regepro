@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Loader2, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { db, errorMessage } from "@/lib/db";
+import { emitLiveSync } from "@/lib/live-sync";
 import { formatMoney } from "@/lib/crm-rules";
 import { readAllPages } from "@/lib/complete-read";
 import { MediaUploader } from "@/components/media/MediaUploader";
@@ -484,7 +485,7 @@ export function RecordTable(p: RecordTableProps) {
   const key = p.queryKey ?? ["records", p.table, p.businessId, p.match ?? null];
   const refSpecs = p.fields.flatMap((f) => (f.type === "ref" && f.ref ? [f.ref] : []));
   const refs = useRefOptions(p.businessId, refSpecs);
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isFetching, error } = useQuery({
     queryKey: key,
     queryFn: () =>
       readAllPages<Row>((from, to) => {
@@ -557,6 +558,7 @@ export function RecordTable(p: RecordTableProps) {
           {errorMessage(error ?? refs.error ?? custom.error)}
         </p>
         <Button
+          type="button"
           variant="outline"
           onClick={() => {
             void reload();
@@ -585,6 +587,17 @@ export function RecordTable(p: RecordTableProps) {
           <>
             {p.headerActions}
             <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isFetching}
+              aria-label={`Refresh ${p.title}`}
+              onClick={() => void reload()}
+            >
+              <RefreshCw className={isFetching ? "animate-spin" : undefined} /> Refresh
+            </Button>
+            <Button
+              type="button"
               size="sm"
               variant="glass"
               disabled={!rows.length}
@@ -607,7 +620,7 @@ export function RecordTable(p: RecordTableProps) {
               CSV
             </Button>
             {p.canWrite && (
-              <Button size="sm" variant="hero" onClick={() => setOpen("new")}>
+              <Button type="button" size="sm" variant="hero" onClick={() => setOpen("new")}>
                 <Plus /> {p.addLabel ?? "Add"}
               </Button>
             )}
@@ -639,9 +652,28 @@ export function RecordTable(p: RecordTableProps) {
           </div>
         )}
         {rows.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            {data?.length ? "Nothing matches." : (p.emptyText ?? "Nothing here yet.")}
-          </p>
+          <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
+            <p className="text-sm text-muted-foreground">
+              {data?.length ? "Nothing matches." : (p.emptyText ?? "Nothing here yet.")}
+            </p>
+            {data?.length ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setQ("");
+                  setFilter({});
+                }}
+              >
+                Clear filters
+              </Button>
+            ) : p.canWrite ? (
+              <Button type="button" size="sm" variant="hero" onClick={() => setOpen("new")}>
+                <Plus /> {p.addLabel ?? "Add"}
+              </Button>
+            ) : null}
+          </div>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-border">
             <table className="w-full min-w-[560px] text-sm">
@@ -662,6 +694,7 @@ export function RecordTable(p: RecordTableProps) {
                       <td key={f.key} className="px-3 py-2">
                         {i === 0 && p.onOpen ? (
                           <Button
+                            type="button"
                             variant="link"
                             className="h-auto p-0 text-left font-medium"
                             onClick={() => p.onOpen?.(r)}
@@ -677,6 +710,7 @@ export function RecordTable(p: RecordTableProps) {
                       {p.rowActions?.(r, reload)}
                       {p.canWrite && (p.allowEdit?.(r) ?? true) && (
                         <Button
+                          type="button"
                           size="icon"
                           variant="ghost"
                           aria-label="Edit"
@@ -695,6 +729,7 @@ export function RecordTable(p: RecordTableProps) {
         {rows.length > 50 && (
           <div className="mt-3 flex items-center justify-end gap-3 text-sm">
             <Button
+              type="button"
               variant="outline"
               disabled={page === 0}
               onClick={() => setPage((current) => current - 1)}
@@ -705,6 +740,7 @@ export function RecordTable(p: RecordTableProps) {
               Page {page + 1} of {Math.ceil(rows.length / 50)} · {rows.length} records
             </span>
             <Button
+              type="button"
               variant="outline"
               disabled={(page + 1) * 50 >= rows.length}
               onClick={() => setPage((current) => current + 1)}
@@ -799,6 +835,7 @@ function RecordDialog(
     if (!p.row && p.onCreated && res.data && typeof res.data === "object") {
       void Promise.resolve(p.onCreated(res.data as Row)).catch(() => undefined);
     }
+    emitLiveSync({ businessId: p.businessId, domains: ["ops", "calendar"] });
     p.onSaved();
     p.onClose();
   }
@@ -810,6 +847,7 @@ function RecordDialog(
     if (error) toast.error(errorMessage(error));
     else {
       toast.success("Deleted");
+      emitLiveSync({ businessId: p.businessId, domains: ["ops", "calendar"] });
       p.onSaved();
       p.onClose();
     }
@@ -839,11 +877,11 @@ function RecordDialog(
         </form>
         <DialogFooter className="gap-2">
           {p.row && (p.canDelete ?? p.canWrite) && (
-            <Button variant="ghost" className="mr-auto text-destructive" disabled={busy} onClick={remove}>
+            <Button type="button" variant="ghost" className="mr-auto text-destructive" disabled={busy} onClick={remove}>
               <Trash2 /> Delete
             </Button>
           )}
-          <Button variant="ghost" disabled={busy} onClick={p.onClose}>
+          <Button type="button" variant="ghost" disabled={busy} onClick={p.onClose}>
             Cancel
           </Button>
           <Button type="submit" form={`rf-${p.table}`} variant="hero" disabled={busy}>

@@ -7,11 +7,14 @@ import { Input } from "@/components/ui/input";
 import {
   ArrowLeft,
   Award,
+  Bell,
+  CalendarDays,
   ChevronDown,
   ExternalLink,
   LayoutDashboard,
   MessageSquareText,
   QrCode,
+  RefreshCw,
   Search,
   SlidersHorizontal,
   Users,
@@ -97,6 +100,8 @@ import {
 } from "@/lib/workspace-hubs";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsAdmin, useSession, useViewAs } from "@/hooks/use-auth";
+import { useLiveAppSync, useLiveSyncStatus } from "@/hooks/use-live-sync";
+import { emitLiveSync } from "@/lib/live-sync";
 import { hiddenInViewAs } from "@/lib/platform-admin";
 import { AssistPanel } from "@/components/view-as/AssistPanel";
 import { BillingTab } from "@/components/billing/BillingTab";
@@ -358,6 +363,8 @@ function ManagePage() {
   const { user } = useSession();
   const { data: isAdmin = false, isLoading: adminLoading } = useIsAdmin(user?.id);
   const { data: viewAs, isLoading: viewAsLoading } = useViewAs(user?.id);
+  useLiveAppSync({ businessId, userId: user?.id });
+  const liveSync = useLiveSyncStatus();
   // Admin View-As: read-only look at this one business; the database decides what can be read and blocks every change.
   const viewing = !!viewAs && viewAs.business_id === businessId;
   const {
@@ -721,7 +728,7 @@ function ManagePage() {
                   );
                 });
               })()}
-              <div className="border-t border-sidebar-border pt-3">
+              <div className="space-y-1 border-t border-sidebar-border pt-3">
                 <Button
                   type="button"
                   variant="ghost"
@@ -731,17 +738,39 @@ function ManagePage() {
                 >
                   <SlidersHorizontal className="size-3.5" /> Choose your tools
                 </Button>
+                <Button
+                  asChild
+                  variant="ghost"
+                  size="sm"
+                  className="w-full justify-start text-xs text-sidebar-foreground/75 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground"
+                >
+                  <Link to="/account" hash="permissions">
+                    <Bell className="size-3.5" /> Device alerts &amp; permissions
+                  </Link>
+                </Button>
               </div>
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="mt-2 text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:hidden"
-              onClick={() => setMenuOpen(true)}
-            >
-              <SlidersHorizontal /> Choose your tools
-            </Button>
+            <div className="mt-2 flex flex-wrap items-center gap-2 lg:hidden">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                onClick={() => setMenuOpen(true)}
+              >
+                <SlidersHorizontal /> Choose your tools
+              </Button>
+              <Button
+                asChild
+                variant="ghost"
+                size="sm"
+                className="text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              >
+                <Link to="/account" hash="permissions">
+                  <Bell className="size-3.5" /> Device alerts
+                </Link>
+              </Button>
+            </div>
             {menuOpen && (
               <MenuToolsDialog
                 businessId={businessId}
@@ -1006,6 +1035,44 @@ function ManagePage() {
                             )}
                           </nav>
                           <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                emitLiveSync({ businessId, userId: user?.id, domains: ["all"] });
+                                void refetch();
+                              }}
+                              title={
+                                liveSync.lastSyncedAt
+                                  ? `Last synced ${new Date(liveSync.lastSyncedAt).toLocaleTimeString()} — click to sync now`
+                                  : "Live sync active — click to sync now"
+                              }
+                              className="inline-flex h-8 items-center gap-1.5 rounded-pill border border-border bg-surface-alt px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+                            >
+                              <span
+                                aria-hidden
+                                className={cn(
+                                  "size-2 rounded-full",
+                                  !liveSync.online
+                                    ? "bg-warning"
+                                    : liveSync.realtimeConnected
+                                      ? "bg-success"
+                                      : "bg-primary",
+                                )}
+                              />
+                              <span>{liveSync.online ? "Live synced" : "Offline"}</span>
+                              <RefreshCw className="size-3 text-muted-foreground" aria-hidden />
+                            </button>
+                            {current !== "calendars" && canAccessTab("calendars") && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-8 text-xs"
+                                onClick={() => go("calendars")}
+                              >
+                                <CalendarDays className="size-3.5" /> Calendar
+                              </Button>
+                            )}
                             <BusinessIdentifiers id={data.business.id} bid={data.business.bid} compact />
                             {!customHeaderTabs.has(current) && (
                               <Button asChild variant="outline" size="sm" className="h-8 text-xs">
@@ -1235,7 +1302,13 @@ function ManagePage() {
                     )}
                     {current === "orders" && <OrdersTab businessId={businessId} hideHeading />}
                     {current === "rooms" && <RoomsTab businessId={businessId} hideHeading />}
-                    {current === "shoots" && <ShootsTab businessId={businessId} hideHeading />}
+                    {current === "shoots" && (
+                      <ShootsTab
+                        businessId={businessId}
+                        hideHeading
+                        onNavigate={(t) => go(t as Tab)}
+                      />
+                    )}
                     {current === "shifts" && (
                       <ShiftsTab
                         businessId={businessId}

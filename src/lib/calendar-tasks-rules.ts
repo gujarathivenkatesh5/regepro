@@ -326,10 +326,33 @@ export function industryRecordCategory(
   if (rec.includes("return_exchange") || rec.includes("counter_note")) {
     return "orders";
   }
+  if (
+    rec.includes("installation") ||
+    rec.includes("repair_custom") ||
+    rec.includes("job_card") ||
+    rec.includes("work_order")
+  ) {
+    return "service";
+  }
   if (rec.includes("site_visit") || rec.includes("viewing")) {
+    if (
+      ind === "services" ||
+      ind === "home_services_repairs" ||
+      ind === "automobile" ||
+      ind === "automotive" ||
+      ind.includes("service")
+    ) {
+      return "service";
+    }
     return "sales";
   }
   if (
+    rec.includes("surgery") ||
+    rec.includes("doctor_round") ||
+    rec.includes("opd_visit") ||
+    rec.includes("diagnostic") ||
+    rec.includes("bridal") ||
+    rec.includes("stylist") ||
     rec.includes("intake") ||
     rec.includes("followup_reminder") ||
     rec.includes("no_show") ||
@@ -356,6 +379,22 @@ export function industryRecordCategory(
   }
   return "service";
 }
+
+const BUSINESS_TYPE_ALIASES: Record<string, string> = {
+  clinic: "healthcare_wellness",
+  healthcare: "healthcare_wellness",
+  studio: "photography_videography",
+  salon: "beauty_personal_care",
+  restaurant: "food_beverage",
+  hotel: "travel_tourism",
+  gym: "healthcare_wellness",
+  automobile: "automotive",
+  education: "education_coaching",
+  retail: "retail_ecommerce",
+  services: "business_professional_services",
+  events: "events_entertainment",
+  real_estate: "real_estate_construction",
+};
 
 const BUSINESS_CATEGORY_PROFILES: Record<string, readonly CalendarCategoryKey[]> = {
   photography_videography: ["shoots", "projects", "bookings", "sales", "marketing", "finance", "workforce"],
@@ -405,7 +444,10 @@ export function recommendedCategoriesForBusiness(
   industryCategory?: string | null | undefined,
 ): CalendarCategoryKey[] {
   const t = (businessType ?? "custom").trim().toLowerCase();
-  const base = BUSINESS_CATEGORY_PROFILES[t] ?? BUSINESS_CATEGORY_PROFILES["custom"]!;
+  const resolvedType = BUSINESS_CATEGORY_PROFILES[t]
+    ? t
+    : (BUSINESS_TYPE_ALIASES[t] ?? "custom");
+  const base = BUSINESS_CATEGORY_PROFILES[resolvedType] ?? BUSINESS_CATEGORY_PROFILES["custom"]!;
   const extra = industryCategory ? INDUSTRY_CATEGORY_CALENDAR_ADDONS[industryCategory] ?? [] : [];
   const merged = [...base, ...extra];
   if (!merged.includes("general")) merged.push("general");
@@ -705,4 +747,221 @@ export function summarizeByTeamMember(
   }
 
   return result;
+}
+
+export type TimelineSlot = "all_day" | "morning" | "afternoon" | "evening";
+
+export const CALENDAR_GROUP_BUCKETS: readonly {
+  key: TimelineSlot;
+  label: string;
+  emptyHint: string;
+}[] = [
+  {
+    key: "all_day",
+    label: "All day / Flex",
+    emptyHint: "No unscheduled, due-date, or all-day items for this date.",
+  },
+  {
+    key: "morning",
+    label: "Morning (Before 12:00)",
+    emptyHint: "No morning sessions, bookings, shifts, or surgeries scheduled.",
+  },
+  {
+    key: "afternoon",
+    label: "Afternoon (12:00–17:00)",
+    emptyHint: "No afternoon appointments, tasks, or follow-ups scheduled.",
+  },
+  {
+    key: "evening",
+    label: "Evening (17:00+)",
+    emptyHint: "No evening slots or late shifts scheduled.",
+  },
+] as const;
+
+function parseClockTime(raw: string): [number, number] | null {
+  const hmMatch = /\b(\d{1,2}):(\d{2})(?:\s*(am|pm))?\b/i.exec(raw);
+  if (hmMatch) {
+    let hh = Number(hmMatch[1]);
+    const mm = Number(hmMatch[2]);
+    const meridiem = hmMatch[3]?.toLowerCase();
+    if (!Number.isInteger(hh) || !Number.isInteger(mm) || mm < 0 || mm > 59) return null;
+    if (meridiem) {
+      if (hh < 1 || hh > 12) return null;
+      if (meridiem === "am") hh = hh === 12 ? 0 : hh;
+      else hh = hh === 12 ? 12 : hh + 12;
+    } else if (hh < 0 || hh > 23) {
+      return null;
+    }
+    return [hh, mm];
+  }
+  const amPmOnly = /\b(\d{1,2})\s*(am|pm)\b/i.exec(raw);
+  if (amPmOnly) {
+    let hh = Number(amPmOnly[1]);
+    const meridiem = amPmOnly[2]!.toLowerCase();
+    if (!Number.isInteger(hh) || hh < 1 || hh > 12) return null;
+    if (meridiem === "am") hh = hh === 12 ? 0 : hh;
+    else hh = hh === 12 ? 12 : hh + 12;
+    return [hh, 0];
+  }
+  return null;
+}
+
+/** Classifies a calendar item's `timeLabel` into a Day Timeline slot. */
+export function timelineSlotForTime(timeLabel: string): TimelineSlot {
+  const raw = (timeLabel ?? "").trim();
+  if (!raw) return "all_day";
+  const parsed = parseClockTime(raw);
+  if (!parsed) return "all_day";
+  const [hh] = parsed;
+  if (hh < 12) return "morning";
+  if (hh < 17) return "afternoon";
+  return "evening";
+}
+
+function escapeIcsText(value: string): string {
+  return String(value ?? "")
+    .replace(/\\/g, "\\\\")
+    .replace(/\r\n|\r|\n/g, "\\n")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,");
+}
+
+function formatIcsUtcStamp(dt: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${dt.getUTCFullYear()}${pad(dt.getUTCMonth() + 1)}${pad(dt.getUTCDate())}` +
+    `T${pad(dt.getUTCHours())}${pad(dt.getUTCMinutes())}${pad(dt.getUTCSeconds())}Z`
+  );
+}
+
+function parseTimeRangeForIcs(
+  timeLabel: string,
+): { startHm: [number, number]; endHm: [number, number] | null } | null {
+  const raw = (timeLabel ?? "").trim();
+  if (!raw) return null;
+  const hmMatches = [...raw.matchAll(/\b(\d{1,2}):(\d{2})(?:\s*(am|pm))?\b/gi)];
+  const toHm = (m: RegExpMatchArray): [number, number] | null => {
+    let hh = Number(m[1]);
+    const mm = Number(m[2]);
+    const mer = m[3]?.toLowerCase();
+    if (!Number.isInteger(hh) || !Number.isInteger(mm) || mm < 0 || mm > 59) return null;
+    if (mer) {
+      if (hh < 1 || hh > 12) return null;
+      if (mer === "am") hh = hh === 12 ? 0 : hh;
+      else hh = hh === 12 ? 12 : hh + 12;
+    } else if (hh < 0 || hh > 23) {
+      return null;
+    }
+    return [hh, mm];
+  };
+  if (hmMatches.length > 0) {
+    const startHm = toHm(hmMatches[0]!);
+    if (!startHm) return null;
+    const endHm = hmMatches.length > 1 ? toHm(hmMatches[1]!) : null;
+    return { startHm, endHm };
+  }
+  const amPmOnly = [...raw.matchAll(/\b(\d{1,2})\s*(am|pm)\b/gi)];
+  if (amPmOnly.length > 0) {
+    const parseHour = (m: RegExpMatchArray): [number, number] | null => {
+      let hh = Number(m[1]);
+      const mer = m[2]!.toLowerCase();
+      if (!Number.isInteger(hh) || hh < 1 || hh > 12) return null;
+      if (mer === "am") hh = hh === 12 ? 0 : hh;
+      else hh = hh === 12 ? 12 : hh + 12;
+      return [hh, 0];
+    };
+    const startHm = parseHour(amPmOnly[0]!);
+    if (!startHm) return null;
+    const endHm = amPmOnly.length > 1 ? parseHour(amPmOnly[1]!) : null;
+    return { startHm, endHm };
+  }
+  return null;
+}
+
+/** Generates a pure RFC-5545 `.ics` calendar export string for any list of RoleCalendarItems. */
+export function buildIcsExport(
+  items: readonly RoleCalendarItem[],
+  calendarTitle: string,
+): string {
+  const lines: string[] = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//ReviewGeniePro//RoleCalendar//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    `X-WR-CALNAME:${escapeIcsText(calendarTitle.trim() || "Role Calendar")}`,
+  ];
+  const nowStamp = formatIcsUtcStamp(new Date());
+
+  for (const item of items) {
+    const safeYmd = /^\d{4}-\d{2}-\d{2}$/.test(item.date)
+      ? item.date
+      : new Date().toISOString().slice(0, 10);
+    const dateCompact = safeYmd.replace(/-/g, "");
+    const uidBase = (item.id || `${item.sourceType}-${item.sourceId}`)
+      .replace(/[^a-zA-Z0-9._:@-]/g, "-");
+    const parsed = parseTimeRangeForIcs(item.timeLabel);
+
+    lines.push("BEGIN:VEVENT");
+    lines.push(`UID:${uidBase}@reviewgeniepro`);
+    lines.push(`DTSTAMP:${nowStamp}`);
+
+    if (parsed) {
+      const [y, mo, d] = safeYmd.split("-").map(Number);
+      const startDt = new Date(
+        Date.UTC(y!, mo! - 1, d!, parsed.startHm[0], parsed.startHm[1], 0),
+      );
+      let endDt: Date;
+      if (parsed.endHm) {
+        endDt = new Date(
+          Date.UTC(y!, mo! - 1, d!, parsed.endHm[0], parsed.endHm[1], 0),
+        );
+        if (endDt.getTime() <= startDt.getTime()) {
+          endDt = new Date(endDt.getTime() + 86_400_000);
+        }
+      } else {
+        endDt = new Date(startDt.getTime() + 3_600_000);
+      }
+      lines.push(`DTSTART:${formatIcsUtcStamp(startDt)}`);
+      lines.push(`DTEND:${formatIcsUtcStamp(endDt)}`);
+    } else {
+      const nextCompact = addDaysYmd(safeYmd, 1).replace(/-/g, "");
+      lines.push(`DTSTART;VALUE=DATE:${dateCompact}`);
+      lines.push(`DTEND;VALUE=DATE:${nextCompact}`);
+    }
+
+    lines.push(`SUMMARY:${escapeIcsText(item.title || "Calendar event")}`);
+
+    const descParts = [
+      item.subtitle,
+      item.customerName ? `Customer: ${item.customerName}` : "",
+      item.contactPhone ? `Phone: ${item.contactPhone}` : "",
+      item.assigneeLabel ? `Assigned: ${item.assigneeLabel}` : "",
+      item.status ? `Status: ${item.status}` : "",
+      item.priority ? `Priority: ${item.priority}` : "",
+      item.detailNotes ? item.detailNotes : "",
+    ].filter(Boolean);
+    if (descParts.length > 0) {
+      lines.push(`DESCRIPTION:${escapeIcsText(descParts.join("\n"))}`);
+    }
+
+    const locText = [item.location, item.branchLabel].filter(Boolean).join(" · ");
+    if (locText) {
+      lines.push(`LOCATION:${escapeIcsText(locText)}`);
+    }
+
+    const cats = [item.categoryLabel, item.moduleLabel]
+      .map((c) => c?.trim())
+      .filter((c): c is string => Boolean(c))
+      .map(escapeIcsText);
+    if (cats.length > 0) {
+      lines.push(`CATEGORIES:${cats.join(",")}`);
+    }
+
+    lines.push(`STATUS:${item.status === "cancelled" ? "CANCELLED" : "CONFIRMED"}`);
+    lines.push("END:VEVENT");
+  }
+
+  lines.push("END:VCALENDAR");
+  return `${lines.join("\r\n")}\r\n`;
 }

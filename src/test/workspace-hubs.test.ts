@@ -134,7 +134,7 @@ describe("consolidated workspace hubs", () => {
     const manageSrc = readFileSync("src/routes/_authenticated/manage.$businessId.tsx", "utf8");
     expect(manageSrc).toContain("<OrdersTab businessId={businessId} hideHeading />");
     expect(manageSrc).toContain("<RoomsTab businessId={businessId} hideHeading />");
-    expect(manageSrc).toContain("<ShootsTab businessId={businessId} hideHeading />");
+    expect(manageSrc).toMatch(/<ShootsTab[\s\S]*?businessId=\{businessId\}[\s\S]*?hideHeading/);
     expect(manageSrc).toContain('hideHeading={current === "worldwide_hub"}');
   });
 });

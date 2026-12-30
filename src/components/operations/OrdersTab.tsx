@@ -13,6 +13,7 @@ import {
   updateOrderDispatchStatus,
 } from "@/lib/ops-suite.functions";
 import { TICKET_STATUS_META } from "@/lib/ops-suite-rules";
+import { emitLiveSync } from "@/lib/live-sync";
 import { errMsg } from "./ShareLink";
 import { useBusinessLocale } from "@/components/ops/common";
 import { ThermalPrinterSettingsDialog } from "@/components/ops/ThermalPrinterSettingsDialog";
@@ -88,6 +89,7 @@ export function OrdersTab({
       void qc.invalidateQueries({ queryKey: ["order-kot-badges", businessId] });
       void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
       void qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] });
+      emitLiveSync({ businessId, domains: ["orders", "ops", "calendar", "notifications"] });
     },
     onError: (e) => toast.error(errMsg(e)),
   });

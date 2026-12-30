@@ -3,7 +3,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createPublicClient } from "./public-client.server";
 import { callerCoordsSchema } from "./premises-geofence";
-import { calculateGstBill } from "./ops-suite-rules";
+import { calculateGstBill, reconcilePayments } from "./ops-suite-rules";
+import type { GuestBillOrderRow, GuestKitchenStage } from "./guest-session";
 import { allowRateLimit, redisConfigured } from "./redis.server";
 import { visitorHash } from "./visitor.server";
 import { countryLocale } from "./world-locale";
@@ -214,6 +215,8 @@ export const placeOrder = createServerFn({ method: "POST" })
     if (error) fail(error);
     const r = rows?.[0];
     if (!r) throw new Error("Order could not be placed");
+    let resolvedTableLabel = "";
+    let computedBill: { taxTotal: number; serviceCharge: number; grandTotal: number } | null = null;
     // Auto-route placed QR order items into KOT/BOT station tickets
     try {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -261,6 +264,7 @@ export const placeOrder = createServerFn({ method: "POST" })
       if (ordRes.error) console.error("[placeOrder] order lookup failed:", ordRes.error.message);
       if (catRes.error) console.error("[placeOrder] catalog lookup failed:", catRes.error.message);
       if (stRes.error) console.error("[placeOrder] kitchen_stations lookup failed:", stRes.error.message);
+      resolvedTableLabel = ordRes.data?.table_label ?? "";
       const catMap = new Map((catRes.data ?? []).map((c) => [c.id, c]));
       const stMap = new Map((stRes.data ?? []).map((s) => [s.id, s]));
 
@@ -302,6 +306,11 @@ export const placeOrder = createServerFn({ method: "POST" })
           },
           data.mode === "dine_in" ? tableSvcPct : 0,
         );
+        computedBill = {
+          taxTotal: bill.taxTotal,
+          serviceCharge: bill.serviceCharge,
+          grandTotal: bill.grandTotal,
+        };
         const totUpd = await db
           .from("customer_orders")
           .update({
@@ -396,6 +405,12 @@ export const placeOrder = createServerFn({ method: "POST" })
       orderId: r.order_id,
       orderNo: r.order_no,
       subtotal: Number(r.subtotal),
+      taxTotal: computedBill?.taxTotal ?? 0,
+      serviceCharge: computedBill?.serviceCharge ?? 0,
+      grandTotal: computedBill?.grandTotal ?? Number(r.subtotal),
+      paymentStatus: "unpaid" as const,
+      tableLabel: resolvedTableLabel,
+      placedAt: new Date().toISOString(),
       token: await orderToken(r.order_id),
     };
   });
@@ -533,20 +548,259 @@ export const getOrderStatus = createServerFn({ method: "GET" })
     if (!(await orderTokenMatches(data.orderId, data.token))) return null;
     // The database function is closed to visitors; only this token-checked handler may call it.
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: rows, error } = await supabaseAdmin.rpc("customer_order_status", {
-      _order_id: data.orderId,
-    });
+    const { asUntypedDb } = await import("./untyped-db");
+    const [{ data: rows, error }, extraRes] = await Promise.all([
+      supabaseAdmin.rpc("customer_order_status", {
+        _order_id: data.orderId,
+      }),
+      asUntypedDb(supabaseAdmin)
+        .from<{
+          payment_status?: string | null;
+          mode?: string | null;
+          discount?: number | string | null;
+          service_charge?: number | string | null;
+          tax_total?: number | string | null;
+          grand_total?: number | string | null;
+          created_at?: string | null;
+        }>("customer_orders")
+        .select("payment_status, mode, discount, service_charge, tax_total, grand_total, created_at")
+        .eq("id", data.orderId)
+        .maybeSingle(),
+    ]);
     if (error) fail(error);
     const r = rows?.[0];
-    return r
-      ? {
-          orderNo: r.order_no,
-          status: r.status,
-          subtotal: Number(r.subtotal),
-          table: r.table_label,
-          items: r.items as { name: string; qty: number; price: number }[],
+    if (!r) return null;
+    const extra = extraRes.error ? null : extraRes.data;
+    const subtotal = Number(r.subtotal);
+    const discount = Number(extra?.discount ?? 0);
+    const serviceCharge = Number(extra?.service_charge ?? 0);
+    const taxTotal = Number(extra?.tax_total ?? 0);
+    const rawGrand = Number(extra?.grand_total ?? 0);
+    const grandTotal =
+      rawGrand > 0
+        ? rawGrand
+        : discount > 0
+          ? 0
+          : Math.round((subtotal + taxTotal + serviceCharge) * 100) / 100;
+    return {
+      orderNo: r.order_no,
+      status: r.status,
+      paymentStatus: (extra?.payment_status ?? "unpaid") as string,
+      mode: (extra?.mode ?? "dine_in") as string,
+      subtotal,
+      discount,
+      serviceCharge,
+      taxTotal,
+      grandTotal,
+      table: r.table_label,
+      createdAt: extra?.created_at ?? r.created_at,
+      items: r.items as { name: string; qty: number; price: number }[],
+    };
+  });
+
+export const getGuestTrackedOrders = createServerFn({ method: "POST" })
+  .inputValidator((i: unknown) =>
+    z
+      .object({
+        businessId,
+        orders: z
+          .array(
+            z.object({
+              orderId: z.string().uuid(),
+              orderToken: z.string().min(10).max(200),
+            }),
+          )
+          .max(20),
+      })
+      .parse(i),
+  )
+  .handler(async ({ data }): Promise<GuestBillOrderRow[]> => {
+    if (data.orders.length === 0) return [];
+    const biz = await businessCard(data.businessId);
+    if (!biz) return [];
+
+    const { orderTokenMatches } = await import("./order-token.server");
+    const deduped = new Map<string, string>();
+    for (const o of data.orders) {
+      if (!deduped.has(o.orderId)) {
+        deduped.set(o.orderId, o.orderToken);
+      }
+    }
+
+    const verification = await Promise.all(
+      [...deduped.entries()].map(async ([orderId, token]) => ({
+        orderId,
+        token,
+        ok: await orderTokenMatches(orderId, token),
+      })),
+    );
+    const verifiedMap = new Map<string, string>();
+    for (const v of verification) {
+      if (v.ok) verifiedMap.set(v.orderId, v.token);
+    }
+    const verifiedIds = [...verifiedMap.keys()];
+    if (verifiedIds.length === 0) return [];
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { asUntypedDb } = await import("./untyped-db");
+    const db = asUntypedDb(supabaseAdmin);
+
+    type DbOrderRow = {
+      id: string;
+      order_no: number;
+      status: string;
+      payment_status?: string | null;
+      mode: string;
+      order_type?: string | null;
+      subtotal: number | string;
+      discount?: number | string | null;
+      service_charge?: number | string | null;
+      tax_total?: number | string | null;
+      grand_total?: number | string | null;
+      table_id: string | null;
+      table_label: string;
+      note: string;
+      items: unknown;
+      created_at: string;
+    };
+
+    const [ordersRes, ticketsRes, paymentsRes] = await Promise.all([
+      db
+        .from<DbOrderRow>("customer_orders")
+        .select(
+          "id, order_no, status, payment_status, mode, order_type, subtotal, discount, service_charge, tax_total, grand_total, table_id, table_label, note, items, created_at",
+        )
+        .eq("business_id", data.businessId)
+        .in("id", verifiedIds)
+        .order("created_at", { ascending: false }),
+      db
+        .from<{
+          order_id: string;
+          ticket_no: string;
+          station_name: string;
+          ticket_kind: "kot" | "bot";
+          status: string;
+        }>("kot_tickets")
+        .select("order_id, ticket_no, station_name, ticket_kind, status")
+        .eq("business_id", data.businessId)
+        .in("order_id", verifiedIds),
+      db
+        .from<{ order_id: string; amount: number | string; status: string }>("pos_payments")
+        .select("order_id, amount, status")
+        .eq("business_id", data.businessId)
+        .in("order_id", verifiedIds),
+    ]);
+
+    if (ordersRes.error) fail(ordersRes.error);
+    const rows = ordersRes.data ?? [];
+    if (rows.length === 0) return [];
+
+    const tableIds = [
+      ...new Set(rows.map((r) => r.table_id).filter((id): id is string => Boolean(id))),
+    ];
+    const tableMap = new Map<string, { label: string; status: string }>();
+    if (tableIds.length > 0) {
+      const tblRes = await db
+        .from<{ id: string; label: string; status: string }>("dining_tables")
+        .select("id, label, status")
+        .eq("business_id", data.businessId)
+        .in("id", tableIds);
+      if (!tblRes.error) {
+        for (const t of tblRes.data ?? []) {
+          tableMap.set(t.id, { label: t.label, status: t.status });
         }
-      : null;
+      }
+    }
+
+    const ticketsByOrder = new Map<string, GuestKitchenStage[]>();
+    if (!ticketsRes.error) {
+      for (const t of ticketsRes.data ?? []) {
+        const list = ticketsByOrder.get(t.order_id) ?? [];
+        list.push({
+          ticket_no: t.ticket_no,
+          station_name: t.station_name,
+          ticket_kind: t.ticket_kind,
+          status: t.status,
+        });
+        ticketsByOrder.set(t.order_id, list);
+      }
+    }
+
+    const paymentsByOrder = new Map<string, { amount: number; status: string }[]>();
+    if (!paymentsRes.error) {
+      for (const p of paymentsRes.data ?? []) {
+        const list = paymentsByOrder.get(p.order_id) ?? [];
+        list.push({ amount: Number(p.amount ?? 0), status: p.status });
+        paymentsByOrder.set(p.order_id, list);
+      }
+    }
+
+    return rows.map((row): GuestBillOrderRow => {
+      const subtotal = Number(row.subtotal ?? 0);
+      const discount = Number(row.discount ?? 0);
+      const serviceCharge = Number(row.service_charge ?? 0);
+      const taxTotal = Number(row.tax_total ?? 0);
+      const rawGrand = Number(row.grand_total ?? 0);
+      const grandTotal =
+        rawGrand > 0
+          ? rawGrand
+          : discount > 0
+            ? 0
+            : Math.round((subtotal + taxTotal + serviceCharge) * 100) / 100;
+      const paymentStatus = row.payment_status || "unpaid";
+      const orderPayments = paymentsByOrder.get(row.id) ?? [];
+      const rec = orderPayments.length > 0 ? reconcilePayments(grandTotal, orderPayments) : null;
+      const paidAmount = paymentStatus === "paid" ? grandTotal : rec ? rec.paidTotal : 0;
+      const balanceDue =
+        row.status === "cancelled" ||
+        paymentStatus === "paid" ||
+        paymentStatus === "refunded" ||
+        paymentStatus === "voided"
+          ? 0
+          : rec
+            ? rec.balance
+            : grandTotal;
+
+      const tbl = row.table_id ? tableMap.get(row.table_id) : undefined;
+      const rawItems = Array.isArray(row.items) ? row.items : [];
+      const items = rawItems
+        .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === "object"))
+        .map((it) => ({
+          ...(typeof it["id"] === "string" ? { id: it["id"] } : {}),
+          name: String(it["name"] ?? ""),
+          qty: Number(it["qty"] ?? 1),
+          price: Number(it["price"] ?? 0),
+          ...(typeof it["diet"] === "string" ? { diet: it["diet"] } : {}),
+          ...(typeof it["customizations"] === "string" && it["customizations"]
+            ? { customizations: it["customizations"] }
+            : {}),
+          ...(typeof it["specialNote"] === "string" && it["specialNote"]
+            ? { specialNote: it["specialNote"] }
+            : {}),
+        }));
+
+      return {
+        id: row.id,
+        order_no: Number(row.order_no ?? 0),
+        status: row.status,
+        payment_status: paymentStatus,
+        subtotal,
+        discount,
+        service_charge: serviceCharge,
+        tax_total: taxTotal,
+        grand_total: grandTotal,
+        paid_amount: paidAmount,
+        balance_due: balanceDue,
+        items,
+        created_at: row.created_at,
+        mode: row.mode || row.order_type || "dine_in",
+        table_label: tbl?.label || row.table_label || "",
+        notes: row.note || "",
+        token: verifiedMap.get(row.id) ?? "",
+        table_status: tbl?.status ?? null,
+        kitchen_stages: ticketsByOrder.get(row.id) ?? [],
+      };
+    });
   });
 
 export const getStayPage = createServerFn({ method: "GET" })

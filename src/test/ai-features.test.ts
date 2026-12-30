@@ -422,4 +422,118 @@ describe("fastest model selection", () => {
     });
     expect(requiredByok.targets.map((t) => t.scope)).toEqual(["business"]);
   });
+
+  it("falls back ownTop and platTop to configured route when model_pool is empty under fastestOnly", () => {
+    const ownConfigured = planTargetsSpeed({
+      businessRoute: route({ provider_id: "b-own", model: "m-own-manual", backup_provider_id: null, backup_model: "" }),
+      platformRoute: route({ model_pool: [{ provider_id: "p-fast", model_id: "m-plat-fast" }], ordered: true }),
+      allowByok: true,
+      allowPlatform: true,
+      isBusiness: true,
+      hasBusinessKeys: true,
+      preferredMode: "hybrid",
+      hybridOrder: "own_first",
+      fastestOnly: true,
+    });
+    expect(ownConfigured.targets).toEqual([{ providerId: "b-own", model: "m-own-manual", scope: "business" }]);
+
+    const platConfigured = planTargetsSpeed({
+      businessRoute: route({ provider_id: "b-own", model: "m-own-manual" }),
+      platformRoute: route({ provider_id: "p-manual", model: "m-plat-manual", backup_provider_id: null, backup_model: "" }),
+      allowByok: true,
+      allowPlatform: true,
+      isBusiness: true,
+      hasBusinessKeys: true,
+      preferredMode: "platform",
+      fastestOnly: true,
+    });
+    expect(platConfigured.targets).toEqual([{ providerId: "p-manual", model: "m-plat-manual", scope: "platform" }]);
+  });
+
+  it("orders hybrid failover pools cleanly and isolates byok and platform modes", () => {
+    const ownRoute = route({
+      provider_id: "b-p1",
+      model: "b-m1",
+      backup_provider_id: "b-p2",
+      backup_model: "b-m2",
+      ordered: true,
+      model_pool: [{ provider_id: "b-p1", model_id: "b-fast" }],
+    });
+    const platRoute = route({
+      provider_id: "p-p1",
+      model: "p-m1",
+      backup_provider_id: null,
+      backup_model: "",
+      ordered: true,
+      model_pool: [{ provider_id: "p-p1", model_id: "p-fast" }],
+    });
+
+    const ownFirst = planTargetsSpeed({
+      businessRoute: ownRoute,
+      platformRoute: platRoute,
+      allowByok: true,
+      allowPlatform: true,
+      isBusiness: true,
+      hasBusinessKeys: true,
+      preferredMode: "hybrid",
+      hybridOrder: "own_first",
+      fastestOnly: false,
+      builtinFallbackEnabled: false,
+    });
+    expect(ownFirst.targets.map((t) => `${t.scope}:${t.model}`)).toEqual([
+      "business:b-fast",
+      "business:b-m1",
+      "business:b-m2",
+      "platform:p-fast",
+      "platform:p-m1",
+    ]);
+    expect(ownFirst.builtin).toBe(false);
+
+    const managedFirst = planTargetsSpeed({
+      businessRoute: ownRoute,
+      platformRoute: platRoute,
+      allowByok: true,
+      allowPlatform: true,
+      isBusiness: true,
+      hasBusinessKeys: true,
+      preferredMode: "hybrid",
+      hybridOrder: "managed_first",
+      fastestOnly: false,
+      builtinFallbackEnabled: true,
+    });
+    expect(managedFirst.targets.map((t) => `${t.scope}:${t.model}`)).toEqual([
+      "platform:p-fast",
+      "platform:p-m1",
+      "business:b-fast",
+      "business:b-m1",
+      "business:b-m2",
+    ]);
+    expect(managedFirst.builtin).toBe(true);
+
+    const byokOnly = planTargetsSpeed({
+      businessRoute: ownRoute,
+      platformRoute: platRoute,
+      allowByok: true,
+      allowPlatform: true,
+      isBusiness: true,
+      hasBusinessKeys: true,
+      preferredMode: "byok",
+      hybridOrder: "managed_first",
+      fastestOnly: false,
+    });
+    expect(byokOnly.targets.every((t) => t.scope === "business")).toBe(true);
+    expect(byokOnly.builtin).toBe(false);
+
+    const platformOnly = planTargetsSpeed({
+      businessRoute: ownRoute,
+      platformRoute: platRoute,
+      allowByok: true,
+      allowPlatform: true,
+      isBusiness: true,
+      hasBusinessKeys: true,
+      preferredMode: "platform",
+      fastestOnly: false,
+    });
+    expect(platformOnly.targets.every((t) => t.scope === "platform")).toBe(true);
+  });
 });

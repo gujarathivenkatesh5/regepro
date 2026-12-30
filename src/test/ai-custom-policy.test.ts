@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  customAiPolicySchema,
   DEFAULT_CUSTOM_AI_POLICY,
   fromLegacyModelSelection,
   metricLatency,
   normalizeWeights,
+  QUICK_CHECK_MINUTES,
   rankModelsCustom,
   resolveEffectivePolicy,
   toLegacyModelSelection,
@@ -33,8 +35,40 @@ describe("ai-custom-policy", () => {
     const back = fromLegacyModelSelection("fastest", 1, 85);
     expect(back.selectionMode).toBe("fastest");
     expect(back.strictSingleModel).toBe(true);
-    expect(back.checkIntervalMinutes).toBe(15);
+    expect(back.checkIntervalMinutes).toBe(5);
     expect(back.minSuccessRate).toBe(85);
+  });
+
+  it("supports uncapped VPS limits and defaults in schema and effective resolution", () => {
+    expect(QUICK_CHECK_MINUTES).toContain(1);
+    expect(QUICK_CHECK_MINUTES).toContain(2);
+    expect(DEFAULT_CUSTOM_AI_POLICY.checkIntervalMinutes).toBe(5);
+    expect(DEFAULT_CUSTOM_AI_POLICY.checkLimitPerRun).toBe(500);
+    expect(DEFAULT_CUSTOM_AI_POLICY.checkConcurrency).toBe(10);
+    expect(DEFAULT_CUSTOM_AI_POLICY.maxPoolSize).toBe(5);
+
+    const parsed = customAiPolicySchema.parse({
+      checkIntervalMinutes: 1,
+      checkLimitPerRun: 1000,
+      checkConcurrency: 25,
+      maxPoolSize: 50,
+      requestTimeoutMs: 180_000,
+      strictSingleModel: false,
+    });
+    expect(parsed.checkIntervalMinutes).toBe(1);
+    expect(parsed.checkLimitPerRun).toBe(1000);
+    expect(parsed.checkConcurrency).toBe(25);
+    expect(parsed.maxPoolSize).toBe(50);
+    expect(parsed.requestTimeoutMs).toBe(180_000);
+    expect(customAiPolicySchema.parse({ requestTimeoutMs: 2000 }).requestTimeoutMs).toBe(2000);
+
+    expect(
+      resolveEffectivePolicy({
+        platform: parsed,
+        business: null,
+        feature: "review",
+      }).maxPoolSize,
+    ).toBe(50);
   });
 
   it("computes ttft, total, and hybrid latency metrics cleanly", () => {

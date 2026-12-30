@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyModePolicy, billingOwner, effectiveStoredMode, enabledModes, levelsForBusiness, modeBlockMessage, resolveHybridOrder, type ModePolicyRow } from "@/lib/ai-access-modes";
+import { applyModePolicy, billingOwner, effectiveStoredMode, enabledModes, levelsForBusiness, modeBlockMessage, normalizePreferredMode, resolveHybridOrder, type ModePolicyRow } from "@/lib/ai-access-modes";
 
 const allOn: ModePolicyRow[] = [];
 describe("AI access modes", () => {
@@ -23,6 +23,15 @@ describe("AI access modes", () => {
   });
   it("no chosen mode with both permissions means Hybrid", () => {
     expect(effectiveStoredMode({ preferred_mode: null, allow_byok: true, allow_platform: true })).toBe("hybrid");
+    expect(effectiveStoredMode({ preferred_mode: null, allow_byok: true, allow_platform: false })).toBe("byok");
+    expect(effectiveStoredMode({ preferred_mode: null, allow_byok: false, allow_platform: true })).toBe("platform");
+  });
+  it("clears contradictory preferred_mode while keeping matching modes", () => {
+    expect(normalizePreferredMode({ preferred_mode: "byok", allow_byok: false, allow_platform: true })).toBeNull();
+    expect(normalizePreferredMode({ preferred_mode: "platform", allow_byok: true, allow_platform: false })).toBeNull();
+    expect(normalizePreferredMode({ preferred_mode: "hybrid", allow_byok: true, allow_platform: false })).toBeNull();
+    expect(normalizePreferredMode({ preferred_mode: "hybrid", allow_byok: true, allow_platform: true })).toBe("hybrid");
+    expect(normalizePreferredMode({ preferred_mode: null, allow_byok: true, allow_platform: true })).toBeNull();
   });
   it("own keys are blocked only when both BYOK and Hybrid are off", () => {
     const a = { allow_byok: true, allow_platform: true };

@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyHealth,
+  DEFAULT_FASTEST_CHECK_MINUTES,
   eligibleForAuto,
   isFastestOnlyMode,
   median,
   normalizeSpeedCheckMinutes,
   rankModels,
+  SPEED_CHECK_INTERVAL_MINUTES,
   speedCheckDueMinutes,
   speedCheckIntervalLabel,
   successRate,
@@ -72,16 +74,26 @@ describe("automatic ranking", () => {
   });
 
   it("supports strict fastest-only mode and sub-hour speed check intervals", () => {
+    expect(DEFAULT_FASTEST_CHECK_MINUTES).toBe(5);
+    expect(SPEED_CHECK_INTERVAL_MINUTES).toEqual([1, 2, 5, 10, 15, 30, 60, 180, 360, 720, 1440]);
     expect(isFastestOnlyMode("fastest")).toBe(true);
     expect(isFastestOnlyMode("balanced")).toBe(false);
     expect(isFastestOnlyMode("manual")).toBe(false);
+    expect(normalizeSpeedCheckMinutes(1, 1)).toBe(1);
+    expect(normalizeSpeedCheckMinutes(2, 1)).toBe(2);
+    expect(normalizeSpeedCheckMinutes(5, 1)).toBe(5);
     expect(normalizeSpeedCheckMinutes(15, 1)).toBe(15);
     expect(normalizeSpeedCheckMinutes(999, 3)).toBe(180);
+    expect(speedCheckIntervalLabel(1)).toBe("Every 1 min");
+    expect(speedCheckIntervalLabel(2)).toBe("Every 2 min");
+    expect(speedCheckIntervalLabel(5)).toBe("Every 5 min");
     expect(speedCheckIntervalLabel(10)).toBe("Every 10 min");
     expect(speedCheckIntervalLabel(60)).toBe("Every 1 hour");
     expect(speedCheckIntervalLabel(180)).toBe("Every 3 hours");
     expect(speedCheckDueMinutes(null, 15, NOW)).toBe(true);
     expect(speedCheckDueMinutes(new Date(NOW - 5 * 60_000).toISOString(), 15, NOW)).toBe(false);
     expect(speedCheckDueMinutes(new Date(NOW - 16 * 60_000).toISOString(), 15, NOW)).toBe(true);
+    expect(speedCheckDueMinutes(new Date(NOW - 60_000).toISOString(), 1, NOW)).toBe(true);
+    expect(speedCheckDueMinutes(new Date(NOW - 10_000).toISOString(), 1, NOW)).toBe(false);
   });
 });

@@ -4,7 +4,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
-import { ACCESS_MODES, ACCOUNT_LEVELS, effectiveStoredMode, enabledModes, levelsForBusiness, modeBlockMessage, type ModePolicyRow, type StoredMode } from "./ai-access-modes";
+import { ACCESS_MODES, ACCOUNT_LEVELS, effectiveStoredMode, enabledModes, levelsForBusiness, modeBlockMessage, normalizePreferredMode, type ModePolicyRow, type StoredMode } from "./ai-access-modes";
 import { platformAiApproved } from "./ai-discovery-rules";
 import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import type { UntypedDbClient } from "./untyped-db";
@@ -58,7 +58,12 @@ export const getAiAccessManagement = createServerFn({ method: "POST" }).middlewa
     const list: BusinessAccessRow[] = businesses.map((b) => {
       const a = accMap.get(b.id);
       const approved = a ? platformAiApproved(a) : false;
-      const base = { allow_byok: a?.allow_byok ?? true, allow_platform: approved, preferred_mode: a?.preferred_mode ?? "byok" as StoredMode };
+      const allowByok = a?.allow_byok ?? true;
+      const base = {
+        allow_byok: allowByok,
+        allow_platform: approved,
+        preferred_mode: normalizePreferredMode({ allow_byok: allowByok, allow_platform: approved, preferred_mode: a?.preferred_mode ?? null }),
+      };
       const parents = linkRows.filter((l) => l.business_id === b.id).map((l) => kindOf.get(l.group_id)).filter((k): k is string => !!k);
       const mode = effectiveStoredMode(base);
       const enabled = enabledModes(rows, levelsForBusiness(parents));
@@ -107,7 +112,9 @@ export const assignBusinessAiMode = createServerFn({ method: "POST" }).middlewar
     const patch = data.mode === "off"
       ? { ai_enabled: false, hybrid_order: data.hybridOrder }
       : { ai_enabled: true, preferred_mode: data.mode, allow_byok: data.mode !== "platform", allow_platform: data.mode !== "byok", hybrid_order: data.hybridOrder,
-          ...(data.mode !== "byok" ? { platform_approved_by: context.userId, platform_approved_at: now, platform_approval_expires_at: null } : {}) };
+          ...(data.mode !== "byok"
+            ? { platform_approved_by: context.userId, platform_approved_at: now, platform_approval_expires_at: null }
+            : { platform_approved_by: null, platform_approved_at: null, platform_approval_expires_at: null }) };
     ok(await db.from("business_ai_access").upsert({ business_id: data.businessId, ...patch, updated_by: context.userId, updated_at: now }), "Business AI mode");
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_mode.admin_assign", business_id: data.businessId, details: data });
     return { ok: true };

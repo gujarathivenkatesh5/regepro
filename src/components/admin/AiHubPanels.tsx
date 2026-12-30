@@ -21,6 +21,8 @@ import { isTestableTextModel } from "@/lib/ai-model-runs";
 import { getAiOnboardingPolicy, saveAiOnboardingPolicy, aiAdminRequestLogs, aiFilteredUsageSummary, aiHubOverview, aiUsageSummary, getBusinessAiAccess, saveAiPlatformFallback, testAiModelNow, listAiCatalogue, listAiSetup, saveAiProvider, saveBusinessAiAccess, syncAiModelsNow } from "@/lib/ai-admin.functions";
 
 import { AI_FEATURES as FEATURES } from "@/lib/ai-features";
+import { effectiveStoredMode, normalizePreferredMode, type StoredMode } from "@/lib/ai-access-modes";
+import { platformAiApproved } from "@/lib/ai-discovery-rules";
 import { getLiveWriting, saveLiveWritingDefault } from "@/lib/live-writing.functions";
 import { LIVE_STYLES, type LiveWritingPrefs } from "@/lib/live-writing";
 import { AI_HUB_PERMISSION_DEFS, DEFAULT_AI_HUB_PERMISSIONS, isTextGenerationModelType, type AiHubPermission } from "@/lib/ai-hub-rules";
@@ -194,11 +196,20 @@ export function AiUsagePanel() {
   );
 }
 
-type Access = { ai_enabled: boolean; allow_platform: boolean; allow_byok: boolean; allow_custom_gateway: boolean; hub_permissions: AiHubPermission[]; allowed_features: string[]; default_provider: string | null; default_model: string; fallback_provider: string | null; fallback_model: string; monthly_request_quota: number | null; daily_request_quota: number | null; monthly_budget_usd: number | null; rate_per_minute: number };
-const BLANK: Access = { daily_request_quota: null, monthly_budget_usd: null, ai_enabled: true, allow_platform: false, allow_byok: true, allow_custom_gateway: false, hub_permissions: DEFAULT_AI_HUB_PERMISSIONS, allowed_features: [], default_provider: null, default_model: "", fallback_provider: null, fallback_model: "", monthly_request_quota: null, rate_per_minute: 30 };
+type Access = { ai_enabled: boolean; allow_platform: boolean; allow_byok: boolean; allow_custom_gateway: boolean; preferred_mode: StoredMode | null; hybrid_order: "own_first" | "managed_first" | null; hub_permissions: AiHubPermission[]; allowed_features: string[]; default_provider: string | null; default_model: string; fallback_provider: string | null; fallback_model: string; monthly_request_quota: number | null; daily_request_quota: number | null; monthly_budget_usd: number | null; rate_per_minute: number };
+const BLANK: Access = { daily_request_quota: null, monthly_budget_usd: null, ai_enabled: true, allow_platform: false, allow_byok: true, allow_custom_gateway: false, preferred_mode: "byok", hybrid_order: null, hub_permissions: DEFAULT_AI_HUB_PERMISSIONS, allowed_features: [], default_provider: null, default_model: "", fallback_provider: null, fallback_model: "", monthly_request_quota: null, rate_per_minute: 30 };
+
+function nextModeForFlags(prev: Access, allowByok: boolean, allowPlatform: boolean): StoredMode | null {
+  if (!allowByok && !allowPlatform) return null;
+  if (allowByok && !allowPlatform) return "byok";
+  if (!allowByok && allowPlatform) return "platform";
+  if (!(prev.allow_byok && prev.allow_platform)) return "hybrid";
+  return prev.preferred_mode ?? "hybrid";
+}
 
 /** Per-business AI switch, features, monthly quota, rate and own-key permission. */
 export function BusinessAiAccessPanel({ businessId }: { businessId?: string } = {}) {
+  const qc = useQueryClient();
   const get = useServerFn(getBusinessAiAccess); const save = useServerFn(saveBusinessAiAccess); const setupFn = useServerFn(listAiSetup);
   const [bid, setBid] = useState(businessId ?? ""); const [form, setForm] = useState<Access | null>(null); const [info, setInfo] = useState<{ used: number; keys: number } | null>(null);
   const { data: setup } = useQuery({ queryKey: ["ai-setup"], queryFn: () => setupFn() });
@@ -206,17 +217,37 @@ export function BusinessAiAccessPanel({ businessId }: { businessId?: string } = 
   async function load(id = bid) {
     try {
       const r = await get({ data: { businessId: id } });
-      setForm({ ...BLANK, ...(r.access as unknown as Partial<Access> ?? {}) });
+      const raw = { ...BLANK, ...(r.access as unknown as Partial<Access> ?? {}) };
+      const allowPlatform = r.access
+        ? platformAiApproved(r.access as unknown as { allow_platform: boolean; platform_approved_by?: string | null; platform_approved_at?: string | null; platform_approval_expires_at?: string | null })
+        : false;
+      const normalized = normalizePreferredMode({ allow_byok: raw.allow_byok, allow_platform: allowPlatform, preferred_mode: raw.preferred_mode ?? null });
+      const preferredMode = raw.allow_byok || allowPlatform
+        ? effectiveStoredMode({ allow_byok: raw.allow_byok, allow_platform: allowPlatform, preferred_mode: normalized })
+        : null;
+      const hybridOrder = raw.hybrid_order === "own_first" || raw.hybrid_order === "managed_first" ? raw.hybrid_order : null;
+      setForm({ ...raw, allow_platform: allowPlatform, preferred_mode: preferredMode, hybrid_order: hybridOrder });
       const month = new Date().toISOString().slice(0, 7);
       setInfo({ used: r.counter?.["month"] === month ? Number(r.counter["month_requests"]) : 0, keys: r.keys.length });
     } catch (e) { toast.error(errorMessage(e)); }
   }
   async function submit() {
     if (!form) return;
-    try { await save({ data: { businessId: bid, ...form } }); toast.success("Saved"); } catch (e) { toast.error(errorMessage(e)); }
+    try {
+      await save({ data: { businessId: bid, ...form } });
+      toast.success("Saved");
+      await load(bid);
+      void qc.invalidateQueries({ queryKey: ["ai-access-mgmt"] });
+      void qc.invalidateQueries({ queryKey: ["my-ai", bid] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-overview", bid] });
+      void qc.invalidateQueries({ queryKey: ["my-ai-speed", bid] });
+    } catch (e) { toast.error(errorMessage(e)); }
   }
   const providers = (setup?.providers ?? []).filter((p) => p["active"]);
   const models = (pid: string | null) => (setup?.models ?? []).filter((m) => m["provider_id"] === pid && m["status"] === "enabled" && m["test_status"] === "ok" && isTextGenerationModelType(String(m["model_type"])));
+  const effectiveMode = form && (form.allow_byok || form.allow_platform)
+    ? effectiveStoredMode({ allow_byok: form.allow_byok, allow_platform: form.allow_platform, preferred_mode: normalizePreferredMode({ allow_byok: form.allow_byok, allow_platform: form.allow_platform, preferred_mode: form.preferred_mode }) })
+    : null;
   return (
     <SectionCard title="AI per business" description="Switch AI on or off, grant specific AI hub actions, and set request limits. API key quantity is not capped.">
       {!businessId && <div className="mb-3 flex gap-2"><BusinessIdInput aria-label="Business ID" value={bid} onResolve={setBid} className="max-w-48" /><Button variant="glass" disabled={!isBusinessId(bid)} onClick={() => void load()}>Open</Button></div>}
@@ -225,9 +256,42 @@ export function BusinessAiAccessPanel({ businessId }: { businessId?: string } = 
           {info && <p className="text-muted-foreground">Used this month: {info.used}{form.monthly_request_quota != null ? ` of ${form.monthly_request_quota}` : ""} · own keys: {info.keys}</p>}
           <div className="flex flex-wrap gap-4">
             <label className="flex items-center gap-2"><Switch checked={form.ai_enabled} onCheckedChange={(c) => setForm({ ...form, ai_enabled: c })} /> AI on</label>
-            <label className="flex items-center gap-2"><Switch checked={form.allow_platform} onCheckedChange={(c) => setForm({ ...form, allow_platform: c })} /> May use platform AI</label>
-            <label className="flex items-center gap-2"><Switch checked={form.allow_byok} onCheckedChange={(c) => setForm({ ...form, allow_byok: c })} /> May add own keys</label>
+            <label className="flex items-center gap-2"><Switch checked={form.allow_platform} onCheckedChange={(c) => setForm({ ...form, allow_platform: c, preferred_mode: nextModeForFlags(form, form.allow_byok, c) })} /> May use platform AI</label>
+            <label className="flex items-center gap-2"><Switch checked={form.allow_byok} onCheckedChange={(c) => setForm({ ...form, allow_byok: c, preferred_mode: nextModeForFlags(form, c, form.allow_platform) })} /> May add own keys</label>
             <label className="flex items-center gap-2"><Switch checked={form.allow_custom_gateway} onCheckedChange={(c) => setForm({ ...form, allow_custom_gateway: c })} /> May add own gateways</label>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="ba-mode">AI mode</Label>
+              <select
+                id="ba-mode"
+                aria-label="Business AI mode"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm"
+                disabled={!form.allow_byok && !form.allow_platform}
+                value={effectiveMode ?? ""}
+                onChange={(e) => setForm({ ...form, preferred_mode: (e.target.value || null) as StoredMode | null })}
+              >
+                {!form.allow_byok && !form.allow_platform && <option value="">No AI mode enabled</option>}
+                <option value="hybrid" disabled={!form.allow_byok || !form.allow_platform}>Hybrid (own keys + admin-managed)</option>
+                <option value="byok" disabled={!form.allow_byok}>BYOK (own keys only)</option>
+                <option value="platform" disabled={!form.allow_platform}>Admin-Managed AI only</option>
+              </select>
+            </div>
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="ba-hybrid-order">Hybrid order</Label>
+              <select
+                id="ba-hybrid-order"
+                aria-label="Business hybrid order"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm"
+                disabled={effectiveMode !== "hybrid"}
+                value={form.hybrid_order ?? ""}
+                onChange={(e) => setForm({ ...form, hybrid_order: (e.target.value || null) as Access["hybrid_order"] })}
+              >
+                <option value="">Platform default</option>
+                <option value="own_first">Own key first, then admin-managed</option>
+                <option value="managed_first">Admin-managed first, then own key</option>
+              </select>
+            </div>
           </div>
           <div><p className="mb-1 font-medium">Features (none ticked = all)</p><div className="flex flex-wrap gap-3">{FEATURES.map((f) => (
             <label key={f.id} className="flex cursor-pointer items-center gap-1.5"><Checkbox checked={form.allowed_features.includes(f.id)} onCheckedChange={(c) => setForm({ ...form, allowed_features: c === true ? [...form.allowed_features, f.id] : form.allowed_features.filter((x) => x !== f.id) })} />{f.label}</label>

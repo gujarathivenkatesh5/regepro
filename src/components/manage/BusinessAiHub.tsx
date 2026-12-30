@@ -1,4 +1,4 @@
-import { modeBlockMessage } from "@/lib/ai-access-modes";
+import { effectiveStoredMode, modeBlockMessage } from "@/lib/ai-access-modes";
 // Business AI hub: same sections as the admin hub (Overview, Providers, Models, Keys & settings, Usage & logs), scoped to this business.
 // Platform-wide controls (catalogue, platform keys, other businesses) stay admin-only.
 import { useEffect, useState } from "react";
@@ -137,8 +137,20 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
   const pname = (id: string) => info.data?.providers.find((p) => p.id === id)?.name ?? info.data?.gateways.find((p) => p.id === id)?.name ?? "Provider";
   const kname = (id: string) => (id === "built-in" ? "Built-in AI" : info.data?.keys.find((k) => k.id === id)?.label ?? "Platform key");
   const access = info.data?.access;
-  const mode = access?.preferred_mode ?? (access?.allow_byok && access.allow_platform ? "hybrid" : access?.allow_byok ? "byok" : "platform");
-  const overviewDescription = access && modeBlockMessage(mode, access.modePolicy) ? modeBlockMessage(mode, access.modePolicy)! : mode === "platform" ? "Admin-Managed AI is selected for this business; its own keys are not used." : mode === "byok" ? "Only this business's tested keys are used; platform AI is not a fallback." : overview.data?.platformBackup ? "Your tested key is tried first. Platform AI is used only as a backup when administrator settings allow it." : "Your tested keys are tried first, but platform AI backup is off for this business.";
+  const mode = access ? effectiveStoredMode(access) : "byok";
+  const overviewDescription = access && modeBlockMessage(mode, access.modePolicy)
+    ? modeBlockMessage(mode, access.modePolicy)!
+    : !access?.ai_enabled
+      ? "AI is switched off for this business."
+      : mode === "platform"
+        ? "Admin-Managed AI is selected for this business; its own keys are not used."
+        : mode === "byok"
+          ? "Only this business's tested keys are used; platform AI is not a fallback."
+          : access.hybrid_order === "managed_first"
+            ? "Hybrid mode tries administrator-managed AI first, with your tested keys as backup."
+            : overview.data?.platformBackup
+              ? "Your tested key is tried first. Platform AI is used only as a backup when administrator settings allow it."
+              : "Your tested keys are tried first, but platform AI backup is off for this business.";
   const refreshAll = () => { for (const k of ["my-ai-models", "my-ai-overview", "my-ai", "my-ai-logs"]) void qc.invalidateQueries({ queryKey: [k, businessId] }); };
   const changeFilters = (updates: Partial<AnalyticsFilters>) => { setFilters((current) => ({ ...current, ...updates })); setPage(0); };
   async function run(id: string, fn: () => Promise<string>) { setBusy(id); try { toast.success(await fn()); refreshAll(); } catch (e) { toast.error(errorMessage(e)); } setBusy(null); }
@@ -238,7 +250,7 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
         <SectionCard title="AI permissions for this business" description="Set by the administrator. Your AI never silently switches to administrator keys.">
           {access ? <ul className="grid gap-1 text-sm">
             <li>AI: <strong>{access.ai_enabled ? "On" : "Off"}</strong></li>
-            <li>Mode: <strong>{!access.ai_enabled ? "AI disabled" : mode === "byok" ? "Your own keys only" : mode === "platform" ? "Administrator (platform) AI" : "Your keys first, platform AI as backup when allowed"}</strong></li>
+            <li>Mode: <strong>{!access.ai_enabled ? "AI disabled" : mode === "byok" ? "Your own keys only" : mode === "platform" ? "Administrator (platform) AI" : access.hybrid_order === "managed_first" ? "Administrator (platform) AI first, your keys as backup" : "Your keys first, platform AI as backup when allowed"}</strong></li>
             <li>Own keys allowed: <strong>{access.allow_byok ? "Yes" : "No"}</strong> · Platform AI allowed: <strong>{access.allow_platform ? "Yes" : "No"}</strong></li>
             <li>Hub sections you can open: <span className="text-muted-foreground">{access.hub_permissions.join(", ") || "none"}</span></li>
           </ul> : <Loader2 className="animate-spin" />}

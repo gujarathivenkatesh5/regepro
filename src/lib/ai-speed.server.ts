@@ -91,11 +91,11 @@ export async function runSpeedChecks(
     maxDurationMs?: number;
   } = {},
 ): Promise<SpeedCheckSummary> {
-  const batchLimit = Math.max(1, Math.min(100, opts.limit ?? 24));
-  const concurrency = Math.max(1, Math.min(6, opts.concurrency ?? 3));
+  const batchLimit = Math.max(1, Math.min(2000, opts.limit ?? 500));
+  const concurrency = Math.max(1, Math.min(25, opts.concurrency ?? 10));
   const includeRecovered = opts.includeRecovered ?? true;
   const includeUntested = opts.includeUntested ?? true;
-  const maxDurationMs = opts.maxDurationMs ?? 90_000;
+  const maxDurationMs = opts.maxDurationMs ?? 300_000;
   const startedAt = Date.now();
   const statuses = ["ok", ...(includeRecovered ? ["failed"] : []), ...(includeUntested ? ["untested"] : [])];
   let q = db
@@ -105,7 +105,7 @@ export async function runSpeedChecks(
     .order("speed_checked_at", { ascending: true, nullsFirst: true })
     .order("key_id")
     .order("model_id")
-    .limit(Math.max(60, batchLimit * 3));
+    .limit(Math.max(500, batchLimit * 2));
   if (opts.businessId) q = q.eq("business_id", opts.businessId);
   else if (opts.scope === "platform") q = q.eq("scope", "platform").is("business_id", null);
   else if (opts.scope === "business") q = q.eq("scope", "business");

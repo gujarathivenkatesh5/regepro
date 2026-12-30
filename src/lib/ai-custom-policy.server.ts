@@ -59,7 +59,7 @@ export async function loadPlatformCustomPolicy(db: Db): Promise<CustomAiPolicy> 
     }
     if (legacyMinutes) {
       const m = Number(legacyMinutes);
-      if (Number.isFinite(m) && m >= 5 && m <= 1440) base.checkIntervalMinutes = Math.round(m);
+      if (Number.isFinite(m) && m >= 1 && m <= 1440) base.checkIntervalMinutes = Math.round(m);
     }
   } catch {
     // Fall back safely to DB-derived defaults.

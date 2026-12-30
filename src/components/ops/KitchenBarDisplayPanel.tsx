@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   Printer,
   RefreshCw,
+  Trash2,
   Volume2,
   VolumeX,
   Wine,
@@ -23,10 +24,12 @@ import { SectionCard } from "@/components/manage/shared";
 import { useBusinessLocale } from "./common";
 import { ThermalPrinterSettingsDialog } from "./ThermalPrinterSettingsDialog";
 import { printThermalKot } from "@/lib/thermal-printer-client";
+import { emitLiveSync } from "@/lib/live-sync";
 import { loadSoundPrefs, playNotificationSound, saveSoundPrefs, unlockNotificationAudio } from "@/lib/notification-sound";
 import {
   acknowledgeTableCall,
   advanceKotTicketStatus,
+  dismissTableCall,
   getOpsWorkspace,
   rejectKotItem,
   reprintKotTicket,
@@ -84,6 +87,7 @@ export function KitchenBarDisplayPanel({
   const itemFn = useServerFn(rejectKotItem);
   const reprintFn = useServerFn(reprintKotTicket);
   const ackFn = useServerFn(acknowledgeTableCall);
+  const dismissFn = useServerFn(dismissTableCall);
 
   const q = useQuery({
     queryKey: ["ops-suite", businessId],
@@ -163,8 +167,10 @@ export function KitchenBarDisplayPanel({
         qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
         qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
         qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] }),
         qc.invalidateQueries({ queryKey: ["order-kot-badges", businessId] }),
       ]);
+      emitLiveSync({ businessId, domains: ["orders", "ops", "notifications"] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not update ticket");
     } finally {
@@ -522,41 +528,83 @@ export function KitchenBarDisplayPanel({
       )}
 
       {waiterCalls.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-warning/60 bg-warning/10 p-3 text-sm">
+        <div className="space-y-2 rounded-2xl border border-warning/60 bg-warning/10 p-3 text-sm">
           <div className="flex items-center gap-2">
             <BellRing className="size-4 text-warning" />
             <span className="font-medium">
-              {waiterCalls.length} active guest call{waiterCalls.length > 1 ? "s" : ""}:{" "}
-              {waiterCalls
-                .slice(0, 3)
-                .map((c) => `${c.table_label ? `Table ${c.table_label}` : "Table"} (${c.kind === "bill_requested" ? "Bill" : "Help"})`)
-                .join(", ")}
+              {waiterCalls.length} active guest call{waiterCalls.length > 1 ? "s" : ""}
             </span>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy === waiterCalls[0]!.id}
-            onClick={() => {
-              const first = waiterCalls[0]!;
-              void act(
-                first.id,
-                () =>
-                  ackFn({
-                    data: {
-                      businessId,
-                      orderId: first.order_id,
-                      tableId: first.table_id,
-                      kind: first.kind,
-                    },
-                  }),
-                "Call acknowledged",
-              );
-            }}
-          >
-            Acknowledge first
-          </Button>
+          <div className="grid gap-2 md:grid-cols-2">
+            {waiterCalls.map((c) => (
+              <div
+                key={c.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/40 bg-card/80 px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold text-foreground">
+                    {c.table_label ? `Table ${c.table_label}` : "Table"} ·{" "}
+                    {c.kind === "bill_requested" ? "Bill requested" : "Waiter help"}
+                  </p>
+                  <p className="truncate text-muted-foreground">{c.detail}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs"
+                    disabled={busy === c.id}
+                    onClick={() =>
+                      void act(
+                        c.id,
+                        () =>
+                          ackFn({
+                            data: {
+                              businessId,
+                              orderId: c.order_id,
+                              tableId: c.table_id,
+                              kind: c.kind,
+                            },
+                          }),
+                        "Call acknowledged",
+                      )
+                    }
+                  >
+                    Acknowledge
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 px-2 text-xs text-destructive hover:text-destructive"
+                    aria-label={`Dismiss call for ${c.table_label ? `Table ${c.table_label}` : "order"}`}
+                    title="Dismiss / Clear"
+                    disabled={busy === c.id}
+                    onClick={() =>
+                      void act(
+                        c.id,
+                        () =>
+                          dismissFn({
+                            data: {
+                              businessId,
+                              orderId: c.order_id,
+                              tableId: c.table_id,
+                              kind: c.kind,
+                              clearTableStatus: c.kind === "bill_requested",
+                              nextTableStatus: "available",
+                            },
+                          }),
+                        "Call dismissed",
+                      )
+                    }
+                  >
+                    <Trash2 className="size-3.5" /> Dismiss
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

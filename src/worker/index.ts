@@ -1,6 +1,6 @@
-// Standalone BullMQ Worker + Repeatable Scheduler process for ReviewGeniePro on Hostinger KVM 4 VPS.
+// Standalone BullMQ Worker + Repeatable Scheduler process for ReviewGeniePro on self-hosted VPS / Mac mini VPS.
 // Start with: node --import tsx src/worker/index.ts   (or compiled dist/worker/index.mjs)
-// Concurrency is intentionally tuned low for shared KVM 4 vCPU/RAM limits.
+// Tuned for dedicated self-hosted VPS execution without artificial cloud credit-saving throttles.
 import { UnrecoverableError, Worker, type Job } from "bullmq";
 import { createRedisConnection, closeRedis, getRedis, redisConfigured } from "../lib/redis.server";
 import { closePg, getPg } from "../lib/pg.server";
@@ -12,10 +12,10 @@ import { sendSmsMessage, sendWhatsappMessage, smsConfigured, whatsappConfigured 
 import { BUSINESS_ID_RE } from "../lib/business-id";
 
 const SCHEDULED_APP_JOBS: Array<{ name: RunnableJob; pattern: string }> = [
-  { name: "wallet-sync", pattern: "33 2 * * *" },
-  { name: "google-review-sync", pattern: "36 2 * * *" },
-  { name: "ai-model-sync", pattern: "39 2 * * 0" },
-  { name: "automations", pattern: "34 2,8,14,20 * * *" },
+  { name: "wallet-sync", pattern: "*/5 * * * *" },
+  { name: "google-review-sync", pattern: "*/5 * * * *" },
+  { name: "ai-model-sync", pattern: "*/30 * * * *" },
+  { name: "automations", pattern: "* * * * *" },
 ];
 
 const SCHEDULED_DB_JOBS: Array<{ name: string; pattern: string; sql: string }> = [
@@ -43,16 +43,16 @@ async function registerSchedules() {
       { name: "db-job", data: { name: job.name, sql: job.sql }, opts: { attempts: 2, backoff: { type: "exponential", delay: 60_000 } } },
     );
   }
-  // Every 5 minutes: evaluate AI model speeds for custom/fastest/balanced routing (honors configured check interval down to 5 min).
+  // Every 1 minute: evaluate AI model speeds for custom/fastest/balanced routing (honors configured check interval down to 1 min).
   await q.upsertJobScheduler(
     "app:ai-speed-check",
-    { pattern: "*/5 * * * *", tz: "UTC" },
+    { pattern: "* * * * *", tz: "UTC" },
     { name: "ai-speed-check", data: {}, opts: { attempts: 1 } },
   );
-  // Every 30 minutes: evaluate loyalty automation rules, occasion calendar, StampPass reminders & recurring billing drafts
+  // Every 5 minutes: evaluate loyalty automation rules, occasion calendar, StampPass reminders & recurring billing drafts
   await q.upsertJobScheduler(
     "app:loyalty-automations",
-    { pattern: "*/30 * * * *", tz: "UTC" },
+    { pattern: "*/5 * * * *", tz: "UTC" },
     { name: "loyalty-automations", data: {}, opts: { attempts: 1 } },
   );
   // Every minute: drain dynamic ai-key-import-* batch jobs registered in cron.job shim (migrations 0038/0044)
@@ -553,31 +553,31 @@ async function main() {
   const workers: Worker[] = [
     new Worker(QUEUE_NAMES.scheduler, handleSchedulerJob, {
       connection: createRedisConnection({ forBullMq: true }),
-      concurrency: 1,
+      concurrency: 4,
     }),
     new Worker(QUEUE_NAMES.ai, handleAiJob, {
       connection: createRedisConnection({ forBullMq: true }),
-      concurrency: 2,
+      concurrency: 10,
     }),
     new Worker(QUEUE_NAMES.wallet, handleWalletJob, {
       connection: createRedisConnection({ forBullMq: true }),
-      concurrency: 1,
+      concurrency: 5,
     }),
     new Worker(QUEUE_NAMES.notifications, handleNotificationJob, {
       connection: createRedisConnection({ forBullMq: true }),
-      concurrency: 3,
+      concurrency: 12,
     }),
     new Worker(QUEUE_NAMES.webhooks, handleWebhookJob, {
       connection: createRedisConnection({ forBullMq: true }),
-      concurrency: 3,
+      concurrency: 12,
     }),
     new Worker(QUEUE_NAMES.reports, handleReportJob, {
       connection: createRedisConnection({ forBullMq: true }),
-      concurrency: 1,
+      concurrency: 4,
     }),
     new Worker(QUEUE_NAMES.cleanup, handleSchedulerJob, {
       connection: createRedisConnection({ forBullMq: true }),
-      concurrency: 1,
+      concurrency: 2,
     }),
   ];
 

@@ -56,7 +56,7 @@ async function aiModelSync(): Promise<Work> {
   return { summary: `${r.providers} providers checked, ${r.added} models added, ${r.errors.length} errors`, detail: { providers: r.providers, added: r.added, errors: r.errors.length, speed } };
 }
 
-/** Frequent speed-check tick called by the worker every 5 minutes and /api/public/jobs/ai-speed-check. */
+/** Frequent speed-check tick called by the worker every 1 minute and /api/public/jobs/ai-speed-check. */
 export async function runAiSpeedCheckTick(force = false): Promise<{ skipped?: boolean; checked: number; ok: number; failed: number; fastestModel: string | null; fastestMs: number | null; intervalMinutes: number }> {
   const { loadPlatformCustomPolicy } = await import("@/lib/ai-custom-policy.server");
   const { speedCheckDueMinutes } = await import("@/lib/ai-health");
@@ -107,7 +107,7 @@ async function automations(): Promise<Work> {
       ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
     }
   ).rpc("claim_automation_queue_batch", {
-    _limit: 50,
+    _limit: 500,
     _stale_minutes: 15,
   });
   if (!claimRes.error && Array.isArray(claimRes.data)) {
@@ -121,7 +121,7 @@ async function automations(): Promise<Work> {
       .in("kind", ["webhook", "ai_reply"])
       .lte("run_at", new Date().toISOString())
       .order("run_at")
-      .limit(50);
+      .limit(500);
     if (fallback.error) throw new Error("The automation queue couldn't be read.");
     due = (fallback.data ?? []) as QueueRow[];
   }

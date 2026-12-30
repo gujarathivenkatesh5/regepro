@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, CheckCheck, ExternalLink, RefreshCw, Settings2, Trash2, Volume2, VolumeX } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { Bell, Check, CheckCheck, ExternalLink, RefreshCw, Settings2, Trash2, Volume2, VolumeX } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -9,6 +10,11 @@ import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import { db } from "@/lib/db";
 import { toast } from "sonner";
+import {
+  clearBellNotifications,
+  deleteBellNotification,
+  markBellNotificationsRead,
+} from "@/lib/notifications.functions";
 import {
   LIVE_SYNC_CHANNEL_NAME,
   emitLiveSync,
@@ -38,12 +44,17 @@ export function NotificationBell({ userId }: { userId: string }) {
   const [open, setOpen] = useState(false);
   const [settings, setSettings] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [soundPrefs, setSoundPrefs] = useState(() => loadSoundPrefs());
   const [notifPermission, setNotifPermission] = useState<BrowserNotifPermission>(() => readBrowserNotifPermission());
   const prevUnreadRef = useRef<number | null>(null);
   const seededUserRef = useRef<string | null>(null);
   const alertedIdsRef = useRef<Set<string>>(new Set());
   const lastSoundAtRef = useRef<number>(0);
+  const deleteBellFn = useServerFn(deleteBellNotification);
+  const clearBellFn = useServerFn(clearBellNotifications);
+  const markBellReadFn = useServerFn(markBellNotificationsRead);
   const key = ["notifications", userId];
   const { data = [], error, isLoading, isSuccess, refetch } = useQuery({
     queryKey: key,
@@ -230,19 +241,81 @@ export function NotificationBell({ userId }: { userId: string }) {
   const reload = async () => { await Promise.all([qc.invalidateQueries({ queryKey: key }), qc.invalidateQueries({ queryKey: ["notification-unread", userId] })]); };
   async function action(work: () => PromiseLike<{ error: { message: string } | null }>, refresh: () => unknown) { try { const r = await work(); if (r.error) throw new Error(r.error.message); await refresh(); return true; } catch { toast.error("The notification change could not be saved."); return false; } }
   async function markAll() {
-    const ok = await action(() => db.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", userId).is("read_at", null), reload);
-    if (ok) emitLiveSync({ userId, domains: ["notifications"] });
+    if (bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const res = await markBellReadFn({ data: {} });
+      qc.setQueryData<NotificationRow[]>(key, (prev) =>
+        (prev ?? []).map((n) => (n.read_at ? n : { ...n, read_at: res.readAt })),
+      );
+      qc.setQueryData<number>(["notification-unread", userId], 0);
+      emitLiveSync({ userId, domains: ["notifications"] });
+      void reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not mark notifications as read.");
+    } finally {
+      setBulkBusy(false);
+    }
   }
   async function markOne(id: string) {
-    const ok = await action(() => db.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", userId).eq("id", id).is("read_at", null), reload);
-    if (ok) emitLiveSync({ userId, domains: ["notifications"] });
-    return ok;
+    const existing = data.find((n) => n.id === id);
+    if (existing?.read_at) return true;
+    setBusyId(id);
+    try {
+      const res = await markBellReadFn({ data: { id } });
+      qc.setQueryData<NotificationRow[]>(key, (prev) =>
+        (prev ?? []).map((n) => (n.id === id && !n.read_at ? { ...n, read_at: res.readAt } : n)),
+      );
+      qc.setQueryData<number>(["notification-unread", userId], (prev) =>
+        Math.max(0, (prev ?? 0) - res.updated),
+      );
+      emitLiveSync({ userId, domains: ["notifications"] });
+      void reload();
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not mark notification as read.");
+      return false;
+    } finally {
+      setBusyId((cur) => (cur === id ? null : cur));
+    }
+  }
+  async function deleteOne(id: string) {
+    const target = data.find((n) => n.id === id);
+    setBusyId(id);
+    try {
+      await deleteBellFn({ data: { id } });
+      qc.setQueryData<NotificationRow[]>(key, (prev) => (prev ?? []).filter((n) => n.id !== id));
+      if (target && !target.read_at) {
+        qc.setQueryData<number>(["notification-unread", userId], (prev) => Math.max(0, (prev ?? 0) - 1));
+      }
+      toast.success("Notification deleted");
+      emitLiveSync({ userId, domains: ["notifications"] });
+      void reload();
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete notification.");
+      return false;
+    } finally {
+      setBusyId((cur) => (cur === id ? null : cur));
+    }
   }
   async function clearRead() {
-    const ok = await action(() => db.from("notifications").delete().eq("user_id", userId).not("read_at", "is", null), reload);
-    if (ok) {
-      toast.success("Cleared read notifications");
+    if (bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const res = await clearBellFn({ data: { mode: "read" } });
+      qc.setQueryData<NotificationRow[]>(key, (prev) => (prev ?? []).filter((n) => !n.read_at));
+      toast.success(
+        res.deleted > 0
+          ? `Cleared ${res.deleted} read notification${res.deleted === 1 ? "" : "s"}`
+          : "No read notifications to clear",
+      );
       emitLiveSync({ userId, domains: ["notifications"] });
+      void reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not clear read notifications.");
+    } finally {
+      setBulkBusy(false);
     }
   }
   async function clearAll() {
@@ -250,11 +323,20 @@ export function NotificationBell({ userId }: { userId: string }) {
       setConfirmClear(true);
       return;
     }
-    const ok = await action(() => db.from("notifications").delete().eq("user_id", userId), reload);
-    setConfirmClear(false);
-    if (ok) {
+    if (bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      await clearBellFn({ data: { mode: "all" } });
+      setConfirmClear(false);
+      qc.setQueryData<NotificationRow[]>(key, []);
+      qc.setQueryData<number>(["notification-unread", userId], 0);
       toast.success("Cleared all notifications");
       emitLiveSync({ userId, domains: ["notifications"] });
+      void reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not clear notifications.");
+    } finally {
+      setBulkBusy(false);
     }
   }
   async function setPref(kind: string, enabled: boolean) { await action(() => db.from("notification_prefs").upsert({ user_id: userId, kind, enabled }), () => qc.invalidateQueries({ queryKey: ["notification-prefs", userId] })); }
@@ -288,10 +370,10 @@ export function NotificationBell({ userId }: { userId: string }) {
           <p className="text-sm font-medium">{settings ? "Notification settings" : "Notifications"}</p>
           <div className="flex flex-wrap items-center gap-1">
             {!settings && <Button type="button" size="icon" variant="ghost" className="size-8" title="Refresh" aria-label="Refresh notifications" onClick={() => void reload()}><RefreshCw /></Button>}
-            {!settings && <Button type="button" size="icon" variant="ghost" className="size-8" title="Mark all read" aria-label="Mark all as read" disabled={!unread} onClick={markAll}><CheckCheck /></Button>}
-            {!settings && <Button type="button" size="icon" variant="ghost" className="size-8" title="Clear read notifications" aria-label="Clear read notifications" disabled={!data.some((n) => !!n.read_at)} onClick={clearRead}><Trash2 /></Button>}
+            {!settings && <Button type="button" size="icon" variant="ghost" className="size-8" title="Mark all read" aria-label="Mark all as read" disabled={bulkBusy || !unread} onClick={() => void markAll()}><CheckCheck /></Button>}
+            {!settings && <Button type="button" size="icon" variant="ghost" className="size-8" title="Clear read notifications" aria-label="Clear read notifications" disabled={bulkBusy || !data.some((n) => !!n.read_at)} onClick={() => void clearRead()}><Trash2 /></Button>}
             {!settings && data.length > 0 && (
-              <Button type="button" size="sm" variant={confirmClear ? "destructive" : "ghost"} className="h-8 px-2 text-xs" onClick={clearAll}>
+              <Button type="button" size="sm" variant={confirmClear ? "destructive" : "ghost"} className="h-8 px-2 text-xs" disabled={bulkBusy} onClick={() => void clearAll()}>
                 {confirmClear ? "Confirm?" : "Clear all"}
               </Button>
             )}
@@ -397,9 +479,71 @@ export function NotificationBell({ userId }: { userId: string }) {
         ) : data.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground">You're all caught up.</p> : (
           <ul className="max-h-[min(24rem,65dvh)] overflow-y-auto">{data.map((n) => {
             const href = notificationHref(n.link);
+            const itemBusy = bulkBusy || busyId === n.id;
             const body = <><p className={`text-sm ${n.read_at ? "" : "font-medium"}`}>{n.title}</p>{n.body ? <p className="line-clamp-2 text-xs text-muted-foreground">{n.body}</p> : null}<p className="text-[11px] text-muted-foreground">{new Date(n.created_at).toLocaleString()}</p></>;
-            return <li key={n.id} className={`border-b border-border/60 px-3 py-2 ${n.read_at ? "" : "bg-primary/5"}`}>
-              {href ? <a href={href} className="block" onClick={(event) => { event.preventDefault(); void markOne(n.id).then((ok) => { if (ok) { setOpen(false); void navigate({ href }); } }); }}>{body}</a> : <Button type="button" variant="ghost" className="block h-auto w-full whitespace-normal p-0 text-left" onClick={() => void markOne(n.id)}>{body}</Button>}
+            return <li key={n.id} className={`flex items-start justify-between gap-2 border-b border-border/60 px-3 py-2 ${n.read_at ? "" : "bg-primary/5"}`}>
+              <div className="min-w-0 flex-1">
+                {href ? (
+                  <a
+                    href={href}
+                    className="block"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      void markOne(n.id).then((ok) => {
+                        if (ok) {
+                          setOpen(false);
+                          void navigate({ href });
+                        }
+                      });
+                    }}
+                  >
+                    {body}
+                  </a>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="block h-auto w-full whitespace-normal p-0 text-left"
+                    onClick={() => void markOne(n.id)}
+                  >
+                    {body}
+                  </Button>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-0.5">
+                {!n.read_at && (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="size-7 text-muted-foreground hover:text-foreground"
+                    title="Mark as read"
+                    aria-label="Mark notification as read"
+                    disabled={itemBusy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void markOne(n.id);
+                    }}
+                  >
+                    <Check className="size-3.5" />
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-7 text-muted-foreground hover:text-destructive"
+                  title="Delete notification"
+                  aria-label="Delete notification"
+                  disabled={itemBusy}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void deleteOne(n.id);
+                  }}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </div>
             </li>;
           })}</ul>
         )}

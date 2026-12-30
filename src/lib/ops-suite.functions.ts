@@ -195,6 +195,240 @@ export interface WaiterCallRow {
   created_at: string;
 }
 
+export interface WaiterCallSourceTable {
+  id: string;
+  label: string;
+  status: string;
+  updated_at?: string | null;
+}
+
+export interface WaiterCallSourceOrder {
+  id: string;
+  table_id: string | null;
+  table_label?: string | null;
+  status: string;
+  payment_status?: string | null;
+  updated_at?: string | null;
+  created_at: string;
+}
+
+export interface WaiterCallSourceEvent {
+  id: string;
+  order_id: string;
+  detail?: string | null;
+  created_at: string;
+}
+
+export interface WaiterAckSourceEvent {
+  order_id: string;
+  created_at: string;
+}
+
+function parseIsoMs(iso?: string | null): number {
+  if (!iso) return 0;
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * Resolves live waiter & bill requests cleanly across `getOpsWorkspace` and `getStaffOpsPulse`.
+ * Ignores calls linked to cancelled or settled (completed + paid / pre-completion) orders and
+ * suppresses stale `bill_requested` flags once all table orders are settled unless re-requested later.
+ */
+export function resolveActiveWaiterCalls(input: {
+  tables: WaiterCallSourceTable[];
+  orders: WaiterCallSourceOrder[];
+  callEvents: WaiterCallSourceEvent[];
+  ackEvents: WaiterAckSourceEvent[];
+}): WaiterCallRow[] {
+  const ackedByOrder = new Map<string, number>();
+  for (const ack of input.ackEvents) {
+    const ts = parseIsoMs(ack.created_at);
+    const prev = ackedByOrder.get(ack.order_id) ?? 0;
+    if (ts > prev) ackedByOrder.set(ack.order_id, ts);
+  }
+
+  const orderById = new Map<string, WaiterCallSourceOrder>();
+  const ordersByTable = new Map<string, WaiterCallSourceOrder[]>();
+  for (const ord of input.orders) {
+    orderById.set(ord.id, ord);
+    if (ord.table_id) {
+      const list = ordersByTable.get(ord.table_id) ?? [];
+      list.push(ord);
+      ordersByTable.set(ord.table_id, list);
+    }
+  }
+
+  const waiterCalls: WaiterCallRow[] = [];
+  const seenBillTables = new Set<string>();
+
+  for (const tbl of input.tables) {
+    if (tbl.status !== "bill_requested") continue;
+    const tblOrders = ordersByTable.get(tbl.id) ?? [];
+    const hasOpenOrUnpaid = tblOrders.some(
+      (o) =>
+        o.status !== "cancelled" &&
+        (o.status !== "completed" || o.payment_status !== "paid"),
+    );
+    if (!hasOpenOrUnpaid && tblOrders.length > 0) {
+      const latestOrderTs = Math.max(
+        ...tblOrders.map((o) => parseIsoMs(o.updated_at ?? o.created_at)),
+      );
+      const tblUpdatedTs = parseIsoMs(tbl.updated_at);
+      if (tblUpdatedTs <= latestOrderTs) continue;
+    }
+
+    seenBillTables.add(tbl.id);
+    waiterCalls.push({
+      id: `bill:${tbl.id}`,
+      order_id: null,
+      table_id: tbl.id,
+      table_label: tbl.label,
+      kind: "bill_requested",
+      detail: `Table ${tbl.label} requested the bill`,
+      created_at: tbl.updated_at ?? new Date().toISOString(),
+    });
+  }
+
+  for (const ev of input.callEvents) {
+    const evTs = parseIsoMs(ev.created_at);
+    if ((ackedByOrder.get(ev.order_id) ?? 0) >= evTs) continue;
+    const ord = orderById.get(ev.order_id);
+    if (ord) {
+      if (ord.status === "cancelled") continue;
+      if (ord.status === "completed") {
+        const ordSettledTs = parseIsoMs(ord.updated_at ?? ord.created_at);
+        if (ord.payment_status === "paid" || evTs <= ordSettledTs) continue;
+      }
+      if (ord.table_id && seenBillTables.has(ord.table_id)) continue;
+    }
+    waiterCalls.push({
+      id: ev.id,
+      order_id: ev.order_id,
+      table_id: ord?.table_id ?? null,
+      table_label: ord?.table_label ?? "",
+      kind: "waiter_assistance",
+      detail: ev.detail || "Waiter assistance requested",
+      created_at: ev.created_at,
+    });
+  }
+
+  return waiterCalls;
+}
+
+async function acknowledgeWaiterCallsForTarget(
+  db: ReturnType<typeof asUntypedDb>,
+  opts: {
+    businessId: string;
+    userId: string;
+    orderId?: string | null;
+    tableId?: string | null;
+    windowHours?: number;
+    onlyIfPending?: boolean;
+    detail?: string;
+  },
+): Promise<string[]> {
+  const hours = opts.windowHours ?? 24;
+  const sinceIso = new Date(Date.now() - hours * 3_600_000).toISOString();
+  const ackSinceIso = new Date(Date.now() - Math.max(hours, 24) * 3_600_000).toISOString();
+
+  const candidateIds = new Set<string>();
+  if (opts.orderId) candidateIds.add(opts.orderId);
+
+  if (opts.tableId) {
+    const tableOrdersRes = await db
+      .from<{ id: string }>("customer_orders")
+      .select("id")
+      .eq("business_id", opts.businessId)
+      .eq("table_id", opts.tableId)
+      .gte("created_at", sinceIso)
+      .limit(200);
+    if (tableOrdersRes.error) {
+      throw new Error(
+        `Couldn't check table orders for call acknowledgement: ${tableOrdersRes.error.message}`,
+      );
+    }
+    for (const row of tableOrdersRes.data ?? []) {
+      candidateIds.add(row.id);
+    }
+  }
+
+  if (candidateIds.size === 0) return [];
+
+  const idsToAck = new Set<string>();
+  if (!opts.onlyIfPending && opts.orderId) {
+    idsToAck.add(opts.orderId);
+  }
+
+  const allCandidateIds = [...candidateIds];
+  const callEvents: { order_id: string; created_at: string }[] = [];
+  const ackEvents: { order_id: string; created_at: string }[] = [];
+
+  for (const chunk of chunkIds(allCandidateIds, 40)) {
+    const [callsRes, acksRes] = await Promise.all([
+      db
+        .from<{ order_id: string; created_at: string }>("order_status_events")
+        .select("order_id, created_at")
+        .eq("business_id", opts.businessId)
+        .eq("event_type", "waiter_assistance")
+        .in("order_id", chunk)
+        .gte("created_at", sinceIso),
+      db
+        .from<{ order_id: string; created_at: string }>("order_status_events")
+        .select("order_id, created_at")
+        .eq("business_id", opts.businessId)
+        .eq("event_type", "waiter_call_ack")
+        .in("order_id", chunk)
+        .gte("created_at", ackSinceIso),
+    ]);
+    if (callsRes.error) {
+      throw new Error(`Couldn't read waiter call events: ${callsRes.error.message}`);
+    }
+    if (acksRes.error) {
+      throw new Error(`Couldn't read waiter call acknowledgements: ${acksRes.error.message}`);
+    }
+    callEvents.push(...(callsRes.data ?? []));
+    ackEvents.push(...(acksRes.data ?? []));
+  }
+
+  const latestCallByOrder = new Map<string, number>();
+  for (const ev of callEvents) {
+    const ts = parseIsoMs(ev.created_at);
+    if (ts > (latestCallByOrder.get(ev.order_id) ?? 0)) {
+      latestCallByOrder.set(ev.order_id, ts);
+    }
+  }
+  const latestAckByOrder = new Map<string, number>();
+  for (const ack of ackEvents) {
+    const ts = parseIsoMs(ack.created_at);
+    if (ts > (latestAckByOrder.get(ack.order_id) ?? 0)) {
+      latestAckByOrder.set(ack.order_id, ts);
+    }
+  }
+
+  for (const [oid, callTs] of latestCallByOrder.entries()) {
+    if (callTs > (latestAckByOrder.get(oid) ?? 0)) {
+      idsToAck.add(oid);
+    }
+  }
+
+  const ackList = [...idsToAck];
+  if (ackList.length === 0) return [];
+
+  const { error: insErr } = await db.from("order_status_events").insert(
+    ackList.map((oid) => ({
+      business_id: opts.businessId,
+      order_id: oid,
+      event_type: "waiter_call_ack",
+      to_status: "acknowledged",
+      detail: opts.detail || "Call acknowledged by staff",
+      actor_id: opts.userId,
+    })),
+  );
+  if (insErr) throw new Error(insErr.message);
+  return ackList;
+}
+
 async function dbAdmin() {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return asUntypedDb(supabaseAdmin);
@@ -229,6 +463,7 @@ export interface DiningTableRow {
   service_charge_pct: number;
   merged_into_id: string | null;
   is_active: boolean;
+  updated_at?: string | null;
 }
 
 export interface KitchenStationRow {
@@ -306,6 +541,7 @@ export interface OpsOrderRow {
   loyalty_awarded_at: string | null;
   note: string;
   created_at: string;
+  updated_at?: string | null;
 }
 
 export interface KotTicketItemRow {
@@ -518,7 +754,7 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
         .select("*")
         .eq("business_id", data.businessId)
         .order("created_at", { ascending: false })
-        .limit(120),
+        .limit(200),
       db
         .from<Omit<KotTicketRow, "items">>("kot_tickets")
         .select("*")
@@ -651,9 +887,9 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
         .select("order_id, created_at")
         .eq("business_id", data.businessId)
         .eq("event_type", "waiter_call_ack")
-        .gte("created_at", new Date(Date.now() - 6 * 3_600_000).toISOString())
+        .gte("created_at", new Date(Date.now() - 24 * 3_600_000).toISOString())
         .order("created_at", { ascending: false })
-        .limit(100),
+        .limit(150),
     ]);
 
     const workspaceResults: [string, { error: { message: string } | null }][] = [
@@ -685,44 +921,12 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
       if (res.error) throw new Error(`Couldn't load ${label}: ${res.error.message}`);
     }
 
-    const ackedByOrder = new Map<string, number>();
-    for (const ack of ackEventsRes.data ?? []) {
-      const ts = new Date(ack.created_at).getTime();
-      const prev = ackedByOrder.get(ack.order_id) ?? 0;
-      if (ts > prev) ackedByOrder.set(ack.order_id, ts);
-    }
-    const orderById = new Map((ordersRes.data ?? []).map((o) => [o.id, o]));
-    const waiterCalls: WaiterCallRow[] = [];
-    const seenBillTables = new Set<string>();
-    for (const tbl of tablesRes.data ?? []) {
-      if (tbl.status === "bill_requested") {
-        seenBillTables.add(tbl.id);
-        waiterCalls.push({
-          id: `bill:${tbl.id}`,
-          order_id: null,
-          table_id: tbl.id,
-          table_label: tbl.label,
-          kind: "bill_requested",
-          detail: `Table ${tbl.label} requested the bill`,
-          created_at: (tbl as { updated_at?: string }).updated_at ?? new Date().toISOString(),
-        });
-      }
-    }
-    for (const ev of callEventsRes.data ?? []) {
-      const evTs = new Date(ev.created_at).getTime();
-      if ((ackedByOrder.get(ev.order_id) ?? 0) >= evTs) continue;
-      const ord = orderById.get(ev.order_id);
-      if (ord?.table_id && seenBillTables.has(ord.table_id)) continue;
-      waiterCalls.push({
-        id: ev.id,
-        order_id: ev.order_id,
-        table_id: ord?.table_id ?? null,
-        table_label: ord?.table_label ?? "",
-        kind: "waiter_assistance",
-        detail: ev.detail || "Waiter assistance requested",
-        created_at: ev.created_at,
-      });
-    }
+    const waiterCalls = resolveActiveWaiterCalls({
+      tables: tablesRes.data ?? [],
+      orders: ordersRes.data ?? [],
+      callEvents: callEventsRes.data ?? [],
+      ackEvents: ackEventsRes.data ?? [],
+    });
 
     const itemsByTicket = new Map<string, KotTicketItemRow[]>();
     for (const item of ticketItemsRes.data ?? []) {
@@ -1096,9 +1300,11 @@ export const updateTableStatus = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireOpsPermission(context.supabase, data.businessId, [
+    const { userId } = await requireOpsPermission(context.supabase, data.businessId, [
       "tables.manage",
       "bookings.manage",
+      "pos.operate",
+      "orders.manage",
     ]);
     const db = await dbAdmin();
     await assertOpsModuleEnabled(db, data.businessId, "restaurant_pos");
@@ -1118,6 +1324,17 @@ export const updateTableStatus = createServerFn({ method: "POST" })
       .eq("id", data.tableId)
       .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);
+    if (["available", "paid", "cleaning"].includes(data.status)) {
+      await acknowledgeWaiterCallsForTarget(db, {
+        businessId: data.businessId,
+        userId,
+        orderId: null,
+        tableId: data.tableId,
+        windowHours: 12,
+        onlyIfPending: true,
+        detail: `Table marked ${data.status} — call auto-resolved`,
+      });
+    }
     return { ok: true };
   });
 
@@ -2075,10 +2292,12 @@ export const recordPosPayment = createServerFn({ method: "POST" })
     if (allPays.error) throw new Error(`Couldn't reconcile payments: ${allPays.error.message}`);
     const rec = reconcilePayments(Number(ord.grand_total || ord.subtotal), allPays.data ?? []);
 
+    const nowIso = new Date().toISOString();
     const ordPayUpd = await db
       .from("customer_orders")
       .update({
         payment_status: rec.paymentStatus,
+        updated_at: nowIso,
         ...(rec.paymentStatus === "paid" ? { status: "completed" } : {}),
       })
       .eq("id", ord.id)
@@ -2090,11 +2309,41 @@ export const recordPosPayment = createServerFn({ method: "POST" })
         .from("dining_tables")
         .update({
           status: rec.paymentStatus === "paid" ? "cleaning" : "payment_pending",
-          updated_at: new Date().toISOString(),
+          updated_at: nowIso,
         })
         .eq("id", ord.table_id)
         .eq("business_id", data.businessId);
       if (tblUpd.error) throw new Error(`Could not update table status: ${tblUpd.error.message}`);
+    }
+
+    if (rec.paymentStatus === "paid") {
+      try {
+        let ackTableId: string | null = null;
+        if (ord.table_id) {
+          const otherActiveRes = await db
+            .from<{ id: string }>("customer_orders")
+            .select("id")
+            .eq("business_id", data.businessId)
+            .eq("table_id", ord.table_id)
+            .neq("id", ord.id)
+            .not("status", "in", '("completed","cancelled")')
+            .limit(1);
+          if (!otherActiveRes.error && (otherActiveRes.data ?? []).length === 0) {
+            ackTableId = ord.table_id;
+          }
+        }
+        await acknowledgeWaiterCallsForTarget(db, {
+          businessId: data.businessId,
+          userId,
+          orderId: ord.id,
+          tableId: ackTableId,
+          windowHours: 24,
+          onlyIfPending: true,
+          detail: "Order paid — call auto-resolved",
+        });
+      } catch (ackErr) {
+        console.error("recordPosPayment call auto-ack failed:", ackErr);
+      }
     }
 
     // Idempotent single-shot recipe stock deduction on full payment
@@ -3372,26 +3621,144 @@ export const acknowledgeTableCall = createServerFn({ method: "POST" })
       assertTenantRef(db, "dining_tables", data.tableId, data.businessId, "Table"),
     ]);
     const nowIso = new Date().toISOString();
-    if (data.orderId) {
-      const { error: evErr } = await db.from("order_status_events").insert({
-        business_id: data.businessId,
-        order_id: data.orderId,
-        event_type: "waiter_call_ack",
-        to_status: "acknowledged",
-        detail: "Call acknowledged by staff",
-        actor_id: userId,
-      });
-      if (evErr) throw new Error(evErr.message);
+    let resolvedTableId = data.tableId;
+    if (!resolvedTableId && data.orderId) {
+      const ordRes = await db
+        .from<{ table_id: string | null }>("customer_orders")
+        .select("table_id")
+        .eq("id", data.orderId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (ordRes.error) throw new Error(`Couldn't load order: ${ordRes.error.message}`);
+      resolvedTableId = ordRes.data?.table_id ?? null;
     }
-    if (data.kind === "bill_requested" && data.tableId) {
+
+    await acknowledgeWaiterCallsForTarget(db, {
+      businessId: data.businessId,
+      userId,
+      orderId: data.orderId,
+      tableId: resolvedTableId,
+      windowHours: 24,
+      onlyIfPending: false,
+      detail: "Call acknowledged by staff",
+    });
+
+    if (data.kind === "bill_requested" && resolvedTableId) {
       const { error: tblErr } = await db
         .from("dining_tables")
         .update({ status: "payment_pending", updated_at: nowIso })
-        .eq("id", data.tableId)
+        .eq("id", resolvedTableId)
         .eq("business_id", data.businessId);
       if (tblErr) throw new Error(tblErr.message);
     }
     return { ok: true };
+  });
+
+export const dismissTableCall = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        orderId: uuid.nullable().default(null),
+        tableId: uuid.nullable().default(null),
+        kind: z
+          .enum(["waiter_assistance", "bill_requested", "payment_pending", "any"])
+          .default("any"),
+        clearTableStatus: z.boolean().default(false),
+        nextTableStatus: z.enum(["available", "cleaning"]).default("available"),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = await requireOpsPermission(context.supabase, data.businessId, [
+      "tables.manage",
+      "kitchen.manage",
+      "bar.manage",
+      "orders.manage",
+      "bookings.manage",
+      "pos.operate",
+    ]);
+    const db = await dbAdmin();
+    await Promise.all([
+      assertTenantRef(db, "customer_orders", data.orderId, data.businessId, "Order"),
+      assertTenantRef(db, "dining_tables", data.tableId, data.businessId, "Table"),
+    ]);
+
+    let resolvedTableId = data.tableId;
+    if (!resolvedTableId && data.orderId) {
+      const ordRes = await db
+        .from<{ table_id: string | null }>("customer_orders")
+        .select("table_id")
+        .eq("id", data.orderId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (ordRes.error) throw new Error(`Couldn't load order: ${ordRes.error.message}`);
+      resolvedTableId = ordRes.data?.table_id ?? null;
+    }
+
+    const ackedOrders = await acknowledgeWaiterCallsForTarget(db, {
+      businessId: data.businessId,
+      userId,
+      orderId: data.orderId,
+      tableId: resolvedTableId,
+      windowHours: 24,
+      onlyIfPending: false,
+      detail:
+        data.kind === "bill_requested" || data.kind === "payment_pending"
+          ? "Bill / payment alert cleared by staff"
+          : "Call dismissed by staff",
+    });
+
+    let tableCleared = false;
+    if (resolvedTableId) {
+      const tblRes = await db
+        .from<{ id: string; status: TableStatus }>("dining_tables")
+        .select("id, status")
+        .eq("id", resolvedTableId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (tblRes.error) throw new Error(`Couldn't load table: ${tblRes.error.message}`);
+
+      const curStatus = tblRes.data?.status;
+      const clearableStatuses = new Set<string>([
+        "bill_requested",
+        "payment_pending",
+        "paid",
+        "cleaning",
+        "ready_to_serve",
+        "order_placed",
+        "preparing",
+        "occupied",
+      ]);
+      const wantsTableReset =
+        data.clearTableStatus ||
+        data.kind === "bill_requested" ||
+        data.kind === "payment_pending" ||
+        (data.kind === "any" &&
+          (curStatus === "bill_requested" || curStatus === "payment_pending"));
+
+      if (curStatus && wantsTableReset && clearableStatuses.has(curStatus)) {
+        const nowIso = new Date().toISOString();
+        const patch: Record<string, unknown> = {
+          status: data.nextTableStatus,
+          updated_at: nowIso,
+        };
+        if (data.nextTableStatus === "available") {
+          patch["current_guests"] = 0;
+          patch["merged_into_id"] = null;
+        }
+        const { error: tblErr } = await db
+          .from("dining_tables")
+          .update(patch)
+          .eq("id", resolvedTableId)
+          .eq("business_id", data.businessId);
+        if (tblErr) throw new Error(tblErr.message);
+        tableCleared = true;
+      }
+    }
+
+    return { ok: true, acknowledgedOrders: ackedOrders.length, tableCleared };
   });
 
 export const getKotStatusesForOrders = createServerFn({ method: "POST" })
@@ -3542,22 +3909,27 @@ export const updateOrderDispatchStatus = createServerFn({ method: "POST" })
     ]);
     const db = await dbAdmin();
     const { data: ord, error: ordErr } = await db
-      .from<{ id: string; status: string; table_id: string | null }>("customer_orders")
-      .select("id, status, table_id")
+      .from<{
+        id: string;
+        status: string;
+        table_id: string | null;
+        payment_status?: string | null;
+      }>("customer_orders")
+      .select("id, status, table_id, payment_status")
       .eq("id", data.orderId)
       .eq("business_id", data.businessId)
       .maybeSingle();
     if (ordErr) throw new Error(ordErr.message);
     if (!ord) throw new Error("Order not found.");
+    const nowIso = new Date().toISOString();
     const { error } = await db
       .from("customer_orders")
-      .update({ status: data.status })
+      .update({ status: data.status, updated_at: nowIso })
       .eq("id", data.orderId)
       .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);
 
     // Keep linked KOT/BOT tickets and dining table states synchronized with order transitions.
-    const nowIso = new Date().toISOString();
     const ticketSyncMap: Partial<Record<typeof data.status, { ticket: TicketStatus; item: string; from: TicketStatus[] }>> = {
       accepted: { ticket: "accepted", item: "new", from: ["new"] },
       preparing: { ticket: "preparing", item: "preparing", from: ["new", "accepted"] },
@@ -3602,28 +3974,101 @@ export const updateOrderDispatchStatus = createServerFn({ method: "POST" })
       }
     }
 
+    let noActiveOrdersRemain = !ord.table_id;
+    if (ord.table_id && (data.status === "completed" || data.status === "cancelled")) {
+      const remainingRes = await db
+        .from<{ id: string }>("customer_orders")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("table_id", ord.table_id)
+        .not("status", "in", '("completed","cancelled")')
+        .limit(1);
+      if (!remainingRes.error) {
+        noActiveOrdersRemain = (remainingRes.data ?? []).length === 0;
+      }
+    }
+
+    if (data.status === "completed" || data.status === "cancelled") {
+      try {
+        await acknowledgeWaiterCallsForTarget(db, {
+          businessId: data.businessId,
+          userId,
+          orderId: ord.id,
+          tableId: noActiveOrdersRemain ? ord.table_id : null,
+          windowHours: 24,
+          onlyIfPending: true,
+          detail:
+            data.status === "cancelled"
+              ? "Order cancelled — call auto-resolved"
+              : "Order completed — call auto-resolved",
+        });
+      } catch (ackErr) {
+        console.error("order completion call auto-ack failed:", ackErr);
+      }
+    }
+
     if (ord.table_id) {
       let nextTableStatus: TableStatus | null = null;
+      let clearTableMeta = false;
       if (data.status === "placed" || data.status === "accepted") nextTableStatus = "order_placed";
       else if (data.status === "preparing") nextTableStatus = "preparing";
       else if (data.status === "ready") nextTableStatus = "ready_to_serve";
       else if (data.status === "served") nextTableStatus = "occupied";
-      else if (data.status === "completed" || data.status === "cancelled") {
-        const remainingRes = await db
-          .from<{ id: string }>("customer_orders")
-          .select("id")
-          .eq("business_id", data.businessId)
-          .eq("table_id", ord.table_id)
-          .not("status", "in", '("completed","cancelled")')
-          .limit(1);
-        if (!remainingRes.error && (remainingRes.data ?? []).length === 0) {
-          nextTableStatus = data.status === "cancelled" ? "available" : "cleaning";
+      else if (data.status === "cancelled") {
+        if (noActiveOrdersRemain) {
+          nextTableStatus = "available";
+          clearTableMeta = true;
+        }
+      } else if (data.status === "completed") {
+        if (noActiveOrdersRemain) {
+          const since12h = new Date(Date.now() - 12 * 3_600_000).toISOString();
+          const [tblRes, recentOrdersRes] = await Promise.all([
+            db
+              .from<{ id: string; status: TableStatus }>("dining_tables")
+              .select("id, status")
+              .eq("id", ord.table_id)
+              .eq("business_id", data.businessId)
+              .maybeSingle(),
+            db
+              .from<{ id: string; status: string; payment_status?: string | null }>("customer_orders")
+              .select("id, status, payment_status")
+              .eq("business_id", data.businessId)
+              .eq("table_id", ord.table_id)
+              .gte("created_at", since12h)
+              .neq("status", "cancelled")
+              .limit(100),
+          ]);
+          const curStatus = tblRes.data?.status;
+          const sessionOrders = recentOrdersRes.data ?? [];
+          const hasUnpaid =
+            ord.payment_status !== "paid" ||
+            sessionOrders.some((o) => o.id !== ord.id && o.payment_status !== "paid");
+          if (!hasUnpaid) {
+            if (curStatus === "bill_requested" || curStatus === "payment_pending") {
+              nextTableStatus = "available";
+              clearTableMeta = true;
+            } else {
+              nextTableStatus = "cleaning";
+            }
+          } else if (curStatus === "bill_requested") {
+            nextTableStatus = "payment_pending";
+          } else if (curStatus !== "payment_pending") {
+            nextTableStatus = "cleaning";
+          }
         }
       }
       if (nextTableStatus) {
+        const tblPatch: Record<string, unknown> = {
+          status: nextTableStatus,
+          updated_at: nowIso,
+        };
+        if (clearTableMeta) {
+          tblPatch["current_guests"] = 0;
+          tblPatch["merged_into_id"] = null;
+        }
         const tblUpd = await db
           .from("dining_tables")
-          .update({ status: nextTableStatus, updated_at: nowIso })
+          .update(tblPatch)
           .eq("id", ord.table_id)
           .eq("business_id", data.businessId);
         if (tblUpd.error) console.error("order status table sync failed:", tblUpd.error.message);
@@ -3704,6 +4149,7 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
       ticketsRes,
       ordersRes,
       billTblRes,
+      waiterOrdersRes,
       callEvRes,
       ackEvRes,
       roomRes,
@@ -3735,15 +4181,23 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
         : Promise.resolve({ data: null, error: null }),
       showWaiter
         ? db
-            .from<{ id: string }>("dining_tables")
-            .select("id")
+            .from<WaiterCallSourceTable>("dining_tables")
+            .select("id, label, status, updated_at")
             .eq("business_id", data.businessId)
             .eq("status", "bill_requested")
         : Promise.resolve({ data: null, error: null }),
       showWaiter
         ? db
-            .from<{ order_id: string; created_at: string }>("order_status_events")
-            .select("order_id, created_at")
+            .from<WaiterCallSourceOrder>("customer_orders")
+            .select("id, table_id, table_label, status, payment_status, updated_at, created_at")
+            .eq("business_id", data.businessId)
+            .gte("created_at", new Date(nowMs - 24 * 3_600_000).toISOString())
+            .limit(300)
+        : Promise.resolve({ data: null, error: null }),
+      showWaiter
+        ? db
+            .from<WaiterCallSourceEvent>("order_status_events")
+            .select("id, order_id, detail, created_at")
             .eq("business_id", data.businessId)
             .eq("event_type", "waiter_assistance")
             .gte("created_at", new Date(nowMs - 6 * 3_600_000).toISOString())
@@ -3751,12 +4205,12 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
         : Promise.resolve({ data: null, error: null }),
       showWaiter
         ? db
-            .from<{ order_id: string; created_at: string }>("order_status_events")
+            .from<WaiterAckSourceEvent>("order_status_events")
             .select("order_id, created_at")
             .eq("business_id", data.businessId)
             .eq("event_type", "waiter_call_ack")
-            .gte("created_at", new Date(nowMs - 6 * 3_600_000).toISOString())
-            .limit(100)
+            .gte("created_at", new Date(nowMs - 24 * 3_600_000).toISOString())
+            .limit(150)
         : Promise.resolve({ data: null, error: null }),
       showRooms
         ? db
@@ -3805,6 +4259,7 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
       ["tickets", ticketsRes],
       ["orders", ordersRes],
       ["tables", billTblRes],
+      ["waiter orders", waiterOrdersRes],
       ["waiter calls", callEvRes],
       ["waiter call acknowledgements", ackEvRes],
       ["room stays", roomRes],
@@ -3821,14 +4276,14 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
     const kotList = tList.filter((t) => t.ticket_kind === "kot");
     const botList = tList.filter((t) => t.ticket_kind === "bot");
 
-    const ackMap = new Map<string, number>();
-    for (const a of ackEvRes.data ?? []) {
-      const ts = new Date(a.created_at).getTime();
-      if (ts > (ackMap.get(a.order_id) ?? 0)) ackMap.set(a.order_id, ts);
-    }
-    const openCalls = (callEvRes.data ?? []).filter(
-      (ev) => (ackMap.get(ev.order_id) ?? 0) < new Date(ev.created_at).getTime(),
-    ).length;
+    const activeWaiterCallsCount = showWaiter
+      ? resolveActiveWaiterCalls({
+          tables: billTblRes.data ?? [],
+          orders: waiterOrdersRes.data ?? [],
+          callEvents: callEvRes.data ?? [],
+          ackEvents: ackEvRes.data ?? [],
+        }).length
+      : null;
 
     const indList = indRes.data ?? [];
     const hkOpen = indList.filter(
@@ -3866,7 +4321,7 @@ export const getStaffOpsPulse = createServerFn({ method: "POST" })
             ready: botList.filter((t) => t.status === "ready").length,
           }
         : null,
-      waiterCalls: showWaiter ? (billTblRes.data?.length ?? 0) + openCalls : null,
+      waiterCalls: activeWaiterCallsCount,
       dispatch: showDispatch
         ? {
             ready: dOrders.filter((o) => o.status === "ready").length,

@@ -12,7 +12,7 @@ import { isMasterAdmin } from "./admin-perms.server";
 import { AI_FEATURE_IDS, KEY_STRATEGIES, ownDefaultStillUsable } from "./ai-features";
 import { DEFAULT_AI_HUB_PERMISSIONS, aiHubPermissionAllowed, canManageBusinessAiKeys, canSelectAiMode, classifyAiError, featureAllowed, guessModelType, isRunnableTextGenerationModel, isTextGenerationModelType, isTransientAiFailure, modelAllowedForBusiness, providerAllowedForBusiness, type AiHubPermission } from "./ai-hub-rules";
 import { isValidAiAnalyticsDateRange, type AiSummary } from "./ai-analytics";
-import { applyModePolicy, modeBlockMessage, type EnabledModes } from "./ai-access-modes";
+import { applyModePolicy, effectiveStoredMode, modeBlockMessage, normalizePreferredMode, type EnabledModes } from "./ai-access-modes";
 import type { CatalogProvider } from "./ai-catalog";
 import type { UntypedDbClient } from "./untyped-db";
 
@@ -74,12 +74,15 @@ async function access(db: Db, businessId: string) {
   // The admin's AI mode switches narrow what this business may do (own keys, admin-managed models) everywhere below.
   const { loadModePolicy } = await import("./ai-access-policy.server");
   const policy = await loadModePolicy(db, businessId);
-  return { ...applyModePolicy({ ...resolved, allow_platform: platformAiApproved(resolved) }, policy.enabled), modePolicy: policy.enabled } as {
+  const approved = { ...resolved, allow_platform: platformAiApproved(resolved) };
+  const normalized = { ...approved, preferred_mode: normalizePreferredMode(approved) };
+  return { ...applyModePolicy(normalized, policy.enabled), modePolicy: policy.enabled } as {
     modePolicy: EnabledModes;
     ai_enabled: boolean; allow_platform: boolean; allow_byok: boolean; allow_custom_gateway: boolean; allowed_features: string[];
     allowed_provider_ids?: string[]; allowed_model_ids?: string[]; allowed_capabilities?: string[];
     monthly_request_quota: number | null; daily_request_quota: number | null; monthly_budget_usd: number | null; rate_per_minute: number;
     hub_permissions: string[]; key_strategy?: string; preferred_mode: "platform" | "byok" | "hybrid" | null;
+    hybrid_order?: "own_first" | "managed_first" | null;
   };
 }
 
@@ -411,13 +414,12 @@ export const saveMyAiStrategy = createServerFn({ method: "POST" }).middleware([r
 export const saveMyAiMode = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, mode: z.enum(["platform", "byok", "hybrid"]) }).parse(d))
   .handler(async ({ data, context }) => {
-    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "routes"]);
-    if (!master) {
-      const current = await access(db, data.businessId);
-      const policyBlock = modeBlockMessage(data.mode, current.modePolicy);
-      if (policyBlock) throw new Error(policyBlock);
-      if (!canSelectAiMode(data.mode, current)) throw new Error("Your administrator hasn't enabled that AI mode for this business. Request it in Settings → Access & permissions.");
+    const current = await access(db, data.businessId);
+    const policyBlock = modeBlockMessage(data.mode, current.modePolicy);
+    if (policyBlock) throw new Error(policyBlock);
+    if (!canSelectAiMode(data.mode, current)) {
+      throw new Error("Your administrator hasn't enabled that AI mode for this business. Request it in Settings → Access & permissions.");
     }
     const existing = check(await db.from("business_ai_access").select("business_id").eq("business_id", data.businessId).maybeSingle()) as { business_id: string } | null;
     const write = existing
@@ -455,8 +457,9 @@ export const myAiOverview = createServerFn({ method: "POST" }).middleware([requi
     ]);
     if (summaryResult.error || st.error || !summaryResult.data) throw new Error("AI usage could not be loaded.");
     const a = await access(db, data.businessId);
+    const mode = effectiveStoredMode(a);
     const summary = summaryResult.data as AiSummary;
-    return { summary: { ...summary, byBusiness: [] }, platformBackup: !!(st.data?.platform_fallback_enabled ?? true) && a.allow_platform && a.preferred_mode !== "byok" };
+    return { summary: { ...summary, byBusiness: [] }, platformBackup: !!(st.data?.platform_fallback_enabled ?? true) && mode === "hybrid" && a.allow_platform };
   });
 
 /** Every model (except rejected/off) for providers this business has a key for, with its verification state. */

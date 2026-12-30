@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Loader2, Printer, Volume2, VolumeX } from "lucide-react";
+import { CheckCircle2, CreditCard, Loader2, Printer, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -10,6 +10,8 @@ import { nextOrderStatus, ORDER_LABELS, ORDER_MODES, type OrderMode, type OrderS
 import {
   getKotStatusesForOrders,
   listOrdersForBoard,
+  makeOpsKey,
+  recordPosPayment,
   updateOrderDispatchStatus,
 } from "@/lib/ops-suite.functions";
 import { TICKET_STATUS_META } from "@/lib/ops-suite-rules";
@@ -60,6 +62,7 @@ export function OrdersTab({
   const prevPlacedRef = useRef<number | null>(null);
   const listOrdersFn = useServerFn(listOrdersForBoard);
   const updateStatusFn = useServerFn(updateOrderDispatchStatus);
+  const payOrderFn = useServerFn(recordPosPayment);
   const { data: orders = [], error, isLoading, refetch, dataUpdatedAt } = useQuery({
     queryKey: ["ops", "orders", businessId, view],
     refetchInterval: view === "live" ? 10000 : false,
@@ -81,14 +84,45 @@ export function OrdersTab({
     queryFn: () => kotFn({ data: { businessId, orderIds } }),
   });
   const setStatus = useMutation({
-    mutationFn: (p: { id: string; status: OrderStatus }) =>
+    mutationFn: (p: { id: string; orderNo?: number; status: OrderStatus }) =>
       updateStatusFn({ data: { businessId, orderId: p.id, status: p.status } }),
-    onSuccess: () => {
+    onSuccess: (_res, vars) => {
+      toast.success(
+        `${vars.orderNo ? `Order #${vars.orderNo}` : "Order"} marked ${ORDER_LABELS[vars.status].toLowerCase()}`,
+      );
       void qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] });
       void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
       void qc.invalidateQueries({ queryKey: ["order-kot-badges", businessId] });
       void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
       void qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] });
+      emitLiveSync({ businessId, domains: ["orders", "ops", "calendar", "notifications"] });
+    },
+    onError: (e) => toast.error(errMsg(e)),
+  });
+  const completeAndPay = useMutation({
+    mutationFn: async (p: { id: string; orderNo: number; total: number }) => {
+      if (p.total > 0) {
+        return payOrderFn({
+          data: {
+            businessId,
+            orderId: p.id,
+            method: "cash",
+            amount: p.total,
+            idempotencyKey: makeOpsKey(`ord-pay-${p.id}`),
+          },
+        });
+      }
+      return updateStatusFn({ data: { businessId, orderId: p.id, status: "completed" } });
+    },
+    onSuccess: (_res, vars) => {
+      toast.success(`Order #${vars.orderNo} completed & marked paid`);
+      void qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+      void qc.invalidateQueries({ queryKey: ["order-kot-badges", businessId] });
+      void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] });
+      void qc.invalidateQueries({ queryKey: ["invoices", businessId] });
+      void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
       emitLiveSync({ businessId, domains: ["orders", "ops", "calendar", "notifications"] });
     },
     onError: (e) => toast.error(errMsg(e)),
@@ -169,6 +203,8 @@ export function OrdersTab({
             const address = (o as { address?: string | null }).address;
             const kotBadges = kotQ.data?.[o.id] ?? [];
             const isUpdating = setStatus.isPending && setStatus.variables?.id === o.id;
+            const isSettling = completeAndPay.isPending && completeAndPay.variables?.id === o.id;
+            const mutBusy = setStatus.isPending || completeAndPay.isPending;
             const payStatus = o.payment_status || "unpaid";
             return (
               <div key={o.id} className="glass space-y-2 rounded-2xl p-4">
@@ -241,10 +277,45 @@ export function OrdersTab({
                       type="button"
                       size="sm"
                       variant="hero"
-                      disabled={setStatus.isPending}
-                      onClick={() => setStatus.mutate({ id: o.id, status: next })}
+                      disabled={mutBusy}
+                      onClick={() => setStatus.mutate({ id: o.id, orderNo: o.order_no, status: next })}
                     >
                       {isUpdating && <Loader2 className="animate-spin" />} Mark {ORDER_LABELS[next].toLowerCase()}
+                    </Button>
+                  )}
+                  {o.status !== "completed" && o.status !== "cancelled" && next !== "completed" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={mutBusy}
+                      onClick={() =>
+                        setStatus.mutate({ id: o.id, orderNo: o.order_no, status: "completed" })
+                      }
+                    >
+                      <CheckCircle2 className="size-3.5" /> Complete order
+                    </Button>
+                  )}
+                  {o.status !== "cancelled" && payStatus === "unpaid" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={mutBusy}
+                      onClick={() =>
+                        completeAndPay.mutate({
+                          id: o.id,
+                          orderNo: o.order_no,
+                          total: orderTotal(o),
+                        })
+                      }
+                    >
+                      {isSettling ? (
+                        <Loader2 className="animate-spin" />
+                      ) : (
+                        <CreditCard className="size-3.5" />
+                      )}{" "}
+                      {o.status === "completed" ? "Mark paid" : "Complete & Paid"}
                     </Button>
                   )}
                   <Button
@@ -289,10 +360,10 @@ export function OrdersTab({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      disabled={setStatus.isPending}
+                      disabled={mutBusy}
                       onClick={() =>
                         confirm(`Cancel order #${o.order_no}?`) &&
-                        setStatus.mutate({ id: o.id, status: "cancelled" })
+                        setStatus.mutate({ id: o.id, orderNo: o.order_no, status: "cancelled" })
                       }
                     >
                       Cancel

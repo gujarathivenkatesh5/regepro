@@ -8,10 +8,10 @@ export type RunnableJob = (typeof RUNNABLE_JOBS)[number];
 export type JobInfo = { label: string; description: string; schedule: string; essential: boolean; runnable: boolean };
 
 export const JOB_CATALOGUE: Record<string, JobInfo> = {
-  "wallet-sync": { label: "Wallet pass updates", description: "Retries Google Wallet pass updates that could not be sent straight away. Counter actions update passes immediately.", schedule: "33 2 * * *", essential: false, runnable: true },
-  "google-review-sync": { label: "Google review sync", description: "Collects new Google reviews for businesses that connected their own Google account.", schedule: "36 2 * * *", essential: false, runnable: true },
-  "ai-model-sync": { label: "AI model list refresh", description: "Refreshes the list of available AI models for every saved AI key.", schedule: "39 2 * * 0", essential: false, runnable: true },
-  automations: { label: "Automations", description: "Runs due automation steps, overdue-invoice checks, outgoing webhooks and AI reply drafts.", schedule: "34 2,8,14,20 * * *", essential: false, runnable: true },
+  "wallet-sync": { label: "Wallet pass updates", description: "Retries Google Wallet pass updates that could not be sent straight away. Counter actions update passes immediately.", schedule: "*/5 * * * *", essential: false, runnable: true },
+  "google-review-sync": { label: "Google review sync", description: "Collects new Google reviews for businesses that connected their own Google account.", schedule: "*/5 * * * *", essential: false, runnable: true },
+  "ai-model-sync": { label: "AI model list refresh", description: "Refreshes the list of available AI models for every saved AI key.", schedule: "*/30 * * * *", essential: false, runnable: true },
+  automations: { label: "Automations", description: "Runs due automation steps, overdue-invoice checks, outgoing webhooks and AI reply drafts.", schedule: "* * * * *", essential: false, runnable: true },
   "purge-expired-ai-logs": { label: "Expired AI log clean-up", description: "Deletes AI request logs that have passed their retention period.", schedule: "30 2 * * *", essential: true, runnable: false },
   "review-qr-purge-expired": { label: "Deleted review QR clean-up", description: "Permanently removes deleted review QR codes after their recovery period.", schedule: "27 2 * * *", essential: true, runnable: false },
   "approve-held-affiliate-commissions": { label: "Affiliate commission approval", description: "Approves affiliate commissions once their holding period ends.", schedule: "23 2 * * *", essential: true, runnable: false },
@@ -90,9 +90,10 @@ export function describeSchedule(expr: string): string {
   const minutes = [...p.minute].sort((a, b) => a - b), hours = [...p.hour].sort((a, b) => a - b);
   const everyDay = p.domAny && p.dowAny;
   if (everyDay && hours.length === 24) {
+    if (minutes.length === 60) return "Every minute";
     if (minutes.length === 1) return "Every hour";
     const gap = (minutes[1] ?? 0) - (minutes[0] ?? 0);
-    return `Every ${gap} minutes`;
+    return gap === 1 ? "Every minute" : `Every ${gap} minutes`;
   }
   if (minutes.length !== 1) return expr;
   const at = (h: number) => `${two(h)}:${two(minutes[0] ?? 0)} UTC`;

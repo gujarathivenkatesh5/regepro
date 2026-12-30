@@ -7,7 +7,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { AI_FEATURE_IDS, KEY_STRATEGIES } from "./ai-features";
 import { AI_MODEL_TYPES, canSelectAiMode, classifyAiError, hasVerifiedActiveKey, isRunnableTextGenerationModel, isSecretHeaderName, isTransientAiFailure, redactErrorText, redactSecretHeaders, stripSecretHeaders, AI_HUB_PERMISSION_IDS, DEFAULT_AI_HUB_PERMISSIONS } from "./ai-hub-rules";
-import { providerConnectionChanged } from "./ai-discovery-rules";
+import { platformAiApproved, providerConnectionChanged } from "./ai-discovery-rules";
 import { isValidAiAnalyticsDateRange, type AiSummary } from "./ai-analytics";
 import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import type { UntypedDbClient } from "./untyped-db";
@@ -518,6 +518,8 @@ const accessSchema = z.object({
   allowed_provider_ids: z.array(z.string().uuid()).max(100).optional(),
   allowed_model_ids: z.array(z.string().trim().min(1).max(160)).max(200).optional(),
   allowed_capabilities: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+  preferred_mode: z.enum(["platform", "byok", "hybrid"]).nullable().optional(),
+  hybrid_order: z.enum(["own_first", "managed_first"]).nullable().optional(),
 });
 
 export const getBusinessAiAccess = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
@@ -538,14 +540,49 @@ export const saveBusinessAiAccess = createServerFn({ method: "POST" }).middlewar
     const db = await admin(context);
     await requireTextModel(db, data.default_provider, data.default_model, data.businessId);
     await requireTextModel(db, data.fallback_provider, data.fallback_model, data.businessId);
-    const { businessId, ...v } = data;
-    const current = check(await db.from("business_ai_access").select("preferred_mode").eq("business_id", businessId).maybeSingle()) as { preferred_mode: string | null } | null;
-    const previousMode = current?.preferred_mode;
-    const preferred_mode = previousMode === "platform" || previousMode === "byok" || previousMode === "hybrid"
-      ? canSelectAiMode(previousMode, { allow_platform: v.allow_platform, allow_byok: v.allow_byok }) ? previousMode : null
+    const { businessId, preferred_mode: requestedMode, hybrid_order: requestedHybridOrder, ...v } = data;
+    const current = check(await db.from("business_ai_access").select("allow_platform, allow_byok, preferred_mode, hybrid_order, platform_approved_by, platform_approved_at, platform_approval_expires_at").eq("business_id", businessId).maybeSingle()) as {
+      allow_platform: boolean; allow_byok: boolean; preferred_mode: string | null; hybrid_order: string | null;
+      platform_approved_by: string | null; platform_approved_at: string | null; platform_approval_expires_at: string | null;
+    } | null;
+    const now = new Date().toISOString();
+    const wasBoth = !!(current && current.allow_byok && platformAiApproved(current));
+    const approvalPatch = {
+      platform_approved_by: v.allow_platform ? context.userId : null,
+      platform_approved_at: v.allow_platform ? now : null,
+      platform_approval_expires_at: null,
+    };
+    const approvedPlatform = platformAiApproved({ allow_platform: v.allow_platform, ...approvalPatch });
+    if (requestedMode != null && !canSelectAiMode(requestedMode, { allow_platform: approvedPlatform, allow_byok: v.allow_byok })) {
+      throw new Error("The selected AI mode requires its matching permission switches (own keys / platform AI) to be enabled.");
+    }
+    const previousMode = current?.preferred_mode === "platform" || current?.preferred_mode === "byok" || current?.preferred_mode === "hybrid"
+      ? current.preferred_mode
       : null;
-    check(await db.from("business_ai_access").upsert({ business_id: businessId, ...v, preferred_mode, platform_approved_by: v.allow_platform ? context.userId : null, platform_approved_at: v.allow_platform ? new Date().toISOString() : null, platform_approval_expires_at: null, updated_by: context.userId, updated_at: new Date().toISOString() }));
-    await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_access.update", business_id: businessId, details: { ...v, preferred_mode } });
+    const preferred_mode: "platform" | "byok" | "hybrid" | null = requestedMode != null
+      ? requestedMode
+      : !wasBoth && v.allow_byok && approvedPlatform
+        ? "hybrid"
+        : v.allow_byok && approvedPlatform
+          ? (previousMode && canSelectAiMode(previousMode, { allow_platform: approvedPlatform, allow_byok: v.allow_byok }) ? previousMode : "hybrid")
+          : v.allow_byok
+            ? "byok"
+            : approvedPlatform
+              ? "platform"
+              : null;
+    const hybrid_order = requestedHybridOrder !== undefined
+      ? requestedHybridOrder
+      : (current?.hybrid_order === "own_first" || current?.hybrid_order === "managed_first" ? current.hybrid_order : null);
+    check(await db.from("business_ai_access").upsert({
+      business_id: businessId,
+      ...v,
+      preferred_mode,
+      hybrid_order,
+      ...approvalPatch,
+      updated_by: context.userId,
+      updated_at: now,
+    }));
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_access.update", business_id: businessId, details: { ...v, preferred_mode, hybrid_order } });
     return { ok: true };
   });
 

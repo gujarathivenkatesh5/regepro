@@ -35,6 +35,16 @@ export function effectiveStoredMode(a: { preferred_mode?: StoredMode | null; all
   return a.preferred_mode ?? (a.allow_byok && a.allow_platform ? "hybrid" : a.allow_byok ? "byok" : "platform");
 }
 
+/** Clears a stored preferred_mode when the business's own granted flags cannot support it (before policy narrowing). */
+export function normalizePreferredMode(a: { preferred_mode?: StoredMode | null; allow_byok: boolean; allow_platform: boolean }): StoredMode | null {
+  if (!a.preferred_mode) return null;
+  if (!a.allow_byok && !a.allow_platform) return a.preferred_mode;
+  if (a.preferred_mode === "platform" && a.allow_platform) return "platform";
+  if (a.preferred_mode === "byok" && a.allow_byok) return "byok";
+  if (a.preferred_mode === "hybrid" && a.allow_byok && a.allow_platform) return "hybrid";
+  return null;
+}
+
 /** Actionable message when the business's mode is switched off; null when it may run. Never silently picks another mode. */
 export function modeBlockMessage(mode: StoredMode, enabled: EnabledModes): string | null {
   const m = toAccessMode(mode);

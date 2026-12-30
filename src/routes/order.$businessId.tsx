@@ -8,13 +8,27 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { toast } from "sonner";
-import { Loader2, Minus, Plus, ShoppingBag } from "lucide-react";
+import {
+  ArrowLeft,
+  Bell,
+  CheckCircle2,
+  EyeOff,
+  Loader2,
+  Minus,
+  Plus,
+  Receipt,
+  RefreshCw,
+  ShoppingBag,
+  Trash2,
+  Utensils,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import {
+  getGuestTrackedOrders,
   getOrderStatus,
   getPublicMenu,
   placeOrder,
@@ -30,6 +44,21 @@ import {
   type OrderMode,
   type OrderStatus,
 } from "@/lib/operations";
+import {
+  TABLE_STATUS_META,
+  TICKET_STATUS_META,
+  type TableStatus,
+  type TicketStatus,
+} from "@/lib/ops-suite-rules";
+import {
+  clearGuestSession,
+  getOrCreateGuestSession,
+  recordGuestOrder,
+  removeGuestOrder,
+  summarizeApplicableGuestBill,
+  updateGuestProfile,
+  type GuestVisitSession,
+} from "@/lib/guest-session";
 import { foodOrderNoteTarget, usesFoodDietaryCategory } from "@/lib/feature-registry";
 import { PHONE_RE } from "@/lib/review-rules";
 import { NotAvailable, PublicShell, formatMoney } from "@/components/operations/PublicShell";
@@ -38,6 +67,31 @@ import { PremisesLocationGate } from "@/components/shared/PremisesLocationGate";
 import { captureDeviceGps, type CapturedGps } from "@/lib/device-location";
 
 const DIET: Record<string, string> = { veg: "Veg", non_veg: "Non-veg", egg: "Egg", vegan: "Vegan" };
+
+function orderStatusBadgeVariant(
+  status: string,
+): "default" | "secondary" | "success" | "destructive" | "info" {
+  if (status === "placed") return "default";
+  if (status === "ready" || status === "served" || status === "completed") return "success";
+  if (status === "cancelled") return "destructive";
+  if (status === "preparing" || status === "accepted") return "info";
+  return "secondary";
+}
+
+function paymentStatusBadgeVariant(
+  paymentStatus: string,
+): "success" | "warning" | "destructive" | "outline" {
+  if (paymentStatus === "paid") return "success";
+  if (paymentStatus === "partial") return "warning";
+  if (paymentStatus === "refunded" || paymentStatus === "voided") return "destructive";
+  return "outline";
+}
+
+function formatOrderTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
 
 // Customer menu + ordering page. Table QR codes open it with ?table=<code> so orders go straight to that table.
 export const Route = createFileRoute("/order/$businessId")({
@@ -88,6 +142,7 @@ function OrderPage() {
   const navigate = Route.useNavigate();
   const place = useServerFn(placeOrder);
   const tableAction = useServerFn(requestTableAction);
+  const fetchTrackedOrders = useServerFn(getGuestTrackedOrders);
   const [cart, setCart] = useState<CartLine[]>([]);
   const isFood = usesFoodDietaryCategory({ businessType: data?.business.business_type });
   const defaultMode: OrderMode = isFood && data?.table ? "dine_in" : isFood ? "takeaway" : "pickup";
@@ -96,20 +151,95 @@ function OrderPage() {
   const [busy, setBusy] = useState(false);
   const [tableBusy, setTableBusy] = useState<"waiter_assistance" | "request_bill" | null>(null);
   const [coords, setCoords] = useState<CapturedGps | null>(null);
+  const [activeTab, setActiveTab] = useState<"menu" | "orders">("menu");
+  const [guestSession, setGuestSession] = useState<GuestVisitSession | null>(null);
+  const [sessionCleared, setSessionCleared] = useState(false);
   const contextKey = `${businessId}:${table ?? ""}`;
   const prevContextRef = useRef(contextKey);
+  const sessionReadyBizRef = useRef<string | null>(null);
+
+  const activeTableToken = data?.table && table ? table : "";
+
+  // Initialize / hydrate guest session from browser cache & HTTP cookie on mount and context switch.
   useEffect(() => {
-    if (prevContextRef.current !== contextKey) {
+    if (!data) return;
+    const contextChanged = prevContextRef.current !== contextKey;
+    if (contextChanged) {
       prevContextRef.current = contextKey;
       setCart([]);
-      setForm({ name: "", phone: "", address: "", note: "" });
       setMode(defaultMode);
-      return;
-    }
-    if (mode === "dine_in" && (!isFood || !data?.table)) {
+      setActiveTab("menu");
+      setSessionCleared(false);
+    } else if (mode === "dine_in" && (!isFood || !data.table)) {
       setMode(defaultMode);
     }
-  }, [contextKey, defaultMode, mode, isFood, data?.table]);
+
+    const sess = getOrCreateGuestSession(resolvedId, activeTableToken ? { tableToken: activeTableToken } : undefined);
+    setGuestSession(sess);
+    setSessionCleared(false);
+    sessionReadyBizRef.current = resolvedId;
+
+    setForm((prev) => {
+      if (contextChanged) {
+        return {
+          name: sess.customerName,
+          phone: sess.customerPhone,
+          address: sess.customerAddress ?? "",
+          note: "",
+        };
+      }
+      return {
+        ...prev,
+        name: prev.name || sess.customerName,
+        phone: prev.phone || sess.customerPhone,
+        address: prev.address || sess.customerAddress || "",
+      };
+    });
+  }, [contextKey, defaultMode, mode, isFood, data, resolvedId, activeTableToken]);
+
+  // Persist guest profile edits to both cache and cookie (debounced to stay lightweight).
+  useEffect(() => {
+    if (!data || sessionCleared || sessionReadyBizRef.current !== resolvedId) return;
+    const timer = window.setTimeout(() => {
+      const updated = updateGuestProfile(resolvedId, {
+        customerName: form.name,
+        customerPhone: form.phone,
+        customerAddress: form.address,
+      });
+      setGuestSession(updated);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [form.name, form.phone, form.address, resolvedId, data, sessionCleared]);
+
+  const trackedRefs = useMemo(() => guestSession?.orders ?? [], [guestSession]);
+  const trackedOrdersKey = useMemo(() => trackedRefs.map((o) => o.orderId).join(","), [trackedRefs]);
+
+  const trackedOrdersQuery = useQuery({
+    queryKey: ["guest-tracked-orders", resolvedId, trackedOrdersKey],
+    enabled: Boolean(data && trackedRefs.length > 0),
+    queryFn: () =>
+      fetchTrackedOrders({
+        data: {
+          businessId: resolvedId,
+          orders: trackedRefs.map((o) => ({ orderId: o.orderId, orderToken: o.orderToken })),
+        },
+      }),
+    refetchInterval: (q) => {
+      if (trackedRefs.length === 0) return false;
+      const rows = q.state.data;
+      if (!rows) return 8000;
+      const hasUnsettled = rows.some(
+        (o) =>
+          o.status !== "cancelled" &&
+          !["paid", "refunded", "voided"].includes((o.payment_status || "unpaid").toLowerCase()),
+      );
+      return hasUnsettled ? 8000 : false;
+    },
+  });
+
+  const trackedOrders = useMemo(() => trackedOrdersQuery.data ?? [], [trackedOrdersQuery.data]);
+  const billSummary = useMemo(() => summarizeApplicableGuestBill(trackedOrders), [trackedOrders]);
+  const newestApplicableOrder = billSummary.applicableOrders[0] ?? null;
 
   const menu = useMemo(() => data?.items ?? [], [data?.items]);
   const groups = useMemo(() => {
@@ -121,16 +251,43 @@ function OrderPage() {
 
   if (!data) return <NotAvailable text="This business isn't taking orders here right now." />;
   const word = catalogueWord(data.business.business_type);
-  if (order)
+
+  if (order) {
     return (
       <OrderStatusView
         businessId={resolvedId}
         orderId={order}
         token={orderToken}
+        tableToken={activeTableToken || null}
+        guestId={guestSession?.guestId ?? null}
         business={data.business}
-        onNew={() => navigate({ search: table ? { table } : {}, resetScroll: false })}
+        onVerified={(verified) => {
+          const alreadySaved = guestSession?.orders.some((o) => o.orderId === order);
+          if (alreadySaved) return;
+          const next = recordGuestOrder(
+            resolvedId,
+            {
+              orderId: order,
+              orderToken,
+              placedAt: verified.createdAt || new Date().toISOString(),
+              ...(verified.table ? { tableLabel: verified.table } : {}),
+            },
+            activeTableToken ? { tableToken: activeTableToken } : undefined,
+          );
+          setGuestSession(next);
+          setSessionCleared(false);
+        }}
+        onNew={() => {
+          setActiveTab("menu");
+          navigate({ search: table ? { table } : {}, resetScroll: false });
+        }}
+        onViewAllOrders={() => {
+          setActiveTab("orders");
+          navigate({ search: table ? { table } : {}, resetScroll: false });
+        }}
       />
     );
+  }
 
   const qty = (id: string) => cart.find((c) => c.id === id)?.qty ?? 0;
   const setQty = (id: string, q: number) =>
@@ -146,8 +303,37 @@ function OrderPage() {
     );
   const total = cartTotal(cart, menu);
   const count = cart.reduce((a, c) => a + c.qty, 0);
-  const activeTableToken = data.table && table ? table : "";
   const isTableOrder = mode === "dine_in" || Boolean(table && data.table);
+  const showRequestBillBtn =
+    Boolean(data.table && table) &&
+    (trackedRefs.length === 0 || (trackedOrdersQuery.data ? billSummary.applicableOrders.length > 0 : true));
+
+  function handleClearGuestSession() {
+    clearGuestSession(resolvedId);
+    sessionReadyBizRef.current = null;
+    setGuestSession(null);
+    setSessionCleared(true);
+    setForm({ name: "", phone: "", address: "", note: "" });
+    setActiveTab("menu");
+    toast.success("Guest session cleared from this device.");
+  }
+
+  function handleStartFreshGuestPass() {
+    const fresh = getOrCreateGuestSession(
+      resolvedId,
+      activeTableToken ? { tableToken: activeTableToken } : undefined,
+    );
+    sessionReadyBizRef.current = resolvedId;
+    setGuestSession(fresh);
+    setSessionCleared(false);
+    toast.success(`Guest Pass ${fresh.guestId} ready.`);
+  }
+
+  function handleHideOrder(orderIdToHide: string) {
+    const updated = removeGuestOrder(resolvedId, orderIdToHide);
+    setGuestSession(updated);
+    toast.success("Order hidden from your guest list.");
+  }
 
   async function sendTableAction(action: "waiter_assistance" | "request_bill") {
     if (!table || tableBusy) return;
@@ -166,10 +352,15 @@ function OrderPage() {
           coords: latestCoords,
         },
       });
+      if (action === "request_bill" && trackedRefs.length > 0) {
+        void trackedOrdersQuery.refetch();
+      }
       toast.success(
         action === "waiter_assistance"
           ? "Waiter notified — help is on the way!"
-          : "Bill requested for your table!",
+          : newestApplicableOrder
+            ? `Bill requested for Order #${newestApplicableOrder.order_no} (Table ${data?.table?.label ?? ""})!`
+            : "Bill requested for your table!",
       );
     } catch (e) {
       toast.error(
@@ -225,9 +416,32 @@ function OrderPage() {
           coords: isTableOrder ? latestCoords : null,
         },
       });
+      const resolvedLabel = r.tableLabel || data?.table?.label || "";
+      const nextSession = recordGuestOrder(
+        resolvedId,
+        {
+          orderId: r.orderId,
+          orderToken: r.token,
+          placedAt: r.placedAt ?? new Date().toISOString(),
+          ...(resolvedLabel ? { tableLabel: resolvedLabel } : {}),
+        },
+        {
+          customerName: trimmedName,
+          customerPhone: trimmedPhone,
+          customerAddress: trimmedAddr,
+          tableToken: activeTableToken || null,
+        },
+      );
+      sessionReadyBizRef.current = resolvedId;
+      setGuestSession(nextSession);
+      setSessionCleared(false);
       toast.success(`Order #${r.orderNo} placed`);
       setCart([]);
-      navigate({ search: { ...(table ? { table } : {}), order: r.orderId, t: r.token }, resetScroll: false });
+      setForm((prev) => ({ ...prev, note: "" }));
+      navigate({
+        search: { ...(table ? { table } : {}), order: r.orderId, t: r.token },
+        resetScroll: false,
+      });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not place the order");
     } finally {
@@ -240,205 +454,661 @@ function OrderPage() {
       business={data.business}
       title={data.table ? `Table ${data.table.label}` : word.title}
     >
-      {table && !data.table && (
-        <p className="mb-4 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
-          This table QR code isn't active. You can still order takeaway or pickup.
-        </p>
-      )}
-      {isTableOrder && (
-        <div className="mb-4 space-y-2">
-          <PremisesLocationGate
-            title="Table location verification required"
-            description="Please confirm you are inside the business premises to place a table order or call a waiter."
-            coords={coords}
-            onCaptured={setCoords}
-          />
-          {!data.premisesConfigured && (
-            <p className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-foreground">
-              This business has not pinned its Business Setup location premises yet, so table orders are unavailable until setup is completed.
-            </p>
-          )}
-        </div>
-      )}
-      {data.table && table && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={tableBusy !== null}
-            onClick={() => void sendTableAction("waiter_assistance")}
-          >
-            {tableBusy === "waiter_assistance" && <Loader2 className="animate-spin" />}
-            Call waiter
+      {/* Temporary Login-Free Guest Account Banner */}
+      {guestSession ? (
+        <section
+          aria-label="Guest Pass"
+          className="glass mb-4 rounded-2xl border border-border p-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-semibold text-foreground">
+                  Guest Pass ({guestSession.guestId})
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  · Saved on this device (cache &amp; cookies)
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {trackedRefs.length === 0 ? (
+                  <Badge variant="outline" className="text-[11px]">
+                    0 active
+                  </Badge>
+                ) : trackedOrdersQuery.isLoading && !trackedOrdersQuery.data ? (
+                  <Badge variant="secondary" className="text-[11px]">
+                    Checking {trackedRefs.length} order{trackedRefs.length > 1 ? "s" : ""}…
+                  </Badge>
+                ) : (
+                  <>
+                    {billSummary.activeInProgressCount > 0 ? (
+                      <Badge variant="info" className="text-[11px] tabular-nums">
+                        {billSummary.activeInProgressCount} active
+                      </Badge>
+                    ) : billSummary.applicableOrders.length > 0 ? (
+                      <Badge variant="warning" className="text-[11px] tabular-nums">
+                        {billSummary.applicableOrders.length} unpaid
+                      </Badge>
+                    ) : null}
+                    {billSummary.applicableTotal > 0 ? (
+                      <Badge variant="warning" className="text-[11px] tabular-nums">
+                        Bill due: {money(billSummary.applicableTotal)}
+                      </Badge>
+                    ) : (
+                      <Badge variant="success" className="text-[11px]">
+                        All settled
+                      </Badge>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={activeTab === "orders" ? "hero" : "outline"}
+                onClick={() => setActiveTab((prev) => (prev === "orders" ? "menu" : "orders"))}
+              >
+                <Receipt className="size-3.5" />
+                {activeTab === "orders"
+                  ? "Back to menu"
+                  : `My Orders & Applicable Bill${trackedRefs.length > 0 ? ` (${trackedRefs.length})` : ""}`}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={handleClearGuestSession}
+                title="Clear temporary guest account, order list, and saved details from this browser"
+              >
+                <Trash2 className="size-3.5" /> End visit / Clear session
+              </Button>
+            </div>
+          </div>
+        </section>
+      ) : sessionCleared ? (
+        <section
+          aria-label="Guest Pass cleared"
+          className="glass mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border p-3 text-xs"
+        >
+          <span className="text-muted-foreground">
+            Guest session cleared from this device. Start an order or create a new Guest Pass anytime.
+          </span>
+          <Button type="button" size="sm" variant="outline" onClick={handleStartFreshGuestPass}>
+            Start new Guest Pass
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={tableBusy !== null}
-            onClick={() => void sendTableAction("request_bill")}
-          >
-            {tableBusy === "request_bill" && <Loader2 className="animate-spin" />}
-            Request bill
-          </Button>
-        </div>
-      )}
-      {menu.length === 0 ? (
-        <p className="text-muted-foreground">The {word.title.toLowerCase()} isn't ready yet.</p>
-      ) : (
-        <div className="space-y-6 pb-[calc(11rem+env(safe-area-inset-bottom,0px))]">
-          {groups.map(([cat, items]) => (
-            <section key={cat}>
-              <h2 className="mb-2 font-display text-lg font-semibold">{cat}</h2>
-              <ul className="space-y-2">
-                {items.map((i) => (
-                  <li
-                    key={i.id}
-                    className="glass flex items-start justify-between gap-3 rounded-2xl p-3"
+        </section>
+      ) : null}
+
+      {activeTab === "orders" ? (
+        <div className="space-y-4 pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setActiveTab("menu")}
+              >
+                <ArrowLeft className="size-3.5" /> Order more
+                {count > 0 ? ` (${count} in cart)` : ""}
+              </Button>
+              {trackedRefs.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={trackedOrdersQuery.isFetching}
+                  onClick={() => void trackedOrdersQuery.refetch()}
+                >
+                  <RefreshCw
+                    className={`size-3.5 ${trackedOrdersQuery.isFetching ? "animate-spin" : ""}`}
+                  />
+                  Refresh
+                </Button>
+              )}
+            </div>
+            {data.table && table && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={tableBusy !== null}
+                  onClick={() => void sendTableAction("waiter_assistance")}
+                >
+                  {tableBusy === "waiter_assistance" ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Bell className="size-3.5" />
+                  )}
+                  Call waiter
+                </Button>
+                {billSummary.applicableOrders.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={tableBusy !== null}
+                    onClick={() => void sendTableAction("request_bill")}
                   >
-                    <div className="flex min-w-0 items-start gap-3">
-                      {i.image_url && (
-                        <img
-                          src={i.image_url}
-                          alt={i.name}
-                          loading="lazy"
-                          className="size-16 shrink-0 rounded-xl border border-border object-cover"
-                        />
+                    {tableBusy === "request_bill" ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Receipt className="size-3.5" />
+                    )}
+                    Request bill
+                    {newestApplicableOrder ? ` · #${newestApplicableOrder.order_no}` : ""}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Applicable Bill Summary Card */}
+          <section className="glass space-y-3 rounded-2xl border border-border p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-semibold">Applicable Bill Summary</h2>
+                <p className="text-xs text-muted-foreground">
+                  Settled / Cancelled orders excluded automatically
+                </p>
+              </div>
+              {trackedOrders.length > 0 && (
+                <Badge
+                  variant={billSummary.applicableTotal > 0 ? "warning" : "success"}
+                  className="tabular-nums"
+                >
+                  {billSummary.applicableTotal > 0
+                    ? `Due: ${money(billSummary.applicableTotal)}`
+                    : "All settled"}
+                </Badge>
+              )}
+            </div>
+
+            {trackedRefs.length === 0 ? (
+              <div className="rounded-xl border border-border bg-background/50 p-4 text-center">
+                <p className="text-sm text-muted-foreground">
+                  You haven&apos;t placed any orders in this visit yet.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="hero"
+                  className="mt-3"
+                  onClick={() => setActiveTab("menu")}
+                >
+                  <Utensils className="size-3.5" /> Browse {word.title.toLowerCase()}
+                </Button>
+              </div>
+            ) : trackedOrdersQuery.isLoading ? (
+              <p className="text-sm text-muted-foreground">Loading your orders and bill…</p>
+            ) : trackedOrdersQuery.isError ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+              >
+                <span>Couldn&apos;t load your tracked orders right now.</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void trackedOrdersQuery.refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : billSummary.applicableOrders.length === 0 ? (
+              <div className="space-y-1 rounded-xl border border-success/30 bg-success/10 p-3.5 text-sm">
+                <div className="flex items-center gap-2 font-medium text-success">
+                  <CheckCircle2 className="size-4 shrink-0" />
+                  <span>No applicable bill due</span>
+                </div>
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {billSummary.settledOrders.length > 0 &&
+                    `${billSummary.settledOrders.length} settled (${money(billSummary.paidTotal)})`}
+                  {billSummary.settledOrders.length > 0 &&
+                    billSummary.cancelledOrders.length > 0 &&
+                    " · "}
+                  {billSummary.cancelledOrders.length > 0 &&
+                    `${billSummary.cancelledOrders.length} cancelled`}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="space-y-2.5 divide-y divide-border/60">
+                  {billSummary.applicableOrders.map((o) => (
+                    <div key={o.id} className="pt-2.5 first:pt-0">
+                      <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-xs">
+                        <span className="font-semibold text-foreground tabular-nums">
+                          Order #{o.order_no}
+                          {o.table_label ? ` · Table ${o.table_label}` : ""}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {o.status === "completed"
+                            ? "Completed — awaiting payment confirmation"
+                            : ORDER_LABELS[o.status as OrderStatus] ?? o.status}
+                        </span>
+                      </div>
+                      <ul className="space-y-1 text-sm tabular-nums">
+                        {o.items.map((it, idx) => (
+                          <li key={idx} className="flex justify-between gap-2">
+                            <span className="min-w-0">
+                              {it.qty} × {it.name}
+                            </span>
+                            <span>{money(it.price * it.qty)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      {o.payment_status === "partial" && (o.paid_amount ?? 0) > 0 && (
+                        <p className="mt-1 flex justify-between text-xs text-success tabular-nums">
+                          <span>Already paid</span>
+                          <span>-{money(o.paid_amount ?? 0)}</span>
+                        </p>
                       )}
-                      <div className="min-w-0">
-                        <div className="font-medium">
-                          {i.name}{" "}
-                          {i.diet && (
-                            <Badge variant="secondary" className="ml-1">
-                              {DIET[i.diet]}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-1 border-t border-border pt-2.5 text-sm tabular-nums">
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Subtotal</span>
+                    <span>{money(billSummary.applicableSubtotal)}</span>
+                  </div>
+                  {billSummary.applicableDiscount > 0 && (
+                    <div className="flex justify-between text-success">
+                      <span>Discount</span>
+                      <span>-{money(billSummary.applicableDiscount)}</span>
+                    </div>
+                  )}
+                  {billSummary.applicableServiceCharge > 0 && (
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Service charge</span>
+                      <span>{money(billSummary.applicableServiceCharge)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Tax</span>
+                    <span>{money(billSummary.applicableTax)}</span>
+                  </div>
+                  <div className="flex justify-between border-t border-border pt-2 text-base font-bold text-foreground">
+                    <span>Total Applicable Due</span>
+                    <span>{money(billSummary.applicableTotal)}</span>
+                  </div>
+                </div>
+
+                {(billSummary.settledOrders.length > 0 || billSummary.cancelledOrders.length > 0) && (
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    Excluded automatically:{" "}
+                    {billSummary.settledOrders.length > 0 &&
+                      `${billSummary.settledOrders.length} settled (${money(billSummary.paidTotal)})`}
+                    {billSummary.settledOrders.length > 0 &&
+                      billSummary.cancelledOrders.length > 0 &&
+                      " · "}
+                    {billSummary.cancelledOrders.length > 0 &&
+                      `${billSummary.cancelledOrders.length} cancelled`}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Individual Tracked Orders */}
+          {trackedOrders.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="font-display text-lg font-semibold">
+                Your tracked orders ({trackedOrders.length})
+              </h2>
+              <div className="space-y-3">
+                {trackedOrders.map((o) => {
+                  const tableMeta =
+                    o.table_status && TABLE_STATUS_META[o.table_status as TableStatus]
+                      ? TABLE_STATUS_META[o.table_status as TableStatus]
+                      : null;
+                  const payStatus = o.payment_status || "unpaid";
+                  const isExcluded =
+                    o.status === "cancelled" ||
+                    ["paid", "refunded", "voided"].includes(payStatus.toLowerCase());
+                  return (
+                    <article
+                      key={o.id}
+                      className={`glass space-y-2.5 rounded-2xl border p-4 ${
+                        isExcluded ? "border-border/60 opacity-85" : "border-border"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-display text-lg font-bold tabular-nums">
+                            Order #{o.order_no}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {formatOrderTime(o.created_at)}
+                            {o.table_label ? ` · Table ${o.table_label}` : ""}
+                            {" · "}
+                            {ORDER_MODES[o.mode as OrderMode] ?? o.mode}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <Badge variant={orderStatusBadgeVariant(o.status)}>
+                            {ORDER_LABELS[o.status as OrderStatus] ?? o.status}
+                          </Badge>
+                          <Badge
+                            variant={paymentStatusBadgeVariant(payStatus)}
+                            className="capitalize"
+                          >
+                            {payStatus}
+                          </Badge>
+                          {tableMeta && (
+                            <Badge variant="outline" className={tableMeta.badgeClass}>
+                              {tableMeta.label}
                             </Badge>
                           )}
                         </div>
-                        {i.description && (
-                          <p className="text-sm text-muted-foreground">{i.description}</p>
-                        )}
-                        <p className="mt-1 text-sm font-semibold tabular-nums">{money(i.price)}</p>
                       </div>
-                    </div>
-                    {!i.is_available ? (
-                      <span className="text-sm text-muted-foreground">Sold out</span>
-                    ) : qty(i.id) === 0 ? (
-                      <Button type="button" size="sm" variant="glass" onClick={() => setQty(i.id, 1)}>
-                        <Plus /> Add
-                      </Button>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="glass"
-                          aria-label={`Remove one ${i.name}`}
-                          onClick={() => setQty(i.id, qty(i.id) - 1)}
-                        >
-                          <Minus />
-                        </Button>
-                        <span className="w-6 text-center font-semibold tabular-nums">{qty(i.id)}</span>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="glass"
-                          aria-label={`Add one ${i.name}`}
-                          onClick={() => setQty(i.id, qty(i.id) + 1)}
-                        >
-                          <Plus />
-                        </Button>
+
+                      {o.kitchen_stages && o.kitchen_stages.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {o.kitchen_stages.map((st) => {
+                            const meta =
+                              TICKET_STATUS_META[st.status as TicketStatus] ??
+                              TICKET_STATUS_META.new;
+                            return (
+                              <Badge
+                                key={st.ticket_no}
+                                variant="outline"
+                                className={`text-[11px] ${meta.badgeClass}`}
+                              >
+                                {st.station_name}: {meta.label}
+                              </Badge>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <ul className="space-y-1 text-sm tabular-nums">
+                        {o.items.map((it, idx) => (
+                          <li key={idx} className="flex justify-between gap-2">
+                            <span>
+                              {it.qty} × {it.name}
+                            </span>
+                            <span className="text-muted-foreground">
+                              {money(it.price * it.qty)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+
+                      {o.notes && (
+                        <p className="rounded-lg bg-accent/40 px-2.5 py-1.5 text-xs">
+                          Note: {o.notes}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-sm tabular-nums">
+                        <div>
+                          <span className="font-semibold">
+                            Total: {money(o.grand_total)}
+                          </span>
+                          {o.tax_total > 0 && (
+                            <span className="ml-1.5 text-xs text-muted-foreground">
+                              (incl. {money(o.tax_total)} tax)
+                            </span>
+                          )}
+                          {payStatus === "partial" && typeof o.balance_due === "number" && (
+                            <span className="ml-2 text-xs font-medium text-warning">
+                              Due: {money(o.balance_due)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleHideOrder(o.id)}
+                          >
+                            <EyeOff className="size-3.5" /> Hide from my list
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setActiveTab("menu")}
+                          >
+                            Order more
+                          </Button>
+                        </div>
                       </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-          {count > 0 && (
-            <section className="glass space-y-3 rounded-2xl p-4">
-              <h2 className="font-display text-lg font-semibold">Your order</h2>
-              <div className="flex flex-wrap gap-2">
-                {(Object.keys(ORDER_MODES) as OrderMode[])
-                  .filter((m) =>
-                    isFood ? m !== "dine_in" || data.table : m === "pickup" || m === "delivery",
-                  )
-                  .map((m) => (
-                    <Button
-                      key={m}
-                      type="button"
-                      size="sm"
-                      variant={mode === m ? "hero" : "glass"}
-                      aria-pressed={mode === m}
-                      onClick={() => setMode(m)}
-                    >
-                      {ORDER_MODES[m]}
-                    </Button>
-                  ))}
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <Label htmlFor="o-name">Name {mode === "dine_in" ? "(optional)" : "*"}</Label>
-                  <Input
-                    id="o-name"
-                    required={mode !== "dine_in"}
-                    value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    maxLength={80}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="o-phone">Phone {mode === "dine_in" ? "(optional)" : "*"}</Label>
-                  <Input
-                    id="o-phone"
-                    type="tel"
-                    required={mode !== "dine_in"}
-                    value={form.phone}
-                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                    maxLength={20}
-                  />
-                </div>
-              </div>
-              {mode === "delivery" && (
-                <div>
-                  <Label htmlFor="o-addr">Delivery address *</Label>
-                  <Textarea
-                    id="o-addr"
-                    required
-                    rows={2}
-                    value={form.address}
-                    onChange={(e) => setForm({ ...form, address: e.target.value })}
-                    maxLength={300}
-                  />
-                </div>
-              )}
-              <div>
-                <Label htmlFor="o-note">
-                  Note for the{" "}
-                  {foodOrderNoteTarget({ businessType: data.business.business_type })} (optional)
-                </Label>
-                <Input
-                  id="o-note"
-                  value={form.note}
-                  onChange={(e) => setForm({ ...form, note: e.target.value })}
-                  maxLength={300}
-                />
+                    </article>
+                  );
+                })}
               </div>
             </section>
           )}
         </div>
-      )}
-      {count > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] px-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] backdrop-blur">
-          <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
-            <p className="font-semibold tabular-nums">
-              {count} item{count > 1 ? "s" : ""} · {money(total)}
+      ) : (
+        <>
+          {table && !data.table && (
+            <p className="mb-4 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+              This table QR code isn't active. You can still order takeaway or pickup.
             </p>
-            <Button type="button" variant="hero" disabled={busy} onClick={submit}>
-              {busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} Place order
-            </Button>
-          </div>
-        </div>
+          )}
+          {isTableOrder && (
+            <div className="mb-4 space-y-2">
+              <PremisesLocationGate
+                title="Table location verification required"
+                description="Please confirm you are inside the business premises to place a table order or call a waiter."
+                coords={coords}
+                onCaptured={setCoords}
+              />
+              {!data.premisesConfigured && (
+                <p className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-foreground">
+                  This business has not pinned its Business Setup location premises yet, so table orders are unavailable until setup is completed.
+                </p>
+              )}
+            </div>
+          )}
+          {data.table && table && (
+            <div className="mb-4 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={tableBusy !== null}
+                onClick={() => void sendTableAction("waiter_assistance")}
+              >
+                {tableBusy === "waiter_assistance" && <Loader2 className="animate-spin" />}
+                Call waiter
+              </Button>
+              {showRequestBillBtn && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={tableBusy !== null}
+                  onClick={() => void sendTableAction("request_bill")}
+                >
+                  {tableBusy === "request_bill" && <Loader2 className="animate-spin" />}
+                  Request bill
+                </Button>
+              )}
+            </div>
+          )}
+          {menu.length === 0 ? (
+            <p className="text-muted-foreground">The {word.title.toLowerCase()} isn't ready yet.</p>
+          ) : (
+            <div className="space-y-6 pb-[calc(11rem+env(safe-area-inset-bottom,0px))]">
+              {groups.map(([cat, items]) => (
+                <section key={cat}>
+                  <h2 className="mb-2 font-display text-lg font-semibold">{cat}</h2>
+                  <ul className="space-y-2">
+                    {items.map((i) => (
+                      <li
+                        key={i.id}
+                        className="glass flex items-start justify-between gap-3 rounded-2xl p-3"
+                      >
+                        <div className="flex min-w-0 items-start gap-3">
+                          {i.image_url && (
+                            <img
+                              src={i.image_url}
+                              alt={i.name}
+                              loading="lazy"
+                              className="size-16 shrink-0 rounded-xl border border-border object-cover"
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-medium">
+                              {i.name}{" "}
+                              {i.diet && (
+                                <Badge variant="secondary" className="ml-1">
+                                  {DIET[i.diet]}
+                                </Badge>
+                              )}
+                            </div>
+                            {i.description && (
+                              <p className="text-sm text-muted-foreground">{i.description}</p>
+                            )}
+                            <p className="mt-1 text-sm font-semibold tabular-nums">
+                              {money(i.price)}
+                            </p>
+                          </div>
+                        </div>
+                        {!i.is_available ? (
+                          <span className="text-sm text-muted-foreground">Sold out</span>
+                        ) : qty(i.id) === 0 ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="glass"
+                            onClick={() => setQty(i.id, 1)}
+                          >
+                            <Plus /> Add
+                          </Button>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="glass"
+                              aria-label={`Remove one ${i.name}`}
+                              onClick={() => setQty(i.id, qty(i.id) - 1)}
+                            >
+                              <Minus />
+                            </Button>
+                            <span className="w-6 text-center font-semibold tabular-nums">
+                              {qty(i.id)}
+                            </span>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="glass"
+                              aria-label={`Add one ${i.name}`}
+                              onClick={() => setQty(i.id, qty(i.id) + 1)}
+                            >
+                              <Plus />
+                            </Button>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+              {count > 0 && (
+                <section className="glass space-y-3 rounded-2xl p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-display text-lg font-semibold">Your order</h2>
+                    {guestSession && (
+                      <span className="text-xs text-muted-foreground">
+                        Guest Pass {guestSession.guestId}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {(Object.keys(ORDER_MODES) as OrderMode[])
+                      .filter((m) =>
+                        isFood ? m !== "dine_in" || data.table : m === "pickup" || m === "delivery",
+                      )
+                      .map((m) => (
+                        <Button
+                          key={m}
+                          type="button"
+                          size="sm"
+                          variant={mode === m ? "hero" : "glass"}
+                          aria-pressed={mode === m}
+                          onClick={() => setMode(m)}
+                        >
+                          {ORDER_MODES[m]}
+                        </Button>
+                      ))}
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="o-name">Name {mode === "dine_in" ? "(optional)" : "*"}</Label>
+                      <Input
+                        id="o-name"
+                        required={mode !== "dine_in"}
+                        value={form.name}
+                        onChange={(e) => setForm({ ...form, name: e.target.value })}
+                        maxLength={80}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="o-phone">Phone {mode === "dine_in" ? "(optional)" : "*"}</Label>
+                      <Input
+                        id="o-phone"
+                        type="tel"
+                        required={mode !== "dine_in"}
+                        value={form.phone}
+                        onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                        maxLength={20}
+                      />
+                    </div>
+                  </div>
+                  {mode === "delivery" && (
+                    <div>
+                      <Label htmlFor="o-addr">Delivery address *</Label>
+                      <Textarea
+                        id="o-addr"
+                        required
+                        rows={2}
+                        value={form.address}
+                        onChange={(e) => setForm({ ...form, address: e.target.value })}
+                        maxLength={300}
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <Label htmlFor="o-note">
+                      Note for the{" "}
+                      {foodOrderNoteTarget({ businessType: data.business.business_type })} (optional)
+                    </Label>
+                    <Input
+                      id="o-note"
+                      value={form.note}
+                      onChange={(e) => setForm({ ...form, note: e.target.value })}
+                      maxLength={300}
+                    />
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
+          {count > 0 && (
+            <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] px-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] backdrop-blur">
+              <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
+                <p className="font-semibold tabular-nums">
+                  {count} item{count > 1 ? "s" : ""} · {money(total)}
+                </p>
+                <Button type="button" variant="hero" disabled={busy} onClick={submit}>
+                  {busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} Place order
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </PublicShell>
   );
@@ -448,14 +1118,22 @@ function OrderStatusView({
   businessId,
   orderId,
   token,
+  tableToken,
+  guestId,
   business,
+  onVerified,
   onNew,
+  onViewAllOrders,
 }: {
   businessId: string;
   orderId: string;
   token: string;
+  tableToken: string | null;
+  guestId: string | null;
   business: { name: string; logo_url: string; location: string; currency?: string };
+  onVerified: (info: { table: string; createdAt: string }) => void;
   onNew: () => void;
+  onViewAllOrders: () => void;
 }) {
   const money = (n: number) => formatMoney(n, business.currency || "INR");
   const fetchStatus = useServerFn(getOrderStatus);
@@ -464,6 +1142,16 @@ function OrderStatusView({
     queryFn: () => fetchStatus({ data: { orderId, token } }),
     refetchInterval: 15000,
   });
+
+  useEffect(() => {
+    if (data) {
+      onVerified({ table: data.table, createdAt: data.createdAt });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.orderNo, orderId, token]);
+
+  const payStatus = data?.paymentStatus || "unpaid";
+
   return (
     <PublicShell business={business} title="Your order">
       {isLoading ? (
@@ -482,10 +1170,16 @@ function OrderStatusView({
       ) : (
         <div className="space-y-4">
           <div className="glass space-y-3 rounded-2xl p-5">
-            <p className="text-sm text-muted-foreground tabular-nums">
-              Order #{data.orderNo}
-              {data.table ? ` · Table ${data.table}` : ""}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-muted-foreground tabular-nums">
+                Order #{data.orderNo}
+                {data.table ? ` · Table ${data.table}` : ""}
+                {guestId ? ` · Guest ${guestId}` : ""}
+              </p>
+              <Badge variant={paymentStatusBadgeVariant(payStatus)} className="capitalize">
+                {payStatus}
+              </Badge>
+            </div>
             <p className="font-display text-3xl font-bold">
               {ORDER_LABELS[data.status as OrderStatus] ?? data.status}
             </p>
@@ -499,16 +1193,40 @@ function OrderStatusView({
                 </li>
               ))}
             </ul>
-            <p className="flex justify-between border-t border-border pt-2 font-semibold tabular-nums">
-              <span>Total</span>
-              <span>{money(data.subtotal)}</span>
-            </p>
+            <div className="space-y-1 border-t border-border pt-2 text-sm tabular-nums">
+              <div className="flex justify-between text-muted-foreground">
+                <span>Subtotal</span>
+                <span>{money(data.subtotal)}</span>
+              </div>
+              {data.serviceCharge > 0 && (
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Service charge</span>
+                  <span>{money(data.serviceCharge)}</span>
+                </div>
+              )}
+              {data.taxTotal > 0 && (
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Tax</span>
+                  <span>{money(data.taxTotal)}</span>
+                </div>
+              )}
+              <div className="flex justify-between pt-1 font-semibold">
+                <span>Total</span>
+                <span>{money(data.grandTotal)}</span>
+              </div>
+            </div>
             <p className="text-xs text-muted-foreground">
-              This page updates by itself. Pay at the counter unless the business tells you otherwise.
+              This page updates by itself. Tracked under your temporary Guest Pass on this device
+              {tableToken ? " for this table visit" : ""}. Pay at the counter unless the business tells you otherwise.
             </p>
-            <Button type="button" variant="glass" onClick={onNew}>
-              Order more
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="hero" onClick={onViewAllOrders}>
+                <Receipt className="size-3.5" /> My Orders &amp; Applicable Bill
+              </Button>
+              <Button type="button" variant="glass" onClick={onNew}>
+                Order more
+              </Button>
+            </div>
           </div>
           <NextVisitLoopCard businessId={businessId} />
         </div>

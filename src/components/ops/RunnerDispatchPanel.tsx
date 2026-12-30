@@ -10,6 +10,7 @@ import {
   Phone,
   Printer,
   RefreshCw,
+  Trash2,
   Truck,
   UtensilsCrossed,
   Volume2,
@@ -22,10 +23,12 @@ import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/manage/shared";
 import { ThermalPrinterSettingsDialog } from "./ThermalPrinterSettingsDialog";
 import { printThermalKot, printThermalOrder } from "@/lib/thermal-printer-client";
+import { emitLiveSync } from "@/lib/live-sync";
 import { loadSoundPrefs, playNotificationSound, saveSoundPrefs, unlockNotificationAudio } from "@/lib/notification-sound";
 import {
   acknowledgeTableCall,
   advanceKotTicketStatus,
+  dismissTableCall,
   getKotStatusesForOrders,
   getOpsWorkspace,
   updateOrderDispatchStatus,
@@ -54,6 +57,7 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
   const loadFn = useServerFn(getOpsWorkspace);
   const advanceFn = useServerFn(advanceKotTicketStatus);
   const ackFn = useServerFn(acknowledgeTableCall);
+  const dismissFn = useServerFn(dismissTableCall);
   const tableStatusFn = useServerFn(updateTableStatus);
 
   const q = useQuery({
@@ -84,9 +88,11 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
         qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] }),
         qc.invalidateQueries({ queryKey: ["order-kot-badges", businessId] }),
         qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
       ]);
+      emitLiveSync({ businessId, domains: ["orders", "ops", "notifications"] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Action failed");
     } finally {
@@ -99,7 +105,7 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
       {q.error && (
         <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
           <span>{q.error instanceof Error ? q.error.message : "Could not load runner pass workspace."}</span>
-          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
         </div>
       )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -142,28 +148,86 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
                     <p className="text-xs text-muted-foreground">{c.detail}</p>
                   </div>
                 </div>
-                <Button
-                  size="sm"
-                  variant="hero"
-                  disabled={busy === c.id}
-                  onClick={() =>
-                    void act(
-                      c.id,
-                      () =>
-                        ackFn({
-                          data: {
-                            businessId,
-                            orderId: c.order_id,
-                            tableId: c.table_id,
-                            kind: c.kind,
-                          },
-                        }),
-                      "Call acknowledged",
-                    )
-                  }
-                >
-                  <CheckCircle2 className="size-3.5" /> Acknowledge
-                </Button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="hero"
+                    disabled={busy === c.id}
+                    onClick={() =>
+                      void act(
+                        c.id,
+                        () =>
+                          ackFn({
+                            data: {
+                              businessId,
+                              orderId: c.order_id,
+                              tableId: c.table_id,
+                              kind: c.kind,
+                            },
+                          }),
+                        "Call acknowledged",
+                      )
+                    }
+                  >
+                    <CheckCircle2 className="size-3.5" /> Acknowledge
+                  </Button>
+                  {c.kind === "bill_requested" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy === c.id}
+                      onClick={() =>
+                        void act(
+                          c.id,
+                          () =>
+                            dismissFn({
+                              data: {
+                                businessId,
+                                orderId: c.order_id,
+                                tableId: c.table_id,
+                                kind: "bill_requested",
+                                clearTableStatus: true,
+                                nextTableStatus: "available",
+                              },
+                            }),
+                          "Bill cleared & table marked available",
+                        )
+                      }
+                    >
+                      <CheckCircle2 className="size-3.5" /> Clear &amp; mark available
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="text-destructive hover:text-destructive"
+                    aria-label={`Delete call for ${c.table_label ? `Table ${c.table_label}` : "order"}`}
+                    title="Delete / Clear"
+                    disabled={busy === c.id}
+                    onClick={() =>
+                      void act(
+                        c.id,
+                        () =>
+                          dismissFn({
+                            data: {
+                              businessId,
+                              orderId: c.order_id,
+                              tableId: c.table_id,
+                              kind: c.kind,
+                              clearTableStatus: c.kind === "bill_requested",
+                              nextTableStatus: "available",
+                            },
+                          }),
+                        "Call notification deleted",
+                      )
+                    }
+                  >
+                    <Trash2 className="size-3.5" /> Delete
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
@@ -309,8 +373,71 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
                     </Badge>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1">
+                    {(tbl.status === "bill_requested" || tbl.status === "payment_pending") && (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
+                          disabled={busy === tbl.id}
+                          onClick={() =>
+                            void act(
+                              tbl.id,
+                              () =>
+                                dismissFn({
+                                  data: {
+                                    businessId,
+                                    orderId: null,
+                                    tableId: tbl.id,
+                                    kind:
+                                      tbl.status === "bill_requested"
+                                        ? "bill_requested"
+                                        : "payment_pending",
+                                    clearTableStatus: true,
+                                    nextTableStatus: "available",
+                                  },
+                                }),
+                              "Table cleared & available",
+                            )
+                          }
+                        >
+                          <Trash2 className="size-3" /> Clear &amp; mark available
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 text-xs"
+                          disabled={busy === tbl.id}
+                          onClick={() =>
+                            void act(
+                              tbl.id,
+                              () =>
+                                dismissFn({
+                                  data: {
+                                    businessId,
+                                    orderId: null,
+                                    tableId: tbl.id,
+                                    kind:
+                                      tbl.status === "bill_requested"
+                                        ? "bill_requested"
+                                        : "payment_pending",
+                                    clearTableStatus: true,
+                                    nextTableStatus: "cleaning",
+                                  },
+                                }),
+                              "Marked cleaning",
+                            )
+                          }
+                        >
+                          Mark cleaning
+                        </Button>
+                      </>
+                    )}
                     {tbl.status === "paid" && (
                       <Button
+                        type="button"
                         size="sm"
                         variant="outline"
                         className="h-7 text-xs"
@@ -329,8 +456,30 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
                         Cleaning
                       </Button>
                     )}
-                    {["paid", "cleaning", "occupied"].includes(tbl.status) && (
+                    {!["bill_requested", "payment_pending", "paid", "cleaning"].includes(tbl.status) && (
                       <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        disabled={busy === tbl.id}
+                        onClick={() =>
+                          void act(
+                            tbl.id,
+                            () =>
+                              tableStatusFn({
+                                data: { businessId, tableId: tbl.id, status: "cleaning" },
+                              }),
+                            "Marked cleaning",
+                          )
+                        }
+                      >
+                        Mark cleaning
+                      </Button>
+                    )}
+                    {!["bill_requested", "payment_pending"].includes(tbl.status) && (
+                      <Button
+                        type="button"
                         size="sm"
                         variant="ghost"
                         className="h-7 text-xs"
@@ -413,9 +562,11 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
         qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] }),
         qc.invalidateQueries({ queryKey: ["order-kot-badges", businessId] }),
         qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
       ]);
+      emitLiveSync({ businessId, domains: ["orders", "ops", "notifications"] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not update order");
     } finally {
@@ -443,6 +594,7 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
             ] as const
           ).map((f) => (
             <Button
+              type="button"
               key={f.id}
               size="sm"
               variant={filter === f.id ? "hero" : "outline"}
@@ -469,7 +621,7 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
         {q.error && (
           <div role="alert" className="alert-clear-error border mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
             <span>{q.error instanceof Error ? q.error.message : "Could not load dispatch orders."}</span>
-            <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
           </div>
         )}
         {dispatchOrders.length === 0 ? (

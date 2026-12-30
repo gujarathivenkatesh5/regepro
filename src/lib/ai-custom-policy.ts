@@ -32,7 +32,7 @@ export const SPEED_METRIC_META: readonly { id: SpeedMetric; label: string; hint:
   { id: "hybrid", label: "Hybrid (60% TTFT / 40% total)", hint: "Balances fast start with quick finish." },
 ];
 
-export const QUICK_CHECK_MINUTES = [5, 10, 15, 30, 60, 180, 360, 720, 1440] as const;
+export const QUICK_CHECK_MINUTES = [1, 2, 5, 10, 15, 30, 60, 180, 360, 720, 1440] as const;
 
 export const weightsSchema = z.object({
   speed: z.number().int().min(0).max(100),
@@ -56,16 +56,16 @@ const featureOverridesRecordSchema = z
 export const customAiPolicySchema = z.object({
   selectionMode: z.enum(CUSTOM_SELECTION_MODES).default("fastest"),
   strictSingleModel: z.boolean().default(true),
-  maxPoolSize: z.number().int().min(1).max(10).default(3),
+  maxPoolSize: z.number().int().min(1).max(50).default(5),
   checkEnabled: z.boolean().default(true),
-  checkIntervalMinutes: z.number().int().min(5).max(1440).default(15),
-  checkLimitPerRun: z.number().int().min(1).max(100).default(24),
-  checkConcurrency: z.number().int().min(1).max(6).default(3),
+  checkIntervalMinutes: z.number().int().min(1).max(1440).default(5),
+  checkLimitPerRun: z.number().int().min(1).max(1000).default(500),
+  checkConcurrency: z.number().int().min(1).max(25).default(10),
   checkIncludeRecovered: z.boolean().default(true),
   checkIncludeUntested: z.boolean().default(true),
   minSuccessRate: z.number().int().min(0).max(100).default(80),
   maxLatencyMs: z.number().int().min(500).max(120_000).nullable().default(null),
-  requestTimeoutMs: z.number().int().min(5000).max(120_000).nullable().default(null),
+  requestTimeoutMs: z.number().int().min(2000).max(180_000).nullable().default(null),
   speedMetric: z.enum(SPEED_METRICS).default("ttft"),
   weights: weightsSchema.default({ speed: 60, reliability: 30, cost: 10 }),
   fallbackOrder: z.enum(["own_first", "managed_first"]).default("own_first"),
@@ -81,10 +81,10 @@ export const businessCustomPolicyPatchSchema = z.object({
   useCustom: z.boolean().default(true),
   selectionMode: z.enum(CUSTOM_SELECTION_MODES).optional(),
   strictSingleModel: z.boolean().optional(),
-  maxPoolSize: z.number().int().min(1).max(10).optional(),
+  maxPoolSize: z.number().int().min(1).max(50).optional(),
   minSuccessRate: z.number().int().min(0).max(100).optional(),
   maxLatencyMs: z.number().int().min(500).max(120_000).nullable().optional(),
-  requestTimeoutMs: z.number().int().min(5000).max(120_000).nullable().optional(),
+  requestTimeoutMs: z.number().int().min(2000).max(180_000).nullable().optional(),
   speedMetric: z.enum(SPEED_METRICS).optional(),
   weights: weightsSchema.optional(),
   fallbackOrder: z.enum(["own_first", "managed_first"]).optional(),
@@ -98,11 +98,11 @@ export type BusinessCustomPolicyPatch = z.infer<typeof businessCustomPolicyPatch
 export const DEFAULT_CUSTOM_AI_POLICY: CustomAiPolicy = {
   selectionMode: "fastest",
   strictSingleModel: true,
-  maxPoolSize: 3,
+  maxPoolSize: 5,
   checkEnabled: true,
-  checkIntervalMinutes: 15,
-  checkLimitPerRun: 24,
-  checkConcurrency: 3,
+  checkIntervalMinutes: 5,
+  checkLimitPerRun: 500,
+  checkConcurrency: 10,
   checkIncludeRecovered: true,
   checkIncludeUntested: true,
   minSuccessRate: 80,
@@ -141,7 +141,7 @@ export function fromLegacyModelSelection(
     ...DEFAULT_CUSTOM_AI_POLICY,
     selectionMode: mode,
     strictSingleModel: mode === "fastest",
-    checkIntervalMinutes: mode === "fastest" && hrs <= 1 ? 15 : Math.min(1440, Math.max(5, hrs * 60)),
+    checkIntervalMinutes: mode === "fastest" && hrs <= 1 ? 5 : Math.min(1440, Math.max(1, hrs * 60)),
     minSuccessRate: typeof minSuccessRate === "number" ? Math.min(100, Math.max(0, minSuccessRate)) : 80,
   };
 }
@@ -209,7 +209,7 @@ export function resolveEffectivePolicy(input: {
   return {
     selectionMode,
     strictSingleModel,
-    maxPoolSize: strictSingleModel ? 1 : Math.max(1, Math.min(10, b?.maxPoolSize ?? p.maxPoolSize)),
+    maxPoolSize: strictSingleModel ? 1 : Math.max(1, Math.min(50, b?.maxPoolSize ?? p.maxPoolSize)),
     minSuccessRate,
     maxLatencyMs,
     requestTimeoutMs: b && b.requestTimeoutMs !== undefined ? b.requestTimeoutMs : p.requestTimeoutMs,
@@ -241,7 +241,7 @@ export function rankModelsCustom(
   },
   now = Date.now(),
 ): ModelPoolEntry[] {
-  const limit = Math.max(1, Math.min(10, opts.limit ?? 5));
+  const limit = Math.max(1, Math.min(50, opts.limit ?? 5));
   const eligible = rows.filter((r) => eligibleForAuto(r, opts.minSuccessRate, now));
   const withinCap =
     opts.maxLatencyMs != null

@@ -58,6 +58,7 @@ import {
   updateTableStatus,
   updateWaitlistStatus,
 } from "@/lib/ops-suite.functions";
+import { emitLiveSync } from "@/lib/live-sync";
 import {
   calculateGstBill,
   reconcilePayments,
@@ -288,6 +289,7 @@ export function RestaurantFloorPosPanel({
         qc.invalidateQueries({ queryKey: ["product-options", businessId] }),
         qc.invalidateQueries({ queryKey: ["loyalty", businessId] }),
       ]);
+      emitLiveSync({ businessId, domains: ["orders", "ops", "notifications"] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Operation failed");
     } finally {
@@ -668,6 +670,54 @@ export function RestaurantFloorPosPanel({
                       </select>
 
                       <div className="flex flex-wrap gap-1.5">
+                        {(t.status === "bill_requested" || t.status === "payment_pending") && (
+                          <>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-9 text-xs"
+                              disabled={busy}
+                              onClick={() =>
+                                void run(
+                                  () =>
+                                    tableStatusFn({
+                                      data: {
+                                        businessId,
+                                        tableId: t.id,
+                                        status: "available",
+                                      },
+                                    }),
+                                  `Table ${t.label} marked paid & cleared`,
+                                )
+                              }
+                            >
+                              <CheckCircle2 className="size-3" /> Mark paid &amp; clear
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-9 text-xs text-destructive hover:text-destructive"
+                              disabled={busy}
+                              onClick={() =>
+                                void run(
+                                  () =>
+                                    tableStatusFn({
+                                      data: {
+                                        businessId,
+                                        tableId: t.id,
+                                        status: "cleaning",
+                                      },
+                                    }),
+                                  `Alert cleared — ${t.label} marked cleaning`,
+                                )
+                              }
+                            >
+                              <Trash2 className="size-3" /> Clear alert
+                            </Button>
+                          </>
+                        )}
                         {t.status === "available" && t.is_active !== false && (
                           <Button
                             type="button"

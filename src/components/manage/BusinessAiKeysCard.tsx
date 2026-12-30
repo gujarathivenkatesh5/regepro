@@ -1,4 +1,4 @@
-import { modeBlockMessage } from "@/lib/ai-access-modes";
+import { effectiveStoredMode, modeBlockMessage } from "@/lib/ai-access-modes";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -56,7 +56,11 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
   const [limits, setLimits] = useState<{ daily: string; budget: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<{ type: "key" | "gateway"; id: string; name: string } | null>(null);
-  const reload = () => qc.invalidateQueries({ queryKey: ["my-ai", businessId] });
+  const reload = () => Promise.all([
+    qc.invalidateQueries({ queryKey: ["my-ai", businessId] }),
+    qc.invalidateQueries({ queryKey: ["my-ai-overview", businessId] }),
+    qc.invalidateQueries({ queryKey: ["my-ai-speed", businessId] }),
+  ]);
   async function run(id: string, fn: () => Promise<unknown>, ok?: string): Promise<boolean> { setBusy(id); try { await fn(); if (ok) toast.success(ok); await reload(); return true; } catch (e) { toast.error(errorMessage(e)); return false; } finally { setBusy(null); } }
   if (isLoading) return <Loader2 className="animate-spin" />;
   if (error || !data) return <div role="alert" className="space-y-2"><p className="text-sm text-destructive">{errorMessage(error)}</p><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
@@ -65,7 +69,7 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
   const pname = (id: string | null) => data.providers.find((p) => p.id === id)?.name ?? "provider";
   const keyCounts = data.keys.reduce<Record<string, number>>((m, k) => ({ ...m, [k.provider_id]: (m[k.provider_id] ?? 0) + 1 }), {});
   const selP = selId ? data.catalog.find((p) => p.id === selId) ?? null : null;
-  const aiMode = a.preferred_mode ?? (a.allow_byok && a.allow_platform ? "hybrid" : a.allow_byok ? "byok" : "platform");
+  const aiMode = effectiveStoredMode(a);
   const modeBlocked = modeBlockMessage(aiMode, a.modePolicy);
   const level = budgetLevel(data.spentThisMonth, a.monthly_budget_usd);
   const lim = limits ?? { daily: a.daily_request_quota?.toString() ?? "", budget: a.monthly_budget_usd?.toString() ?? "" };

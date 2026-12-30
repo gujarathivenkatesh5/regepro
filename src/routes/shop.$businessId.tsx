@@ -15,6 +15,12 @@ import { NextVisitLoopCard } from "@/components/public/NextVisitLoopCard";
 import { ShopImage } from "@/components/shop/ShopImage";
 import { ListingPrice } from "@/components/shop/ListingPrice";
 import { getShopPage, placeShopOrder } from "@/lib/ops-public.functions";
+import {
+  clearGuestSession,
+  readGuestSession,
+  updateGuestProfile,
+  type GuestVisitSession,
+} from "@/lib/guest-session";
 import { formatMoney } from "@/lib/crm-rules";
 import { lineTotals } from "@/lib/ops-rules";
 import { effectivePrice, enquiryHref, filterListings, formatDuration, isOrderable, LISTING_TYPES, listingImages, listingKind, shopCategories, type ListingFilter } from "@/lib/digital-shop";
@@ -61,25 +67,45 @@ function ShopPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState<string | null>(null);
+  const [guestSession, setGuestSession] = useState<GuestVisitSession | null>(null);
   const allowOrders = shop?.allow_orders !== false;
   const prevBusinessIdRef = useRef(businessId);
   useEffect(() => {
+    const sess = readGuestSession(resolvedId);
+    setGuestSession(sess);
     if (prevBusinessIdRef.current !== businessId) {
       prevBusinessIdRef.current = businessId;
       setCart({});
       setFilter({ sort: "featured" });
-      setF({ name: "", phone: "", email: "", address: "", notes: "", fulfilment: shop?.accept_cod ? "delivery" : "pickup" });
+      setF({
+        name: sess?.customerName ?? "",
+        phone: sess?.customerPhone ?? "",
+        email: "",
+        address: sess?.customerAddress ?? "",
+        notes: "",
+        fulfilment: shop?.accept_cod ? "delivery" : "pickup",
+      });
       setBusy(false);
       setErr("");
       setDone(null);
-    } else if (shop) {
-      setF((prev) => {
-        if (prev.fulfilment === "delivery" && !shop.accept_cod && shop.allow_pickup) return { ...prev, fulfilment: "pickup" };
-        if (prev.fulfilment === "pickup" && !shop.allow_pickup && shop.accept_cod) return { ...prev, fulfilment: "delivery" };
-        return prev;
-      });
+    } else {
+      if (sess) {
+        setF((prev) => ({
+          ...prev,
+          name: prev.name || sess.customerName,
+          phone: prev.phone || sess.customerPhone,
+          address: prev.address || sess.customerAddress || "",
+        }));
+      }
+      if (shop) {
+        setF((prev) => {
+          if (prev.fulfilment === "delivery" && !shop.accept_cod && shop.allow_pickup) return { ...prev, fulfilment: "pickup" };
+          if (prev.fulfilment === "pickup" && !shop.allow_pickup && shop.accept_cod) return { ...prev, fulfilment: "delivery" };
+          return prev;
+        });
+      }
     }
-  }, [businessId, shop]);
+  }, [businessId, resolvedId, shop]);
   useEffect(() => {
     const item = add ? shop?.products.find((p) => p.id === add) : undefined;
     if (item && isOrderable(item, allowOrders)) setCart((c) => (c[item.id] ? c : { ...c, [item.id]: 1 }));
@@ -98,16 +124,31 @@ function ShopPage() {
   const shopCurrency = shop.currency || "INR";
   const shopEnquiry = enquiryHref(shop.whatsapp, name);
   const add1 = (id: string, n: number) => setCart((c) => { const q = Math.max(0, (c[id] ?? 0) + n); const next = { ...c }; if (q) next[id] = q; else delete next[id]; return next; });
+  function clearSavedGuest() {
+    clearGuestSession(resolvedId);
+    setGuestSession(null);
+    setF((prev) => ({ ...prev, name: "", phone: "", address: "" }));
+  }
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr("");
     if (!hasFulfilment) { setErr("Online delivery and pickup are currently unavailable for this shop."); return; }
     if (belowMinOrder) { setErr(`Add ${formatMoney(minOrder - total, shopCurrency)} more to meet the minimum order of ${formatMoney(minOrder, shopCurrency)}.`); return; }
     setBusy(true);
-    try { setDone(await place({ data: { businessId: resolvedId, items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })), name: f.name, phone: f.phone, email: f.email, address: f.address, notes: f.notes, fulfilment: f.fulfilment as "delivery" | "pickup" } })); setCart({}); }
+    try {
+      const orderRef = await place({ data: { businessId: resolvedId, items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })), name: f.name, phone: f.phone, email: f.email, address: f.address, notes: f.notes, fulfilment: f.fulfilment as "delivery" | "pickup" } });
+      const saved = updateGuestProfile(resolvedId, {
+        customerName: f.name,
+        customerPhone: f.phone,
+        customerAddress: f.address,
+      });
+      setGuestSession(saved);
+      setDone(orderRef);
+      setCart({});
+    }
     catch (x) { setErr(x instanceof Error ? x.message : "Couldn't place the order"); }
     setBusy(false);
   }
-  if (done) return <PublicShell title={name}><div className="grid gap-4"><div className="glass rounded-2xl p-6 text-center"><ShoppingBag className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 font-semibold">Order {done} placed</p><p className="text-sm text-muted-foreground">The business will contact you to confirm. Pay on {f.fulfilment === "pickup" ? "pickup" : "delivery"}.</p></div><NextVisitLoopCard businessId={resolvedId} /></div></PublicShell>;
+  if (done) return <PublicShell title={name}><div className="grid gap-4"><div className="glass rounded-2xl p-6 text-center"><ShoppingBag className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 font-semibold">Order {done} placed</p><p className="text-sm text-muted-foreground">The business will contact you to confirm. Pay on {f.fulfilment === "pickup" ? "pickup" : "delivery"}.</p>{guestSession && <p className="mt-2 text-xs text-muted-foreground">Details saved on this device ({guestSession.guestId}) for faster checkout. <button type="button" onClick={clearSavedGuest} className="underline hover:text-foreground">Clear saved details</button></p>}</div><NextVisitLoopCard businessId={resolvedId} /></div></PublicShell>;
   const chip = (on: boolean) => `rounded-full border px-3 py-1 text-xs ${on ? "border-primary bg-primary/15 text-foreground" : "border-border text-muted-foreground hover:border-primary/50"}`;
   return (
     <PublicShell title={name} subtitle={shop.description || (allowOrders ? "Order online" : "Our catalogue")} wide>
@@ -160,7 +201,23 @@ function ShopPage() {
         </section>
         {allowOrders && (
           <form onSubmit={submit} className="glass grid content-start gap-3 rounded-2xl p-5 lg:sticky lg:top-4">
-            <h2 className="font-semibold">Your order</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">Your order</h2>
+              {(guestSession || f.name || f.phone || f.address) && (
+                <button
+                  type="button"
+                  onClick={clearSavedGuest}
+                  className="text-xs text-muted-foreground underline hover:text-foreground"
+                >
+                  Clear saved details
+                </button>
+              )}
+            </div>
+            {guestSession && (
+              <p className="text-xs text-muted-foreground">
+                Guest Pass {guestSession.guestId} · Pre-filled from device cache &amp; cookies
+              </p>
+            )}
             {lines.length === 0 ? <p className="text-sm text-muted-foreground">Add items to start.</p> : (
               <ul className="grid gap-1 text-sm tabular-nums">{lines.map((l) => <li key={l.product_id} className="flex justify-between gap-2"><span className="min-w-0">{l.qty} × {l.name}</span><span>{formatMoney(l.qty * l.price, shopCurrency)}</span></li>)}
                 <li className="flex justify-between text-muted-foreground"><span>GST</span><span>{formatMoney(t.tax, shopCurrency)}</span></li><li className="flex justify-between font-semibold"><span>Total</span><span>{formatMoney(total, shopCurrency)}</span></li></ul>

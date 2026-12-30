@@ -120,7 +120,7 @@ export function BackgroundJobsPanel() {
       <LogRetentionControl logKey="background_job_runs" label="Background Job Run Logs" className="mb-3" onCleared={() => void refresh()} />
       {q.isLoading ? <Loader2 className="animate-spin" /> : q.error ? <p role="alert" className="text-sm text-destructive">{message(q.error)}</p> : (
         <>
-          <p className="mb-3 text-xs text-muted-foreground">About {Math.round(perDay * 10) / 10} scheduled starts a day in total. Schedules are managed in the self-hosted BullMQ worker (<code className="font-mono">src/worker/index.ts</code>).</p>
+          <p className="mb-3 text-xs text-muted-foreground">About {Math.round(perDay * 10) / 10} scheduled starts a day in total across unlimited self-hosted VPS / Mac mini worker schedules (<code className="font-mono">src/worker/index.ts</code>).</p>
           <ul className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
             {jobs.map((j) => (
               <JobCard key={j.name} job={j} busy={(runNow.isPending && runNow.variables === j.name) || (setOn.isPending && setOn.variables?.job === j.name)}

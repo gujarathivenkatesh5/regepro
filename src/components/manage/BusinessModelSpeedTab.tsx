@@ -67,7 +67,21 @@ export function BusinessModelSpeedTab({
   }
 
   const d = q.data;
-  const winner = d.activeWinner;
+  const winner = d.primaryWinner ?? d.activeWinner;
+  const modeLabel =
+    d.mode === "byok"
+      ? "Own keys only (BYOK)"
+      : d.mode === "platform"
+        ? "Admin-Managed (platform)"
+        : d.mode === "hybrid"
+          ? `Hybrid (${d.hybridOrder === "managed_first" ? "platform first" : "own key first"})`
+          : "AI disabled";
+
+  const blockedBanner = d.modeBlockedReason ? (
+    <div role="alert" className="mb-4 rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+      {d.modeBlockedReason}
+    </div>
+  ) : null;
 
   if (view === "routing_rules") {
     return (
@@ -75,6 +89,7 @@ export function BusinessModelSpeedTab({
         title="How this business chooses its AI model"
         description="Every AI task (customer review writer, review replies, CRM assistant, AI Studio, and automations) follows these rules."
       >
+        {blockedBanner}
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-border bg-muted/30 p-3">
             <p className="text-xs text-muted-foreground">Selection policy</p>
@@ -85,8 +100,9 @@ export function BusinessModelSpeedTab({
           </div>
           <div className="rounded-xl border border-border bg-muted/30 p-3">
             <p className="text-xs text-muted-foreground">Account mode</p>
-            <p className="mt-1 text-sm font-semibold capitalize">
-              {d.mode === "byok" ? "Own keys only (BYOK)" : d.mode === "platform" ? "Platform managed" : d.mode === "hybrid" ? `Hybrid (${d.hybridOrder === "managed_first" ? "platform first" : "own key first"})` : "AI disabled"}
+            <p className="mt-1 text-sm font-semibold">{modeLabel}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Own keys: {d.allowByok ? "Allowed" : "Off"} · Platform AI: {d.allowPlatform ? "Allowed" : "Off"}
             </p>
           </div>
           <div className="rounded-xl border border-border bg-muted/30 p-3">
@@ -116,7 +132,7 @@ export function BusinessModelSpeedTab({
   return (
     <SectionCard
       title="Fastest AI model for this business"
-      description={`Measured from real response times. Automatic checks run ${speedCheckIntervalLabel(d.intervalMinutes).toLowerCase()}.`}
+      description={`Measured from real response times. Automatic VPS checks run ${speedCheckIntervalLabel(d.intervalMinutes).toLowerCase()}; manual sweeps test up to 500 models with 12 parallel workers.`}
       actions={
         d.canTestOwnModels ? (
           <Button size="sm" variant="hero" disabled={checkM.isPending} onClick={() => checkM.mutate()}>
@@ -126,6 +142,7 @@ export function BusinessModelSpeedTab({
         ) : undefined
       }
     >
+      {blockedBanner}
       <div className="grid gap-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
@@ -137,6 +154,7 @@ export function BusinessModelSpeedTab({
               <Lock className="size-3" aria-hidden /> Fastest model only
             </Badge>
           )}
+          <Badge variant="outline">{modeLabel}</Badge>
           <Badge variant="outline">
             {d.policySource === "feature" ? "Feature rule" : d.policySource === "business" ? "Custom rule" : "Platform rule"}
           </Badge>
@@ -144,15 +162,48 @@ export function BusinessModelSpeedTab({
         {winner ? (
           <p className="break-words text-sm">
             <span className="font-mono font-semibold">{winner.model}</span>{" "}
-            <span className="text-muted-foreground">· {winner.provider}</span>{" "}
+            <span className="text-muted-foreground">
+              · {winner.provider} ({winner.scope === "business" ? "Own key" : "Platform key"})
+            </span>{" "}
             <span className="font-medium tabular-nums text-primary">
               ({secs(winner.medianTtftMs ?? winner.medianMs ?? winner.avgMs)})
             </span>
           </p>
         ) : (
           <p className="text-sm text-muted-foreground">
-            No measured healthy model is active yet. Add and test a key under Keys &amp; routing or ask the administrator to run a speed check.
+            {d.modeBlockedReason
+              ? "Model routing is currently paused because this AI mode is switched off."
+              : "No measured healthy model is active yet. Add and test a key under Keys & routing or ask the administrator to run a speed check."}
           </p>
+        )}
+        {d.winners.length > 0 && (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {d.winners.map((tier) => (
+              <div
+                key={`${tier.role}-${tier.scope}`}
+                className="rounded-lg border border-border/80 bg-card/80 p-3 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="font-semibold text-foreground">{tier.label}</span>
+                  <Badge variant={tier.role === "primary" ? "success" : "secondary"}>
+                    {tier.scope === "business" ? "Own key" : "Platform key"}
+                  </Badge>
+                </div>
+                {tier.winner ? (
+                  <p className="mt-1 break-words text-sm text-foreground">
+                    <span className="font-mono font-medium">{tier.winner.model}</span>{" "}
+                    <span className="text-muted-foreground">· {tier.winner.provider}</span>{" "}
+                    <span className="tabular-nums text-primary">
+                      ({secs(tier.winner.medianTtftMs ?? tier.winner.medianMs ?? tier.winner.avgMs)})
+                    </span>
+                  </p>
+                ) : (
+                  <p className="mt-1 text-muted-foreground">Not measured yet</p>
+                )}
+                <p className="mt-1 text-muted-foreground">{tier.note}</p>
+              </div>
+            ))}
+          </div>
         )}
         <p className="text-xs text-muted-foreground">
           Last platform check: {when(d.lastCheck)} · Min success rate: {d.minSuccessRate}%
@@ -200,9 +251,13 @@ export function BusinessModelSpeedTab({
             ) : (
               <tr>
                 <td colSpan={6} className="p-3 text-muted-foreground">
-                  {d.allowByok
-                    ? "No own models benchmarked yet. Test a model in Model library or click Check my models now."
-                    : "This business uses Platform-Managed AI; your administrator monitors model speeds automatically."}
+                  {d.mode === "platform" && !d.allowByok
+                    ? "This business uses Admin-Managed (platform) AI; your administrator monitors model speeds automatically."
+                    : d.allowByok && d.allowPlatform
+                      ? "No own models benchmarked yet. Test a model in Model library or click Check my models now — platform-managed fallback models are tracked separately above."
+                      : d.allowByok
+                        ? "No own models benchmarked yet. Test a model in Model library or click Check my models now for a full-catalog speed sweep."
+                        : "Own-key model benchmarking is disabled for this business."}
                 </td>
               </tr>
             )}

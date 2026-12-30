@@ -7,11 +7,15 @@ describe("background job rules", () => {
     for (const j of ["wallet-sync", "google-review-sync", "ai-model-sync", "automations"]) expect(canPauseJob(j)).toBe(true);
   });
 
-  it("uses the owner's requested frequencies: wallet daily, Google reviews daily, AI models weekly, automations every 6 hours", () => {
-    expect(runsPerDay(JOB_CATALOGUE["wallet-sync"]!.schedule)).toBe(1);
-    expect(runsPerDay(JOB_CATALOGUE["google-review-sync"]!.schedule)).toBe(1);
-    expect(runsPerDay(JOB_CATALOGUE["ai-model-sync"]!.schedule)).toBeCloseTo(1 / 7);
-    expect(runsPerDay(JOB_CATALOGUE["automations"]!.schedule)).toBe(4);
+  it("uses uncapped self-hosted VPS frequencies: wallet 5m, Google reviews 5m, AI models 30m, automations 1m", () => {
+    expect(JOB_CATALOGUE["wallet-sync"]!.schedule).toBe("*/5 * * * *");
+    expect(JOB_CATALOGUE["google-review-sync"]!.schedule).toBe("*/5 * * * *");
+    expect(JOB_CATALOGUE["ai-model-sync"]!.schedule).toBe("*/30 * * * *");
+    expect(JOB_CATALOGUE["automations"]!.schedule).toBe("* * * * *");
+    expect(runsPerDay(JOB_CATALOGUE["wallet-sync"]!.schedule)).toBe(288);
+    expect(runsPerDay(JOB_CATALOGUE["google-review-sync"]!.schedule)).toBe(288);
+    expect(runsPerDay(JOB_CATALOGUE["ai-model-sync"]!.schedule)).toBe(48);
+    expect(runsPerDay(JOB_CATALOGUE["automations"]!.schedule)).toBe(1440);
   });
 
   it("offers Run now only for the four app jobs", () => {
@@ -20,7 +24,9 @@ describe("background job rules", () => {
     expect(isRunnableJob("anything-else")).toBe(false);
   });
 
-  it("counts daily starts: wallet 96→1, Google reviews 48→1, automations 24→4, AI models 24→1 a week", () => {
+  it("counts daily starts across minute, sub-hour, daily, and weekly crons", () => {
+    expect(runsPerDay("* * * * *")).toBe(1440);
+    expect(runsPerDay("*/5 * * * *")).toBe(288);
     expect(runsPerDay("*/15 * * * *")).toBe(96);
     expect(runsPerDay("*/30 * * * *")).toBe(48);
     expect(runsPerDay("0 * * * *")).toBe(24);
@@ -30,7 +36,10 @@ describe("background job rules", () => {
   });
 
   it("describes schedules in plain words", () => {
+    expect(describeSchedule("* * * * *")).toBe("Every minute");
+    expect(describeSchedule("*/5 * * * *")).toBe("Every 5 minutes");
     expect(describeSchedule("*/15 * * * *")).toBe("Every 15 minutes");
+    expect(describeSchedule("*/30 * * * *")).toBe("Every 30 minutes");
     expect(describeSchedule("0 * * * *")).toBe("Every hour");
     expect(describeSchedule("33 2 * * *")).toBe("Every day at 02:33 UTC");
     expect(describeSchedule("34 2,8,14,20 * * *")).toBe("4 times a day (02:34 UTC, 08:34 UTC, 14:34 UTC, 20:34 UTC)");
@@ -40,6 +49,8 @@ describe("background job rules", () => {
 
   it("finds the next start", () => {
     const from = new Date("2026-12-17T05:00:00Z"); // a Thursday
+    expect(nextRun("* * * * *", from)?.toISOString()).toBe("2026-12-17T05:01:00.000Z");
+    expect(nextRun("*/5 * * * *", from)?.toISOString()).toBe("2026-12-17T05:05:00.000Z");
     expect(nextRun("33 2 * * *", from)?.toISOString()).toBe("2026-12-18T02:33:00.000Z");
     expect(nextRun("34 2,8,14,20 * * *", from)?.toISOString()).toBe("2026-12-17T08:34:00.000Z");
     expect(nextRun("39 2 * * 0", from)?.toISOString()).toBe("2026-12-20T02:39:00.000Z");

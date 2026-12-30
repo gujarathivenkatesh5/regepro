@@ -49,7 +49,13 @@ export function AiAccessManagement() {
   const load = useServerFn(getAiAccessManagement);
   const sw = useServerFn(saveAiModeSwitch); const ord = useServerFn(saveDefaultHybridOrder); const assign = useServerFn(assignBusinessAiMode);
   const q = useQuery({ queryKey: ["ai-access-mgmt", search, page], queryFn: () => load({ data: { search, page } }) });
-  const done = (msg: string) => { toast.success(msg); void qc.invalidateQueries({ queryKey: ["ai-access-mgmt"] }); };
+  const done = (msg: string) => {
+    toast.success(msg);
+    void qc.invalidateQueries({ queryKey: ["ai-access-mgmt"] });
+    void qc.invalidateQueries({ queryKey: ["my-ai"] });
+    void qc.invalidateQueries({ queryKey: ["my-ai-overview"] });
+    void qc.invalidateQueries({ queryKey: ["my-ai-speed"] });
+  };
   const toggle = useMutation({ mutationFn: (v: { level: AccountLevel; mode: AccessMode; enabled: boolean }) => sw({ data: v }), onSuccess: () => done("AI mode switch saved."), onError: (e) => toast.error(err(e)) });
   const order = useMutation({ mutationFn: (o: "own_first" | "managed_first") => ord({ data: { order: o } }), onSuccess: () => done("Default Hybrid order saved."), onError: (e) => toast.error(err(e)) });
   const setMode = useMutation({ mutationFn: (v: { businessId: string; mode: "platform" | "byok" | "hybrid" | "off"; hybridOrder: "own_first" | "managed_first" | null }) => assign({ data: v }), onSuccess: () => done("Business AI mode saved."), onError: (e) => toast.error(err(e)) });

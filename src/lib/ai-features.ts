@@ -1,5 +1,6 @@
 // One shared list of AI features plus pure routing rules (order of tries, approval gate,
 // key choice, retries, limits). Used by the router, admin and owner screens; tested in src/test/ai-features.test.ts.
+import { effectiveStoredMode } from "./ai-access-modes";
 
 export const AI_FEATURES = [
   { id: "review", label: "Review writer" },
@@ -61,6 +62,8 @@ export function planTargets(input: {
   hasSavedKeys?: boolean;
   preferredMode?: PreferredAiMode | null;
   platformFallbackEnabled?: boolean;
+  /** Separate gate for Lovable built-in AI fallback (may differ from platformFallbackEnabled in strict/hybrid routing). */
+  builtinFallbackEnabled?: boolean;
   requestId?: string;
   /** Hybrid only: try admin-managed models before the business's own keys. */
   hybridOrder?: "own_first" | "managed_first";
@@ -68,10 +71,16 @@ export function planTargets(input: {
   fastestOnly?: boolean;
 }): Plan & { fallbackReason?: FallbackReason } {
   const { businessRoute: br, platformRoute: pr, isBusiness, hasBusinessKeys } = input;
+  const effectiveMode = effectiveStoredMode({
+    preferred_mode: input.preferredMode ?? null,
+    allow_byok: input.allowByok,
+    allow_platform: input.allowPlatform,
+  });
   // "Platform AI" mode skips own keys only while platform AI is actually approved; otherwise the own key still runs.
-  const allowByok = input.preferredMode === "platform" && input.allowPlatform ? false : input.allowByok;
-  const allowPlatform = input.preferredMode === "byok" ? false : input.allowPlatform;
-  const fallbackOn = input.preferredMode === "platform" ? true : input.platformFallbackEnabled ?? true;
+  const allowByok = effectiveMode === "platform" && input.allowPlatform ? false : input.allowByok;
+  const allowPlatform = effectiveMode === "byok" ? false : input.allowPlatform;
+  const fallbackOn = effectiveMode === "platform" ? true : input.platformFallbackEnabled ?? true;
+  const builtinFallbackOn = effectiveMode === "platform" ? true : (input.builtinFallbackEnabled ?? fallbackOn);
   const policy: ByokPolicy = pr?.byok_policy ?? "optional";
   const byok = isBusiness && allowByok && policy !== "off";
   const dedupePairs = (items: [string, string][]): [string, string][] => {
@@ -101,18 +110,27 @@ export function planTargets(input: {
     return { targets: [], builtin: false, reason: "This feature needs your own AI key. Add one under AI & API configuration.", ...(fallbackReason ? { fallbackReason } : {}) };
   }
   const platformAllowed = !isBusiness || (allowPlatform && fallbackOn);
+  const builtinAllowed = !isBusiness || (allowPlatform && builtinFallbackOn);
   const platPairs = pairs(pr);
   if (input.platformFallback?.providerId && input.platformFallback.model) {
     platPairs.push([input.platformFallback.providerId, input.platformFallback.model]);
   }
   const plat: Target[] = platformAllowed && policy !== "required" ? dedupePairs(platPairs).map(([providerId, model]) => ({ providerId, model, scope: "platform" as const })) : [];
-  const managedFirst = input.hybridOrder === "managed_first" && input.preferredMode !== "byok" && input.preferredMode !== "platform";
+  const managedFirst = input.hybridOrder === "managed_first" && effectiveMode === "hybrid";
   if (input.fastestOnly) {
-    const ownTop = byok && hasBusinessKeys && br?.model_pool?.[0]
-      ? { providerId: br.model_pool[0].provider_id, model: br.model_pool[0].model_id, scope: "business" as const }
+    const ownTop = byok && hasBusinessKeys
+      ? (br?.model_pool?.[0]
+        ? { providerId: br.model_pool[0].provider_id, model: br.model_pool[0].model_id, scope: "business" as const }
+        : br?.provider_id && br?.model
+          ? { providerId: br.provider_id, model: br.model, scope: "business" as const }
+          : own[0] ?? null)
       : null;
-    const platTop = platformAllowed && policy !== "required" && pr?.model_pool?.[0]
-      ? { providerId: pr.model_pool[0].provider_id, model: pr.model_pool[0].model_id, scope: "platform" as const }
+    const platTop = platformAllowed && policy !== "required"
+      ? (pr?.model_pool?.[0]
+        ? { providerId: pr.model_pool[0].provider_id, model: pr.model_pool[0].model_id, scope: "platform" as const }
+        : pr?.provider_id && pr?.model
+          ? { providerId: pr.provider_id, model: pr.model, scope: "platform" as const }
+          : plat[0] ?? null)
       : null;
     const winner = managedFirst ? (platTop ?? ownTop) : (ownTop ?? platTop);
     if (winner) {
@@ -124,7 +142,7 @@ export function planTargets(input: {
     }
   }
   const targets = managedFirst ? [...plat, ...own] : [...own, ...plat];
-  const builtin = platformAllowed && policy !== "required" && (pr ? pr.fallback_to_builtin : true);
+  const builtin = builtinAllowed && policy !== "required" && (pr ? pr.fallback_to_builtin : true);
   if (!targets.length && !builtin) {
     const reason = isBusiness ? ownKeySetupMessage(fallbackReason, { hasSavedKeys: !!input.hasSavedKeys, fallbackOn, allowPlatform }) : "AI is not available for this feature right now.";
     return { targets, builtin, reason, ...(fallbackReason ? { fallbackReason } : {}) };
@@ -253,7 +271,7 @@ export function maskKey(last4: string): string { return `••••${last4.sli
 
 export type OwnKeyRef = { provider_id: string; priority: number; active: boolean; last_test_ok: boolean | null };
 export type OwnModelRef = { provider_id: string; model_id: string; status?: string | null; test_status?: string | null; model_type?: string | null };
-export type OwnRoute = { providerId: string; model: string; backupProviderId: string | null; backupModel: string };
+export type OwnRoute = { providerId: string; model: string; backupProviderId: string | null; backupModel: string; pool?: ModelPoolEntry[] };
 
 /** Providers that have at least one active, successfully tested business key, best priority first. */
 export function verifiedKeyProviders(keys: readonly OwnKeyRef[]): string[] {

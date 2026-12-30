@@ -246,7 +246,7 @@ export function AdminCustomAiPolicyEditor() {
             Custom AI model-choosing logic (Platform &amp; All Users)
           </h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            Customize exact check frequency (5–1440 min), selection algorithm, weights, latency cap, pool size, timeouts, and per-feature overrides.
+            Customize exact check frequency (1–1440 min), selection algorithm, weights, latency cap, pool size, timeouts, and per-feature overrides.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -306,8 +306,8 @@ export function AdminCustomAiPolicyEditor() {
       <div className="grid gap-3 rounded-xl border border-border bg-muted/25 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-sm font-medium">Custom check schedule (worker polls every 5 min)</p>
-            <p className="text-xs text-muted-foreground">Enter any interval from 5 minutes to 1440 minutes (24 hours).</p>
+            <p className="text-sm font-medium">Custom check schedule (VPS worker checks every 1 min)</p>
+            <p className="text-xs text-muted-foreground">Enter any interval from 1 minute to 1440 minutes (24 hours).</p>
           </div>
           <label className="flex items-center gap-2 text-sm">
             <Switch
@@ -321,14 +321,14 @@ export function AdminCustomAiPolicyEditor() {
         <div className="flex flex-wrap items-center gap-2">
           <Input
             type="number"
-            min={5}
+            min={1}
             max={1440}
             className="h-9 w-28 tabular-nums"
             aria-label="Check interval in minutes"
             value={draft.checkIntervalMinutes}
             onChange={(e) => {
               const n = Math.round(Number(e.target.value));
-              if (Number.isFinite(n)) setDraft({ ...draft, checkIntervalMinutes: Math.min(1440, Math.max(5, n)) });
+              if (Number.isFinite(n)) setDraft({ ...draft, checkIntervalMinutes: Math.min(1440, Math.max(1, n)) });
             }}
           />
           <span className="text-xs text-muted-foreground">minutes</span>
@@ -347,25 +347,25 @@ export function AdminCustomAiPolicyEditor() {
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="grid gap-1 text-xs">
-            Models per run (1–100)
+            Models per run (1–1000)
             <Input
               type="number"
               min={1}
-              max={100}
+              max={1000}
               className="h-9 tabular-nums"
               value={draft.checkLimitPerRun}
-              onChange={(e) => setDraft({ ...draft, checkLimitPerRun: Math.min(100, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
+              onChange={(e) => setDraft({ ...draft, checkLimitPerRun: Math.min(1000, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
             />
           </label>
           <label className="grid gap-1 text-xs">
-            Parallel workers (1–6)
+            Parallel workers (1–25)
             <Input
               type="number"
               min={1}
-              max={6}
+              max={25}
               className="h-9 tabular-nums"
               value={draft.checkConcurrency}
-              onChange={(e) => setDraft({ ...draft, checkConcurrency: Math.min(6, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
+              onChange={(e) => setDraft({ ...draft, checkConcurrency: Math.min(25, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
             />
           </label>
           <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
@@ -412,28 +412,28 @@ export function AdminCustomAiPolicyEditor() {
           Request timeout (ms, optional)
           <Input
             type="number"
-            min={5000}
-            max={120000}
+            min={2000}
+            max={180000}
             step={1000}
             placeholder="Provider default"
             className="h-9 tabular-nums"
             value={draft.requestTimeoutMs ?? ""}
             onChange={(e) => {
               const raw = e.target.value.trim();
-              setDraft({ ...draft, requestTimeoutMs: raw ? Math.min(120000, Math.max(5000, Math.round(Number(raw) || 5000))) : null });
+              setDraft({ ...draft, requestTimeoutMs: raw ? Math.min(180000, Math.max(2000, Math.round(Number(raw) || 2000))) : null });
             }}
           />
         </label>
         <label className="grid gap-1 text-xs">
-          Pool size (when unlocked, 1–10)
+          Pool size (when unlocked, 1–50)
           <Input
             type="number"
             min={1}
-            max={10}
+            max={50}
             disabled={draft.strictSingleModel}
             className="h-9 tabular-nums"
             value={draft.strictSingleModel ? 1 : draft.maxPoolSize}
-            onChange={(e) => setDraft({ ...draft, maxPoolSize: Math.min(10, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
+            onChange={(e) => setDraft({ ...draft, maxPoolSize: Math.min(50, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
           />
         </label>
       </div>

@@ -182,6 +182,17 @@ export function ModelSpeedSelection({ view = "all" }: { view?: "all" | "winners"
                       ) : (
                         <span className="text-muted-foreground">Not measured yet</span>
                       )}
+                      {w.mode === "hybrid" && w.fallbackModel && (
+                        <div className="mt-1.5 border-t border-border/60 pt-1 text-xs text-muted-foreground">
+                          <span className="font-medium text-foreground">Backup:</span>{" "}
+                          <span className="font-mono">{w.fallbackModel}</span>
+                          <span>
+                            {" "}
+                            · {w.fallbackProvider} · {w.fallbackScope === "business" ? "Own key" : "Platform key"} (
+                            {secs(w.fallbackLatencyMs ?? null)})
+                          </span>
+                        </div>
+                      )}
                     </td>
                     <td className="p-2 tabular-nums">{secs(w.latencyMs)}</td>
                     <td className="p-2 text-xs text-muted-foreground">
@@ -266,7 +277,7 @@ export function ModelSpeedSelection({ view = "all" }: { view?: "all" | "winners"
         </div>
         {controls}
         <p className="text-xs text-muted-foreground">
-          {hint} Speed checks benchmark up to 24 oldest-checked healthy or recovered models per run with bounded concurrency (3 at a time).
+          {hint} Self-hosted VPS speed checks benchmark full catalogs (up to 500 models per manual run, 12 parallel workers; up to 2,000 in background sweeps).
           Unknown provider outcomes (timeouts, dropped streams) never trigger automatic retries or duplicate billing.
         </p>
         <div className="flex flex-wrap gap-2">

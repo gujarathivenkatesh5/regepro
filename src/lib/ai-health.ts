@@ -13,9 +13,9 @@ export function parseModelSelection(v: unknown): ModelSelection {
   return v === "fastest" || v === "balanced" ? v : "manual";
 }
 
-export const SPEED_CHECK_INTERVAL_MINUTES = [10, 15, 30, 60, 180, 360, 720, 1440] as const;
+export const SPEED_CHECK_INTERVAL_MINUTES = [1, 2, 5, 10, 15, 30, 60, 180, 360, 720, 1440] as const;
 export type SpeedCheckIntervalMinutes = (typeof SPEED_CHECK_INTERVAL_MINUTES)[number];
-export const DEFAULT_FASTEST_CHECK_MINUTES: SpeedCheckIntervalMinutes = 15;
+export const DEFAULT_FASTEST_CHECK_MINUTES: SpeedCheckIntervalMinutes = 5;
 export const SPEED_CHECK_REDIS_KEY = "rgp:ai:speed_check_minutes";
 
 export function isFastestOnlyMode(selection: string | null | undefined): boolean {

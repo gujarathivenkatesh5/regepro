@@ -1216,7 +1216,7 @@ export function FootfallGrowthEngine({
                     type="button"
                     size="sm"
                     variant="destructive"
-                    className="h-7 px-2.5 text-xs"
+                    className="min-h-7 px-2.5 text-xs"
                     disabled={busy}
                     onClick={() => {
                       const ids = Array.from(selectedCampaignIds);
@@ -1252,7 +1252,7 @@ export function FootfallGrowthEngine({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2.5 text-xs"
+                  className="min-h-7 px-2.5 text-xs"
                   disabled={pushBusy}
                   onClick={() =>
                     void triggerTestWebPush({

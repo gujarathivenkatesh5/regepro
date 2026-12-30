@@ -497,7 +497,7 @@ export function ClaimsManager({
             <Button
               size="sm"
               variant="ghost"
-              className="h-7 px-2 text-xs"
+              className="min-h-7 px-2 text-xs"
               onClick={() => setShowCsv((v) => !v)}
             >
               {showCsv ? "Hide CSV upload" : "Show CSV upload"}
@@ -583,7 +583,7 @@ export function ClaimsManager({
             <Button
               size="sm"
               variant="ghost"
-              className="h-9"
+              className="min-h-9"
               onClick={() => {
                 setSearch("");
                 setStateFilter("all");
@@ -594,7 +594,7 @@ export function ClaimsManager({
               <X className="size-3.5" /> Clear
             </Button>
           )}
-          <Button size="sm" variant="outline" className="h-9" onClick={exportCsv}>
+          <Button size="sm" variant="outline" className="min-h-9" onClick={exportCsv}>
             <Download className="size-3.5" /> Export CSV
           </Button>
         </div>

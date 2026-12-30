@@ -26,7 +26,7 @@ export function AssistPanel({ session, business }: { session: ViewAsSession; bus
         <Button
           size="sm"
           variant="ghost"
-          className="h-7 px-2 text-xs"
+          className="min-h-7 px-2 text-xs"
           aria-expanded={!collapsed}
           onClick={() => setCollapsed((v) => !v)}
         >

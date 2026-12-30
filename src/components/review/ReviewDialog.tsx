@@ -363,7 +363,7 @@ export function ReviewDialog({
                     <p className="flex items-center gap-2 text-sm font-medium text-primary">
                       <Sparkles className="size-4 animate-pulse motion-reduce:animate-none" aria-hidden /> {live.status === "generating" || live.status === "waiting" ? "Writing your review live…" : "Finishing your draft…"}
                     </p>
-                    <Button type="button" variant="ghost" size="sm" className="h-7 rounded-full px-2.5 text-xs" onClick={() => live.stop()}>
+                    <Button type="button" variant="ghost" size="sm" className="min-h-7 rounded-full px-2.5 text-xs" onClick={() => live.stop()}>
                       <X className="size-3.5" /> Stop
                     </Button>
                   </div>
@@ -374,7 +374,7 @@ export function ReviewDialog({
               ) : (
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                   <AiThinking context="review" connecting={live.status === "connecting" || live.status === "idle"} />
-                  <Button type="button" variant="ghost" size="sm" className="h-7 rounded-full px-2.5 text-xs" onClick={() => live.stop()}>
+                  <Button type="button" variant="ghost" size="sm" className="min-h-7 rounded-full px-2.5 text-xs" onClick={() => live.stop()}>
                     <X className="size-3.5" /> Stop
                   </Button>
                 </div>
@@ -557,7 +557,7 @@ export function ReviewDialog({
                     type="button"
                     variant="glass"
                     size="sm"
-                    className="h-8 rounded-full px-3 text-xs"
+                    className="min-h-8 rounded-full px-3 text-xs"
                     disabled={!!refining || !text.trim()}
                     onClick={() => runRefine(a.id)}
                   >

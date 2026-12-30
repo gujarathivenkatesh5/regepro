@@ -349,7 +349,7 @@ export function LogoAdjustDialog({
                     setSourceUrl(check.url);
                     setParams({ ...DEFAULT_LOGO_ADJUST });
                   }}
-                  className="h-8 text-xs"
+                  className="min-h-8 text-xs"
                 >
                   Preview
                 </Button>
@@ -359,7 +359,7 @@ export function LogoAdjustDialog({
                   variant="secondary"
                   disabled={!linkInput.trim() || saving}
                   onClick={() => void applyExternalLogoUrl()}
-                  className="h-8 text-xs"
+                  className="min-h-8 text-xs"
                 >
                   Use URL
                 </Button>
@@ -426,7 +426,7 @@ export function LogoAdjustDialog({
                       type="button"
                       size="sm"
                       variant={params.shape === sh ? "default" : "outline"}
-                      className="h-8 px-2 text-xs capitalize"
+                      className="min-h-8 px-2 text-xs capitalize"
                       onClick={() => update("shape", sh)}
                     >
                       {sh}
@@ -441,7 +441,7 @@ export function LogoAdjustDialog({
                     type="button"
                     size="sm"
                     variant={params.fit === "contain" ? "default" : "outline"}
-                    className="h-8 px-2 text-xs"
+                    className="min-h-8 px-2 text-xs"
                     onClick={() => update("fit", "contain")}
                   >
                     Fit full logo
@@ -450,7 +450,7 @@ export function LogoAdjustDialog({
                     type="button"
                     size="sm"
                     variant={params.fit === "cover" ? "default" : "outline"}
-                    className="h-8 px-2 text-xs"
+                    className="min-h-8 px-2 text-xs"
                     onClick={() => update("fit", "cover")}
                   >
                     Fill frame
@@ -564,7 +564,7 @@ export function LogoAdjustDialog({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7 px-2 text-xs"
+                    className="min-h-7 px-2 text-xs"
                     onClick={() => update("rotation", ((params.rotation - 90 + 540) % 360) - 180)}
                   >
                     <RotateCcw className="size-3" /> -90°
@@ -573,7 +573,7 @@ export function LogoAdjustDialog({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7 px-2 text-xs"
+                    className="min-h-7 px-2 text-xs"
                     onClick={() => update("rotation", ((params.rotation + 90 + 540) % 360) - 180)}
                   >
                     <RotateCw className="size-3" /> +90°
@@ -582,7 +582,7 @@ export function LogoAdjustDialog({
                     type="button"
                     size="sm"
                     variant={params.flipH ? "default" : "outline"}
-                    className="h-7 px-2 text-xs"
+                    className="min-h-7 px-2 text-xs"
                     aria-pressed={params.flipH}
                     onClick={() => update("flipH", !params.flipH)}
                   >
@@ -592,7 +592,7 @@ export function LogoAdjustDialog({
                     type="button"
                     size="sm"
                     variant={params.flipV ? "default" : "outline"}
-                    className="h-7 px-2 text-xs"
+                    className="min-h-7 px-2 text-xs"
                     aria-pressed={params.flipV}
                     onClick={() => update("flipV", !params.flipV)}
                   >
@@ -602,7 +602,7 @@ export function LogoAdjustDialog({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-7 px-2 text-xs"
+                    className="min-h-7 px-2 text-xs"
                     onClick={() => {
                       update("offsetX", 0);
                       update("offsetY", 0);
@@ -635,7 +635,7 @@ export function LogoAdjustDialog({
                     type="button"
                     size="sm"
                     variant={params.bg === preset.id ? "default" : "outline"}
-                    className="h-8 text-xs"
+                    className="min-h-8 text-xs"
                     onClick={() => update("bg", preset.id)}
                   >
                     {preset.label}

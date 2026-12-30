@@ -93,7 +93,7 @@ export function IndustryModuleSetupPanel({
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="mt-1 h-6 px-1.5 text-[11px] text-primary"
+                        className="mt-1 min-h-6 px-1.5 text-[11px] text-primary"
                         onClick={() => onOpenTab(cap.setupTab)}
                       >
                         Open setup <ArrowUpRight className="size-3" />

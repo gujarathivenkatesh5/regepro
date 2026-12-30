@@ -35,7 +35,7 @@ function Markdown({ text }: { text: string }) {
 function CodeBlock({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLPreElement>(null);
   return <div className="relative">
-    <Button size="sm" variant="ghost" className="absolute right-1 top-1 h-7 px-2 text-xs" onClick={async () => { if (await copyText(ref.current?.innerText ?? "")) toast.success("Code copied"); else toast.error("Could not copy"); }}><Copy className="size-3" /> Copy</Button>
+    <Button size="sm" variant="ghost" className="absolute right-1 top-1 min-h-7 px-2 text-xs" onClick={async () => { if (await copyText(ref.current?.innerText ?? "")) toast.success("Code copied"); else toast.error("Could not copy"); }}><Copy className="size-3" /> Copy</Button>
     <pre ref={ref} className="overflow-x-auto rounded-md bg-muted p-3 pr-16 text-xs">{children}</pre>
   </div>;
 }
@@ -181,11 +181,11 @@ export function AiChatScreen({ businessId, perms }: ModuleProps) {
                 </div>
               ) : m.role === "user" ? <p className="whitespace-pre-wrap text-sm">{m.content}</p> : <Markdown text={m.content} />}
               {editing?.id !== m.id && !m.id.startsWith("pending-") && <div className="mt-2 flex flex-wrap gap-1">
-                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={async () => { if (await copyText(m.content)) toast.success("Copied"); else toast.error("Could not copy"); }}><Copy className="size-3" /> Copy</Button>
-                {m.role === "user" && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={busy} onClick={() => setEditing({ id: m.id, text: m.content })}><Pencil className="size-3" /> Edit</Button>}
+                <Button size="sm" variant="ghost" className="min-h-7 px-2 text-xs" onClick={async () => { if (await copyText(m.content)) toast.success("Copied"); else toast.error("Could not copy"); }}><Copy className="size-3" /> Copy</Button>
+                {m.role === "user" && <Button size="sm" variant="ghost" className="min-h-7 px-2 text-xs" disabled={busy} onClick={() => setEditing({ id: m.id, text: m.content })}><Pencil className="size-3" /> Edit</Button>}
                 {m.role === "assistant" && m.id === lastAssistant?.id && <>
-                  <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={busy} onClick={() => regenerate()}><RefreshCw className="size-3" /> Regenerate</Button>
-                  <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={busy} onClick={() => submit("Please continue from where you stopped.")}>Continue</Button>
+                  <Button size="sm" variant="ghost" className="min-h-7 px-2 text-xs" disabled={busy} onClick={() => regenerate()}><RefreshCw className="size-3" /> Regenerate</Button>
+                  <Button size="sm" variant="ghost" className="min-h-7 px-2 text-xs" disabled={busy} onClick={() => submit("Please continue from where you stopped.")}>Continue</Button>
                 </>}
               </div>}
             </div>

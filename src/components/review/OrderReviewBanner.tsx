@@ -74,7 +74,7 @@ export function OrderReviewBanner({ s }: { s: ReviewWriterState }) {
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+            className="min-h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
             onClick={s.clearOrderSelections}
           >
             Clear order tags
@@ -138,7 +138,7 @@ export function OrderReviewBanner({ s }: { s: ReviewWriterState }) {
             variant="outline"
             disabled={!newDish.trim()}
             onClick={addDish}
-            className="h-8 text-xs"
+            className="min-h-8 text-xs"
           >
             <Plus className="size-3" aria-hidden /> Add item
           </Button>
@@ -202,7 +202,7 @@ export function OrderReviewBanner({ s }: { s: ReviewWriterState }) {
             variant="outline"
             disabled={!newKw.trim()}
             onClick={addKeyword}
-            className="h-8 text-xs"
+            className="min-h-8 text-xs"
           >
             <Plus className="size-3" aria-hidden /> Add keyword
           </Button>

@@ -679,7 +679,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-8 text-xs"
+                    className="min-h-8 text-xs"
                     onClick={() => {
                       setPreviewGenderAnswered(false);
                       setPreviewStyle(style.id);
@@ -691,7 +691,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                     type="button"
                     variant={active ? "secondary" : "default"}
                     size="sm"
-                    className="h-8 text-xs"
+                    className="min-h-8 text-xs"
                     disabled={active || busy}
                     onClick={() => {
                       const next = { ...design, style: style.id };
@@ -739,7 +739,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                 className="h-9 min-w-0 font-mono text-xs"
               />
               {design.custom.primaryColor && (
-                <Button type="button" variant="ghost" size="sm" className="h-9 shrink-0 px-2 text-xs" onClick={() => updateCustom("primaryColor", "")}>
+                <Button type="button" variant="ghost" size="sm" className="min-h-9 shrink-0 px-2 text-xs" onClick={() => updateCustom("primaryColor", "")}>
                   Reset
                 </Button>
               )}
@@ -764,7 +764,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                 className="h-9 min-w-0 font-mono text-xs"
               />
               {design.custom.secondaryColor && (
-                <Button type="button" variant="ghost" size="sm" className="h-9 shrink-0 px-2 text-xs" onClick={() => updateCustom("secondaryColor", "")}>
+                <Button type="button" variant="ghost" size="sm" className="min-h-9 shrink-0 px-2 text-xs" onClick={() => updateCustom("secondaryColor", "")}>
                   Reset
                 </Button>
               )}
@@ -1629,7 +1629,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                           type="button"
                           size="sm"
                           variant={g === "" ? "glass" : "outline"}
-                          className="h-9 min-w-0 whitespace-nowrap text-xs"
+                          className="min-h-9 w-full text-xs"
                           onClick={() => {
                             setPreviewGender(g);
                             setPreviewShowAllStaff(false);

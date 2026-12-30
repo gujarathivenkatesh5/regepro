@@ -937,7 +937,7 @@ function QuoteEditor({
                   type="button"
                   size="sm"
                   variant={builderMode === "standard" ? "hero" : "outline"}
-                  className="h-7 px-2.5 text-xs"
+                  className="min-h-7 px-2.5 text-xs"
                   onClick={() => switchBuilderMode("standard")}
                 >
                   Standard items
@@ -946,7 +946,7 @@ function QuoteEditor({
                   type="button"
                   size="sm"
                   variant={builderMode === "multi" ? "hero" : "outline"}
-                  className="h-7 px-2.5 text-xs"
+                  className="min-h-7 px-2.5 text-xs"
                   onClick={() => switchBuilderMode("multi")}
                 >
                   <Calendar className="size-3" /> Multi-day &amp; Multi-session estimator
@@ -1021,7 +1021,7 @@ function QuoteEditor({
                         <span>
                           Couldn&apos;t load saved price list: {priceListError instanceof Error ? priceListError.message : "Database error"}. You can still enter items manually.
                         </span>
-                        <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void refetchPriceList()}>
+                        <Button type="button" size="sm" variant="outline" className="min-h-7 text-xs" onClick={() => void refetchPriceList()}>
                           Retry
                         </Button>
                       </div>

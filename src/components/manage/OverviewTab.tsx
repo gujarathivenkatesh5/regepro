@@ -231,7 +231,7 @@ export function OverviewTab({
             type="button"
             size="sm"
             variant="outline"
-            className="h-7 text-xs"
+            className="min-h-7 text-xs"
             disabled={isFetching || opsQuery.isFetching}
             onClick={() => {
               void refetch({ cancelRefetch: false });

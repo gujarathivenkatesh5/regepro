@@ -112,7 +112,7 @@ export function DeletedQrCodes({ businessId }: { businessId?: string }) {
         <span className="font-medium text-foreground">
           Deleted QR Codes <span className="ml-1 font-mono text-xs text-muted-foreground">({rows.length})</span>
         </span>
-        <Button size="sm" variant="ghost" className="h-8 gap-1.5 text-xs" onClick={() => setArchiveOpen(true)}>
+        <Button size="sm" variant="ghost" className="min-h-8 gap-1.5 text-xs" onClick={() => setArchiveOpen(true)}>
           View archive <ChevronDown className="size-3.5" />
         </Button>
       </div>
@@ -122,7 +122,7 @@ export function DeletedQrCodes({ businessId }: { businessId?: string }) {
     title={`Deleted QR Codes${!businessId ? " · Review links" : ""}`}
     description={`Deleted QR codes can be restored for ${days} days. After that they are permanently deleted automatically, and their QR IDs are never reused.`}
     actions={businessId ? (
-      <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setArchiveOpen(false)}>
+      <Button size="sm" variant="ghost" className="min-h-8 text-xs" onClick={() => setArchiveOpen(false)}>
         Hide archive
       </Button>
     ) : undefined}

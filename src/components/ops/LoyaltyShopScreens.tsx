@@ -605,7 +605,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-6 px-2 text-xs"
+                        className="min-h-6 px-2 text-xs"
                         onClick={() => {
                           setMemberSearch("");
                           setMemberTier("all");
@@ -696,7 +696,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-6 px-2 text-xs"
+                        className="min-h-6 px-2 text-xs"
                         onClick={() => {
                           setLedgerSearch("");
                           setLedgerKind("all");
@@ -1101,7 +1101,7 @@ function AdjustDialog({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-7 px-2 text-xs"
+                  className="min-h-7 px-2 text-xs"
                   onClick={() => setF({ ...f, customer: "" })}
                 >
                   Change
@@ -1602,7 +1602,7 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
                   type="button"
                   size="sm"
                   variant="hero"
-                  className="h-7 px-2 text-xs"
+                  className="min-h-7 px-2 text-xs"
                   disabled={progressingOrderId === r.id}
                   onClick={() => void advanceOrder(r, step.next, step.label, reload)}
                 >
@@ -1619,7 +1619,7 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
                 />
               )}
               {waUrl ? (
-                <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" asChild>
+                <Button type="button" size="sm" variant="ghost" className="min-h-7 px-2 text-xs" asChild>
                   <a
                     href={waUrl}
                     target="_blank"
@@ -1634,7 +1634,7 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-7 px-2 text-xs"
+                  className="min-h-7 px-2 text-xs"
                   disabled
                   title="Customer phone required for WhatsApp update"
                 >

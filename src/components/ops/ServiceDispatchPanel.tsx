@@ -502,7 +502,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
               type="button"
               size="sm"
               variant={industry === "all" ? "secondary" : "ghost"}
-              className="h-7 text-xs"
+              className="min-h-7 text-xs"
               onClick={() => setIndustry("all")}
             >
               All ({jobs.length})
@@ -515,7 +515,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
                 key={m.key}
                 size="sm"
                 variant={industry === m.key ? "secondary" : "ghost"}
-                className="h-7 text-xs"
+                className="min-h-7 text-xs"
                 onClick={() => setIndustry(m.key)}
               >
                 {m.title}
@@ -595,7 +595,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
                               type="button"
                               size="sm"
                               variant="ghost"
-                              className="h-7 px-1.5"
+                              className="min-h-7 px-1.5"
                               aria-label={`Edit ${j.title}`}
                               disabled={busy === j.id}
                               onClick={() =>
@@ -624,7 +624,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
                               type="button"
                               size="sm"
                               variant="ghost"
-                              className="h-7 px-1.5 text-destructive hover:text-destructive"
+                              className="min-h-7 px-1.5 text-destructive hover:text-destructive"
                               aria-label={`Delete ${j.title}`}
                               disabled={busy === j.id}
                               onClick={() => setDeleteTarget({ id: j.id, title: j.title })}
@@ -685,7 +685,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
                               type="button"
                               size="sm"
                               variant="outline"
-                              className="h-7 flex-1 text-xs"
+                              className="min-h-7 min-w-[8.5rem] flex-1 text-xs"
                               disabled={busy === j.id}
                               onClick={() => void move(j.id, next)}
                             >
@@ -697,7 +697,7 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+                            className="min-h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
                             aria-label={`Cancel ${j.title}`}
                             disabled={busy === j.id}
                             onClick={() => void move(j.id, "cancelled")}

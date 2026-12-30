@@ -260,7 +260,7 @@ export function KitchenBarDisplayPanel({
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-9 px-2.5 text-xs capitalize"
+                        className="min-h-9 px-2.5 text-xs capitalize"
                         disabled={busy === it.id}
                         onClick={() =>
                           void act(
@@ -287,6 +287,7 @@ export function KitchenBarDisplayPanel({
                         size="sm"
                         variant="ghost"
                         className="size-9 text-destructive"
+                        aria-label={`Reject ${it.item_name}`}
                         title="Reject item"
                         onClick={() => {
                           const reason = window.prompt(`Reason for rejecting ${it.item_name}?`);
@@ -329,7 +330,7 @@ export function KitchenBarDisplayPanel({
               type="button"
               size="sm"
               variant="hero"
-              className="flex-1 capitalize"
+              className="min-w-[8.5rem] flex-1 capitalize"
               disabled={busy === t.id}
               onClick={() =>
                 void act(
@@ -563,7 +564,7 @@ export function KitchenBarDisplayPanel({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-8 text-xs"
+                    className="min-h-8 text-xs"
                     disabled={busy === c.id}
                     onClick={() =>
                       void act(
@@ -587,7 +588,7 @@ export function KitchenBarDisplayPanel({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-8 px-2 text-xs text-destructive hover:text-destructive"
+                    className="min-h-8 px-2 text-xs text-destructive hover:text-destructive"
                     aria-label={`Dismiss call for ${c.table_label ? `Table ${c.table_label}` : "order"}`}
                     title="Dismiss / Clear"
                     disabled={busy === c.id}

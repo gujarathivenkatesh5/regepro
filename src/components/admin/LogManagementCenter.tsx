@@ -437,7 +437,7 @@ export function LogManagementCenter() {
                             type="button"
                             size="sm"
                             variant="outline"
-                            className="h-8 gap-1 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            className="min-h-8 gap-1 text-destructive hover:bg-destructive/10 hover:text-destructive"
                             disabled={busyKey === row.log_key}
                             onClick={() => {
                               setClearMode("all");
@@ -452,7 +452,7 @@ export function LogManagementCenter() {
                             type="button"
                             size="sm"
                             variant="destructive"
-                            className="h-8 gap-1"
+                            className="min-h-8 gap-1"
                             disabled={busyKey === row.log_key}
                             onClick={() => {
                               setForcePhrase("");

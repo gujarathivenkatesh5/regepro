@@ -364,7 +364,7 @@ export function ThermalPrinterSettingsDialog({
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="h-7 px-2 text-[11px]"
+                className="min-h-7 px-2 text-[11px]"
                 onClick={() => setCfg(normalizeThermalConfig(DEFAULT_THERMAL_CONFIG))}
               >
                 Reset defaults
@@ -435,7 +435,7 @@ export function ThermalPrinterSettingsDialog({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 text-[11px]"
+                  className="min-h-7 text-[11px]"
                   disabled={cfg.extraLines.length >= 8}
                   onClick={() =>
                     setCfg({

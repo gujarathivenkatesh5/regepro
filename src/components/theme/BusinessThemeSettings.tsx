@@ -130,7 +130,7 @@ export function PaletteGrid({
                 type="button"
                 size="sm"
                 variant={group === g.id ? "default" : "outline"}
-                className="h-7 shrink-0 px-2.5 text-xs"
+                className="min-h-7 shrink-0 px-2.5 text-xs"
                 onClick={() => setGroup(g.id)}
               >
                 {g.label} ({count})

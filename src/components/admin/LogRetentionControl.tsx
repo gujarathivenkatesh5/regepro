@@ -78,7 +78,7 @@ export function LogRetentionControl({
         <span>
           Could not load log controls for <code>{label ?? logKey}</code>: {errorMessage(q.error)}
         </span>
-        <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void q.refetch()}>
+        <Button type="button" size="sm" variant="outline" className="min-h-7 px-2 text-xs" onClick={() => void q.refetch()}>
           <RefreshCw className="size-3" /> Retry
         </Button>
       </div>
@@ -180,7 +180,7 @@ export function LogRetentionControl({
         type="button"
         size="sm"
         variant={live ? "secondary" : "outline"}
-        className="h-7 gap-1 px-2 text-xs"
+        className="min-h-7 gap-1 px-2 text-xs"
         aria-pressed={live}
         onClick={() => setLive((v) => !v)}
         title={live ? "Live polling every 8 seconds — click to pause" : "Live polling paused — click to resume"}

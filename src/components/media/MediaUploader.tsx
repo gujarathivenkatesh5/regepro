@@ -278,7 +278,7 @@ export function MediaUploader({
               variant="secondary"
               disabled={busy || disabled || !urlDraft.trim()}
               onClick={() => void applyExternalUrl()}
-              className="h-8 shrink-0 text-xs"
+              className="min-h-8 shrink-0 text-xs"
             >
               Use URL
             </Button>

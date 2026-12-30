@@ -363,7 +363,7 @@ function AdminAccessLog() {
         {(sessionsError || actionsError) && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
             <span>Couldn&apos;t load Admin Access log data.</span>
-            <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void refetchSessions()}>Retry</Button>
+            <Button type="button" size="sm" variant="outline" className="min-h-7 text-xs" onClick={() => void refetchSessions()}>Retry</Button>
           </div>
         )}
         {!sessionsError && sessions.length === 0 && <p className="text-muted-foreground">No Admin Access sessions yet.</p>}

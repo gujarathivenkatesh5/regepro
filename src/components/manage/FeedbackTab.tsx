@@ -154,7 +154,7 @@ export function FeedbackTab({ businessId }: { businessId: string }) {
             <SelectItem value="ai_review">AI reviews (older)</SelectItem>
           </SelectContent>
         </Select>
-        <Button variant="glass" className="h-9" onClick={() => { void refetch(); void summary.refetch(); }} disabled={isFetching}>
+        <Button variant="glass" className="min-h-9" onClick={() => { void refetch(); void summary.refetch(); }} disabled={isFetching}>
           <RefreshCw className={cn(isFetching && "animate-spin")} /> Refresh
         </Button>
         {someSelected && (

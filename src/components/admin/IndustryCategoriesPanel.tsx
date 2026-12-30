@@ -64,7 +64,7 @@ export function IndustryCategoriesPanel() {
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span>{c.subcategories.length} sub-categories · based on {getBusinessType(c.baseType).label}</span>
-              <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs" onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? "Hide list" : "See sub-categories"}</Button>
+              <Button size="sm" variant="ghost" className="min-h-6 px-1.5 text-xs" onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? "Hide list" : "See sub-categories"}</Button>
             </div>
             {open === c.id && <ul className="grid gap-1 pl-7 text-xs sm:grid-cols-2">{c.subcategories.map((s) => <li key={s.id}><span className="font-medium text-foreground">{s.label}</span>{s.items?.length ? <span className="text-muted-foreground"> — {s.items.join(", ")}</span> : null}</li>)}</ul>}
           </li>;

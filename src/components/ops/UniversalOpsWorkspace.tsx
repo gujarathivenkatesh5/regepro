@@ -693,7 +693,7 @@ export function UniversalOpsWorkspace({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2.5 text-[11px]"
+                  className="min-h-7 px-2.5 text-[11px]"
                   onClick={() => setTab(first.tab)}
                 >
                   {label}
@@ -1400,7 +1400,7 @@ export function UniversalOpsWorkspace({
                           type="button"
                           size="sm"
                           variant="hero"
-                          className="h-6 text-[10px]"
+                          className="min-h-6 text-[10px]"
                           disabled={busy}
                           onClick={() =>
                             void run(
@@ -1420,7 +1420,7 @@ export function UniversalOpsWorkspace({
                           type="button"
                           size="sm"
                           variant="outline"
-                          className="h-6 text-[10px]"
+                          className="min-h-6 text-[10px]"
                           disabled={busy}
                           onClick={() =>
                             void run(
@@ -1440,7 +1440,7 @@ export function UniversalOpsWorkspace({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-[10px] text-destructive hover:text-destructive"
+                          className="min-h-6 px-2 text-[10px] text-destructive hover:text-destructive"
                           disabled={busy}
                           onClick={() =>
                             setDeleteTarget({
@@ -1547,7 +1547,7 @@ export function UniversalOpsWorkspace({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-7 px-2 text-destructive hover:text-destructive"
+                      className="min-h-7 px-2 text-destructive hover:text-destructive"
                       disabled={busy}
                       onClick={() =>
                         setDeleteTarget({
@@ -2171,7 +2171,7 @@ export function UniversalOpsWorkspace({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-7 text-xs text-destructive hover:text-destructive"
+                      className="min-h-7 text-xs text-destructive hover:text-destructive"
                       onClick={() =>
                         setEditDoc({ ...editDoc, mediaAssetId: null, uploadedFilename: "" })
                       }

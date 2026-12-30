@@ -943,7 +943,7 @@ export function RoleCalendarPanel({
               </span>
             </div>
             <CollapsibleTrigger asChild>
-              <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs">
+              <Button type="button" size="sm" variant="ghost" className="min-h-7 px-2 text-xs">
                 {warningsOpen ? (
                   <>
                     Hide <ChevronUp className="ml-1 h-3.5 w-3.5" />
@@ -1225,7 +1225,7 @@ export function RoleCalendarPanel({
               type="button"
               size="sm"
               variant="outline"
-              className="h-7 px-2.5 text-xs"
+              className="min-h-7 px-2.5 text-xs"
               onClick={() => {
                 setBucketFilter("overdue");
                 setViewMode("agenda");
@@ -1423,7 +1423,7 @@ export function RoleCalendarPanel({
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="h-7 px-2 text-xs"
+                className="min-h-7 px-2 text-xs"
                 onClick={() => setMonthCursor(null)}
               >
                 Today
@@ -2605,7 +2605,7 @@ export function RoleCalendarPanel({
                     type="button"
                     size="sm"
                     variant={sourceFilter === "all" ? "default" : "outline"}
-                    className="h-7 px-2.5 text-xs"
+                    className="min-h-7 px-2.5 text-xs"
                     onClick={() => setSourceFilter("all")}
                   >
                     All ({preSourceItems.length})
@@ -2616,7 +2616,7 @@ export function RoleCalendarPanel({
                       type="button"
                       size="sm"
                       variant={sourceFilter === mod.type ? "default" : "outline"}
-                      className="h-7 px-2.5 text-xs"
+                      className="min-h-7 px-2.5 text-xs"
                       onClick={() =>
                         setSourceFilter((prev) => (prev === mod.type ? "all" : mod.type))
                       }
@@ -2633,7 +2633,7 @@ export function RoleCalendarPanel({
                     type="button"
                     size="sm"
                     variant={categoryFilter === "all" ? "default" : "outline"}
-                    className="h-7 px-2.5 text-xs"
+                    className="min-h-7 px-2.5 text-xs"
                     onClick={() => setCategoryFilter("all")}
                   >
                     All categories ({counts.total})
@@ -2644,7 +2644,7 @@ export function RoleCalendarPanel({
                       type="button"
                       size="sm"
                       variant={categoryFilter === cat.key ? "default" : "outline"}
-                      className="h-7 px-2.5 text-xs"
+                      className="min-h-7 px-2.5 text-xs"
                       onClick={() =>
                         setCategoryFilter((prev) => (prev === cat.key ? "all" : cat.key))
                       }
@@ -2694,7 +2694,7 @@ export function RoleCalendarPanel({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-7 px-2 text-xs text-primary"
+                        className="min-h-7 px-2 text-xs text-primary"
                         onClick={() => onNavigate("calendars")}
                       >
                         View all {filteredItems.length}

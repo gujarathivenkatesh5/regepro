@@ -1367,7 +1367,7 @@ export function AiPanel({
             variant="hero"
             disabled={busy}
             onClick={() => void go(["pipeline"], true)}
-            className="h-9 shrink-0 gap-1.5 px-4 text-xs font-semibold"
+            className="min-h-9 shrink-0 gap-1.5 px-4 text-xs font-semibold"
           >
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
             {busy ? "Generating…" : "Generate"}
@@ -1488,7 +1488,7 @@ export function AiPanel({
                 return next;
               });
             }}
-            className="h-8 gap-1.5 rounded-lg px-2.5 text-xs"
+            className="min-h-8 gap-1.5 rounded-lg px-2.5 text-xs"
           >
             <Check className={cn("size-3.5", !customMode && "opacity-50")} />
             Custom mix
@@ -1780,7 +1780,7 @@ export function AiPanel({
             onClick={() =>
               requestGenerate(selectedTasks, selectedHasCached && selectedAlreadyShowing)
             }
-            className="h-9 shrink-0 gap-1.5 px-4 text-xs font-semibold sm:text-[13px]"
+            className="min-h-9 shrink-0 gap-1.5 px-4 text-xs font-semibold sm:text-[13px]"
           >
             {busy && !busyRefine ? (
               <Loader2 className="size-3.5 animate-spin" />
@@ -1805,7 +1805,7 @@ export function AiPanel({
               size="sm"
               variant="ghost"
               onClick={() => requestGenerate(selectedTasks, true)}
-              className="h-8 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+              className="min-h-8 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
             >
               <RefreshCw className="size-3" />
               Regenerate
@@ -1897,7 +1897,7 @@ export function AiPanel({
                           size="sm"
                           variant={isWaPresetActive ? "secondary" : "outline"}
                           aria-pressed={isWaPresetActive}
-                          className="h-6 px-2 text-[11px]"
+                          className="min-h-6 px-2 text-[11px]"
                           onClick={() => updateDecorative([...WHATSAPP_PRESET])}
                         >
                           WhatsApp
@@ -1907,7 +1907,7 @@ export function AiPanel({
                           size="sm"
                           variant={isPlainActive ? "secondary" : "ghost"}
                           aria-pressed={isPlainActive}
-                          className="h-6 px-2 text-[11px]"
+                          className="min-h-6 px-2 text-[11px]"
                           onClick={() => updateDecorative([])}
                         >
                           Plain
@@ -2056,7 +2056,7 @@ export function AiPanel({
             {diagQ.error && !intel ? (
               <div className="flex flex-wrap items-center justify-between gap-2 text-destructive">
                 <span>{errorText(diagQ.error)}</span>
-                <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void diagQ.refetch()}>
+                <Button type="button" size="sm" variant="outline" className="min-h-7 text-xs" onClick={() => void diagQ.refetch()}>
                   Retry
                 </Button>
               </div>
@@ -2117,7 +2117,7 @@ export function AiPanel({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-6 text-[11px]"
+                className="min-h-6 text-[11px]"
                 onClick={() => {
                   if (savedMixesQ.isError) void savedMixesQ.refetch();
                   if (customActionsQ.isError) void customActionsQ.refetch();
@@ -2210,7 +2210,7 @@ export function AiPanel({
             {draftsQ.isError && (
               <div role="alert" className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-2.5 py-2 text-xs text-destructive">
                 <span>Couldn&apos;t load draft history: {errorText(draftsQ.error)}</span>
-                <Button type="button" size="sm" variant="outline" className="h-6 text-[11px]" onClick={() => void draftsQ.refetch()}>
+                <Button type="button" size="sm" variant="outline" className="min-h-6 text-[11px]" onClick={() => void draftsQ.refetch()}>
                   Retry
                 </Button>
               </div>
@@ -2248,7 +2248,7 @@ export function AiPanel({
             type="button"
             size="sm"
             variant="outline"
-            className="h-7 shrink-0 text-xs"
+            className="min-h-7 shrink-0 text-xs"
             disabled={!activeCustomAction && retryTasks.length === 0}
             onClick={() =>
               requestGenerate(
@@ -2303,7 +2303,7 @@ export function AiPanel({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 gap-1 px-2 text-xs"
+                  className="min-h-7 gap-1 px-2 text-xs"
                   onClick={handleUndo}
                 >
                   <Undo2 className="size-3" /> Undo
@@ -2401,7 +2401,7 @@ export function AiPanel({
                   size="sm"
                   variant="hero"
                   disabled={loggingEmail}
-                  className="h-7 px-2.5 text-xs"
+                  className="min-h-7 px-2.5 text-xs"
                   onClick={() => void confirmEmailSent()}
                 >
                   {loggingEmail ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
@@ -2412,7 +2412,7 @@ export function AiPanel({
                   size="sm"
                   variant="outline"
                   disabled={loggingEmail}
-                  className="h-7 px-2.5 text-xs"
+                  className="min-h-7 px-2.5 text-xs"
                   onClick={() => setPendingEmailConfirm(null)}
                 >
                   No
@@ -2469,7 +2469,7 @@ export function AiPanel({
                   size="sm"
                   variant="outline"
                   disabled={busy}
-                  className="h-7 rounded-full px-2.5 text-xs"
+                  className="min-h-7 rounded-full px-2.5 text-xs"
                   onClick={() => requestRefine(m.id)}
                 >
                   {busyRefine === m.id && <Loader2 className="mr-1 size-3 animate-spin" />}
@@ -2485,7 +2485,7 @@ export function AiPanel({
               type="button"
               size="sm"
               variant="secondary"
-              className="h-9 text-xs font-medium"
+              className="min-h-9 text-xs font-medium"
               onClick={() => copyTextSafely(out, "Copied", "Could not copy")}
             >
               <Copy className="size-3.5" /> Copy
@@ -2496,7 +2496,7 @@ export function AiPanel({
                 size="sm"
                 variant="outline"
                 disabled={savingNote}
-                className="h-9 text-xs font-medium"
+                className="min-h-9 text-xs font-medium"
                 onClick={() => void saveDraftAsNote()}
               >
                 {savingNote ? <Loader2 className="size-3.5 animate-spin" /> : <BookmarkPlus className="size-3.5" />}
@@ -2520,7 +2520,7 @@ export function AiPanel({
                       variant="hero"
                       disabled
                       title="Remove placeholder brackets (e.g. [add link]) before sending"
-                      className="h-9 text-xs font-medium"
+                      className="min-h-9 text-xs font-medium"
                     >
                       <MessageCircle className="size-3.5" /> Open WhatsApp
                     </Button>
@@ -2532,7 +2532,7 @@ export function AiPanel({
                       type="button"
                       size="sm"
                       variant="hero"
-                      className="h-9 text-xs font-medium"
+                      className="min-h-9 text-xs font-medium"
                       onClick={() =>
                         toast.warning("This message is too long for a direct WhatsApp link. Click Copy and paste it into WhatsApp.")
                       }
@@ -2546,7 +2546,7 @@ export function AiPanel({
                     type="button"
                     size="sm"
                     variant="hero"
-                    className="h-9 text-xs font-medium"
+                    className="min-h-9 text-xs font-medium"
                     onClick={() => handleOpenWhatsApp(waBody, waUrl)}
                   >
                     <MessageCircle className="size-3.5" /> Open WhatsApp
@@ -2571,7 +2571,7 @@ export function AiPanel({
                       variant="outline"
                       disabled
                       title="Remove placeholder brackets (e.g. [add link]) before sending"
-                      className="h-9 text-xs font-medium"
+                      className="min-h-9 text-xs font-medium"
                     >
                       <Mail className="size-3.5" /> Email
                     </Button>
@@ -2583,7 +2583,7 @@ export function AiPanel({
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-9 text-xs font-medium"
+                      className="min-h-9 text-xs font-medium"
                       onClick={() =>
                         toast.warning("This email is too long for a direct email link. Click Copy and paste it into your email app.")
                       }
@@ -2597,7 +2597,7 @@ export function AiPanel({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-9 text-xs font-medium"
+                    className="min-h-9 text-xs font-medium"
                     onClick={() => handleOpenEmail(subject, parts.body, mailUrl)}
                   >
                     <Mail className="size-3.5" /> Email
@@ -2641,7 +2641,7 @@ export function AiPanel({
               size="sm"
               variant="ghost"
               disabled={busy}
-              className="h-9 text-xs text-muted-foreground hover:text-destructive sm:ml-auto"
+              className="min-h-9 text-xs text-muted-foreground hover:text-destructive sm:ml-auto"
               onClick={() => {
                 setOut("");
                 setIsManuallyEdited(false);

@@ -225,10 +225,10 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
               <span className="tabular-nums">Showing {Math.min(visibleLimit, rows.length)} of {rows.length} customers</span>
               {rows.length > visibleLimit && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => setVisibleLimit((n) => n + 200)}>
+                  <Button type="button" size="sm" variant="outline" className="min-h-8 text-xs" onClick={() => setVisibleLimit((n) => n + 200)}>
                     Show {Math.min(200, rows.length - visibleLimit)} more
                   </Button>
-                  <Button type="button" size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setVisibleLimit(rows.length)}>
+                  <Button type="button" size="sm" variant="ghost" className="min-h-8 text-xs" onClick={() => setVisibleLimit(rows.length)}>
                     Show all ({rows.length})
                   </Button>
                 </div>
@@ -560,7 +560,7 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
               {c360.isError && (
                 <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-lg p-3 text-xs">
                   <span>Couldn&apos;t load linked enquiries, quotes, or feedback: {c360.error instanceof Error ? c360.error.message : "Unknown error"}</span>
-                  <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void c360.refetch()}>
+                  <Button type="button" size="sm" variant="outline" className="min-h-7 text-xs" onClick={() => void c360.refetch()}>
                     Retry
                   </Button>
                 </div>

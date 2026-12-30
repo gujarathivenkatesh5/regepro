@@ -1537,7 +1537,7 @@ function WalletDetailDialogBody({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-8 px-2 text-xs"
+                    className="min-h-8 px-2 text-xs"
                     onClick={() => onSelectItem({ kind: hc.kind, id: hc.id })}
                   >
                     Open

@@ -348,7 +348,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-8 px-2"
+                      className="min-h-8 px-2"
                       aria-label={`Edit recipe for ${label}`}
                       disabled={busy}
                       onClick={() => openEditRecipe(r)}
@@ -359,7 +359,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-8 px-2 text-destructive hover:text-destructive"
+                      className="min-h-8 px-2 text-destructive hover:text-destructive"
                       aria-label={`Delete recipe for ${label}`}
                       disabled={busy}
                       onClick={() => setConfirmDelete({ kind: "recipe", id: r.id, label })}

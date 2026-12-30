@@ -1798,7 +1798,7 @@ export function SetupTab({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-7 text-xs"
+                  className="min-h-7 text-xs"
                   onClick={() => setPresetOpen((v) => !v)}
                 >
                   {presetOpen || b.business_type === "custom" ? "Hide preset options" : "Change preset"}

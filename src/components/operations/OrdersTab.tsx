@@ -369,7 +369,7 @@ export function OrdersTab({
                       orderId={o.id}
                       source="customer_orders"
                       orderLabel={o.order_no}
-                      className="h-8"
+                      className="min-h-8"
                     />
                   )}
                   {o.status !== "cancelled" && o.status !== "completed" && (

@@ -190,7 +190,7 @@ export function SizeControls({ value, category, categories, presets, businessId,
       {(businessId || canSaveOfficial) && (
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
           <Input aria-label="New preset name" placeholder={businessId ? "Save this size as… (e.g. Shop window)" : "Official preset name…"} maxLength={80} value={presetName} onChange={(e) => setPresetName(e.target.value)} />
-          <Button size="sm" variant="glass" className="h-9" disabled={saving || !!problem} onClick={savePreset}><BookmarkPlus /> Save preset</Button>
+          <Button size="sm" variant="glass" className="min-h-9" disabled={saving || !!problem} onClick={savePreset}><BookmarkPlus /> Save preset</Button>
         </div>
       )}
       {(businessId ? mine.length : canSaveOfficial ? official.length : 0) > 0 && (

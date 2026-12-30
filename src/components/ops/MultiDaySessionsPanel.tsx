@@ -163,7 +163,7 @@ function CategoryTeamEditor({
               type="button"
               size="sm"
               variant="ghost"
-              className="h-7 px-2 text-[11px] text-muted-foreground"
+              className="min-h-7 px-2 text-[11px] text-muted-foreground"
               onClick={() => setShowAllPresets((v) => !v)}
             >
               {showAllPresets
@@ -175,7 +175,7 @@ function CategoryTeamEditor({
             type="button"
             size="sm"
             variant="outline"
-            className="h-7 text-xs"
+            className="min-h-7 text-xs"
             onClick={() => {
               const id = uidRow();
               onChange([...rows, { id, category: "", staffIds: [], extraNames: "" }]);
@@ -245,7 +245,7 @@ function CategoryTeamEditor({
                     type="button"
                     size="sm"
                     variant={row.staffIds.length > 0 ? "secondary" : "outline"}
-                    className="h-8 text-xs"
+                    className="min-h-8 text-xs"
                     onClick={() => setOpenRowId(pickerOpen ? null : row.id)}
                   >
                     <Users className="size-3" />

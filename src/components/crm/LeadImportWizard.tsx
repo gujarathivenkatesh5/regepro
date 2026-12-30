@@ -1131,7 +1131,7 @@ export function LeadImportWizard({
                   value={templateName}
                   onChange={(e) => setTemplateName(e.target.value)}
                 />
-                <Button type="button" size="sm" variant="outline" className="h-9 text-xs" onClick={handleSaveTemplate}>
+                <Button type="button" size="sm" variant="outline" className="min-h-9 text-xs" onClick={handleSaveTemplate}>
                   <Bookmark className="size-3.5" /> Save mapping
                 </Button>
               </div>

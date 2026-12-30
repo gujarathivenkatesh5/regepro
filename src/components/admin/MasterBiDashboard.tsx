@@ -204,12 +204,12 @@ export function MasterBiDashboard({
               </>
             )}
           </button>
-          <Button size="sm" variant="outline" className="h-8 text-xs font-medium" onClick={() => void refetch()}><RefreshCw className="size-3.5" /> Refresh</Button>
-          <Button size="sm" variant="outline" className="h-8 text-xs font-medium" onClick={() => { setHealthDraft(data.health.rules); setAlertDraft(data.alertRules); setRulesOpen(true); }}>
+          <Button size="sm" variant="outline" className="min-h-8 text-xs font-medium" onClick={() => void refetch()}><RefreshCw className="size-3.5" /> Refresh</Button>
+          <Button size="sm" variant="outline" className="min-h-8 text-xs font-medium" onClick={() => { setHealthDraft(data.health.rules); setAlertDraft(data.alertRules); setRulesOpen(true); }}>
             <SlidersHorizontal className="size-3.5" /> Rules
           </Button>
-          <Button size="sm" variant="outline" className="h-8 text-xs font-medium" onClick={exportReport}><Download className="size-3.5" /> Export CSV</Button>
-          <Button size="sm" variant="outline" className="h-8 text-xs font-medium" onClick={() => window.print()}><Printer className="size-3.5" /> Print / PDF</Button>
+          <Button size="sm" variant="outline" className="min-h-8 text-xs font-medium" onClick={exportReport}><Download className="size-3.5" /> Export CSV</Button>
+          <Button size="sm" variant="outline" className="min-h-8 text-xs font-medium" onClick={() => window.print()}><Printer className="size-3.5" /> Print / PDF</Button>
         </div>
       </div>
 

@@ -469,7 +469,7 @@ function LoyaltyCheckInPage() {
                       type="button"
                       size="sm"
                       variant="hero"
-                      className="flex-1"
+                      className="w-full sm:w-auto sm:min-w-[12rem] sm:flex-1"
                       disabled={busy}
                       onClick={() => void performClaim(savedGuest.phone, savedGuest.name)}
                     >

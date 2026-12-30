@@ -704,7 +704,7 @@ export function CrmCustomPromptInline({
         className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs"
       >
         <span className="text-destructive">Shared CRM instructions couldn&apos;t load.</span>
-        <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => void state.query.refetch()}>
+        <Button type="button" variant="outline" size="sm" className="min-h-7 text-xs" onClick={() => void state.query.refetch()}>
           Retry
         </Button>
       </div>

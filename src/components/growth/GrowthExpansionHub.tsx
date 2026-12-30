@@ -172,7 +172,7 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
           ).map(({ id, label, icon: Icon }) => (
             <Button
               key={id}
-              className="h-9"
+              className="min-h-9"
               variant={tab === id ? "hero" : "outline"}
               onClick={() => setTab(id)}
             >

@@ -66,7 +66,7 @@ export function CopyOrderReviewLinkButton({
       type="button"
       size="sm"
       variant={compact ? "outline" : "outline"}
-      className={cn(compact ? "h-9 px-2.5 text-xs" : "h-7 px-2 text-xs", className)}
+      className={cn(compact ? "min-h-9 px-2.5 text-xs" : "min-h-7 px-2 text-xs", className)}
       disabled={busy}
       aria-label={label}
       title="Copy review link with ordered items pre-selected"

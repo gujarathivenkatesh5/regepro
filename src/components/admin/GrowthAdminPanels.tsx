@@ -297,7 +297,7 @@ export function MarketplaceAdminPanel() {
       {ordersError && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
           <span>Couldn&apos;t load marketplace service orders.</span>
-          <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void refetchOrders()}>
+          <Button type="button" size="sm" variant="outline" className="min-h-7 text-xs" onClick={() => void refetchOrders()}>
             Retry
           </Button>
         </div>
@@ -875,7 +875,7 @@ export function AiProvidersPanel() {
                       </div>
                       <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-5">
                         <Button
-                          className="h-10 flex-1 sm:flex-none"
+                          className="min-h-10 min-w-[10rem] flex-1 sm:flex-none"
                           disabled={!!busy || !kf.key || !kf.label}
                           onClick={() =>
                             run(
@@ -901,7 +901,7 @@ export function AiProvidersPanel() {
                         >
                           Save key · test to activate
                         </Button>
-                        <Button type="button" variant="outline" className="h-10" onClick={() => setKf(null)}>
+                        <Button type="button" variant="outline" className="min-h-10" onClick={() => setKf(null)}>
                           Cancel
                         </Button>
                       </div>

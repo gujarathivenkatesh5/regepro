@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -28,6 +30,7 @@ describe("buttonVariants wrapping and flexible sizing", () => {
       expect(cls).toContain("leading-snug");
       expect(cls).toContain("h-auto");
       expect(cls).toContain(minH);
+      expect(cls).not.toContain("min-w-0");
       expect(cls).not.toContain("whitespace-nowrap");
       expect(cls).not.toContain(fixedH);
     }
@@ -101,5 +104,87 @@ describe("buttonVariants wrapping and flexible sizing", () => {
     expect(footerClasses).toContain("sm:justify-end");
     expect(footerClasses).toContain("sm:gap-2");
     expect(footerClasses).not.toContain("sm:space-x-2");
+  });
+
+  it("never clamps text Buttons to fixed heights (h-6..h-11) across components or routes", () => {
+    const roots = ["src/components", "src/routes"];
+    const tsxFiles: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (p.endsWith(".tsx")) tsxFiles.push(p);
+      }
+    };
+    roots.forEach(walk);
+
+    const findClosingBracket = (src: string, start: number) => {
+      let i = start,
+        brace = 0,
+        quote: string | null = null;
+      while (i < src.length) {
+        const ch = src[i]!;
+        if (quote) {
+          if (ch === "\\" && quote !== "`") {
+            i += 2;
+            continue;
+          }
+          if (ch === quote) quote = null;
+          else if (quote === "`" && ch === "$" && src[i + 1] === "{") {
+            brace++;
+            i += 2;
+            continue;
+          }
+          i++;
+          continue;
+        }
+        if (ch === '"' || ch === "'" || ch === "`") {
+          quote = ch;
+          i++;
+          continue;
+        }
+        if (ch === "{") {
+          brace++;
+          i++;
+          continue;
+        }
+        if (ch === "}") {
+          if (brace > 0) brace--;
+          i++;
+          continue;
+        }
+        if (ch === ">" && brace === 0) return i;
+        i++;
+      }
+      return -1;
+    };
+
+    const violations: string[] = [];
+    for (const f of tsxFiles) {
+      const src = readFileSync(f, "utf8");
+      let pos = 0,
+        idx: number;
+      while ((idx = src.indexOf("<Button", pos)) !== -1) {
+        const nextCh = src[idx + 7];
+        if (nextCh && !/[\s/>]/.test(nextCh)) {
+          pos = idx + 7;
+          continue;
+        }
+        const end = findClosingBracket(src, idx + 7);
+        if (end === -1) break;
+        const tag = src.slice(idx, end + 1);
+        const line = src.slice(0, idx).split("\n").length;
+        pos = end + 1;
+        if (/size\s*=\s*(?:"icon"|'icon'|\{\s*"icon"\s*\})/.test(tag)) continue;
+        if (
+          /(?<![:\w.-])h-(6|7|8|9|10|11)(?![.\w-])/.test(tag) &&
+          !/(?<![:\w-])(w-(?:6|7|8|9|10|11)|size-(?:6|7|8|9|10|11))\b/.test(tag) &&
+          !/\bh-auto\b/.test(tag)
+        ) {
+          violations.push(`${f}:${line}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
   });
 });

@@ -546,14 +546,14 @@ function CategoryBuilderPanel({
           value={f.default_price}
           onChange={(e) => setF({ ...f, default_price: e.target.value })}
         />
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Input
             type="color"
             className="h-9 w-12 p-1"
             value={f.color}
             onChange={(e) => setF({ ...f, color: e.target.value })}
           />
-          <Button type="submit" variant="hero" className="flex-1">
+          <Button type="submit" variant="hero" className="min-w-[6rem] flex-1">
             <Plus /> Add
           </Button>
         </div>

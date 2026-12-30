@@ -824,7 +824,7 @@ function AdminPage() {
                   <span>{liveSync.online ? "Live synced" : "Offline"}</span>
                   <RefreshCw className="size-3 text-muted-foreground" aria-hidden />
                 </button>
-                <Button asChild variant="outline" size="sm" className="h-8 text-xs">
+                <Button asChild variant="outline" size="sm" className="min-h-8 text-xs">
                   <Link to="/account" hash="permissions">
                     <Bell className="size-3.5" /> Device alerts
                   </Link>

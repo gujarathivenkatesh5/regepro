@@ -198,7 +198,7 @@ export function VoiceInput({
         type="button"
         variant={listening ? "destructive" : "glass"}
         size={compact ? "sm" : "default"}
-        className={cn(compact && "h-8 rounded-full px-3 text-xs", listening && "ring-2 ring-destructive/40")}
+        className={cn(compact && "min-h-8 rounded-full px-3 text-xs", listening && "ring-2 ring-destructive/40")}
         onClick={toggle}
         aria-pressed={listening}
       >

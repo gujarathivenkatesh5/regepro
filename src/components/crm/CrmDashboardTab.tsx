@@ -368,7 +368,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="h-7 px-2 text-xs"
+                className="min-h-7 px-2 text-xs"
                 onClick={() => setSelectedStaff("all")}
               >
                 Clear
@@ -526,7 +526,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="mt-2 h-7 w-full text-xs"
+                      className="mt-2 min-h-7 w-full text-xs"
                       onClick={() => setBucketLimits((prev) => ({ ...prev, [b]: items.length }))}
                     >
                       Show all ({items.length})
@@ -556,7 +556,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
             ))}
           </ul>
           {stale.length > 30 && (
-            <Button type="button" variant="ghost" size="sm" className="mt-2 h-7 text-xs" onClick={() => setShowAllStale((v) => !v)}>
+            <Button type="button" variant="ghost" size="sm" className="mt-2 min-h-7 text-xs" onClick={() => setShowAllStale((v) => !v)}>
               {showAllStale ? "Show fewer" : `Show all (${stale.length})`}
             </Button>
           )}

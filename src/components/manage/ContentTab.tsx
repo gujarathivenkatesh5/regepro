@@ -102,7 +102,7 @@ export function ContentTab({ businessId }: { businessId: string }) {
         {saved.isError ? (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
             <span>Couldn&apos;t load saved content.</span>
-            <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void saved.refetch()}>Retry</Button>
+            <Button type="button" size="sm" variant="outline" className="min-h-7 text-xs" onClick={() => void saved.refetch()}>Retry</Button>
           </div>
         ) : (saved.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">Nothing saved yet.</p> : (
           <ul className="grid gap-2">

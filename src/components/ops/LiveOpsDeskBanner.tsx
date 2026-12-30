@@ -138,7 +138,7 @@ export function LiveOpsDeskBanner({
           type="button"
           size="sm"
           variant="outline"
-          className="h-7 text-xs"
+          className="min-h-7 text-xs"
           onClick={() => void q.refetch()}
         >
           <RefreshCw className="size-3" /> Retry
@@ -335,7 +335,7 @@ export function LiveOpsDeskBanner({
             type="button"
             variant={alertsOnly ? "secondary" : "outline"}
             size="sm"
-            className="h-8 text-xs font-medium"
+            className="min-h-8 text-xs font-medium"
             aria-pressed={alertsOnly}
             onClick={() => setAlertsOnly((prev) => !prev)}
           >
@@ -346,7 +346,7 @@ export function LiveOpsDeskBanner({
             type="button"
             variant={audioEnabled ? "secondary" : "outline"}
             size="sm"
-            className="h-8 text-xs font-medium"
+            className="min-h-8 text-xs font-medium"
             aria-pressed={audioEnabled}
             onClick={toggleAudio}
           >
@@ -361,7 +361,7 @@ export function LiveOpsDeskBanner({
             type="button"
             variant="outline"
             size="sm"
-            className="h-8 text-xs font-medium"
+            className="min-h-8 text-xs font-medium"
             disabled={q.isFetching}
             onClick={() => void q.refetch({ cancelRefetch: false })}
           >
@@ -377,7 +377,7 @@ export function LiveOpsDeskBanner({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-7 text-xs"
+            className="min-h-7 text-xs"
             onClick={() => setAlertsOnly(false)}
           >
             Show all boards

@@ -363,7 +363,7 @@ export function StaffTab({
                   type="button"
                   size="sm"
                   variant={statusFilter === id ? "secondary" : "ghost"}
-                  className="h-8 rounded-full px-3 text-xs"
+                  className="min-h-8 rounded-full px-3 text-xs"
                   onClick={() => setStatusFilter(id)}
                 >
                   {lbl} ({cnt})

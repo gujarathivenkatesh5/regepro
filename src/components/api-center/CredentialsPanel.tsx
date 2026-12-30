@@ -397,7 +397,7 @@ export function CredentialsPanel({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2.5 text-xs"
+                  className="min-h-7 px-2.5 text-xs"
                   onClick={() => setForm({ ...blank, provider: GBP_PROVIDER_ID })}
                 >
                   Configure GBP OAuth

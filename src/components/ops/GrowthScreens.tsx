@@ -1862,7 +1862,7 @@ export function ContentCalendarScreen({ businessId, perms }: ModuleProps) {
         type="button"
         size="sm"
         variant={view === "table" ? "hero" : "ghost"}
-        className="h-7 px-2.5 text-xs"
+        className="min-h-7 px-2.5 text-xs"
         onClick={() => setView("table")}
       >
         <List className="size-3.5" /> Table
@@ -1871,7 +1871,7 @@ export function ContentCalendarScreen({ businessId, perms }: ModuleProps) {
         type="button"
         size="sm"
         variant={view === "calendar" ? "hero" : "ghost"}
-        className="h-7 px-2.5 text-xs"
+        className="min-h-7 px-2.5 text-xs"
         onClick={() => setView("calendar")}
       >
         <CalendarDays className="size-3.5" /> Calendar

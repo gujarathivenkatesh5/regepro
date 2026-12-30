@@ -293,7 +293,7 @@ export function GrowthLaunchpad({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7 shrink-0 text-xs"
+                    className="min-h-7 shrink-0 text-xs"
                     onClick={() => onGo(step.tab)}
                   >
                     {step.ctaLabel} <ArrowRight className="size-3" />

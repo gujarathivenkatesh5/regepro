@@ -105,7 +105,7 @@ export function MediaGalleryUploader({
                 <Button
                   size="sm"
                   variant={item.is_primary ? "default" : "ghost"}
-                  className="h-6 px-1.5 text-[10px]"
+                  className="min-h-6 px-1.5 text-[10px]"
                   title="Set as primary"
                   onClick={() =>
                     void primaryFn({
@@ -125,7 +125,7 @@ export function MediaGalleryUploader({
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="h-6 px-1.5 text-destructive"
+                  className="min-h-6 px-1.5 text-destructive"
                   title="Remove from gallery"
                   onClick={() =>
                     void removeFn({ data: { businessId, id: item.id } })

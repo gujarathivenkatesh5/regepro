@@ -235,7 +235,7 @@ export function AssignedWorkPanel({
             type="button"
             size="sm"
             variant="outline"
-            className="h-8 text-xs"
+            className="min-h-8 text-xs"
             disabled={q.isFetching}
             onClick={() => void q.refetch()}
           >
@@ -246,7 +246,7 @@ export function AssignedWorkPanel({
               type="button"
               size="sm"
               variant="outline"
-              className="h-8 text-xs"
+              className="min-h-8 text-xs"
               onClick={() => onNavigate!("projects")}
             >
               Projects <ArrowRight className="size-3" />
@@ -257,7 +257,7 @@ export function AssignedWorkPanel({
               type="button"
               size="sm"
               variant="outline"
-              className="h-8 text-xs"
+              className="min-h-8 text-xs"
               onClick={() => onNavigate!("customisation_engine")}
             >
               Multi-Day Planner <ArrowRight className="size-3" />
@@ -321,7 +321,7 @@ export function AssignedWorkPanel({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-7 text-xs"
+                    className="min-h-7 text-xs"
                     onClick={() => onNavigate!("projects")}
                   >
                     Open projects <ArrowRight className="size-3" />
@@ -457,7 +457,7 @@ export function AssignedWorkPanel({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-7 text-xs"
+                    className="min-h-7 text-xs"
                     onClick={() => onNavigate!("shoots")}
                   >
                     Open shoots <ArrowRight className="size-3" />
@@ -512,7 +512,7 @@ export function AssignedWorkPanel({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-7 text-xs"
+                    className="min-h-7 text-xs"
                     onClick={() =>
                       onNavigate!(canJump("service_jobs") ? "service_jobs" : "industry_tools")
                     }
@@ -547,7 +547,7 @@ export function AssignedWorkPanel({
                             type="button"
                             size="sm"
                             variant="outline"
-                            className="h-7 px-2 text-[11px]"
+                            className="min-h-7 px-2 text-[11px]"
                             disabled={jobMut.isPending}
                             onClick={() => jobMut.mutate({ id: job.id, status: next })}
                           >
@@ -571,17 +571,17 @@ export function AssignedWorkPanel({
                 </h4>
                 <div className="flex flex-wrap gap-1.5">
                   {canJump("workflows") && workflows.length > 0 && (
-                    <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => onNavigate!("workflows")}>
+                    <Button type="button" size="sm" variant="ghost" className="min-h-7 text-xs" onClick={() => onNavigate!("workflows")}>
                       Workflows
                     </Button>
                   )}
                   {canJump("universal_workspace") && assets.length > 0 && (
-                    <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => onNavigate!("universal_workspace")}>
+                    <Button type="button" size="sm" variant="ghost" className="min-h-7 text-xs" onClick={() => onNavigate!("universal_workspace")}>
                       Equipment
                     </Button>
                   )}
                   {canJump("quotes") && quotes.length > 0 && (
-                    <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => onNavigate!("quotes")}>
+                    <Button type="button" size="sm" variant="ghost" className="min-h-7 text-xs" onClick={() => onNavigate!("quotes")}>
                       Quotations
                     </Button>
                   )}

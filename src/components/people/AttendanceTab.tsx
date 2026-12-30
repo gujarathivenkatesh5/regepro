@@ -391,7 +391,7 @@ function AttendanceRecords({
                 type="button"
                 size="sm"
                 variant={rosterFilter === id ? "hero" : "outline"}
-                className="h-7 px-2 text-xs"
+                className="min-h-7 px-2 text-xs"
                 onClick={() => setRosterFilter(id)}
               >
                 {label}

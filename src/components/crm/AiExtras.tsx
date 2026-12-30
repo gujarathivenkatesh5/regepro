@@ -438,7 +438,7 @@ export function SavedMixesAndCustomActions({
             size="sm"
             variant="outline"
             disabled={busy || !mixName.trim() || selectedTasks.length === 0}
-            className="h-9 text-xs"
+            className="min-h-9 text-xs"
             onClick={async () => {
               setBusy(true);
               try {
@@ -474,7 +474,7 @@ export function SavedMixesAndCustomActions({
                       size="sm"
                       variant="secondary"
                       disabled={busy || !renameText.trim()}
-                      className="h-9 text-[11px]"
+                      className="min-h-9 text-[11px]"
                       onClick={async () => {
                         setBusy(true);
                         try {
@@ -493,7 +493,7 @@ export function SavedMixesAndCustomActions({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-9 text-[11px]"
+                      className="min-h-9 text-[11px]"
                       onClick={() => setRenamingId(null)}
                     >
                       Cancel
@@ -593,7 +593,7 @@ export function SavedMixesAndCustomActions({
               size="sm"
               variant="outline"
               disabled={busy || !actName.trim() || actInstruction.trim().length < 5}
-              className="h-8 text-xs"
+              className="min-h-8 text-xs"
               onClick={async () => {
                 setBusy(true);
                 try {

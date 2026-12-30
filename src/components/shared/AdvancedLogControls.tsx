@@ -103,7 +103,7 @@ export function AdvancedLogControls({
             type="button"
             size="sm"
             variant={live ? "secondary" : "outline"}
-            className="h-7 gap-1 px-2 text-xs"
+            className="min-h-7 gap-1 px-2 text-xs"
             aria-pressed={live}
             onClick={onToggleLive}
           >

@@ -187,7 +187,7 @@ export function OtpLoginPanel({
             )}
           </div>
 
-          <Button type="submit" variant="hero" className="h-10" disabled={busy || !selectedReady}>
+          <Button type="submit" variant="hero" className="min-h-10" disabled={busy || !selectedReady}>
             {busy && <Loader2 className="animate-spin" />}
             Send 6-digit OTP
           </Button>
@@ -210,7 +210,7 @@ export function OtpLoginPanel({
               </InputOTPGroup>
             </InputOTP>
           </div>
-          <Button type="submit" variant="hero" className="h-10" disabled={busy || code.length < 6}>
+          <Button type="submit" variant="hero" className="min-h-10" disabled={busy || code.length < 6}>
             {busy && <Loader2 className="animate-spin" />}
             Verify &amp; sign in
           </Button>

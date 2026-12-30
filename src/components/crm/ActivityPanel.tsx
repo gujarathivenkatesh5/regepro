@@ -273,7 +273,7 @@ export function ActivityPanel({ businessId, leadId, customerId, leadIds = [], te
       {error ? (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
           <span>Couldn&apos;t load activity history: {error instanceof Error ? error.message : "Unknown error"}</span>
-          <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void refetch()}>Retry</Button>
+          <Button type="button" size="sm" variant="outline" className="min-h-7 text-xs" onClick={() => void refetch()}>Retry</Button>
         </div>
       ) : isLoading ? (
         <div className="h-16 animate-pulse rounded-lg bg-muted/40" />

@@ -1090,7 +1090,7 @@ function ManagePage() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                className="h-8 text-xs"
+                                className="min-h-8 text-xs"
                                 onClick={() => go("calendars")}
                               >
                                 <CalendarDays className="size-3.5" /> Calendar
@@ -1098,7 +1098,7 @@ function ManagePage() {
                             )}
                             <BusinessIdentifiers id={data.business.id} bid={data.business.bid} compact />
                             {!customHeaderTabs.has(current) && (
-                              <Button asChild variant="outline" size="sm" className="h-8 text-xs">
+                              <Button asChild variant="outline" size="sm" className="min-h-8 text-xs">
                                 <a href={`/review/${data.business.bid}`} target="_blank" rel="noreferrer">
                                   <ExternalLink className="size-3.5" /> Open review page
                                 </a>

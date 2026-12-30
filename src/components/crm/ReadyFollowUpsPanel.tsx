@@ -409,7 +409,7 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
                   setStatusFilter(f.value);
                   setVisibleLimit(PAGE_STEP);
                 }}
-                className="h-8 text-xs"
+                className="min-h-8 text-xs"
               >
                 {f.label}
                 <Badge variant="outline" className="ml-1 tabular-nums">
@@ -495,7 +495,7 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
                           asChild
                           size="sm"
                           variant={isContacted ? "outline" : "hero"}
-                          className="h-8 text-xs"
+                          className="min-h-8 text-xs"
                         >
                           <a
                             href={waHref}
@@ -508,7 +508,7 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
                         </Button>
                       )}
                       {item.channels.sms && smsHref && (
-                        <Button asChild size="sm" variant="outline" className="h-8 text-xs">
+                        <Button asChild size="sm" variant="outline" className="min-h-8 text-xs">
                           <a
                             href={smsHref}
                             onClick={() => promptMarkAfterSend(item, "sms")}
@@ -524,7 +524,7 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
                           variant="ghost"
                           disabled={isBusy}
                           onClick={() => void setContacted(item, false, item.contactedChannel ?? "manual")}
-                          className="h-8 text-xs text-muted-foreground hover:text-foreground"
+                          className="min-h-8 text-xs text-muted-foreground hover:text-foreground"
                         >
                           {isBusy ? (
                             <Loader2 className="size-3.5 animate-spin" />
@@ -540,7 +540,7 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
                           variant="secondary"
                           disabled={isBusy}
                           onClick={() => void setContacted(item, true, "manual")}
-                          className="h-8 text-xs"
+                          className="min-h-8 text-xs"
                         >
                           {isBusy ? (
                             <Loader2 className="size-3.5 animate-spin" />
@@ -567,7 +567,7 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-8 text-xs"
+                    className="min-h-8 text-xs"
                     onClick={() => setVisibleLimit((n) => n + PAGE_STEP)}
                   >
                     Show {Math.min(PAGE_STEP, filteredItems.length - displayedItems.length)} more
@@ -576,7 +576,7 @@ export function ReadyFollowUpsPanel({ businessId }: { businessId: string }) {
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-8 text-xs"
+                    className="min-h-8 text-xs"
                     onClick={() => setVisibleLimit(filteredItems.length)}
                   >
                     Show all ({filteredItems.length})

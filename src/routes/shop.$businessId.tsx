@@ -384,9 +384,9 @@ function ShopPage() {
                 <li className="flex justify-between text-muted-foreground"><span>GST</span><span>{formatMoney(t.tax, shopCurrency)}</span></li><li className="flex justify-between font-semibold"><span>Total</span><span>{formatMoney(total, shopCurrency)}</span></li></ul>
             )}
             {Number(shop.min_order) > 0 && <p className="text-xs text-muted-foreground tabular-nums">Minimum order {formatMoney(Number(shop.min_order), shopCurrency)}</p>}
-            <div className="flex gap-2">
-              {shop.accept_cod && <button type="button" aria-pressed={f.fulfilment === "delivery"} onClick={() => setF({ ...f, fulfilment: "delivery" })} className={`flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "delivery" ? "border-primary bg-primary/10" : "border-border"}`}>Delivery (cash)</button>}
-              {shop.allow_pickup && <button type="button" aria-pressed={f.fulfilment === "pickup"} onClick={() => setF({ ...f, fulfilment: "pickup" })} className={`flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "pickup" ? "border-primary bg-primary/10" : "border-border"}`}>Pickup</button>}
+            <div className="flex flex-wrap gap-2">
+              {shop.accept_cod && <button type="button" aria-pressed={f.fulfilment === "delivery"} onClick={() => setF({ ...f, fulfilment: "delivery" })} className={`min-w-[8.5rem] flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "delivery" ? "border-primary bg-primary/10" : "border-border"}`}>Delivery (cash)</button>}
+              {shop.allow_pickup && <button type="button" aria-pressed={f.fulfilment === "pickup"} onClick={() => setF({ ...f, fulfilment: "pickup" })} className={`min-w-[6.5rem] flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "pickup" ? "border-primary bg-primary/10" : "border-border"}`}>Pickup</button>}
             </div>
             <div className="grid gap-1.5"><Label htmlFor="sh-name">Name</Label><Input id="sh-name" required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
             <div className="grid gap-1.5"><Label htmlFor="sh-phone">Mobile</Label><Input id="sh-phone" required inputMode="tel" maxLength={30} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>

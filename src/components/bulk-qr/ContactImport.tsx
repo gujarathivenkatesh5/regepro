@@ -48,7 +48,7 @@ export function ContactImport({ available, onDone }: { available: { id: string; 
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Contact-list distribution</h2>
-        <Button type="button" size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => downloadSampleCsv("bulkQrContacts")}>
+        <Button type="button" size="sm" variant="ghost" className="min-h-7 gap-1 px-2 text-xs" onClick={() => downloadSampleCsv("bulkQrContacts")}>
           <Download className="size-3.5" /> Sample CSV
         </Button>
       </div>

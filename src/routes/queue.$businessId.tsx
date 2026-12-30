@@ -373,7 +373,7 @@ function QueuePage() {
             type="button"
             size="sm"
             variant="outline"
-            className="h-8 text-xs"
+            className="min-h-8 text-xs"
             disabled={isFetching}
             onClick={() => void refetch({ cancelRefetch: false })}
           >

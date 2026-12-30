@@ -486,7 +486,7 @@ export function RestaurantFloorPosPanel({
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-8 px-2"
+                            className="min-h-8 px-2"
                             aria-label={`Edit floor ${f.name}`}
                             disabled={busy}
                             onClick={() =>
@@ -512,7 +512,7 @@ export function RestaurantFloorPosPanel({
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-8 px-2 text-destructive hover:text-destructive"
+                            className="min-h-8 px-2 text-destructive hover:text-destructive"
                             aria-label={`Delete floor ${f.name}`}
                             disabled={busy}
                             onClick={() =>
@@ -610,7 +610,7 @@ export function RestaurantFloorPosPanel({
                   type="button"
                   size="sm"
                   variant={floorFilter === "all" ? "hero" : "outline"}
-                  className="h-8 text-xs"
+                  className="min-h-8 text-xs"
                   onClick={() => setFloorFilter("all")}
                 >
                   All floors ({tables.length})
@@ -619,7 +619,7 @@ export function RestaurantFloorPosPanel({
                   type="button"
                   size="sm"
                   variant={floorFilter === "__main__" ? "hero" : "outline"}
-                  className="h-8 text-xs"
+                  className="min-h-8 text-xs"
                   onClick={() => setFloorFilter("__main__")}
                 >
                   Main floor ({tableCountByFloor.get("__main__") ?? 0})
@@ -630,7 +630,7 @@ export function RestaurantFloorPosPanel({
                     type="button"
                     size="sm"
                     variant={floorFilter === f.id ? "hero" : "outline"}
-                    className="h-8 text-xs"
+                    className="min-h-8 text-xs"
                     onClick={() => setFloorFilter(f.id)}
                   >
                     {f.name} ({tableCountByFloor.get(f.id) ?? 0})

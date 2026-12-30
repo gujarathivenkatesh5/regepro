@@ -35,7 +35,7 @@ export function ColorField({ id, label, value, onChange, defaultValue, brand = [
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
         <Label htmlFor={`${id}-hex`} className="min-w-0 truncate text-xs">{label}</Label>
         {def && def !== hex && (
-          <Button size="sm" variant="ghost" className="h-6 shrink-0 px-2 text-xs" onClick={() => onChange(def)} aria-label={`Reset ${label} to default`}>
+          <Button size="sm" variant="ghost" className="min-h-6 shrink-0 px-2 text-xs" onClick={() => onChange(def)} aria-label={`Reset ${label} to default`}>
             <RotateCcw className="size-3" /> Reset
           </Button>
         )}

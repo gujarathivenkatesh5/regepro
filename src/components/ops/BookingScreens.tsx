@@ -354,7 +354,7 @@ export function AppointmentsScreen({ businessId, perms, timezone }: ModuleProps)
                 type="button"
                 size="sm"
                 variant={viewMode === "columns" ? "secondary" : "ghost"}
-                className="h-7 px-2 text-xs"
+                className="min-h-7 px-2 text-xs"
                 aria-pressed={viewMode === "columns"}
                 onClick={() => setViewMode("columns")}
               >
@@ -364,7 +364,7 @@ export function AppointmentsScreen({ businessId, perms, timezone }: ModuleProps)
                 type="button"
                 size="sm"
                 variant={viewMode === "timeline" ? "secondary" : "ghost"}
-                className="h-7 px-2 text-xs"
+                className="min-h-7 px-2 text-xs"
                 aria-pressed={viewMode === "timeline"}
                 onClick={() => setViewMode("timeline")}
               >
@@ -548,7 +548,7 @@ export function AppointmentsScreen({ businessId, perms, timezone }: ModuleProps)
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-7 shrink-0 px-2 text-xs"
+                        className="min-h-7 shrink-0 px-2 text-xs"
                         aria-label={`Quick book for ${c.name}`}
                         onClick={() => setQuickBookResource({ id: c.id, name: c.name })}
                       >
@@ -1844,7 +1844,7 @@ export function QueueScreen({ businessId, perms, timezone }: ModuleProps) {
                       <div className="flex flex-wrap gap-2">
                         <Button
                           type="button"
-                          className="flex-1"
+                          className="min-w-[7.5rem] flex-1"
                           variant="hero"
                           disabled={busy === c.id}
                           onClick={() => void next(c.id)}
@@ -1921,7 +1921,7 @@ export function QueueScreen({ businessId, perms, timezone }: ModuleProps) {
                           type="submit"
                           size="sm"
                           variant="glass"
-                          className="h-8 text-xs"
+                          className="min-h-8 text-xs"
                           disabled={issuingCounter === c.id}
                         >
                           {issuingCounter === c.id ? (

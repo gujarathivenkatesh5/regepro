@@ -512,7 +512,7 @@ function WalletAuthPanel({
             <Button
               type="button"
               size="sm"
-              className="h-8 whitespace-nowrap"
+              className="min-h-8"
               variant={mobileMode === "signin" ? "secondary" : "ghost"}
               onClick={() => setMobileMode("signin")}
             >
@@ -521,7 +521,7 @@ function WalletAuthPanel({
             <Button
               type="button"
               size="sm"
-              className="h-8 whitespace-nowrap"
+              className="min-h-8"
               variant={mobileMode === "signup" ? "secondary" : "ghost"}
               onClick={() => setMobileMode("signup")}
             >
@@ -625,7 +625,7 @@ function WalletAuthPanel({
               </p>
             )}
           </div>
-          <Button type="submit" className="h-10" disabled={busy}>
+          <Button type="submit" className="min-h-10" disabled={busy}>
             {busy && <Loader2 className="animate-spin" />}{" "}
             {mobileMode === "signup" ? "Create wallet & continue" : "Sign in to this wallet"}
           </Button>
@@ -714,7 +714,7 @@ function WalletAuthPanel({
             <Button
               type="button"
               size="sm"
-              className="h-8 whitespace-nowrap"
+              className="min-h-8"
               variant={emailMode === "signin" ? "secondary" : "ghost"}
               onClick={() => setEmailMode("signin")}
             >
@@ -723,7 +723,7 @@ function WalletAuthPanel({
             <Button
               type="button"
               size="sm"
-              className="h-8 whitespace-nowrap"
+              className="min-h-8"
               variant={emailMode === "signup" ? "secondary" : "ghost"}
               onClick={() => setEmailMode("signup")}
             >
@@ -802,7 +802,7 @@ function WalletAuthPanel({
               </div>
             </>
           )}
-          <Button type="submit" className="h-10" disabled={busy}>
+          <Button type="submit" className="min-h-10" disabled={busy}>
             {busy && <Loader2 className="animate-spin" />} Email me a sign-in link &amp; code
           </Button>
           <button

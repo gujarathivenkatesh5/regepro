@@ -212,7 +212,7 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2.5 text-xs"
+                  className="min-h-7 px-2.5 text-xs"
                   onClick={() =>
                     setF({
                       ...f,
@@ -226,7 +226,7 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-7 px-2.5 text-xs"
+                  className="min-h-7 px-2.5 text-xs"
                   onClick={() =>
                     setF({
                       ...f,

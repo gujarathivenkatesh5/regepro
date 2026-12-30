@@ -604,7 +604,7 @@ export function AgencyScreen({ businessId }: ModuleProps) {
                     <span className="truncate">{p.name}</span>
                     <span className="text-xs text-muted-foreground">{p.id}</span>
                   </label>
-                  <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" asChild>
+                  <Button type="button" size="sm" variant="ghost" className="min-h-7 px-2 text-xs" asChild>
                     <a href={`/manage/${p.id}`}>
                       <ExternalLink className="size-3" /> Open workspace
                     </a>

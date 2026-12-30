@@ -449,7 +449,7 @@ function AuthPage() {
                 <Button
                   type="submit"
                   variant="hero"
-                  className="h-10"
+                  className="min-h-10"
                   disabled={busy || !isValidOtpCode(otp)}
                 >
                   {busy ? "Verifying…" : kindMeta.button}
@@ -561,7 +561,7 @@ function AuthPage() {
                     )}
                   </div>
                 )}
-                <Button type="submit" variant="hero" className="h-10" disabled={busy}>
+                <Button type="submit" variant="hero" className="min-h-10" disabled={busy}>
                   {busy
                     ? "Please wait…"
                     : mode === "signin"

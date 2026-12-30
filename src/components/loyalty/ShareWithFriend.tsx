@@ -41,10 +41,10 @@ export function ShareWithFriend({ programId, refCode, businessName, programName,
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <Button variant="tile" className="h-11 rounded-lg" asChild><a href={`https://wa.me/?text=${enc}`} target="_blank" rel="noreferrer" onClick={() => track("whatsapp")}><MessageCircle className="text-success" /> WhatsApp</a></Button>
-        <Button variant="tile" className="h-11 rounded-lg" asChild><a href={`sms:?&body=${enc}`} onClick={() => track("sms")}><MessageSquare className="text-primary" /> SMS</a></Button>
-        <Button variant="tile" className="h-11 rounded-lg" asChild><a href={`mailto:?subject=${encodeURIComponent(`Join ${businessName}'s ${programName}`)}&body=${enc}`} onClick={() => track("email")}><Mail className="text-brand-2" /> Email</a></Button>
-        <Button variant="tile" className="h-11 rounded-lg" onClick={copyLink}><Copy className="text-muted-foreground" /> Copy link</Button>
+        <Button variant="tile" className="min-h-11 rounded-lg" asChild><a href={`https://wa.me/?text=${enc}`} target="_blank" rel="noreferrer" onClick={() => track("whatsapp")}><MessageCircle className="text-success" /> WhatsApp</a></Button>
+        <Button variant="tile" className="min-h-11 rounded-lg" asChild><a href={`sms:?&body=${enc}`} onClick={() => track("sms")}><MessageSquare className="text-primary" /> SMS</a></Button>
+        <Button variant="tile" className="min-h-11 rounded-lg" asChild><a href={`mailto:?subject=${encodeURIComponent(`Join ${businessName}'s ${programName}`)}&body=${enc}`} onClick={() => track("email")}><Mail className="text-brand-2" /> Email</a></Button>
+        <Button variant="tile" className="min-h-11 rounded-lg" onClick={copyLink}><Copy className="text-muted-foreground" /> Copy link</Button>
       </div>
       <Button className="h-12 rounded-lg font-semibold" onClick={() => { track("web_share"); if (canShare) void navigator.share({ title: programName, text, url }).catch(() => undefined); else void copyLink(); }}><Share2 /> Share referral link</Button>
       <div className="grid justify-items-center gap-1 text-center">

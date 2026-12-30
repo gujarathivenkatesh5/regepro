@@ -1018,12 +1018,12 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                       <p className="text-center text-[11px] tabular-nums text-muted-foreground">
                         Showing {visibleCol.length} of {col.length} leads
                       </p>
-                      <div className="flex items-center justify-center gap-1.5">
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
-                          className="h-8 flex-1 text-xs"
+                          className="min-h-8 min-w-[7rem] flex-1 text-xs"
                           onClick={() =>
                             setColLimits((prev) => ({
                               ...prev,
@@ -1037,7 +1037,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-8 text-xs"
+                          className="min-h-8 text-xs"
                           onClick={() =>
                             setColLimits((prev) => ({
                               ...prev,
@@ -1551,7 +1551,7 @@ function LeadCard({
                 variant="outline"
                 disabled={busy}
                 onClick={onMarkContacted}
-                className={cn("h-8 text-xs", !canAssign && "flex-1")}
+                className={cn("min-h-8 text-xs", !canAssign && "min-w-[8.5rem] flex-1")}
               >
                 {busy ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
                 Mark contacted

@@ -254,7 +254,7 @@ export function PlaybookPreview({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-8 min-h-8 gap-1 px-2.5 text-[11px]"
+                  className="min-h-8 min-h-8 gap-1 px-2.5 text-[11px]"
                   onClick={() =>
                     copyTextSafely(
                       section.body,
@@ -271,7 +271,7 @@ export function PlaybookPreview({
                       type="button"
                       size="sm"
                       variant="hero"
-                      className="h-8 min-h-8 gap-1 px-2.5 text-[11px]"
+                      className="min-h-8 min-h-8 gap-1 px-2.5 text-[11px]"
                       onClick={() =>
                         toast.warning(
                           "This message is too long for a direct WhatsApp link (over 2,000 characters encoded). Click Copy and paste it into WhatsApp.",
@@ -285,13 +285,13 @@ export function PlaybookPreview({
                       type="button"
                       size="sm"
                       variant="hero"
-                      className="h-8 min-h-8 gap-1 px-2.5 text-[11px]"
+                      className="min-h-8 min-h-8 gap-1 px-2.5 text-[11px]"
                       onClick={() => onOpenWhatsApp(section.body, waUrl)}
                     >
                       <MessageCircle className="size-3" /> Send WhatsApp
                     </Button>
                   ) : (
-                    <Button asChild size="sm" variant="hero" className="h-8 min-h-8 gap-1 px-2.5 text-[11px]">
+                    <Button asChild size="sm" variant="hero" className="min-h-8 min-h-8 gap-1 px-2.5 text-[11px]">
                       <a href={waUrl} target="_blank" rel="noopener noreferrer">
                         <MessageCircle className="size-3" /> Send WhatsApp
                       </a>
@@ -304,7 +304,7 @@ export function PlaybookPreview({
                       type="button"
                       size="sm"
                       variant="secondary"
-                      className="h-8 min-h-8 gap-1 px-2.5 text-[11px]"
+                      className="min-h-8 min-h-8 gap-1 px-2.5 text-[11px]"
                       onClick={() =>
                         toast.warning(
                           "This email is too long for a direct email link (over 2,000 characters encoded). Click Copy and paste it into your email app.",
@@ -318,7 +318,7 @@ export function PlaybookPreview({
                       type="button"
                       size="sm"
                       variant="secondary"
-                      className="h-8 min-h-8 gap-1 px-2.5 text-[11px]"
+                      className="min-h-8 min-h-8 gap-1 px-2.5 text-[11px]"
                       onClick={() =>
                         onOpenEmail(emailParts.subject || section.heading, emailParts.body, mailUrl)
                       }
@@ -326,7 +326,7 @@ export function PlaybookPreview({
                       <Mail className="size-3" /> Open Email
                     </Button>
                   ) : (
-                    <Button asChild size="sm" variant="secondary" className="h-8 min-h-8 gap-1 px-2.5 text-[11px]">
+                    <Button asChild size="sm" variant="secondary" className="min-h-8 min-h-8 gap-1 px-2.5 text-[11px]">
                       <a href={mailUrl}>
                         <Mail className="size-3" /> Open Email
                       </a>

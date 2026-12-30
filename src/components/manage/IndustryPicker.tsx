@@ -350,7 +350,7 @@ export function IndustryPicker({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-7 px-2 text-xs"
+            className="min-h-7 px-2 text-xs"
             onClick={() => void settings.refetch()}
           >
             <RefreshCw className="size-3" /> Retry
@@ -458,7 +458,7 @@ export function IndustryPicker({
               type="button"
               size="sm"
               variant="outline"
-              className="h-7 bg-background text-xs"
+              className="min-h-7 bg-background text-xs"
               onClick={() => setChangingCat((v) => !v)}
             >
               {changingCat ? "Done" : "Change industry"}
@@ -467,7 +467,7 @@ export function IndustryPicker({
               type="button"
               size="sm"
               variant="ghost"
-              className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+              className="min-h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
               onClick={clearAll}
             >
               <X className="size-3" /> Clear

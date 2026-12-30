@@ -435,13 +435,13 @@ function WorkPage() {
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 text-xs"
+              className="min-h-8 text-xs"
               onClick={() => void navigate({ search: { view: "calendars" }, replace: true, resetScroll: false })}
             >
               <CalendarDays className="size-3.5" /> Calendar
             </Button>
           )}
-          <Button asChild variant="outline" size="sm" className="h-8 text-xs">
+          <Button asChild variant="outline" size="sm" className="min-h-8 text-xs">
             <Link to="/account" hash="permissions">
               <Bell className="size-3.5" /> Device alerts
             </Link>

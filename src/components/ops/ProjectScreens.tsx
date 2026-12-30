@@ -881,7 +881,7 @@ function ProjectDetail({
                                     type="button"
                                     size="sm"
                                     variant="ghost"
-                                    className="h-7 px-2 text-xs"
+                                    className="min-h-7 px-2 text-xs"
                                     onClick={() => startTimer(item.id)}
                                   >
                                     <Play className="size-3" /> Timer

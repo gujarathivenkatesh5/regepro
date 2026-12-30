@@ -867,7 +867,7 @@ function FormFieldsBuilder({
           options={ENQUIRY_FIELD_TYPES.map((t) => ({ value: t, label: ENQUIRY_FIELD_TYPE_LABELS[t] }))}
           className="min-w-[160px] flex-1"
         />
-        <Button type="button" variant="hero" className="h-9" disabled={fields.length >= 40} onClick={addField}>
+        <Button type="button" variant="hero" className="min-h-9" disabled={fields.length >= 40} onClick={addField}>
           <Plus className="size-4" /> Add field
         </Button>
       </div>

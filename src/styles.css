@@ -401,30 +401,27 @@
   --spacing: 0.205rem;
 }
 /* Keep interactive controls, icons, checkboxes, and rating stars at comfortable sizes under compact density. */
-:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]).h-11 {
+:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]):is(.h-11, .min-h-11) {
   min-height: 44px;
 }
-:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]).h-10 {
+:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]):is(.h-10, .min-h-10) {
   min-height: 40px;
 }
-:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]).h-9,
-:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]).size-9 {
+:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]):is(.h-9, .min-h-9, .size-9) {
   min-height: 36px;
 }
 :root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).w-9,
 :root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).size-9 {
   min-width: 36px;
 }
-:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]).h-8,
-:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]).size-8 {
+:root[data-density="compact"] :is(button, [role="button"], [role="combobox"], a[class*="inline-flex"]):is(.h-8, .min-h-8, .size-8) {
   min-height: 32px;
 }
 :root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).w-8,
 :root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).size-8 {
   min-width: 32px;
 }
-:root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).h-7,
-:root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).size-7 {
+:root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]):is(.h-7, .min-h-7, .size-7) {
   min-height: 28px;
 }
 :root[data-density="compact"] :is(button, [role="button"], a[class*="inline-flex"]).w-7,

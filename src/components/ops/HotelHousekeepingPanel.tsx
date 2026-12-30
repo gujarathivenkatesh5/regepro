@@ -251,7 +251,7 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
             type="button"
             size="sm"
             variant="outline"
-            className="h-7 text-xs"
+            className="min-h-7 text-xs"
             onClick={() => {
               if (opsQ.isError) void opsQ.refetch();
               if (staysQ.isError) void staysQ.refetch();
@@ -497,7 +497,7 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
                           type="button"
                           size="sm"
                           variant="outline"
-                          className="h-7 text-xs"
+                          className="min-h-7 text-xs"
                           disabled={busy === t.id}
                           onClick={() => void updateTask(t.id, next)}
                         >
@@ -508,7 +508,7 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-7 px-2"
+                        className="min-h-7 px-2"
                         aria-label={`Edit ${t.title}`}
                         disabled={busy === t.id}
                         onClick={() =>
@@ -531,7 +531,7 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-7 px-2 text-destructive hover:text-destructive"
+                        className="min-h-7 px-2 text-destructive hover:text-destructive"
                         aria-label={`Delete ${t.title}`}
                         disabled={busy === t.id}
                         onClick={() => setDeleteTarget({ id: t.id, title: t.title })}

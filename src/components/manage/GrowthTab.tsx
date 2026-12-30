@@ -347,7 +347,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
         <div className="flex flex-wrap items-center gap-2">
           <Popover>
             <PopoverTrigger asChild>
-              <Button variant="outline" className="h-9">
+              <Button variant="outline" className="min-h-9">
                 <SlidersHorizontal className="size-3.5" /> Customize
               </Button>
             </PopoverTrigger>
@@ -368,12 +368,12 @@ export function GrowthTab({ businessId }: { businessId: string }) {
               ))}
             </PopoverContent>
           </Popover>
-          <Button variant="outline" className="h-9" onClick={exportReport}>
+          <Button variant="outline" className="min-h-9" onClick={exportReport}>
             <Download className="size-3.5" /> Export CSV
           </Button>
           <Button
             variant="outline"
-            className="h-9"
+            className="min-h-9"
             disabled={isFetching}
             onClick={() => void refetch()}
           >

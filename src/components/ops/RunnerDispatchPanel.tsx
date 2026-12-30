@@ -305,7 +305,7 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
                     type="button"
                     size="sm"
                     variant="hero"
-                    className="flex-1"
+                    className="min-w-[8.5rem] flex-1"
                     disabled={busy === t.id}
                     onClick={() =>
                       void act(
@@ -389,7 +389,7 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
                           type="button"
                           size="sm"
                           variant="outline"
-                          className="h-7 text-xs"
+                          className="min-h-7 text-xs"
                           disabled={busy === tbl.id}
                           onClick={() =>
                             void act(
@@ -418,7 +418,7 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-7 text-xs"
+                          className="min-h-7 text-xs"
                           disabled={busy === tbl.id}
                           onClick={() =>
                             void act(
@@ -450,7 +450,7 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs"
+                        className="min-h-7 text-xs"
                         disabled={busy === tbl.id}
                         onClick={() =>
                           void act(
@@ -471,7 +471,7 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs"
+                        className="min-h-7 text-xs"
                         disabled={busy === tbl.id}
                         onClick={() =>
                           void act(
@@ -492,7 +492,7 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-7 text-xs"
+                        className="min-h-7 text-xs"
                         disabled={busy === tbl.id}
                         onClick={() =>
                           void act(
@@ -593,7 +593,7 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
           <span>
             {isFood ? "Couldn't load KOT status badges." : "Couldn't load order status badges."}
           </span>
-          <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void kotQ.refetch()}>
+          <Button type="button" size="sm" variant="outline" className="min-h-7 text-xs" onClick={() => void kotQ.refetch()}>
             Retry
           </Button>
         </div>
@@ -745,7 +745,7 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
                         type="button"
                         size="sm"
                         variant="hero"
-                        className="flex-1"
+                        className="min-w-[8.5rem] flex-1"
                         disabled={busy === o.id}
                         onClick={() => void setStatus(o.id, next)}
                       >
@@ -795,7 +795,7 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
                         orderId={o.id}
                         source="customer_orders"
                         orderLabel={o.order_no}
-                        className="h-8"
+                        className="min-h-8"
                       />
                     )}
                   </div>

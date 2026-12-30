@@ -1,16 +1,27 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
+  Columns3,
+  Copy,
   ExternalLink,
+  List,
   Loader2,
   Megaphone,
+  MessageCircle,
   Plus,
   RefreshCw,
+  RotateCcw,
   SkipForward,
+  Ticket,
+  Users,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -19,13 +30,27 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { SectionCard, Stat } from "@/components/manage/shared";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
-import { has, StatusBadge, useCurrency, type ModuleProps } from "./common";
+import { ShareLink } from "@/components/operations/ShareLink";
+import { copyText } from "@/components/review/copy-text";
+import { has, StatusBadge, useBusinessLocale, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
 import { emitLiveSync } from "@/lib/live-sync";
 import { WEEKDAYS } from "@/lib/people-rules";
 import { invitationOrigin } from "@/lib/public-origin";
+import { whatsappReminder } from "@/lib/operations";
+import { daySlots, localDateYmd, weekdayOf, zonedToUtcIso } from "@/lib/ops-rules";
+import { hoursFor, type SpecialDay } from "@/lib/capacity-rules";
+import { playNotificationSound, unlockNotificationAudio } from "@/lib/notification-sound";
 
 const APPT_STATUS = opts([
   ["requested", "Requested"],
@@ -36,8 +61,53 @@ const APPT_STATUS = opts([
   ["no_show", "No-show"],
   ["waitlist", "Waitlist"],
 ]);
-const dayStr = (d: Date) =>
-  new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+function shiftYmd(ymd: string, deltaDays: number): string {
+  const ms = Date.parse(`${ymd}T12:00:00Z`);
+  if (!Number.isFinite(ms)) return ymd;
+  return new Date(ms + deltaDays * 86_400_000).toISOString().slice(0, 10);
+}
+
+function formatTimeInTz(iso: string, timeZone: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return "—";
+  try {
+    return new Intl.DateTimeFormat([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone,
+    }).format(dt);
+  } catch {
+    return dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+}
+
+function formatDurationMs(avgMs: number | null): string {
+  if (avgMs === null || !Number.isFinite(avgMs)) return "—";
+  const mins = avgMs / 60_000;
+  if (mins > 0 && mins < 1) return "< 1 min";
+  return `${Math.round(mins)} min`;
+}
+
+const QUEUE_CHIME_KEY = "rgp:queue-call-chime";
+
+function readQueueChimePref(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(QUEUE_CHIME_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeQueueChimePref(on: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(QUEUE_CHIME_KEY, on ? "1" : "0");
+  } catch {
+    // Private browsing / quota exceeded
+  }
+}
 
 type ResourceOpt = {
   id: string;
@@ -46,29 +116,46 @@ type ResourceOpt = {
   staff_id: string | null;
 };
 
-export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
+export function AppointmentsScreen({ businessId, perms, timezone }: ModuleProps) {
   const write = has(perms, "bookings.manage");
-  const currency = useCurrency(businessId);
-  const [day, setDay] = useState(dayStr(new Date()));
+  const locale = useBusinessLocale(businessId);
+  const currency = locale.currency;
+  const tz = timezone || locale.timezone || "UTC";
+  const todayStr = localDateYmd(new Date(), tz);
+  const [day, setDay] = useState(() => localDateYmd(new Date(), timezone || locale.timezone));
+  const dayEditedRef = useRef(false);
   const [resourceFilter, setResourceFilter] = useState<string>("all");
+  const [viewMode, setViewMode] = useState<"columns" | "timeline">("columns");
+  const [quickBookResource, setQuickBookResource] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
   const qc = useQueryClient();
 
   useEffect(() => {
     setResourceFilter("all");
-  }, [businessId]);
+    dayEditedRef.current = false;
+    setDay(localDateYmd(new Date(), tz));
+  }, [businessId, tz]);
+
+  useEffect(() => {
+    if (!dayEditedRef.current) {
+      setDay(todayStr);
+    }
+  }, [todayStr]);
 
   const { data, error, refetch } = useQuery({
-    queryKey: ["appt-day", businessId, day],
+    queryKey: ["appt-day", businessId, day, tz],
     queryFn: async () => {
-      const start = new Date(`${day}T00:00:00`);
-      const end = new Date(start.getTime() + 86_400_000);
+      const startIso = zonedToUtcIso(day, "00:00", tz);
+      const endIso = zonedToUtcIso(shiftYmd(day, 1), "00:00", tz);
       const [a, r] = await Promise.all([
         db
           .from("appointments")
           .select("*")
           .eq("business_id", businessId)
-          .gte("starts_at", start.toISOString())
-          .lt("starts_at", end.toISOString())
+          .gte("starts_at", startIso)
+          .lt("starts_at", endIso)
           .order("starts_at"),
         db
           .from("resources")
@@ -104,31 +191,186 @@ export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
     else syncCalendarAndPulse();
   }
 
-  const shift = (n: number) =>
-    setDay(dayStr(new Date(new Date(`${day}T12:00:00`).getTime() + n * 86_400_000)));
+  function updateDay(next: string) {
+    dayEditedRef.current = true;
+    setDay(next);
+  }
 
-  const filteredAppts = (data?.appts ?? []).filter((a) => {
-    if (resourceFilter === "all") return true;
-    if (resourceFilter === "none") return !a["resource_id"];
-    return String(a["resource_id"] ?? "") === resourceFilter;
-  });
+  const shift = (n: number) => updateDay(shiftYmd(day, n));
 
-  const cols: ResourceOpt[] = [
-    ...(data?.res ?? []),
-    { id: "", name: "No calendar", kind: "", staff_id: null },
-  ].filter((c) => {
-    if (resourceFilter === "none") return c.id === "";
-    if (resourceFilter !== "all") return c.id === resourceFilter;
-    return c.id !== "" || filteredAppts.some((a) => !a["resource_id"]);
-  });
+  const filteredAppts = useMemo(
+    () =>
+      (data?.appts ?? []).filter((a) => {
+        if (resourceFilter === "all") return true;
+        if (resourceFilter === "none") return !a["resource_id"];
+        return String(a["resource_id"] ?? "") === resourceFilter;
+      }),
+    [data?.appts, resourceFilter],
+  );
+
+  const cols: ResourceOpt[] = useMemo(
+    () =>
+      [
+        ...(data?.res ?? []),
+        { id: "", name: "No calendar", kind: "", staff_id: null },
+      ].filter((c) => {
+        if (resourceFilter === "none") return c.id === "";
+        if (resourceFilter !== "all") return c.id === resourceFilter;
+        return c.id !== "" || filteredAppts.some((a) => !a["resource_id"]);
+      }),
+    [data?.res, resourceFilter, filteredAppts],
+  );
+
+  const resourceNameMap = useMemo(() => {
+    const m = new Map<string, ResourceOpt>();
+    for (const r of data?.res ?? []) m.set(r.id, r);
+    return m;
+  }, [data?.res]);
+
+  async function copyCancelLink(token: string) {
+    const url = `${invitationOrigin()}/booking/${token}`;
+    if (await copyText(url)) toast.success("Customer cancel link copied");
+    else toast.error("Could not copy customer cancel link");
+  }
+
+  function renderAppointmentActions(a: Row, compact?: boolean) {
+    const statusVal = String(a["status"]);
+    const phone = String(a["customer_phone"] ?? "");
+    const customerName = String(a["customer_name"] ?? "there");
+    const serviceName = String(a["service_name"] ?? "").trim();
+    const startLabel = formatTimeInTz(String(a["starts_at"]), tz);
+    const cancelToken = typeof a["cancel_token"] === "string" ? a["cancel_token"] : "";
+    const waText = `Hi ${customerName}, reminder for your ${serviceName || "appointment"}${locale.businessName ? ` at ${locale.businessName}` : ""} on ${day} at ${startLabel}.`;
+    const waUrl = phone
+      ? whatsappReminder(phone, waText, locale.country || locale.countryIso)
+      : null;
+
+    return (
+      <div className="mt-2 flex flex-wrap gap-1">
+        {write && statusVal === "requested" && (
+          <Button
+            type="button"
+            size="sm"
+            variant="glass"
+            onClick={() => void setStatus(a, "confirmed")}
+          >
+            Confirm
+          </Button>
+        )}
+        {write && ["confirmed", "requested"].includes(statusVal) && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => void setStatus(a, "checked_in")}
+          >
+            Check in
+          </Button>
+        )}
+        {write && ["confirmed", "checked_in"].includes(statusVal) && (
+          <Button
+            type="button"
+            size="sm"
+            variant="glass"
+            onClick={() => void setStatus(a, "completed")}
+          >
+            Done
+          </Button>
+        )}
+        {write && ["confirmed", "requested"].includes(statusVal) && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => void setStatus(a, "no_show")}
+          >
+            No-show
+          </Button>
+        )}
+        {write && ["requested", "confirmed", "checked_in"].includes(statusVal) && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="text-destructive hover:text-destructive"
+            onClick={() => void setStatus(a, "cancelled")}
+          >
+            Cancel
+          </Button>
+        )}
+        {waUrl && (
+          <Button type="button" asChild size="sm" variant="ghost">
+            <a
+              href={waUrl}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`Send WhatsApp reminder to ${customerName}`}
+            >
+              <MessageCircle className="size-3.5" aria-hidden />
+              {!compact && "WhatsApp"}
+            </a>
+          </Button>
+        )}
+        {cancelToken && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-label={`Copy cancel link for ${customerName}`}
+            onClick={() => void copyCancelLink(cancelToken)}
+          >
+            <Copy className="size-3.5" aria-hidden />
+            {!compact && "Cancel link"}
+          </Button>
+        )}
+      </div>
+    );
+  }
+
+  function renderGuestBadge(a: Row) {
+    const guests = Number(a["guests"] ?? 1);
+    if (!(guests > 1)) return null;
+    return (
+      <Badge variant="secondary" className="gap-1">
+        <Users className="size-3" aria-hidden />
+        {guests} guests
+      </Badge>
+    );
+  }
 
   return (
     <div className="grid gap-4">
       <SectionCard
         title="Day calendar"
-        description="Appointments for the chosen day, one column per staff member, doctor, room or piece of equipment."
+        description={`Appointments for the chosen day (${tz}), one column per staff member, doctor, room or piece of equipment.`}
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              role="group"
+              aria-label="Calendar view mode"
+              className="inline-flex rounded-md border border-border bg-background p-0.5"
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant={viewMode === "columns" ? "secondary" : "ghost"}
+                className="h-7 px-2 text-xs"
+                aria-pressed={viewMode === "columns"}
+                onClick={() => setViewMode("columns")}
+              >
+                <Columns3 className="size-3.5" aria-hidden /> Columns
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={viewMode === "timeline" ? "secondary" : "ghost"}
+                className="h-7 px-2 text-xs"
+                aria-pressed={viewMode === "timeline"}
+                onClick={() => setViewMode("timeline")}
+              >
+                <List className="size-3.5" aria-hidden /> Timeline
+              </Button>
+            </div>
             <select
               aria-label="Filter by staff, doctor, or room calendar"
               className="h-9 rounded-md border border-border bg-background px-2 text-xs"
@@ -158,7 +400,7 @@ export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
               aria-label="Day"
               className="w-40"
               value={day}
-              onChange={(e) => setDay(e.target.value)}
+              onChange={(e) => updateDay(e.target.value)}
             />
             <Button
               type="button"
@@ -169,8 +411,17 @@ export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
             >
               <ChevronRight />
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={day === todayStr ? "secondary" : "outline"}
+              disabled={day === todayStr}
+              onClick={() => updateDay(todayStr)}
+            >
+              <Calendar className="size-3.5" aria-hidden /> Today
+            </Button>
             <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
-              <RefreshCw className="size-3.5" /> Refresh
+              <RefreshCw className="size-3.5" aria-hidden /> Refresh
             </Button>
           </div>
         }
@@ -187,125 +438,182 @@ export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
           </div>
         ) : !data ? (
           <div className="h-24 animate-pulse rounded-xl bg-secondary/40" />
-        ) : filteredAppts.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            {data.appts.length === 0
-              ? "No appointments on this day."
-              : "No appointments match this calendar filter."}
-          </p>
+        ) : viewMode === "timeline" ? (
+          filteredAppts.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-muted-foreground">
+              <p>
+                {data.appts.length === 0
+                  ? "No appointments on this day."
+                  : "No appointments match this calendar filter."}
+              </p>
+              {write && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="glass"
+                  onClick={() =>
+                    setQuickBookResource({
+                      id: resourceFilter !== "all" && resourceFilter !== "none" ? resourceFilter : "",
+                      name:
+                        resourceFilter !== "all" && resourceFilter !== "none"
+                          ? (resourceNameMap.get(resourceFilter)?.name ?? "Calendar")
+                          : "Appointment",
+                    })
+                  }
+                >
+                  <Plus className="size-3.5" aria-hidden /> Quick book
+                </Button>
+              )}
+            </div>
+          ) : (
+            <ul className="divide-y divide-border rounded-xl border border-border">
+              {filteredAppts.map((a) => {
+                const statusVal = String(a["status"]);
+                const resId = String(a["resource_id"] ?? "");
+                const res = resId ? resourceNameMap.get(resId) : undefined;
+                return (
+                  <li
+                    key={a.id}
+                    className="flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-start sm:justify-between"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 font-medium tabular-nums">
+                          <Clock className="size-3.5 text-muted-foreground" aria-hidden />
+                          {formatTimeInTz(String(a["starts_at"]), tz)}–
+                          {formatTimeInTz(String(a["ends_at"]), tz)}
+                        </span>
+                        <span className="font-medium">
+                          {String(a["customer_name"])}
+                          {a["customer_phone"] ? ` · ${String(a["customer_phone"])}` : ""}
+                        </span>
+                        <StatusBadge value={statusVal} />
+                        {renderGuestBadge(a)}
+                        <Badge variant="outline">
+                          {res ? `${res.name}${res.kind ? ` · ${res.kind}` : ""}` : "No calendar"}
+                        </Badge>
+                        {a["source"] === "online" && (
+                          <span className="text-[11px] text-muted-foreground">online</span>
+                        )}
+                      </div>
+                      {Boolean(a["service_name"]) && (
+                        <p className="text-xs text-muted-foreground">
+                          {String(a["service_name"] || "")}
+                        </p>
+                      )}
+                    </div>
+                    <div className="shrink-0">{renderAppointmentActions(a)}</div>
+                  </li>
+                );
+              })}
+            </ul>
+          )
+        ) : cols.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-muted-foreground">
+            <p>
+              {data.appts.length === 0
+                ? "No appointments on this day."
+                : "No appointments match this calendar filter."}
+            </p>
+            {write && (
+              <Button
+                type="button"
+                size="sm"
+                variant="glass"
+                onClick={() => setQuickBookResource({ id: "", name: "Appointment" })}
+              >
+                <Plus className="size-3.5" aria-hidden /> Quick book
+              </Button>
+            )}
+          </div>
         ) : (
           <div
             className="grid gap-3"
             style={{
-              gridTemplateColumns: `repeat(${Math.max(1, cols.length)}, minmax(200px, 1fr))`,
+              gridTemplateColumns: `repeat(${Math.max(1, cols.length)}, minmax(220px, 1fr))`,
               overflowX: "auto",
             }}
           >
-            {cols.map((c) => (
-              <div key={c.id || "none"} className="grid content-start gap-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  {c.name}
-                  {c.kind ? ` · ${c.kind}` : ""}
-                </p>
-                {filteredAppts
-                  .filter((a) => String(a["resource_id"] ?? "") === c.id)
-                  .map((a) => {
-                    const statusVal = String(a["status"]);
-                    return (
-                      <div key={a.id} className="rounded-xl border border-border bg-card p-2.5 text-sm">
-                        <p className="font-medium tabular-nums">
-                          {new Date(String(a["starts_at"])).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                          –
-                          {new Date(String(a["ends_at"])).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </p>
-                        <p>
-                          {String(a["customer_name"])}
-                          {a["customer_phone"] ? ` · ${String(a["customer_phone"])}` : ""}
-                        </p>
-                        {Boolean(a["service_name"]) && (
-                          <p className="text-xs text-muted-foreground">
-                            {String(a["service_name"] || "")}
+            {cols.map((c) => {
+              const colAppts = filteredAppts.filter((a) => String(a["resource_id"] ?? "") === c.id);
+              return (
+                <div key={c.id || "none"} className="grid content-start gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="min-w-0 truncate text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      {c.name}
+                      {c.kind ? ` · ${c.kind}` : ""}
+                    </p>
+                    {write && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 shrink-0 px-2 text-xs"
+                        aria-label={`Quick book for ${c.name}`}
+                        onClick={() => setQuickBookResource({ id: c.id, name: c.name })}
+                      >
+                        <Plus className="size-3" aria-hidden /> Quick book
+                      </Button>
+                    )}
+                  </div>
+                  {colAppts.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-border p-3 text-center text-xs text-muted-foreground">
+                      No appointments
+                    </div>
+                  ) : (
+                    colAppts.map((a) => {
+                      const statusVal = String(a["status"]);
+                      return (
+                        <div
+                          key={a.id}
+                          className="rounded-xl border border-border bg-card p-2.5 text-sm"
+                        >
+                          <p className="font-medium tabular-nums">
+                            {formatTimeInTz(String(a["starts_at"]), tz)}–
+                            {formatTimeInTz(String(a["ends_at"]), tz)}
                           </p>
-                        )}
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                          <StatusBadge value={statusVal} />
-                          <Badge variant="outline">
-                            {c.name}
-                            {c.kind ? ` · ${c.kind}` : ""}
-                          </Badge>
-                          {a["source"] === "online" && (
-                            <span className="text-[11px] text-muted-foreground">online</span>
+                          <p>
+                            {String(a["customer_name"])}
+                            {a["customer_phone"] ? ` · ${String(a["customer_phone"])}` : ""}
+                          </p>
+                          {Boolean(a["service_name"]) && (
+                            <p className="text-xs text-muted-foreground">
+                              {String(a["service_name"] || "")}
+                            </p>
                           )}
-                        </div>
-                        {write && (
-                          <div className="mt-2 flex flex-wrap gap-1">
-                            {statusVal === "requested" && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="glass"
-                                onClick={() => void setStatus(a, "confirmed")}
-                              >
-                                Confirm
-                              </Button>
-                            )}
-                            {["confirmed", "requested"].includes(statusVal) && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => void setStatus(a, "checked_in")}
-                              >
-                                Check in
-                              </Button>
-                            )}
-                            {["confirmed", "checked_in"].includes(statusVal) && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="glass"
-                                onClick={() => void setStatus(a, "completed")}
-                              >
-                                Done
-                              </Button>
-                            )}
-                            {["confirmed", "requested"].includes(statusVal) && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => void setStatus(a, "no_show")}
-                              >
-                                No-show
-                              </Button>
-                            )}
-                            {["requested", "confirmed", "checked_in"].includes(statusVal) && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                className="text-destructive hover:text-destructive"
-                                onClick={() => void setStatus(a, "cancelled")}
-                              >
-                                Cancel
-                              </Button>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                            <StatusBadge value={statusVal} />
+                            {renderGuestBadge(a)}
+                            <Badge variant="outline">
+                              {c.name}
+                              {c.kind ? ` · ${c.kind}` : ""}
+                            </Badge>
+                            {a["source"] === "online" && (
+                              <span className="text-[11px] text-muted-foreground">online</span>
                             )}
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-              </div>
-            ))}
+                          {renderAppointmentActions(a)}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </SectionCard>
+      {quickBookResource && (
+        <QuickBookDialog
+          businessId={businessId}
+          day={day}
+          timezone={tz}
+          resources={data?.res ?? []}
+          initialResourceId={quickBookResource.id}
+          onClose={() => setQuickBookResource(null)}
+          onSaved={syncCalendarAndPulse}
+        />
+      )}
       <RecordTable
         businessId={businessId}
         table="appointments"
@@ -326,7 +634,7 @@ export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
               void refetch();
             }}
           >
-            <RefreshCw className="size-3.5" /> Refresh
+            <RefreshCw className="size-3.5" aria-hidden /> Refresh
           </Button>
         }
         onChanged={() => {
@@ -422,6 +730,250 @@ export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
   );
 }
 
+function QuickBookDialog({
+  businessId,
+  day,
+  timezone,
+  resources,
+  initialResourceId,
+  onClose,
+  onSaved,
+}: {
+  businessId: string;
+  day: string;
+  timezone: string;
+  resources: ResourceOpt[];
+  initialResourceId: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const settingsQ = useQuery({
+    queryKey: ["booking-settings-quick", businessId],
+    queryFn: async () => {
+      const { data, error } = await db
+        .from("booking_settings")
+        .select("slot_minutes, services")
+        .eq("business_id", businessId)
+        .maybeSingle();
+      if (error) throw error;
+      return (data as {
+        slot_minutes?: number;
+        services?: { name: string; minutes: number; price: number }[];
+      } | null) ?? null;
+    },
+  });
+
+  const [f, setF] = useState({
+    resourceId: initialResourceId,
+    date: day,
+    startTime: "10:00",
+    durationMinutes: "30",
+    customerName: "",
+    customerPhone: "",
+    serviceName: "",
+    guests: "1",
+    status: "confirmed",
+    notes: "",
+  });
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const sm = settingsQ.data?.slot_minutes;
+    if (sm && sm > 0) {
+      setF((prev) => ({ ...prev, durationMinutes: String(sm) }));
+    }
+  }, [settingsQ.data?.slot_minutes]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!f.customerName.trim()) {
+      toast.error("Customer name is required");
+      return;
+    }
+    if (!/^\d{2}:\d{2}$/.test(f.startTime)) {
+      toast.error("Choose a valid start time");
+      return;
+    }
+    const dur = Math.max(5, Math.min(720, Math.round(Number(f.durationMinutes) || 30)));
+    const guests = Math.max(1, Math.round(Number(f.guests) || 1));
+    const startsAt = zonedToUtcIso(f.date, f.startTime, timezone);
+    const endsAt = new Date(Date.parse(startsAt) + dur * 60_000).toISOString();
+    setBusy(true);
+    const { error } = await db.from("appointments").insert({
+      business_id: businessId,
+      resource_id: f.resourceId || null,
+      starts_at: startsAt,
+      ends_at: endsAt,
+      customer_name: f.customerName.trim(),
+      customer_phone: f.customerPhone.trim(),
+      service_name: f.serviceName.trim(),
+      guests,
+      status: f.status,
+      source: "manual",
+      notes: f.notes.trim(),
+    });
+    setBusy(false);
+    if (error) {
+      toast.error(errorMessage(error));
+      return;
+    }
+    toast.success("Appointment booked");
+    onSaved();
+    onClose();
+  }
+
+  const services = settingsQ.data?.services ?? [];
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Quick book appointment</DialogTitle>
+          <DialogDescription>
+            Book directly into a calendar for {day} ({timezone}).
+          </DialogDescription>
+        </DialogHeader>
+        <form id="quick-book-form" onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+          <SimpleSelect
+            id="qb-res"
+            label="Calendar"
+            value={f.resourceId || "__none__"}
+            onChange={(val) => setF({ ...f, resourceId: val === "__none__" ? "" : val })}
+            options={[
+              { value: "__none__", label: "No specific calendar" },
+              ...resources.map((r) => ({
+                value: r.id,
+                label: r.kind ? `${r.name} · ${r.kind}` : r.name,
+              })),
+            ]}
+          />
+          <div className="grid gap-1.5">
+            <Label htmlFor="qb-date">Date</Label>
+            <Input
+              id="qb-date"
+              type="date"
+              required
+              value={f.date}
+              onChange={(e) => setF({ ...f, date: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="qb-time">Start time</Label>
+            <Input
+              id="qb-time"
+              type="time"
+              required
+              value={f.startTime}
+              onChange={(e) => setF({ ...f, startTime: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="qb-dur">Duration (minutes)</Label>
+            <Input
+              id="qb-dur"
+              inputMode="numeric"
+              value={f.durationMinutes}
+              onChange={(e) => setF({ ...f, durationMinutes: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="qb-name">Customer name *</Label>
+            <Input
+              id="qb-name"
+              required
+              maxLength={120}
+              value={f.customerName}
+              onChange={(e) => setF({ ...f, customerName: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="qb-phone">Phone</Label>
+            <Input
+              id="qb-phone"
+              type="tel"
+              maxLength={30}
+              value={f.customerPhone}
+              onChange={(e) => setF({ ...f, customerPhone: e.target.value })}
+            />
+          </div>
+          {services.length > 0 && (
+            <SimpleSelect
+              id="qb-svc-pick"
+              label="Preset service"
+              className="sm:col-span-2"
+              value={services.some((s) => s.name === f.serviceName) ? f.serviceName : "__custom__"}
+              onChange={(val) => {
+                if (val === "__custom__") return;
+                const svc = services.find((s) => s.name === val);
+                setF({
+                  ...f,
+                  serviceName: val,
+                  durationMinutes: svc ? String(svc.minutes || 30) : f.durationMinutes,
+                });
+              }}
+              options={[
+                { value: "__custom__", label: "Custom service" },
+                ...services
+                  .filter((s) => s.name.trim())
+                  .map((s) => ({ value: s.name, label: `${s.name} (${s.minutes} min)` })),
+              ]}
+            />
+          )}
+          <div className="grid gap-1.5">
+            <Label htmlFor="qb-svc">Service</Label>
+            <Input
+              id="qb-svc"
+              maxLength={160}
+              placeholder="e.g. Haircut, Consultation"
+              value={f.serviceName}
+              onChange={(e) => setF({ ...f, serviceName: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="qb-guests">Guests</Label>
+              <Input
+                id="qb-guests"
+                inputMode="numeric"
+                value={f.guests}
+                onChange={(e) => setF({ ...f, guests: e.target.value })}
+              />
+            </div>
+            <SimpleSelect
+              id="qb-status"
+              label="Status"
+              value={f.status}
+              onChange={(val) => setF({ ...f, status: val })}
+              options={opts([
+                ["confirmed", "Confirmed"],
+                ["requested", "Requested"],
+              ])}
+            />
+          </div>
+          <div className="grid gap-1.5 sm:col-span-2">
+            <Label htmlFor="qb-notes">Notes</Label>
+            <Textarea
+              id="qb-notes"
+              rows={2}
+              maxLength={500}
+              value={f.notes}
+              onChange={(e) => setF({ ...f, notes: e.target.value })}
+            />
+          </div>
+        </form>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="quick-book-form" variant="hero" disabled={busy}>
+            {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Plus aria-hidden />} Book
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function ResourcesScreen({ businessId, perms }: ModuleProps) {
   const qc = useQueryClient();
   return (
@@ -439,7 +991,7 @@ export function ResourcesScreen({ businessId, perms }: ModuleProps) {
           variant="outline"
           onClick={() => void qc.invalidateQueries({ queryKey: ["records", "resources", businessId] })}
         >
-          <RefreshCw className="size-3.5" /> Refresh
+          <RefreshCw className="size-3.5" aria-hidden /> Refresh
         </Button>
       }
       onChanged={() => {
@@ -528,8 +1080,10 @@ const DEFAULT: Settings = {
   buffer_minutes: 0,
 };
 
-export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
+export function BookingSettingsScreen({ businessId, perms, timezone }: ModuleProps) {
   const owner = perms.all;
+  const locale = useBusinessLocale(businessId);
+  const tz = timezone || locale.timezone || "UTC";
   const qc = useQueryClient();
   const { data, error, refetch } = useQuery({
     queryKey: ["booking-settings", businessId],
@@ -543,6 +1097,29 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
       return { ...DEFAULT, ...((row as Settings | null) ?? {}) };
     },
   });
+  const specialDaysQ = useQuery({
+    queryKey: ["booking-special-days-preview", businessId],
+    queryFn: async () => {
+      const { data: rows, error: e } = await db
+        .from("booking_special_days")
+        .select("day, closed, open_time, close_time, capacity")
+        .eq("business_id", businessId);
+      if (e) throw e;
+      return ((rows ?? []) as {
+        day: string;
+        closed: boolean;
+        open_time: string | null;
+        close_time: string | null;
+        capacity: number | null;
+      }[]).map<SpecialDay>((r) => ({
+        day: r.day,
+        closed: r.closed,
+        open: r.open_time,
+        close: r.close_time,
+        capacity: r.capacity,
+      }));
+    },
+  });
   const [slotTime, setSlotTime] = useState({ time: "12:00", guests: "" });
   const [s, setS] = useState<Settings | null>(null);
   useEffect(() => {
@@ -550,6 +1127,29 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
   }, [businessId]);
   const v = s ?? data ?? null;
   const [busy, setBusy] = useState(false);
+
+  const todayYmd = localDateYmd(new Date(), tz);
+  const tomorrowYmd = shiftYmd(todayYmd, 1);
+
+  const slotPreview = useMemo(() => {
+    if (!v) return { today: { hrs: null as [string, string] | null, slots: [] as string[] }, tomorrow: { hrs: null as [string, string] | null, slots: [] as string[] } };
+    const specialDays = specialDaysQ.data ?? [];
+    const todayHrs = hoursFor(
+      { open_hours: v.open_hours, special_days: specialDays },
+      todayYmd,
+      weekdayOf(todayYmd),
+    );
+    const tomorrowHrs = hoursFor(
+      { open_hours: v.open_hours, special_days: specialDays },
+      tomorrowYmd,
+      weekdayOf(tomorrowYmd),
+    );
+    return {
+      today: { hrs: todayHrs, slots: daySlots(todayHrs, v.slot_minutes) },
+      tomorrow: { hrs: tomorrowHrs, slots: daySlots(tomorrowHrs, v.slot_minutes) },
+    };
+  }, [v, specialDaysQ.data, todayYmd, tomorrowYmd]);
+
   if (error) {
     return (
       <div
@@ -578,8 +1178,6 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
       void qc.invalidateQueries({ queryKey: ["booking-settings", businessId] });
     }
   }
-  const link =
-    typeof window !== "undefined" ? `${invitationOrigin()}/book/${businessId}` : `/book/${businessId}`;
   return (
     <SectionCard
       title="Online booking page"
@@ -587,11 +1185,11 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
-            <RefreshCw className="size-3.5" /> Refresh
+            <RefreshCw className="size-3.5" aria-hidden /> Refresh
           </Button>
           <Button asChild size="sm" variant="glass">
             <a href={`/book/${businessId}`} target="_blank" rel="noreferrer">
-              <ExternalLink /> Open page
+              <ExternalLink aria-hidden /> Open page
             </a>
           </Button>
         </div>
@@ -607,13 +1205,14 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
             onCheckedChange={(c) => set({ enabled: c })}
           />
         </label>
-        <p className="break-all text-xs text-muted-foreground">Share this link: {link}</p>
+        <ShareLink path={`/book/${businessId}`} label="Booking link" fileName={`book-${businessId}`} />
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1.5">
             <Label htmlFor="bs-slot">Slot length (minutes)</Label>
             <Input
               id="bs-slot"
               inputMode="numeric"
+              disabled={!owner}
               value={v.slot_minutes}
               onChange={(e) => set({ slot_minutes: Number(e.target.value) || 30 })}
             />
@@ -623,6 +1222,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
             <Input
               id="bs-days"
               inputMode="numeric"
+              disabled={!owner}
               value={v.days_ahead}
               onChange={(e) => set({ days_ahead: Number(e.target.value) || 30 })}
             />
@@ -647,6 +1247,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
                   <label className="flex w-16 shrink-0 items-center gap-1">
                     <input
                       type="checkbox"
+                      disabled={!owner}
                       checked={!!h}
                       onChange={(e) => {
                         const o = { ...v.open_hours };
@@ -663,6 +1264,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
                         type="time"
                         aria-label={`${d} opens`}
                         className="min-w-0 flex-1 sm:w-28 sm:flex-none"
+                        disabled={!owner}
                         value={h[0]}
                         onChange={(e) =>
                           set({
@@ -675,6 +1277,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
                         type="time"
                         aria-label={`${d} closes`}
                         className="min-w-0 flex-1 sm:w-28 sm:flex-none"
+                        disabled={!owner}
                         value={h[1]}
                         onChange={(e) =>
                           set({
@@ -689,6 +1292,47 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
                 </div>
               );
             })}
+          </div>
+        </div>
+        <div className="grid gap-3 rounded-xl border border-border bg-surface-alt/50 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium">Preview available slots (Today &amp; Tomorrow)</p>
+            <span className="text-xs text-muted-foreground">
+              {v.slot_minutes} min intervals · {tz}
+            </span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {[
+              { label: `Today (${todayYmd})`, data: slotPreview.today },
+              { label: `Tomorrow (${tomorrowYmd})`, data: slotPreview.tomorrow },
+            ].map((item) => (
+              <div key={item.label} className="rounded-lg border border-border bg-card p-3">
+                <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-foreground">{item.label}</span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {item.data.hrs
+                      ? `${item.data.hrs[0]} – ${item.data.hrs[1]} · ${item.data.slots.length} slots`
+                      : "Closed"}
+                  </span>
+                </div>
+                {item.data.slots.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No slots generated for this day.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1">
+                    {item.data.slots.slice(0, 18).map((slot) => (
+                      <Badge key={slot} variant="outline" className="font-mono text-[11px] tabular-nums">
+                        {slot}
+                      </Badge>
+                    ))}
+                    {item.data.slots.length > 18 && (
+                      <Badge variant="secondary" className="text-[11px]">
+                        +{item.data.slots.length - 18} more
+                      </Badge>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         </div>
         <div className="grid gap-3 rounded-xl border border-border p-3">
@@ -709,6 +1353,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
                 id="bs-venue"
                 inputMode="numeric"
                 placeholder="No limit"
+                disabled={!owner}
                 value={v.venue_capacity ?? ""}
                 onChange={(e) =>
                   set({
@@ -725,6 +1370,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
               <Input
                 id="bs-maxg"
                 inputMode="numeric"
+                disabled={!owner}
                 value={v.max_guests_per_booking}
                 onChange={(e) =>
                   set({ max_guests_per_booking: Math.max(1, Number(e.target.value) || 1) })
@@ -736,6 +1382,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
               <Input
                 id="bs-buf"
                 inputMode="numeric"
+                disabled={!owner}
                 value={v.buffer_minutes}
                 onChange={(e) =>
                   set({ buffer_minutes: Math.min(240, Math.max(0, Number(e.target.value) || 0)) })
@@ -758,6 +1405,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
                     {t} · {g} guests
                     <button
                       type="button"
+                      disabled={!owner}
                       aria-label={`Remove ${t} limit`}
                       onClick={() => {
                         const o = { ...v.slot_capacity };
@@ -775,6 +1423,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
                 type="time"
                 aria-label="Start time"
                 className="w-28"
+                disabled={!owner}
                 value={slotTime.time}
                 onChange={(e) => setSlotTime({ ...slotTime, time: e.target.value })}
               />
@@ -783,6 +1432,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
                 aria-label="Guests at that time"
                 className="w-28"
                 placeholder="Guests"
+                disabled={!owner}
                 value={slotTime.guests}
                 onChange={(e) => setSlotTime({ ...slotTime, guests: e.target.value })}
               />
@@ -791,7 +1441,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
                 size="sm"
                 variant="glass"
                 disabled={
-                  !slotTime.time || !(Number(slotTime.guests) >= 0) || slotTime.guests === ""
+                  !owner || !slotTime.time || !(Number(slotTime.guests) >= 0) || slotTime.guests === ""
                 }
                 onClick={() => {
                   set({
@@ -803,7 +1453,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
                   setSlotTime({ ...slotTime, guests: "" });
                 }}
               >
-                <Plus /> Add limit
+                <Plus aria-hidden /> Add limit
               </Button>
             </div>
           </div>
@@ -815,6 +1465,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
               <div key={i} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_100px_110px_40px]">
                 <Input
                   aria-label="Service name"
+                  disabled={!owner}
                   value={x.name}
                   maxLength={120}
                   onChange={(e) =>
@@ -828,6 +1479,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
                 <Input
                   aria-label="Minutes"
                   inputMode="numeric"
+                  disabled={!owner}
                   value={x.minutes}
                   onChange={(e) =>
                     set({
@@ -840,6 +1492,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
                 <Input
                   aria-label="Price"
                   inputMode="decimal"
+                  disabled={!owner}
                   value={x.price}
                   onChange={(e) =>
                     set({
@@ -853,6 +1506,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
                   type="button"
                   size="icon"
                   variant="ghost"
+                  disabled={!owner}
                   aria-label="Remove service"
                   onClick={() => set({ services: v.services.filter((_, j) => j !== i) })}
                 >
@@ -864,12 +1518,13 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
               type="button"
               size="sm"
               variant="glass"
+              disabled={!owner}
               className="justify-self-start"
               onClick={() =>
                 set({ services: [...v.services, { name: "", minutes: v.slot_minutes, price: 0 }] })
               }
             >
-              <Plus /> Add service (name · minutes · price)
+              <Plus aria-hidden /> Add service (name · minutes · price)
             </Button>
           </div>
         </div>
@@ -879,6 +1534,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
             id="bs-note"
             rows={2}
             maxLength={1000}
+            disabled={!owner}
             value={v.note}
             onChange={(e) => set({ note: e.target.value })}
           />
@@ -888,6 +1544,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
           <Input
             id="bs-dep"
             maxLength={300}
+            disabled={!owner}
             value={v.deposit_note}
             onChange={(e) => set({ deposit_note: e.target.value })}
           />
@@ -900,7 +1557,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
             disabled={busy}
             onClick={() => void save()}
           >
-            {busy && <Loader2 className="animate-spin" />} Save booking settings
+            {busy && <Loader2 className="animate-spin" aria-hidden />} Save booking settings
           </Button>
         )}
       </div>
@@ -908,21 +1565,29 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
   );
 }
 
-export function QueueScreen({ businessId, perms }: ModuleProps) {
+export function QueueScreen({ businessId, perms, timezone }: ModuleProps) {
   const write = has(perms, "queue.manage");
+  const locale = useBusinessLocale(businessId);
+  const tz = timezone || locale.timezone || "UTC";
+  const today = localDateYmd(new Date(), tz);
+  const yesterday = shiftYmd(today, -1);
   const qc = useQueryClient();
+  const [chimeOn, setChimeOn] = useState<boolean>(() => readQueueChimePref());
+  const [walkIn, setWalkIn] = useState<Record<string, { name: string; phone: string }>>({});
+  const [issuingCounter, setIssuingCounter] = useState<string | null>(null);
+  const [recallingId, setRecallingId] = useState<string | null>(null);
+
   const { data, error, refetch } = useQuery({
-    queryKey: ["queue", businessId],
+    queryKey: ["queue", businessId, today],
     refetchInterval: 10_000,
     queryFn: async () => {
-      const today = dayStr(new Date());
       const [c, t] = await Promise.all([
         db.from("queue_counters").select("*").eq("business_id", businessId).order("name"),
         db
           .from("queue_tokens")
           .select("*")
           .eq("business_id", businessId)
-          .gte("token_date", dayStr(new Date(Date.now() - 86_400_000)))
+          .gte("token_date", yesterday)
           .order("token_no"),
       ]);
       if (c.error) throw c.error;
@@ -943,24 +1608,156 @@ export function QueueScreen({ businessId, perms }: ModuleProps) {
     void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
   }
 
+  function toggleChime() {
+    const next = !chimeOn;
+    setChimeOn(next);
+    writeQueueChimePref(next);
+    if (next) {
+      void unlockNotificationAudio().then(() =>
+        playNotificationSound("notification", { force: true }),
+      );
+    }
+  }
+
   async function next(counter: string) {
     setBusy(counter);
     const { data: disp, error } = await db.rpc("call_next_token", { _counter: counter });
     setBusy(null);
     if (error) toast.error(errorMessage(error));
-    else toast.success(disp ? `Calling ${disp}` : "No one waiting");
+    else {
+      toast.success(disp ? `Calling ${disp}` : "No one waiting");
+      if (disp && chimeOn) {
+        void playNotificationSound("notification", { force: true });
+      }
+    }
+    syncQueue();
+  }
+
+  async function recallToken(row: Row) {
+    setRecallingId(row.id);
+    const { error } = await db
+      .from("queue_tokens")
+      .update({ called_at: new Date().toISOString() })
+      .eq("id", row.id)
+      .eq("business_id", businessId);
+    setRecallingId(null);
+    if (error) {
+      toast.error(errorMessage(error));
+      return;
+    }
+    if (chimeOn) {
+      void playNotificationSound("notification", { force: true });
+    }
+    toast.success(`Recalling ${String(row["display"])}`);
     syncQueue();
   }
 
   async function setTokenStatus(id: string, status: "done" | "skipped") {
+    const patch =
+      status === "done" ? { status, done_at: new Date().toISOString() } : { status };
     const { error } = await db
       .from("queue_tokens")
-      .update({ status })
+      .update(patch)
       .eq("id", id)
       .eq("business_id", businessId);
     if (error) toast.error(errorMessage(error));
     else syncQueue();
   }
+
+  async function issueWalkInToken(counter: Row) {
+    const entry = walkIn[counter.id] ?? { name: "", phone: "" };
+    setIssuingCounter(counter.id);
+    try {
+      const rpcRes = await db.rpc("take_queue_token", {
+        _business_id: businessId,
+        _counter: counter.id,
+        _name: entry.name.trim(),
+        _phone: entry.phone.trim(),
+      });
+      if (!rpcRes.error && rpcRes.data) {
+        const res = rpcRes.data as { token: string; ahead: number; counter: string };
+        toast.success(`Issued token ${res.token} (${res.ahead} ahead)`);
+        setWalkIn((prev) => ({ ...prev, [counter.id]: { name: "", phone: "" } }));
+        syncQueue();
+        return;
+      }
+      const msg = errorMessage(rpcRes.error);
+      const canFallbackInsert =
+        msg.toLowerCase().includes("not open") || msg.toLowerCase().includes("too many tokens");
+      if (!canFallbackInsert) {
+        toast.error(msg);
+        return;
+      }
+      const latest = await db
+        .from("queue_tokens")
+        .select("token_no")
+        .eq("business_id", businessId)
+        .eq("counter_id", counter.id)
+        .eq("token_date", today)
+        .order("token_no", { ascending: false })
+        .limit(1);
+      if (latest.error) {
+        toast.error(errorMessage(latest.error));
+        return;
+      }
+      const maxNo = Number(
+        (latest.data?.[0] as { token_no?: number } | undefined)?.token_no ?? 0,
+      );
+      const nextNo = maxNo + 1;
+      const prefix = String(counter["prefix"] ?? "A").toUpperCase() || "A";
+      const display = `${prefix}${String(nextNo).padStart(3, "0")}`;
+      const ins = await db.from("queue_tokens").insert({
+        business_id: businessId,
+        counter_id: counter.id,
+        token_date: today,
+        token_no: nextNo,
+        display,
+        name: entry.name.trim(),
+        phone: entry.phone.trim(),
+        status: "waiting",
+      });
+      if (ins.error) {
+        toast.error(errorMessage(ins.error));
+        return;
+      }
+      toast.success(`Issued walk-in token ${display}`);
+      setWalkIn((prev) => ({ ...prev, [counter.id]: { name: "", phone: "" } }));
+      syncQueue();
+    } finally {
+      setIssuingCounter(null);
+    }
+  }
+
+  const queueMetrics = useMemo(() => {
+    const todayTokens = (data?.tokens ?? []).filter((t) => String(t["token_date"]) === today);
+    const waitSamples: number[] = [];
+    const serviceSamples: number[] = [];
+    for (const t of todayTokens) {
+      const createdMs = Date.parse(String(t["created_at"] ?? ""));
+      const calledMs = t["called_at"] ? Date.parse(String(t["called_at"])) : Number.NaN;
+      const doneMs = t["done_at"] ? Date.parse(String(t["done_at"])) : Number.NaN;
+      if (Number.isFinite(createdMs) && Number.isFinite(calledMs) && calledMs >= createdMs) {
+        waitSamples.push(calledMs - createdMs);
+      }
+      if (Number.isFinite(calledMs) && Number.isFinite(doneMs) && doneMs >= calledMs) {
+        serviceSamples.push(doneMs - calledMs);
+      }
+    }
+    const avgWaitMs = waitSamples.length
+      ? waitSamples.reduce((a, b) => a + b, 0) / waitSamples.length
+      : null;
+    const avgServiceMs = serviceSamples.length
+      ? serviceSamples.reduce((a, b) => a + b, 0) / serviceSamples.length
+      : null;
+    return {
+      totalToday: todayTokens.length,
+      servedToday: todayTokens.filter((t) => t["status"] === "done").length,
+      avgWaitMs,
+      waitSampleCount: waitSamples.length,
+      avgServiceMs,
+      serviceSampleCount: serviceSamples.length,
+    };
+  }, [data?.tokens, today]);
 
   return (
     <div className="grid gap-4">
@@ -969,22 +1766,43 @@ export function QueueScreen({ businessId, perms }: ModuleProps) {
         description="Customers scan the QR or open the link to take a token. Put the token screen on a TV."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={chimeOn ? "secondary" : "outline"}
+              aria-pressed={chimeOn}
+              onClick={toggleChime}
+            >
+              {chimeOn ? (
+                <Volume2 className="size-3.5 text-primary" aria-hidden />
+              ) : (
+                <VolumeX className="size-3.5" aria-hidden />
+              )}
+              Call chime {chimeOn ? "on" : "off"}
+            </Button>
             <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
-              <RefreshCw className="size-3.5" /> Refresh
+              <RefreshCw className="size-3.5" aria-hidden /> Refresh
             </Button>
             <Button asChild size="sm" variant="glass">
               <a href={`/queue/${businessId}`} target="_blank" rel="noreferrer">
-                <ExternalLink /> Take-a-token page
+                <ExternalLink aria-hidden /> Take-a-token page
               </a>
             </Button>
             <Button asChild size="sm" variant="glass">
               <a href={`/queue/${businessId}/board`} target="_blank" rel="noreferrer">
-                <ExternalLink /> Token screen
+                <ExternalLink aria-hidden /> Token screen
               </a>
             </Button>
           </div>
         }
       >
+        <div className="mb-4">
+          <ShareLink
+            path={`/queue/${businessId}`}
+            label="Take-a-token link"
+            fileName={`queue-${businessId}`}
+          />
+        </div>
         {error ? (
           <div
             role="alert"
@@ -1007,6 +1825,7 @@ export function QueueScreen({ businessId, perms }: ModuleProps) {
                 const mine = data.tokens.filter((t) => t["counter_id"] === c.id);
                 const now = mine.filter((t) => t["status"] === "called").at(-1);
                 const waiting = mine.filter((t) => t["status"] === "waiting");
+                const entry = walkIn[c.id] ?? { name: "", phone: "" };
                 return (
                   <div
                     key={c.id}
@@ -1030,19 +1849,89 @@ export function QueueScreen({ businessId, perms }: ModuleProps) {
                           disabled={busy === c.id}
                           onClick={() => void next(c.id)}
                         >
-                          {busy === c.id ? <Loader2 className="animate-spin" /> : <Megaphone />} Call
-                          next
+                          {busy === c.id ? (
+                            <Loader2 className="animate-spin" aria-hidden />
+                          ) : (
+                            <Megaphone aria-hidden />
+                          )}{" "}
+                          Call next
                         </Button>
                         {now && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => void setTokenStatus(now.id, "done")}
-                          >
-                            <CheckCircle2 className="size-4" /> Mark served
-                          </Button>
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={recallingId === now.id}
+                              onClick={() => void recallToken(now)}
+                            >
+                              {recallingId === now.id ? (
+                                <Loader2 className="size-4 animate-spin" aria-hidden />
+                              ) : (
+                                <RotateCcw className="size-4" aria-hidden />
+                              )}{" "}
+                              Recall
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => void setTokenStatus(now.id, "done")}
+                            >
+                              <CheckCircle2 className="size-4" aria-hidden /> Mark served
+                            </Button>
+                          </>
                         )}
                       </div>
+                    )}
+                    {write && (
+                      <form
+                        className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-border/70 bg-surface-alt/60 p-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void issueWalkInToken(c);
+                        }}
+                      >
+                        <Input
+                          aria-label={`Walk-in name for ${String(c["name"])}`}
+                          placeholder="Walk-in name (optional)"
+                          maxLength={80}
+                          className="h-8 min-w-[130px] flex-1 bg-background text-xs"
+                          value={entry.name}
+                          onChange={(e) =>
+                            setWalkIn((prev) => ({
+                              ...prev,
+                              [c.id]: { ...entry, name: e.target.value },
+                            }))
+                          }
+                        />
+                        <Input
+                          aria-label={`Walk-in phone for ${String(c["name"])}`}
+                          placeholder="Mobile (optional)"
+                          inputMode="tel"
+                          maxLength={30}
+                          className="h-8 w-32 bg-background text-xs"
+                          value={entry.phone}
+                          onChange={(e) =>
+                            setWalkIn((prev) => ({
+                              ...prev,
+                              [c.id]: { ...entry, phone: e.target.value },
+                            }))
+                          }
+                        />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          variant="glass"
+                          className="h-8 text-xs"
+                          disabled={issuingCounter === c.id}
+                        >
+                          {issuingCounter === c.id ? (
+                            <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                          ) : (
+                            <Ticket className="size-3.5" aria-hidden />
+                          )}{" "}
+                          Issue walk-in token
+                        </Button>
+                      </form>
                     )}
                     {waiting.length > 0 && (
                       <ul className="mt-3 grid min-w-0 gap-1 text-sm">
@@ -1075,13 +1964,25 @@ export function QueueScreen({ businessId, perms }: ModuleProps) {
         )}
       </SectionCard>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Tokens today" value={queueMetrics.totalToday} />
+        <Stat label="Served today" value={queueMetrics.servedToday} />
         <Stat
-          label="Tokens today"
-          value={data?.tokens.filter((t) => String(t["token_date"]) === dayStr(new Date())).length ?? 0}
+          label="Avg wait time"
+          value={formatDurationMs(queueMetrics.avgWaitMs)}
+          hint={
+            queueMetrics.waitSampleCount > 0
+              ? `From ${queueMetrics.waitSampleCount} called tokens`
+              : "No called tokens yet"
+          }
         />
         <Stat
-          label="Served today"
-          value={data?.tokens.filter((t) => t["status"] === "done").length ?? 0}
+          label="Avg service duration"
+          value={formatDurationMs(queueMetrics.avgServiceMs)}
+          hint={
+            queueMetrics.serviceSampleCount > 0
+              ? `From ${queueMetrics.serviceSampleCount} served tokens`
+              : "No served tokens yet"
+          }
         />
       </div>
       <RecordTable
@@ -1102,7 +2003,7 @@ export function QueueScreen({ businessId, perms }: ModuleProps) {
               void refetch();
             }}
           >
-            <RefreshCw className="size-3.5" /> Refresh
+            <RefreshCw className="size-3.5" aria-hidden /> Refresh
           </Button>
         }
         onChanged={syncQueue}
@@ -1141,6 +2042,7 @@ export function BookingCalendarRulesScreen({ businessId, perms }: ModuleProps) {
   const syncRules = () => {
     void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
     void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+    void qc.invalidateQueries({ queryKey: ["booking-special-days-preview", businessId] });
   };
   return (
     <div className="grid gap-4">
@@ -1163,7 +2065,7 @@ export function BookingCalendarRulesScreen({ businessId, perms }: ModuleProps) {
               })
             }
           >
-            <RefreshCw className="size-3.5" /> Refresh
+            <RefreshCw className="size-3.5" aria-hidden /> Refresh
           </Button>
         }
         onChanged={syncRules}
@@ -1197,7 +2099,7 @@ export function BookingCalendarRulesScreen({ businessId, perms }: ModuleProps) {
               })
             }
           >
-            <RefreshCw className="size-3.5" /> Refresh
+            <RefreshCw className="size-3.5" aria-hidden /> Refresh
           </Button>
         }
         onChanged={syncRules}

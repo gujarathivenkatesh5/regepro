@@ -1,17 +1,24 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
+  ArrowUpRight,
   Box,
   CalendarRange,
+  Download,
+  Eye,
   FileText,
   Layers,
   Link2,
+  Loader2,
   Pencil,
   Plus,
+  Search,
   Trash2,
   Wrench,
+  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,6 +38,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { SectionCard } from "@/components/manage/shared";
 import { BrandIcon } from "@/components/icons/BrandIcon";
 import { MediaUploader } from "@/components/media/MediaUploader";
+import { supabase } from "@/integrations/supabase/client";
+import type { Json } from "@/integrations/supabase/types";
 import {
   allocateAssetOrKit,
   deleteAssetAllocation,
@@ -139,6 +148,40 @@ type DeleteTarget =
   | { kind: "maintenance"; id: string; label: string }
   | { kind: "document"; id: string; label: string };
 
+const VALID_INDUSTRY_KEYS = new Set(INDUSTRY_BLUEPRINTS.map((bp) => bp.key));
+
+function industryStorageKey(businessId: string): string {
+  return `rgp_universal_industries:${businessId}`;
+}
+
+function sanitizeIndustries(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [
+    ...new Set(raw.filter((k): k is string => typeof k === "string" && VALID_INDUSTRY_KEYS.has(k))),
+  ];
+}
+
+function readStoredIndustries(businessId: string): string[] {
+  if (typeof window === "undefined") return ["photography"];
+  try {
+    const raw = window.localStorage.getItem(industryStorageKey(businessId));
+    if (!raw) return ["photography"];
+    const parsed = sanitizeIndustries(JSON.parse(raw));
+    return parsed.length > 0 ? parsed : ["photography"];
+  } catch {
+    return ["photography"];
+  }
+}
+
+function writeStoredIndustries(businessId: string, next: string[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(industryStorageKey(businessId), JSON.stringify(next));
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
 function normalizeAssetStatus(status: string): AssetStatus {
   return ASSET_STATUS_OPTIONS.some((o) => o.value === status)
     ? (status as AssetStatus)
@@ -149,12 +192,53 @@ function normalizeDocKind(kind: string): DocKind {
   return DOC_KIND_OPTIONS.some((o) => o.value === kind) ? (kind as DocKind) : "other";
 }
 
-export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
+export function UniversalOpsWorkspace({
+  businessId,
+  onNavigate,
+}: {
+  businessId: string;
+  onNavigate?: ((tab: string) => void) | undefined;
+}) {
   const qc = useQueryClient();
   const locale = useBusinessLocale(businessId);
   const [tab, setTab] = useState<SubTab>("blueprints");
-  const [selectedIndustries, setSelectedIndustries] = useState<string[]>(["photography"]);
+  const [selectedIndustries, setSelectedIndustries] = useState<string[]>(() =>
+    readStoredIndustries(businessId),
+  );
+  const userToggledIndustriesRef = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [mediaBusyId, setMediaBusyId] = useState<string | null>(null);
+  const [assetSearch, setAssetSearch] = useState("");
+  const [assetStatusFilter, setAssetStatusFilter] = useState<"all" | AssetStatus>("all");
+
+  useEffect(() => {
+    userToggledIndustriesRef.current = false;
+    setSelectedIndustries(readStoredIndustries(businessId));
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data: row, error } = await supabase
+          .from("businesses")
+          .select("tool_overrides")
+          .eq("id", businessId)
+          .maybeSingle();
+        if (cancelled || error || userToggledIndustriesRef.current || !row?.tool_overrides) return;
+        const raw = row.tool_overrides;
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+          const saved = sanitizeIndustries((raw as Record<string, unknown>)["universal_industries"]);
+          if (saved.length > 0) {
+            setSelectedIndustries(saved);
+            writeStoredIndustries(businessId, saved);
+          }
+        }
+      } catch {
+        // Best-effort sync: ignore when Supabase client or network is unavailable (e.g. unit tests)
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [businessId]);
 
   const loadFn = useServerFn(getUniversalWorkspace);
   const saveAssetFn = useServerFn(saveBusinessAsset);
@@ -181,7 +265,78 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
   const kits = d?.kits ?? [];
   const activeKits = kits.filter((k) => k.active);
   const assetById = new Map(assets.map((a) => [a.id, a]));
+  const projectById = new Map((d?.projects ?? []).map((p) => [p.id, p]));
+  const shootById = new Map((d?.shoots ?? []).map((s) => [s.id, s]));
+  const staffById = new Map((d?.staff ?? []).map((s) => [s.id, s]));
   const merged = mergeBlueprintsForCategories(selectedIndustries);
+
+  const assetTerm = assetSearch.trim().toLowerCase();
+  const filteredAssets = assets.filter((a) => {
+    if (assetStatusFilter !== "all" && a.status !== assetStatusFilter) return false;
+    if (!assetTerm) return true;
+    return [
+      a.asset_code,
+      a.name,
+      a.category,
+      a.serial_number,
+      a.brand,
+      a.model,
+      a.storage_location,
+    ].some((v) => v.toLowerCase().includes(assetTerm));
+  });
+
+  const expiryAlerts = useMemo(() => {
+    const items: {
+      id: string;
+      tab: SubTab;
+      kind: "warranty" | "maintenance" | "document";
+      label: string;
+      date: string;
+      state: "expired" | "expiring_soon";
+    }[] = [];
+    for (const a of d?.assets ?? []) {
+      const state = getDocumentExpiryState(a.warranty_until, 30);
+      if (state === "expired" || state === "expiring_soon") {
+        items.push({
+          id: `war-${a.id}`,
+          tab: "assets",
+          kind: "warranty",
+          label: `${a.asset_code} · ${a.name} warranty`,
+          date: a.warranty_until ?? "",
+          state,
+        });
+      }
+    }
+    for (const ml of d?.maintenanceLogs ?? []) {
+      const state = getDocumentExpiryState(ml.next_due_date, 30);
+      if (state === "expired" || state === "expiring_soon") {
+        const asset = (d?.assets ?? []).find((x) => x.id === ml.asset_id);
+        items.push({
+          id: `mnt-${ml.id}`,
+          tab: "allocations",
+          kind: "maintenance",
+          label: `${asset ? `${asset.asset_code} ` : ""}${ml.log_kind} due`,
+          date: ml.next_due_date ?? "",
+          state,
+        });
+      }
+    }
+    for (const doc of d?.documents ?? []) {
+      if (doc.status === "archived") continue;
+      const state = getDocumentExpiryState(doc.expires_on, 30);
+      if (state === "expired" || state === "expiring_soon") {
+        items.push({
+          id: `doc-${doc.id}`,
+          tab: "documents",
+          kind: "document",
+          label: `${doc.title}`,
+          date: doc.expires_on ?? "",
+          state,
+        });
+      }
+    }
+    return items;
+  }, [d?.assets, d?.documents, d?.maintenanceLogs]);
 
   const [assetForm, setAssetForm] = useState({
     assetCode: "",
@@ -248,14 +403,82 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
     }
   }
 
+  async function syncIndustriesToDb(next: string[]) {
+    try {
+      const { data: row, error } = await supabase
+        .from("businesses")
+        .select("tool_overrides")
+        .eq("id", businessId)
+        .maybeSingle();
+      if (error) return;
+      const prev =
+        row?.tool_overrides &&
+        typeof row.tool_overrides === "object" &&
+        !Array.isArray(row.tool_overrides)
+          ? (row.tool_overrides as Record<string, unknown>)
+          : {};
+      await supabase
+        .from("businesses")
+        .update({ tool_overrides: { ...prev, universal_industries: next } as NonNullable<Json> })
+        .eq("id", businessId);
+    } catch {
+      // Best-effort sync; localStorage persists across navigation without blocking mocked tests
+    }
+  }
+
   function toggleIndustry(key: string) {
-    setSelectedIndustries((prev) =>
-      prev.includes(key)
+    userToggledIndustriesRef.current = true;
+    setSelectedIndustries((prev) => {
+      const next = prev.includes(key)
         ? prev.length > 1
           ? prev.filter((k) => k !== key)
           : prev
-        : [...prev, key],
-    );
+        : [...prev, key];
+      writeStoredIndustries(businessId, next);
+      void syncIndustriesToDb(next);
+      return next;
+    });
+  }
+
+  async function openOrDownloadDocMedia(doc: BusinessDocumentRow, mode: "preview" | "download") {
+    if (!doc.media_asset_id) return;
+    setMediaBusyId(doc.id);
+    try {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      if (sessionErr) throw sessionErr;
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Sign in again to access private documents.");
+      const res = await fetch(`/api/media/${doc.media_asset_id}?variant=orig`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const msg = await res.text().catch(() => "");
+        throw new Error(msg || `Could not open attached file (${res.status})`);
+      }
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      if (mode === "preview") {
+        const win = window.open(objectUrl, "_blank", "noopener,noreferrer");
+        if (!win) {
+          const a = document.createElement("a");
+          a.href = objectUrl;
+          a.download = doc.title || "document";
+          a.click();
+        }
+      } else {
+        const a = document.createElement("a");
+        a.href = objectUrl;
+        const ext = blob.type.split("/")[1]?.split(";")[0];
+        const safeBase = (doc.title || "document").replace(/[^\w.-]+/g, "_");
+        a.download = ext && !safeBase.includes(".") ? `${safeBase}.${ext}` : safeBase;
+        a.click();
+      }
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not load attached document");
+    } finally {
+      setMediaBusyId(null);
+    }
   }
 
   function openEditAsset(a: BusinessAssetRow) {
@@ -390,6 +613,65 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
         ))}
       </div>
 
+      {expiryAlerts.length > 0 && (
+        <div
+          role="status"
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs ${
+            expiryAlerts.some((item) => item.state === "expired")
+              ? "border-destructive/35 bg-destructive-container/60"
+              : "border-warning/35 bg-warning-container/60"
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <AlertTriangle
+              className={`size-4 shrink-0 ${
+                expiryAlerts.some((item) => item.state === "expired")
+                  ? "text-destructive"
+                  : "text-warning"
+              }`}
+              aria-hidden
+            />
+            <div className="min-w-0">
+              <p className="font-semibold text-foreground">
+                Warranties, Maintenance &amp; Contracts Expiring Soon ({expiryAlerts.length})
+              </p>
+              <p className="text-muted-foreground">
+                {expiryAlerts
+                  .slice(0, 3)
+                  .map((item) => `${item.label} (${item.state === "expired" ? "expired" : "due"} ${item.date})`)
+                  .join(" · ")}
+                {expiryAlerts.length > 3 ? ` · +${expiryAlerts.length - 3} more` : ""}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(["warranty", "maintenance", "document"] as const).map((kind) => {
+              const first = expiryAlerts.find((item) => item.kind === kind);
+              if (!first) return null;
+              const count = expiryAlerts.filter((item) => item.kind === kind).length;
+              const label =
+                kind === "warranty"
+                  ? `Warranties (${count})`
+                  : kind === "maintenance"
+                    ? `Maintenance (${count})`
+                    : `Contracts (${count})`;
+              return (
+                <Button
+                  key={kind}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-[11px]"
+                  onClick={() => setTab(first.tab)}
+                >
+                  {label}
+                </Button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* ---------- 24 INDUSTRY BLUEPRINTS (MULTI-CATEGORY) ---------- */}
       {tab === "blueprints" && (
         <div className="space-y-4">
@@ -445,11 +727,23 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
               <div>
                 <p className="mb-1.5 font-semibold">Enabled Module Keys</p>
                 <div className="flex flex-wrap gap-1">
-                  {merged.modules.map((m) => (
-                    <Badge key={m} variant="outline" className="font-mono text-[10px]">
-                      {m}
-                    </Badge>
-                  ))}
+                  {merged.modules.map((m) =>
+                    onNavigate ? (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => onNavigate(m)}
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[10px] font-semibold text-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {m}
+                        <ArrowUpRight className="size-2.5" aria-hidden />
+                      </button>
+                    ) : (
+                      <Badge key={m} variant="outline" className="font-mono text-[10px]">
+                        {m}
+                      </Badge>
+                    ),
+                  )}
                 </div>
               </div>
             </div>
@@ -580,88 +874,147 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                 No equipment registered yet. Add your first asset above.
               </p>
             ) : (
-              <div className="grid gap-2.5 md:grid-cols-2">
-                {assets.map((a) => {
-                  const brandModel = [a.brand, a.model].filter(Boolean).join(" ");
-                  return (
-                    <div
-                      key={a.id}
-                      className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border bg-card p-3 text-xs"
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative min-w-48 flex-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                    <Input
+                      aria-label="Search assets"
+                      placeholder="Search code, name, category, serial, brand, location…"
+                      className="h-8 pl-8 pr-7 text-xs"
+                      value={assetSearch}
+                      onChange={(e) => setAssetSearch(e.target.value)}
+                    />
+                    {assetSearch && (
+                      <button
+                        type="button"
+                        aria-label="Clear asset search"
+                        onClick={() => setAssetSearch("")}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <select
+                    aria-label="Filter assets by status"
+                    className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+                    value={assetStatusFilter}
+                    onChange={(e) => setAssetStatusFilter(e.target.value as "all" | AssetStatus)}
+                  >
+                    <option value="all">All statuses</option>
+                    {ASSET_STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {(assetTerm || assetStatusFilter !== "all") && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Showing {filteredAssets.length} of {assets.length} assets
+                  </p>
+                )}
+                {filteredAssets.length === 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-border p-4 text-xs text-muted-foreground">
+                    <span>No assets match your search or status filter.</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setAssetSearch("");
+                        setAssetStatusFilter("all");
+                      }}
                     >
-                      <div className="flex min-w-0 flex-1 items-start gap-3">
-                        {a.image_url ? (
-                          <img
-                            src={a.image_url}
-                            alt={a.name}
-                            className="size-12 shrink-0 rounded-lg border border-border bg-surface-alt object-cover"
-                          />
-                        ) : (
-                          <div className="grid size-12 shrink-0 place-items-center rounded-lg border border-border bg-surface-alt text-muted-foreground">
-                            <Box className="size-5" />
+                      Clear filters
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="grid gap-2.5 md:grid-cols-2">
+                    {filteredAssets.map((a) => {
+                      const brandModel = [a.brand, a.model].filter(Boolean).join(" ");
+                      return (
+                        <div
+                          key={a.id}
+                          className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border bg-card p-3 text-xs"
+                        >
+                          <div className="flex min-w-0 flex-1 items-start gap-3">
+                            {a.image_url ? (
+                              <img
+                                src={a.image_url}
+                                alt={a.name}
+                                className="size-12 shrink-0 rounded-lg border border-border bg-surface-alt object-cover"
+                              />
+                            ) : (
+                              <div className="grid size-12 shrink-0 place-items-center rounded-lg border border-border bg-surface-alt text-muted-foreground">
+                                <Box className="size-5" />
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge variant="secondary" className="font-mono text-[10px]">
+                                  {a.asset_code}
+                                </Badge>
+                                <span className="truncate text-sm font-semibold">{a.name}</span>
+                                <Badge variant="outline" className="capitalize">
+                                  {a.status.replace(/_/g, " ")}
+                                </Badge>
+                              </div>
+                              <p className="text-muted-foreground">
+                                {a.category}
+                                {a.serial_number ? ` · S/N ${a.serial_number}` : ""}
+                                {brandModel ? ` · ${brandModel}` : ""}
+                              </p>
+                              {(a.storage_location ||
+                                a.purchase_value > 0 ||
+                                a.warranty_until ||
+                                a.condition_note) && (
+                                <p className="text-[11px] text-muted-foreground">
+                                  {[
+                                    a.storage_location ? `Location: ${a.storage_location}` : "",
+                                    a.purchase_value > 0 ? locale.format(a.purchase_value) : "",
+                                    a.warranty_until ? `Warranty until ${a.warranty_until}` : "",
+                                    a.condition_note,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </p>
+                              )}
+                            </div>
                           </div>
-                        )}
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge variant="secondary" className="font-mono text-[10px]">
-                              {a.asset_code}
-                            </Badge>
-                            <span className="truncate text-sm font-semibold">{a.name}</span>
-                            <Badge variant="outline" className="capitalize">
-                              {a.status.replace(/_/g, " ")}
-                            </Badge>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() => openEditAsset(a)}
+                            >
+                              <Pencil className="size-3.5" /> Edit
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="text-destructive hover:text-destructive"
+                              disabled={busy}
+                              onClick={() =>
+                                setDeleteTarget({
+                                  kind: "asset",
+                                  id: a.id,
+                                  label: `${a.asset_code} · ${a.name}`,
+                                })
+                              }
+                            >
+                              <Trash2 className="size-3.5" /> Delete
+                            </Button>
                           </div>
-                          <p className="text-muted-foreground">
-                            {a.category}
-                            {a.serial_number ? ` · S/N ${a.serial_number}` : ""}
-                            {brandModel ? ` · ${brandModel}` : ""}
-                          </p>
-                          {(a.storage_location ||
-                            a.purchase_value > 0 ||
-                            a.warranty_until ||
-                            a.condition_note) && (
-                            <p className="text-[11px] text-muted-foreground">
-                              {[
-                                a.storage_location ? `Location: ${a.storage_location}` : "",
-                                a.purchase_value > 0 ? locale.format(a.purchase_value) : "",
-                                a.warranty_until ? `Warranty until ${a.warranty_until}` : "",
-                                a.condition_note,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                          )}
                         </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => openEditAsset(a)}
-                        >
-                          <Pencil className="size-3.5" /> Edit
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="text-destructive hover:text-destructive"
-                          disabled={busy}
-                          onClick={() =>
-                            setDeleteTarget({
-                              kind: "asset",
-                              id: a.id,
-                              label: `${a.asset_code} · ${a.name}`,
-                            })
-                          }
-                        >
-                          <Trash2 className="size-3.5" /> Delete
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </SectionCard>
@@ -894,6 +1247,47 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                   />
                 </div>
               </div>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <select
+                  aria-label="Link project (optional)"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
+                  value={(d?.projects ?? []).some((p) => p.id === allocForm.projectId) ? allocForm.projectId : ""}
+                  onChange={(e) => setAllocForm({ ...allocForm, projectId: e.target.value })}
+                >
+                  <option value="">Project (optional)</option>
+                  {(d?.projects ?? []).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Link shoot (optional)"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
+                  value={(d?.shoots ?? []).some((s) => s.id === allocForm.shootId) ? allocForm.shootId : ""}
+                  onChange={(e) => setAllocForm({ ...allocForm, shootId: e.target.value })}
+                >
+                  <option value="">Shoot (optional)</option>
+                  {(d?.shoots ?? []).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Assign staff (optional)"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
+                  value={(d?.staff ?? []).some((st) => st.id === allocForm.staffId) ? allocForm.staffId : ""}
+                  onChange={(e) => setAllocForm({ ...allocForm, staffId: e.target.value })}
+                >
+                  <option value="">Staff (optional)</option>
+                  {(d?.staff ?? []).map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.full_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <Input
                 placeholder="Purpose / Venue / Client"
                 value={allocForm.purpose}
@@ -911,12 +1305,24 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                           businessId,
                           assetId: allocForm.mode === "asset" ? allocForm.targetId : null,
                           kitId: allocForm.mode === "kit" ? allocForm.targetId : null,
+                          projectId: allocForm.projectId || null,
+                          shootId: allocForm.shootId || null,
+                          staffId: allocForm.staffId || null,
                           purpose: allocForm.purpose,
                           startAt: new Date(allocForm.startAt).toISOString(),
                           endAt: new Date(allocForm.endAt).toISOString(),
                           depositAmount: Number(allocForm.depositAmount) || 0,
                         },
-                      }),
+                      }).then(() =>
+                        setAllocForm((prev) => ({
+                          ...prev,
+                          targetId: "",
+                          projectId: "",
+                          shootId: "",
+                          staffId: "",
+                          purpose: "",
+                        })),
+                      ),
                     "Equipment reserved (no conflicts found)",
                   )
                 }
@@ -928,6 +1334,14 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
               {(d?.allocations ?? []).map((al) => {
                 const a = assetById.get(al.asset_id);
                 const assetLabel = a ? `${a.asset_code} · ${a.name}` : al.asset_id;
+                const linkedProj = al.project_id ? projectById.get(al.project_id)?.name : undefined;
+                const linkedShoot = al.shoot_id ? shootById.get(al.shoot_id)?.title : undefined;
+                const linkedStaff = al.staff_id ? staffById.get(al.staff_id)?.full_name : undefined;
+                const extraParts = [
+                  linkedProj ? `Project: ${linkedProj}` : "",
+                  linkedShoot ? `Shoot: ${linkedShoot}` : "",
+                  linkedStaff ? `Staff: ${linkedStaff}` : "",
+                ].filter(Boolean);
                 return (
                   <div
                     key={al.id}
@@ -939,6 +1353,11 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                         {al.purpose || "Allocation"} · {al.start_at.slice(0, 10)} →{" "}
                         {al.end_at.slice(0, 10)}
                       </p>
+                      {extraParts.length > 0 && (
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {extraParts.join(" · ")}
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge variant="outline" className="capitalize">
@@ -1219,6 +1638,34 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {doc.media_asset_id && (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy || mediaBusyId === doc.id}
+                          onClick={() => void openOrDownloadDocMedia(doc, "preview")}
+                        >
+                          {mediaBusyId === doc.id ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <Eye className="size-3.5" />
+                          )}
+                          Preview
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy || mediaBusyId === doc.id}
+                          onClick={() => void openOrDownloadDocMedia(doc, "download")}
+                        >
+                          <Download className="size-3.5" />
+                          Download
+                        </Button>
+                      </>
+                    )}
                     <select
                       aria-label="Document status"
                       className="h-8 rounded border border-border bg-background px-2 text-xs"
@@ -1791,5 +2238,5 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
 }
 
 export function UniversalWorkspaceScreen(props: ModuleScreenProps) {
-  return <UniversalOpsWorkspace businessId={props.businessId} />;
+  return <UniversalOpsWorkspace businessId={props.businessId} onNavigate={props.onNavigate} />;
 }

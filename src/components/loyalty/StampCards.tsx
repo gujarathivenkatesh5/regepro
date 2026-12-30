@@ -1,9 +1,9 @@
 import type { LoyaltyAccess } from "@/lib/loyalty-access";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import jsQR from "jsqr";
 import { toast } from "sonner";
-import { Camera, Gift, Loader2, Pencil, Plus, Stamp } from "lucide-react";
+import { Camera, Flashlight, FlashlightOff, Gift, Loader2, Pencil, Plus, Stamp, SwitchCamera } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -225,39 +225,290 @@ function Counter({ businessId, programs, onDone, canStamp, canUse }: { businessI
   );
 }
 
-export function ScanDialog({ onClose, onCode, title = "Scan card", description = "Point the camera at the QR code on the customer's card." }: { onClose: () => void; onCode: (text: string) => void; title?: string; description?: string }) {
+interface BarcodeDetectorLike {
+  detect: (source: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
+}
+
+interface BarcodeDetectorConstructor {
+  new (options?: { formats?: string[] }): BarcodeDetectorLike;
+}
+
+function playScanBeep(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.13);
+    osc.onended = () => {
+      void ctx.close().catch(() => undefined);
+    };
+  } catch {
+    // Ignore audio context blocks.
+  }
+}
+
+export function ScanDialog({
+  onClose,
+  onCode,
+  title = "Scan card",
+  description = "Point the camera at the QR code on the customer's card.",
+  statusBadge,
+  allowManualCode = true,
+  manualPlaceholder = "Enter code manually",
+}: {
+  onClose: () => void;
+  onCode: (text: string) => void;
+  title?: string | undefined;
+  description?: string | undefined;
+  statusBadge?: ReactNode | undefined;
+  allowManualCode?: boolean | undefined;
+  manualPlaceholder?: string | undefined;
+}) {
   const video = useRef<HTMLVideoElement>(null);
+  const trackRef = useRef<MediaStreamTrack | null>(null);
   const onCodeRef = useRef(onCode);
   onCodeRef.current = onCode;
+
   const [problem, setProblem] = useState("");
+  const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [manualValue, setManualValue] = useState("");
+
   useEffect(() => {
     let stream: MediaStream | null = null;
     let timer = 0;
     let done = false;
+    let cancelled = false;
+    let scanning = false;
+    let tickCount = 0;
+
+    setProblem("");
+    setTorchSupported(false);
+    setTorchOn(false);
+    trackRef.current = null;
+
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    navigator.mediaDevices?.getUserMedia({ video: { facingMode: "environment" } }).then((s) => {
-      stream = s;
-      if (!video.current) return;
-      video.current.srcObject = s;
-      void video.current.play();
-      timer = window.setInterval(() => {
-        const v = video.current;
-        if (done || !v || !ctx || v.videoWidth === 0) return;
-        canvas.width = v.videoWidth; canvas.height = v.videoHeight;
-        ctx.drawImage(v, 0, 0);
-        const hit = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
-        if (hit?.data) { done = true; onCodeRef.current(hit.data); }
-      }, 300);
-    }).catch(() => setProblem("Camera not available. Allow camera access or type the code instead."));
-    if (!navigator.mediaDevices) setProblem("Camera not available on this device. Type the code instead.");
-    return () => { window.clearInterval(timer); stream?.getTracks().forEach((t) => t.stop()); };
-  }, []);
+
+    const DetectorCtor = (
+      window as unknown as { BarcodeDetector?: BarcodeDetectorConstructor }
+    ).BarcodeDetector;
+    let detector: BarcodeDetectorLike | null = null;
+    if (DetectorCtor) {
+      try {
+        detector = new DetectorCtor({
+          formats: ["qr_code", "ean_13", "ean_8", "code_128", "upc_a"],
+        });
+      } catch {
+        try {
+          detector = new DetectorCtor();
+        } catch {
+          detector = null;
+        }
+      }
+    }
+
+    const triggerHit = (raw: string) => {
+      const value = raw.trim();
+      if (!value || done || cancelled) return;
+      done = true;
+      try {
+        navigator.vibrate?.(60);
+      } catch {
+        // Ignore vibrate failure.
+      }
+      playScanBeep();
+      onCodeRef.current(value);
+    };
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setProblem(
+        allowManualCode
+          ? "Camera not available on this device. Enter the code below instead."
+          : "Camera not available on this device. Allow camera access to scan.",
+      );
+      return;
+    }
+
+    navigator.mediaDevices
+      .getUserMedia({ video: { facingMode } })
+      .then((s) => {
+        if (cancelled) {
+          s.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream = s;
+        const primaryTrack = s.getVideoTracks()[0] ?? null;
+        trackRef.current = primaryTrack;
+        try {
+          const caps = primaryTrack?.getCapabilities?.() as { torch?: boolean } | undefined;
+          setTorchSupported(Boolean(caps?.torch));
+        } catch {
+          setTorchSupported(false);
+        }
+
+        if (!video.current) return;
+        video.current.srcObject = s;
+        void video.current.play().catch(() => undefined);
+
+        timer = window.setInterval(() => {
+          const v = video.current;
+          if (done || cancelled || scanning || !v || v.videoWidth === 0 || v.readyState < 2) {
+            return;
+          }
+          scanning = true;
+          tickCount += 1;
+
+          void (async () => {
+            try {
+              if (detector) {
+                try {
+                  const found = await detector.detect(v);
+                  const matched = found.find((f) => f.rawValue && f.rawValue.trim().length > 0);
+                  if (matched?.rawValue) {
+                    triggerHit(matched.rawValue);
+                    return;
+                  }
+                } catch {
+                  detector = null;
+                }
+              }
+
+              // Always run jsQR when BarcodeDetector is unavailable, or every 3rd tick as resilient backup.
+              if (ctx && (!detector || tickCount % 3 === 0)) {
+                const scale = v.videoWidth > 720 ? 720 / v.videoWidth : 1;
+                const w = Math.max(1, Math.round(v.videoWidth * scale));
+                const h = Math.max(1, Math.round(v.videoHeight * scale));
+                canvas.width = w;
+                canvas.height = h;
+                ctx.drawImage(v, 0, 0, w, h);
+                const hit = jsQR(ctx.getImageData(0, 0, w, h).data, w, h);
+                if (hit?.data) {
+                  triggerHit(hit.data);
+                }
+              }
+            } finally {
+              scanning = false;
+            }
+          })();
+        }, 200);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setProblem(
+            allowManualCode
+              ? "Camera not available. Allow camera access or enter the code below."
+              : "Camera not available. Allow camera access to scan the live QR code.",
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      trackRef.current = null;
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [facingMode, allowManualCode]);
+
+  async function toggleTorch() {
+    const track = trackRef.current;
+    if (!track) return;
+    const next = !torchOn;
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: next } as MediaTrackConstraintSet],
+      });
+      setTorchOn(next);
+    } catch {
+      toast.error("Flashlight is not available on this camera.");
+    }
+  }
+
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
-        {problem ? <p className="text-sm text-destructive">{problem}</p> : <video ref={video} className="w-full rounded-xl bg-black" muted playsInline />}
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {statusBadge && <div className="flex flex-wrap items-center gap-2">{statusBadge}</div>}
+        {problem ? (
+          <p className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+            {problem}
+          </p>
+        ) : (
+          <div className="relative overflow-hidden rounded-xl border border-border bg-black">
+            <video ref={video} className="aspect-[4/3] w-full object-cover" muted playsInline />
+            <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/15">
+              <div className="relative size-48 sm:size-56">
+                <span className="absolute top-0 left-0 size-7 rounded-tl-lg border-t-4 border-l-4 border-primary" />
+                <span className="absolute top-0 right-0 size-7 rounded-tr-lg border-t-4 border-r-4 border-primary" />
+                <span className="absolute bottom-0 left-0 size-7 rounded-bl-lg border-b-4 border-l-4 border-primary" />
+                <span className="absolute right-0 bottom-0 size-7 rounded-br-lg border-r-4 border-b-4 border-primary" />
+                <span className="absolute inset-x-4 top-1/2 h-0.5 -translate-y-1/2 bg-primary/50" />
+              </div>
+            </div>
+            <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5">
+              {torchSupported && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="secondary"
+                  className="size-8 rounded-full bg-background/85 backdrop-blur-sm"
+                  onClick={() => void toggleTorch()}
+                  aria-label={torchOn ? "Turn flashlight off" : "Turn flashlight on"}
+                >
+                  {torchOn ? <FlashlightOff className="size-4" /> : <Flashlight className="size-4" />}
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="icon"
+                variant="secondary"
+                className="size-8 rounded-full bg-background/85 backdrop-blur-sm"
+                onClick={() => setFacingMode((m) => (m === "environment" ? "user" : "environment"))}
+                aria-label="Switch camera"
+              >
+                <SwitchCamera className="size-4" />
+              </Button>
+            </div>
+          </div>
+        )}
+        {allowManualCode && (
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const clean = manualValue.trim();
+              if (!clean) return;
+              onCodeRef.current(clean);
+            }}
+          >
+            <Input
+              aria-label="Manual code"
+              placeholder={manualPlaceholder}
+              value={manualValue}
+              onChange={(e) => setManualValue(e.target.value)}
+              className="font-mono"
+            />
+            <Button type="submit" variant="glass" size="sm">
+              Submit
+            </Button>
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   );

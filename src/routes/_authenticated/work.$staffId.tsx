@@ -1,12 +1,18 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { toast } from "sonner";
-import { ArrowLeft, Bell, CalendarDays, Clock, Loader2, LogIn, LogOut, MapPin, QrCode, RefreshCw, Shield } from "lucide-react";
+import { ArrowLeft, Bell, CalendarDays, CheckCircle2, Clock, Coffee, Flame, Loader2, LogIn, LogOut, MapPin, Nfc, QrCode, RefreshCw, Shield, ShieldCheck } from "lucide-react";
 import { ScanDialog } from "@/components/loyalty/StampCards";
 import { attendanceCodeFrom, scanMessage } from "@/lib/attendance-qr";
+import {
+  calculatePunctualityStreak,
+  calculateShiftTimerSummary,
+  DEFAULT_ATTENDANCE_POLICY,
+} from "@/lib/attendance-policy";
+import { haversineMeters } from "@/lib/footfall-rules";
 import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +33,11 @@ import { StaffTab } from "@/components/people/StaffTab";
 import { AttendanceTab } from "@/components/people/AttendanceTab";
 import { LeaveTab } from "@/components/people/LeaveTab";
 import { ShiftsTab } from "@/components/people/ShiftsTab";
-import { recordPremisesAttendance } from "@/lib/attendance-premises.functions";
+import {
+  getMyAttendanceScanContext,
+  recordPremisesAttendance,
+  recordPremisesBreak,
+} from "@/lib/attendance-premises.functions";
 import { captureDeviceGps, type CapturedGps } from "@/lib/device-location";
 import { PremisesLocationGate } from "@/components/shared/PremisesLocationGate";
 import { BrowserPermissionsCard } from "@/components/shared/BrowserPermissionsCard";
@@ -681,11 +691,22 @@ function MyDay({
   });
   const [busy, setBusy] = useState(false);
   const [verifiedGps, setVerifiedGps] = useState<CapturedGps | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const recordAttendanceFn = useServerFn(recordPremisesAttendance);
+  const scanCtxFn = useServerFn(getMyAttendanceScanContext);
+  const recordBreakFn = useServerFn(recordPremisesBreak);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [fixDate, setFixDate] = useState<string | null>(null);
+
+  const scanCtxQ = useQuery({
+    queryKey: ["my-attendance-ctx", staffId],
+    queryFn: () => scanCtxFn({ data: { staffId } }),
+    refetchInterval: 30_000,
+  });
+
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["my-day", staffId] });
+    qc.invalidateQueries({ queryKey: ["my-attendance-ctx", staffId] });
     qc.invalidateQueries({ queryKey: ["attendance", businessId] });
     emitLiveSync({ businessId, domains: ["tasks", "ops"] });
   };
@@ -782,6 +803,112 @@ function MyDay({
     }
   }
 
+  async function tapNfc(kind: "in" | "out") {
+    const NdefCtor = (
+      window as unknown as {
+        NDEFReader?: new () => {
+          scan: (opts?: { signal?: AbortSignal }) => Promise<void>;
+          addEventListener: (
+            type: "reading" | "readingerror",
+            listener: (ev: { serialNumber?: string; message?: { records?: { data?: DataView }[] } }) => void,
+            opts?: { once?: boolean },
+          ) => void;
+        };
+      }
+    ).NDEFReader;
+    if (!NdefCtor) {
+      toast.error("Web NFC is not supported on this browser/device. Use Scan Attendance QR instead.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const reader = new NdefCtor();
+      const ctrl = new AbortController();
+      const timeout = window.setTimeout(() => ctrl.abort(), 15_000);
+      toast.info("Hold your phone near the workplace NFC tag now…");
+      const tagData = await new Promise<{ uid: string; secret: string }>((resolve, reject) => {
+        reader.addEventListener(
+          "reading",
+          (ev) => {
+            window.clearTimeout(timeout);
+            const uid = (ev.serialNumber ?? "").trim().toUpperCase();
+            let secret = "";
+            try {
+              const first = ev.message?.records?.[0]?.data;
+              if (first) secret = new TextDecoder().decode(first).trim();
+            } catch {
+              secret = "";
+            }
+            ctrl.abort();
+            resolve({ uid, secret });
+          },
+          { once: true },
+        );
+        reader.addEventListener(
+          "readingerror",
+          () => {
+            window.clearTimeout(timeout);
+            ctrl.abort();
+            reject(new Error("Could not read NFC tag. Hold phone steady against the tag."));
+          },
+          { once: true },
+        );
+        void reader.scan({ signal: ctrl.signal }).catch((e) => {
+          window.clearTimeout(timeout);
+          reject(e);
+        });
+      });
+      const gps = await captureDeviceGps({ enableHighAccuracy: true, timeoutMs: 12_000, maximumAgeMs: 0 });
+      setVerifiedGps(gps);
+      const res = await recordAttendanceFn({
+        data: {
+          staffId,
+          action: kind,
+          mode: "nfc",
+          nfcTagUid: tagData.uid || undefined,
+          nfcTagSecret: tagData.secret || undefined,
+          coords: gps,
+        },
+      });
+      if (!res.ok) {
+        const reason = "reason" in res ? (res.reason ?? "") : "";
+        toast.error(scanMessage(reason));
+        refresh();
+        return;
+      }
+      const where = "location" in res && res.location ? ` (${res.location})` : "";
+      toast.success(
+        `${kind === "in" ? "Checked in" : "Checked out"} via NFC${where} · ${res.distanceMeters}m from premises`,
+      );
+      refresh();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleBreak(action: "start" | "end") {
+    setBusy(true);
+    try {
+      const gps = await captureDeviceGps({ enableHighAccuracy: true, timeoutMs: 12_000, maximumAgeMs: 0 });
+      setVerifiedGps(gps);
+      const res = await recordBreakFn({
+        data: { staffId, action, coords: gps },
+      });
+      toast.success(
+        action === "start"
+          ? `Break started (${res.distanceMeters}m from premises)`
+          : `Break ended (${res.distanceMeters}m from premises)`,
+      );
+      refresh();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function cancelLeave(id: string) {
     if (!confirm("Cancel this leave request?")) return;
     const { error } = await supabase.rpc("cancel_leave", { _id: id });
@@ -791,6 +918,33 @@ function MyDay({
       refresh();
     }
   }
+
+  const recordsList = useMemo(() => data?.records ?? [], [data?.records]);
+  const todayRec = recordsList.find((r) => r.work_date === today);
+  const scanCtx = scanCtxQ.data;
+  const policy = scanCtx?.policy ?? DEFAULT_ATTENDANCE_POLICY;
+  const isCheckedInActive = Boolean(todayRec?.check_in_at && !todayRec.check_out_at);
+
+  useEffect(() => {
+    if (!isCheckedInActive) return;
+    const id = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isCheckedInActive]);
+
+  const shiftTimer = useMemo(
+    () =>
+      calculateShiftTimerSummary({
+        checkInAt: todayRec?.check_in_at ?? null,
+        checkOutAt: todayRec?.check_out_at ?? null,
+        breaks: scanCtx?.breaks ?? [],
+        nowMs: nowTick,
+      }),
+    [todayRec?.check_in_at, todayRec?.check_out_at, scanCtx?.breaks, nowTick],
+  );
+  const streak = useMemo(
+    () => calculatePunctualityStreak(recordsList, today),
+    [recordsList, today],
+  );
 
   if (isLoading) return <div className="glass h-40 animate-pulse rounded-2xl" />;
   if (error || !data)
@@ -804,17 +958,48 @@ function MyDay({
         </div>
       </SectionCard>
     );
-  const todayRec = data.records.find((r) => r.work_date === today);
   const sum = monthSummary([staffId], data.records, data.leaves, month)[staffId]!;
   const pendingFix = new Set(
     data.corrections.filter((c) => c.status === "pending").map((c) => c.work_date),
   );
 
+  const liveDistanceMeters =
+    verifiedGps &&
+    scanCtx?.premisesLat != null &&
+    scanCtx?.premisesLng != null
+      ? Math.round(
+          haversineMeters(
+            scanCtx.premisesLat,
+            scanCtx.premisesLng,
+            verifiedGps.lat,
+            verifiedGps.lng,
+          ),
+        )
+      : null;
+  const withinPremises =
+    liveDistanceMeters != null && scanCtx
+      ? liveDistanceMeters <= scanCtx.radiusMeters
+      : null;
+  const supportsWebNfc =
+    typeof window !== "undefined" &&
+    "NDEFReader" in (window as unknown as Record<string, unknown>);
+  const showNfcButton = Boolean(policy.allowNfcScan && scanCtx?.hasNfcTags && supportsWebNfc);
+
   return (
     <div className="space-y-6">
-      <SectionCard title="Today" description={`${today} · ${timezone}`}>
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1 text-sm">
+      <SectionCard
+        title="Today"
+        description={`${today} · ${timezone}`}
+        actions={
+          streak > 0 ? (
+            <Badge variant="success" className="gap-1">
+              <Flame className="size-3.5" /> {streak} day streak
+            </Badge>
+          ) : undefined
+        }
+      >
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-2 text-sm">
             <p className="flex items-center gap-2">
               <Clock className="size-4 text-primary" />
               {shift
@@ -825,10 +1010,16 @@ function MyDay({
               {todayRec ? (
                 <>
                   Checked in at <strong>{clockIn(timezone, todayRec.check_in_at)}</strong>
+                  {todayRec.in_distance_m != null && (
+                    <span className="text-xs text-muted-foreground"> ({todayRec.in_distance_m}m)</span>
+                  )}
                   {todayRec.check_out_at && (
                     <>
                       {" "}
                       · out at <strong>{clockIn(timezone, todayRec.check_out_at)}</strong>
+                      {todayRec.out_distance_m != null && (
+                        <span className="text-xs text-muted-foreground"> ({todayRec.out_distance_m}m)</span>
+                      )}
                     </>
                   )}
                 </>
@@ -836,6 +1027,40 @@ function MyDay({
                 "Not checked in yet"
               )}
             </p>
+
+            {todayRec && (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="rounded-xl border border-border bg-surface-alt/60 px-3 py-1.5 text-xs">
+                  <span className="text-muted-foreground">
+                    {todayRec.check_out_at ? "Net shift:" : "Live shift timer:"}{" "}
+                  </span>
+                  <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
+                    {shiftTimer.formattedNet}
+                  </span>
+                  {shiftTimer.breakMinutes > 0 && (
+                    <span className="ml-2 text-muted-foreground">
+                      (Break: {shiftTimer.breakMinutes}m)
+                    </span>
+                  )}
+                </div>
+                {todayRec.in_terminal_id && (
+                  <Badge variant="success" className="gap-1 text-xs">
+                    <ShieldCheck className="size-3" /> In: QR verified
+                  </Badge>
+                )}
+                {todayRec.out_terminal_id && (
+                  <Badge variant="success" className="gap-1 text-xs">
+                    <ShieldCheck className="size-3" /> Out: QR verified
+                  </Badge>
+                )}
+                {shiftTimer.activeBreakStartedAt && (
+                  <Badge variant="warning" className="gap-1 text-xs">
+                    <Coffee className="size-3" /> On break now
+                  </Badge>
+                )}
+              </div>
+            )}
+
             {todayRec && todayRec.flags.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {todayRec.flags.map((f) => (
@@ -845,36 +1070,96 @@ function MyDay({
                 ))}
               </div>
             )}
+
+            {liveDistanceMeters != null && scanCtx && (
+              <div
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${withinPremises ? "border-success/40 bg-success/10 text-success" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
+              >
+                <MapPin className="size-3.5" />
+                {withinPremises
+                  ? `Inside premises: ${liveDistanceMeters}m away (max ${scanCtx.radiusMeters}m)`
+                  : `Outside premises: ${liveDistanceMeters}m away — move within ${scanCtx.radiusMeters}m to scan`}
+              </div>
+            )}
+
             <p className="flex items-center gap-1 text-xs text-muted-foreground">
-              <MapPin className="size-3" /> Your location is checked once, only when you tap the
-              button.
+              <Shield className="size-3.5 text-primary" />
+              {policy.scanOnlyCheckIn && policy.scanOnlyCheckOut
+                ? "Strict Scan-Only + Premises GPS active for both check-in and check-out."
+                : "Your location is verified on the business premises whenever you scan or punch."}
             </p>
           </div>
           {!todayRec ? (
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("in")}>
-                <QrCode /> Scan attendance QR
-              </Button>
-              <Button type="button" variant="outline" size="lg" disabled={busy} onClick={() => punch("in")}>
-                {busy ? <Loader2 className="animate-spin" /> : <LogIn />} Check in
-              </Button>
+              {policy.allowQrScan && (
+                <Button type="button" variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("in")}>
+                  <QrCode /> Scan QR to check in
+                </Button>
+              )}
+              {showNfcButton && (
+                <Button type="button" variant="glass" size="lg" disabled={busy} onClick={() => void tapNfc("in")}>
+                  <Nfc /> Tap NFC to check in
+                </Button>
+              )}
+              {!policy.scanOnlyCheckIn && (
+                <Button type="button" variant="outline" size="lg" disabled={busy} onClick={() => punch("in")}>
+                  {busy ? <Loader2 className="animate-spin" /> : <LogIn />} Check in
+                </Button>
+              )}
             </div>
           ) : !todayRec.check_out_at ? (
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("out")}>
-                <QrCode /> Scan QR to check out
-              </Button>
-              <Button type="button" variant="glass" size="lg" disabled={busy} onClick={() => punch("out")}>
-                {busy ? <Loader2 className="animate-spin" /> : <LogOut />} Check out
-              </Button>
+              {policy.allowQrScan && (
+                <Button type="button" variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("out")}>
+                  <QrCode /> Scan QR to check out
+                </Button>
+              )}
+              {showNfcButton && (
+                <Button type="button" variant="glass" size="lg" disabled={busy} onClick={() => void tapNfc("out")}>
+                  <Nfc /> Tap NFC to check out
+                </Button>
+              )}
+              {policy.breakTrackingEnabled && (
+                <Button
+                  type="button"
+                  variant={shiftTimer.activeBreakStartedAt ? "secondary" : "outline"}
+                  size="lg"
+                  disabled={busy}
+                  onClick={() => void toggleBreak(shiftTimer.activeBreakStartedAt ? "end" : "start")}
+                >
+                  <Coffee />
+                  {shiftTimer.activeBreakStartedAt ? "End break" : "Start break"}
+                </Button>
+              )}
+              {!policy.scanOnlyCheckOut && (
+                <Button type="button" variant="glass" size="lg" disabled={busy} onClick={() => punch("out")}>
+                  {busy ? <Loader2 className="animate-spin" /> : <LogOut />} Check out
+                </Button>
+              )}
             </div>
           ) : (
-            <Badge>Done for today</Badge>
+            <Badge variant="success" className="gap-1">
+              <CheckCircle2 className="size-3.5" /> Done for today
+            </Badge>
           )}
           {scanFor && (
             <ScanDialog
-              title={scanFor === "in" ? "Scan to check in" : "Scan to check out"}
-              description="Point the camera at the live QR on your workplace's attendance screen."
+              title={scanFor === "in" ? "Scan QR to check in" : "Scan QR to check out"}
+              description="Point the camera at the live 15-second attendance QR on your workplace screen while inside business premises."
+              allowManualCode={false}
+              statusBadge={
+                liveDistanceMeters != null && scanCtx ? (
+                  <Badge variant={withinPremises ? "success" : "destructive"} className="text-xs">
+                    {withinPremises
+                      ? `GPS Verified · ${liveDistanceMeters}m`
+                      : `Outside zone (${liveDistanceMeters}m / ${scanCtx.radiusMeters}m)`}
+                  </Badge>
+                ) : (
+                  <Badge variant="secondary" className="text-xs">
+                    GPS verified on scan
+                  </Badge>
+                )
+              }
               onClose={() => setScanFor(null)}
               onCode={(text) => void scanned(scanFor, text)}
             />
@@ -882,7 +1167,7 @@ function MyDay({
         </div>
         <div className="mt-4 space-y-3">
           <PremisesLocationGate
-            title="Workplace location (required for check-in / out)"
+            title="Workplace premises location (required for check-in, break & check-out)"
             coords={verifiedGps}
             onCaptured={setVerifiedGps}
           />
@@ -897,7 +1182,7 @@ function MyDay({
       <div className="grid gap-3 sm:grid-cols-4">
         <Stat label="Days present" value={sum.present} hint="This month" />
         <Stat label="Late" value={sum.late} />
-        <Stat label="Hours" value={sum.hours} />
+        <Stat label="Hours" value={sum.hours} hint={streak > 0 ? `${streak}d streak` : undefined} />
         <Stat label="Leave taken" value={sum.leaveDays} hint="Approved days" />
       </div>
 
@@ -918,10 +1203,22 @@ function MyDay({
                 key={r.id}
                 className="flex flex-wrap items-center justify-between gap-2 px-4 py-2"
               >
-                <span>
-                  {r.work_date} · {clockIn(timezone, r.check_in_at)} →{" "}
-                  {clockIn(timezone, r.check_out_at)} · {workedHours(r.check_in_at, r.check_out_at)}{" "}
-                  h
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <span>
+                    {r.work_date} · {clockIn(timezone, r.check_in_at)} →{" "}
+                    {clockIn(timezone, r.check_out_at)} · {workedHours(r.check_in_at, r.check_out_at)}{" "}
+                    h
+                  </span>
+                  {r.in_terminal_id && (
+                    <Badge variant="outline" className="text-[10px]">
+                      QR In{r.in_distance_m != null ? ` · ${r.in_distance_m}m` : ""}
+                    </Badge>
+                  )}
+                  {r.out_terminal_id && (
+                    <Badge variant="outline" className="text-[10px]">
+                      QR Out{r.out_distance_m != null ? ` · ${r.out_distance_m}m` : ""}
+                    </Badge>
+                  )}
                 </span>
                 <span className="flex items-center gap-2">
                   {r.review_status !== "ok" && (

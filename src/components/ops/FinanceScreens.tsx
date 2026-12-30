@@ -1,18 +1,26 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   Ban,
+  Calendar,
+  CheckCheck,
+  Copy,
+  Download,
+  Eye,
   FileMinus,
   IndianRupee,
   Loader2,
+  MessageCircle,
   Paperclip,
+  Percent,
   Plus,
   Printer,
   Search,
   Send,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,11 +37,13 @@ import {
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
 import { LineItemsEditor, toItemRows, toLineItems, type ItemRow } from "./LineItems";
-import { has, StatusBadge, useCurrency, useProducts, type ModuleProps } from "./common";
+import { has, StatusBadge, useBusinessLocale, useCurrency, useProducts, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
 import { readAllPages } from "@/lib/complete-read";
 import { formatMoney } from "@/lib/crm-rules";
-import { daysOverdue, invoiceTotals, profitAndLoss } from "@/lib/ops-rules";
+import { daysOverdue, invoiceTotals, lineTotals, roundMoney } from "@/lib/ops-rules";
+import { localDateIn } from "@/lib/people-rules";
+import { whatsappReminder } from "@/lib/operations";
 import { GlobalTaxCalculatorPanel } from "./GlobalTaxCalculatorPanel";
 
 export const EXPENSE_CATEGORIES = opts([
@@ -60,8 +70,71 @@ const PAY_METHODS = opts([
   ["online", "Online"],
   ["other", "Other"],
 ]);
-const today = () => new Date().toISOString().slice(0, 10);
-const monthStart = () => `${today().slice(0, 7)}-01`;
+
+const APRIL_FY_COUNTRIES = new Set(["IN", "GB", "NZ", "JP", "ZA", "HK", "SG"]);
+
+function todayInTz(tz?: string): string {
+  const fallback = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const zone = (tz ?? "").trim() || fallback;
+  try {
+    return localDateIn(zone);
+  } catch {
+    return localDateIn("UTC");
+  }
+}
+
+function addDaysYmd(ymd: string, days: number): string {
+  const parts = ymd.split("-").map(Number);
+  const y = parts[0] ?? 2026;
+  const m = parts[1] ?? 1;
+  const d = parts[2] ?? 1;
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+type PeriodPreset = "this_month" | "last_month" | "this_quarter" | "fy_ytd";
+
+function periodPresetRange(
+  preset: PeriodPreset,
+  todayStr: string,
+  countryIso: string,
+): { from: string; to: string } {
+  const parts = todayStr.split("-").map(Number);
+  const y = parts[0] ?? 2026;
+  const m = parts[1] ?? 1;
+  const pad = (n: number) => String(n).padStart(2, "0");
+
+  switch (preset) {
+    case "this_month":
+      return { from: `${y}-${pad(m)}-01`, to: todayStr };
+    case "last_month": {
+      const end = new Date(Date.UTC(y, m - 1, 0));
+      const ly = end.getUTCFullYear();
+      const lm = pad(end.getUTCMonth() + 1);
+      const ld = pad(end.getUTCDate());
+      return { from: `${ly}-${lm}-01`, to: `${ly}-${lm}-${ld}` };
+    }
+    case "this_quarter": {
+      const qStartMonth = Math.floor((m - 1) / 3) * 3 + 1;
+      return { from: `${y}-${pad(qStartMonth)}-01`, to: todayStr };
+    }
+    case "fy_ytd": {
+      if (APRIL_FY_COUNTRIES.has(countryIso)) {
+        const fyYear = m >= 4 ? y : y - 1;
+        return { from: `${fyYear}-04-01`, to: todayStr };
+      }
+      if (countryIso === "AU") {
+        const fyYear = m >= 7 ? y : y - 1;
+        return { from: `${fyYear}-07-01`, to: todayStr };
+      }
+      return { from: `${y}-01-01`, to: todayStr };
+    }
+  }
+}
+
+function isImageReceiptPath(path: string, mime?: string): boolean {
+  if (mime && mime.startsWith("image/")) return true;
+  return /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(path);
+}
 
 type Invoice = Row & {
   number: string;
@@ -90,13 +163,39 @@ type Invoice = Row & {
   related_invoice_id: string | null;
   warehouse_id: string | null;
   branch_id: string | null;
+  project_id: string | null;
 };
 
+type CustomerOpt = { id: string; name: string; code: string; address: string; phone?: string };
+
 // ---------------- Finance dashboard ----------------
-export function FinanceDashboard({ businessId }: ModuleProps) {
-  const currency = useCurrency(businessId);
-  const [from, setFrom] = useState(monthStart());
-  const [to, setTo] = useState(today());
+export function FinanceDashboard({
+  businessId,
+  perms,
+  timezone,
+  onNavigate,
+}: ModuleProps & { onNavigate?: ((tab: string) => void) | undefined }) {
+  const qc = useQueryClient();
+  const locale = useBusinessLocale(businessId);
+  const currency = locale.currency;
+  const tz = timezone || locale.timezone;
+  const todayStr = todayInTz(tz);
+  const write = has(perms, "finance.manage");
+
+  const [periodTouched, setPeriodTouched] = useState(false);
+  const [from, setFrom] = useState(() => `${todayStr.slice(0, 7)}-01`);
+  const [to, setTo] = useState(() => todayStr);
+
+  useEffect(() => {
+    if (!periodTouched) {
+      setFrom(`${todayStr.slice(0, 7)}-01`);
+      setTo(todayStr);
+    }
+  }, [todayStr, periodTouched]);
+
+  const [openInv, setOpenInv] = useState<Invoice | null>(null);
+  const [payInv, setPayInv] = useState<Invoice | null>(null);
+
   type Summary = {
     pl: { revenue: number; tax: number; expenses: number; profit: number };
     receivable: number;
@@ -106,6 +205,7 @@ export function FinanceDashboard({ businessId }: ModuleProps) {
     overdue: Invoice[];
     budgets: { category: string; budget: number; spent: number }[];
   };
+
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["finance-dash", businessId, from, to],
     queryFn: async (): Promise<Summary> => {
@@ -119,11 +219,70 @@ export function FinanceDashboard({ businessId }: ModuleProps) {
       return r.data as Summary;
     },
   });
+
+  const invoicesQ = useQuery({
+    queryKey: ["invoices", businessId],
+    queryFn: async () => {
+      const [invoices, customers] = await Promise.all([
+        readAllPages<Invoice>((start, end) =>
+          db
+            .from("invoices")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .order("id")
+            .range(start, end),
+        ),
+        readAllPages<CustomerOpt>((start, end) =>
+          db
+            .from("customers")
+            .select("id, name, code, address, phone")
+            .eq("business_id", businessId)
+            .order("name")
+            .order("id")
+            .range(start, end),
+        ),
+      ]);
+      return { invoices, customers };
+    },
+  });
+
+  const reloadAll = () => {
+    void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
+    void qc.invalidateQueries({ queryKey: ["invoices", businessId] });
+    void qc.invalidateQueries({ queryKey: ["quotations", businessId] });
+    void qc.invalidateQueries({ queryKey: ["stock", businessId] });
+    void qc.invalidateQueries({ queryKey: ["records", "products", businessId] });
+    void qc.invalidateQueries({ queryKey: ["product-options", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+    void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+    void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
+  };
+
+  const collectionRateHint = useMemo(() => {
+    const allInv = (invoicesQ.data?.invoices ?? []).filter(
+      (i) => i.kind === "invoice" && i.status !== "void" && i.status !== "draft",
+    );
+    const billed = allInv.reduce((a, i) => a + Number(i.total), 0);
+    if (billed <= 0) return "No billed invoices yet";
+    const collected = allInv.reduce((a, i) => a + Number(i.amount_paid), 0);
+    return `Collection rate ${((collected / billed) * 100).toFixed(1)}%`;
+  }, [invoicesQ.data?.invoices]);
+
+  const invoiceByNumber = useMemo(() => {
+    const m = new Map<string, Invoice>();
+    for (const inv of invoicesQ.data?.invoices ?? []) m.set(inv.number, inv);
+    return m;
+  }, [invoicesQ.data?.invoices]);
+
   if (error)
     return (
-      <div role="alert" className="glass flex flex-wrap items-center justify-between gap-2 rounded-2xl p-4 text-sm text-destructive">
+      <div
+        role="alert"
+        className="glass flex flex-wrap items-center justify-between gap-2 rounded-2xl p-4 text-sm text-destructive"
+      >
         <span>Financial totals could not be loaded.</span>
-        <Button size="sm" variant="outline" onClick={() => void refetch()}>
+        <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
           Retry
         </Button>
       </div>
@@ -131,12 +290,57 @@ export function FinanceDashboard({ businessId }: ModuleProps) {
   if (isLoading || !data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const { pl, receivable, payable, overdue, budgets } = data;
   const month = to.slice(0, 7);
+  const netMarginHint =
+    pl.revenue > 0
+      ? `Net margin ${((pl.profit / pl.revenue) * 100).toFixed(1)}%`
+      : "No revenue in period";
+
+  const presets: { id: PeriodPreset; label: string }[] = [
+    { id: "this_month", label: "This month" },
+    { id: "last_month", label: "Last month" },
+    { id: "this_quarter", label: "This quarter" },
+    { id: "fy_ytd", label: "FY YTD" },
+  ];
+
+  function openOverdueInvoice(item: Invoice) {
+    const full = item.id ? item : invoiceByNumber.get(item.number);
+    if (full) {
+      setOpenInv(full);
+    } else if (onNavigate) {
+      onNavigate("invoices");
+    } else {
+      toast.info("Open Invoices to manage this overdue invoice");
+    }
+  }
+
   return (
     <div className="grid gap-4">
       <SectionCard
         title="Profit & loss"
         description="From issued invoices (minus credit notes) and approved expenses. Payroll is counted once its expenses are recorded."
       >
+        <div className="mb-3 flex flex-wrap items-center gap-1.5">
+          {presets.map((p) => {
+            const range = periodPresetRange(p.id, todayStr, locale.countryIso);
+            const active = from === range.from && to === range.to;
+            return (
+              <Button
+                key={p.id}
+                type="button"
+                size="sm"
+                variant={active ? "default" : "outline"}
+                onClick={() => {
+                  setPeriodTouched(true);
+                  setFrom(range.from);
+                  setTo(range.to);
+                }}
+              >
+                <Calendar className="size-3.5" />
+                {p.label}
+              </Button>
+            );
+          })}
+        </div>
         <div className="mb-4 flex flex-wrap gap-2">
           <div className="grid gap-1">
             <Label htmlFor="pl-from">From</Label>
@@ -144,23 +348,38 @@ export function FinanceDashboard({ businessId }: ModuleProps) {
               id="pl-from"
               type="date"
               value={from}
-              onChange={(e) => setFrom(e.target.value)}
+              onChange={(e) => {
+                setPeriodTouched(true);
+                setFrom(e.target.value);
+              }}
             />
           </div>
           <div className="grid gap-1">
             <Label htmlFor="pl-to">To</Label>
-            <Input id="pl-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+            <Input
+              id="pl-to"
+              type="date"
+              value={to}
+              onChange={(e) => {
+                setPeriodTouched(true);
+                setTo(e.target.value);
+              }}
+            />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Stat label="Revenue (before tax)" value={formatMoney(pl.revenue, currency)} />
           <Stat label="Tax collected" value={formatMoney(pl.tax, currency)} />
           <Stat label="Expenses" value={formatMoney(pl.expenses, currency)} />
-          <Stat label="Profit" value={formatMoney(pl.profit, currency)} />
+          <Stat label="Profit" value={formatMoney(pl.profit, currency)} hint={netMarginHint} />
         </div>
       </SectionCard>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Money owed to you" value={formatMoney(receivable, currency)} />
+        <Stat
+          label="Money owed to you"
+          value={formatMoney(receivable, currency)}
+          hint={collectionRateHint}
+        />
         <Stat label="Overdue invoices" value={data.overdueCount} />
         <Stat label="You owe suppliers" value={formatMoney(payable, currency)} />
         <Stat label="Draft invoices" value={data.draftCount} />
@@ -199,32 +418,82 @@ export function FinanceDashboard({ businessId }: ModuleProps) {
         )}
       </SectionCard>
       {overdue.length > 0 && (
-        <SectionCard title="Overdue invoices">
+        <SectionCard
+          title="Overdue invoices"
+          description="Click any invoice to inspect details or record a payment."
+        >
           <ul className="divide-y divide-border text-sm">
-            {overdue.slice(0, 20).map((i: Invoice) => (
-              <li key={i.number} className="flex justify-between py-2">
-                <span>
-                  {i.number} · {i.customer_name || "—"}
-                </span>
-                <span>
-                  {formatMoney(Number(i.balance), currency)} ·{" "}
-                  {daysOverdue(i.due_date, i.status, today())} days late
-                </span>
-              </li>
-            ))}
+            {overdue.slice(0, 20).map((i: Invoice) => {
+              const full = i.id ? i : invoiceByNumber.get(i.number);
+              return (
+                <li key={i.number} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <button
+                    type="button"
+                    onClick={() => openOverdueInvoice(i)}
+                    className="min-w-0 flex-1 rounded-lg px-2 py-1 text-left transition-colors hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="font-medium text-primary hover:underline">
+                      {i.number} · {i.customer_name || "—"}
+                    </span>
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      {formatMoney(Number(i.balance), full?.currency ?? currency)} ·{" "}
+                      {daysOverdue(i.due_date, i.status, todayStr)} days late
+                    </span>
+                  </button>
+                  {write && full && full.kind !== "credit_note" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="glass"
+                      onClick={() => setPayInv(full)}
+                    >
+                      <IndianRupee /> Payment
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </SectionCard>
       )}
       <GlobalTaxCalculatorPanel defaultCurrency={currency} />
+      {openInv && (
+        <InvoiceEditor
+          businessId={businessId}
+          invoice={openInv}
+          customers={invoicesQ.data?.customers ?? []}
+          currency={currency}
+          timezone={tz}
+          canWrite={write}
+          onClose={() => setOpenInv(null)}
+          onSaved={reloadAll}
+          onNew={(inv) => setOpenInv(inv)}
+          onRecordPayment={(inv) => {
+            setOpenInv(null);
+            setPayInv(inv);
+          }}
+        />
+      )}
+      {payInv && (
+        <PaymentDialog
+          invoice={payInv}
+          timezone={tz}
+          onClose={() => setPayInv(null)}
+          onSaved={reloadAll}
+        />
+      )}
     </div>
   );
 }
 
 // ---------------- Invoices ----------------
-export function InvoicesScreen({ businessId, perms }: ModuleProps) {
+export function InvoicesScreen({ businessId, perms, timezone }: ModuleProps) {
   const qc = useQueryClient();
+  const locale = useBusinessLocale(businessId);
+  const currency = locale.currency;
+  const tz = timezone || locale.timezone;
+  const todayStr = todayInTz(tz);
   const write = has(perms, "finance.manage");
-  const currency = useCurrency(businessId);
   const key = ["invoices", businessId];
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: key,
@@ -239,10 +508,10 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
             .order("id")
             .range(from, to),
         ),
-        readAllPages<{ id: string; name: string; code: string; address: string }>((from, to) =>
+        readAllPages<CustomerOpt>((from, to) =>
           db
             .from("customers")
-            .select("id, name, code, address")
+            .select("id, name, code, address, phone")
             .eq("business_id", businessId)
             .order("name")
             .order("id")
@@ -256,6 +525,8 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
   const [status, setStatus] = useState("all");
   const [open, setOpen] = useState<Invoice | "new" | null>(null);
   const [pay, setPay] = useState<Invoice | null>(null);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+
   const reload = () => {
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
@@ -267,23 +538,112 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
     void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
     void qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] });
   };
+
+  const customerPhoneMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of data?.customers ?? []) {
+      if (c.phone) m.set(c.id, c.phone);
+    }
+    return m;
+  }, [data?.customers]);
+
+  const counts = useMemo(() => {
+    const all = data?.invoices ?? [];
+    return {
+      all: all.length,
+      unpaid: all.filter(
+        (i) =>
+          i.kind !== "credit_note" &&
+          ["issued", "partially_paid"].includes(i.status) &&
+          Number(i.balance) > 0,
+      ).length,
+      overdue: all.filter((i) => daysOverdue(i.due_date, i.status, todayStr) > 0).length,
+      draft: all.filter((i) => i.status === "draft").length,
+    };
+  }, [data?.invoices, todayStr]);
+
   const rows = useMemo(
     () =>
-      (data?.invoices ?? []).filter(
-        (i) =>
-          (status === "all" ||
-            i.status === status ||
-            (status === "overdue" && daysOverdue(i.due_date, i.status, today()) > 0)) &&
-          (!q.trim() ||
-            `${i.number} ${i.customer_name}`.toLowerCase().includes(q.trim().toLowerCase())),
-      ),
-    [data, q, status],
+      (data?.invoices ?? []).filter((i) => {
+        const matchesStatus =
+          status === "all" ||
+          i.status === status ||
+          (status === "unpaid" &&
+            i.kind !== "credit_note" &&
+            ["issued", "partially_paid"].includes(i.status) &&
+            Number(i.balance) > 0) ||
+          (status === "overdue" && daysOverdue(i.due_date, i.status, todayStr) > 0);
+        const matchesQuery =
+          !q.trim() ||
+          `${i.number} ${i.customer_name}`.toLowerCase().includes(q.trim().toLowerCase());
+        return matchesStatus && matchesQuery;
+      }),
+    [data, q, status, todayStr],
   );
-  if (error) return <div role="alert" className="glass flex flex-wrap items-center justify-between gap-2 rounded-2xl p-4 text-sm text-destructive"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
+
+  async function duplicateInvoice(i: Invoice) {
+    if (!write || duplicatingId) return;
+    setDuplicatingId(i.id);
+    try {
+      const { data: copy, error: dupErr } = await db
+        .from("invoices")
+        .insert({
+          business_id: businessId,
+          kind: i.kind,
+          status: "draft",
+          customer_id: i.customer_id,
+          customer_name: i.customer_name,
+          customer_gstin: i.customer_gstin,
+          billing_address: i.billing_address,
+          branch_id: i.branch_id,
+          warehouse_id: i.warehouse_id,
+          project_id: i.project_id,
+          interstate: i.interstate,
+          discount: Number(i.discount) || 0,
+          items: i.items,
+          currency: i.currency || currency,
+          issue_date: todayStr,
+          due_date: addDaysYmd(todayStr, 15),
+          notes: i.notes,
+          terms: i.terms,
+        })
+        .select("*")
+        .single();
+      if (dupErr) {
+        toast.error(errorMessage(dupErr));
+        return;
+      }
+      toast.success(`Duplicated ${i.number} as a draft`);
+      reload();
+      setOpen(copy as Invoice);
+    } finally {
+      setDuplicatingId(null);
+    }
+  }
+
+  if (error)
+    return (
+      <div
+        role="alert"
+        className="glass flex flex-wrap items-center justify-between gap-2 rounded-2xl p-4 text-sm text-destructive"
+      >
+        <span>{errorMessage(error)}</span>
+        <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
   if (isLoading || !data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const inv = data.invoices.filter(
     (i) => i.kind === "invoice" && i.status !== "void" && i.status !== "draft",
   );
+  const quickPills: { id: string; label: string; count: number }[] = [
+    { id: "all", label: "All", count: counts.all },
+    { id: "unpaid", label: "Unpaid", count: counts.unpaid },
+    { id: "overdue", label: "Overdue", count: counts.overdue },
+    { id: "draft", label: "Draft", count: counts.draft },
+  ];
+
   return (
     <div className="grid min-w-0 gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -310,7 +670,7 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
         />
         <Stat
           label="Overdue"
-          value={data.invoices.filter((i) => daysOverdue(i.due_date, i.status, today()) > 0).length}
+          value={counts.overdue}
         />
       </div>
       <SectionCard
@@ -319,6 +679,7 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
         actions={
           <>
             <Button
+              type="button"
               size="sm"
               variant="glass"
               disabled={!rows.length}
@@ -361,13 +722,28 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
               CSV (GST)
             </Button>
             {write && (
-              <Button size="sm" variant="hero" onClick={() => setOpen("new")}>
+              <Button type="button" size="sm" variant="hero" onClick={() => setOpen("new")}>
                 <Plus /> New invoice
               </Button>
             )}
           </>
         }
       >
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {quickPills.map((p) => (
+            <Button
+              key={p.id}
+              type="button"
+              size="sm"
+              variant={status === p.id ? "default" : "outline"}
+              className="rounded-pill"
+              onClick={() => setStatus(p.id)}
+            >
+              {p.label}
+              <span className="ml-1 text-xs opacity-80">({p.count})</span>
+            </Button>
+          ))}
+        </div>
         <div className="mb-4 grid gap-2 md:grid-cols-[1fr_200px]">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -385,6 +761,7 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
             onChange={setStatus}
             options={opts([
               ["all", "Any status"],
+              ["unpaid", "Unpaid"],
               ["draft", "Draft"],
               ["issued", "Issued"],
               ["partially_paid", "Partly paid"],
@@ -401,7 +778,17 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
         ) : (
           <ul className="divide-y divide-border rounded-xl border border-border">
             {rows.map((i) => {
-              const late = daysOverdue(i.due_date, i.status, today());
+              const late = daysOverdue(i.due_date, i.status, todayStr);
+              const isUnpaid =
+                i.kind !== "credit_note" &&
+                ["issued", "partially_paid"].includes(i.status) &&
+                Number(i.balance) > 0;
+              const phone = customerPhoneMap.get(i.customer_id ?? "") ?? "";
+              const waText = `Hi ${i.customer_name || "there"}, reminder for invoice ${i.number} (${formatMoney(Number(i.balance), i.currency)} due${i.due_date ? ` ${i.due_date}` : ""})${locale.businessName ? ` from ${locale.businessName}` : ""}. Thank you!`;
+              const waUrl =
+                isUnpaid && phone
+                  ? whatsappReminder(phone, waText, locale.country || locale.countryIso)
+                  : null;
               return (
                 <li key={i.id} className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm">
                   <button
@@ -430,8 +817,48 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
                     value={late ? "overdue" : i.status}
                     label={late ? "Overdue" : undefined}
                   />
-                  {write && i.kind !== "credit_note" && ["issued", "partially_paid"].includes(i.status) && (
-                    <Button size="sm" variant="glass" onClick={() => setPay(i)}>
+                  {isUnpaid &&
+                    (waUrl ? (
+                      <Button asChild size="sm" variant="ghost">
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={`WhatsApp payment reminder for ${i.number}`}
+                        >
+                          <MessageCircle /> Remind
+                        </a>
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`WhatsApp payment reminder for ${i.number}`}
+                        onClick={() =>
+                          toast.error(
+                            "Add a valid phone number on this customer to send a WhatsApp reminder",
+                          )
+                        }
+                      >
+                        <MessageCircle /> Remind
+                      </Button>
+                    ))}
+                  {write && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`Duplicate ${i.number}`}
+                      title={`Duplicate ${i.number} as draft`}
+                      disabled={duplicatingId === i.id}
+                      onClick={() => void duplicateInvoice(i)}
+                    >
+                      {duplicatingId === i.id ? <Loader2 className="animate-spin" /> : <Copy />}
+                    </Button>
+                  )}
+                  {write && isUnpaid && (
+                    <Button type="button" size="sm" variant="glass" onClick={() => setPay(i)}>
                       <IndianRupee /> Payment
                     </Button>
                   )}
@@ -452,13 +879,25 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
           invoice={open === "new" ? null : open}
           customers={data.customers}
           currency={currency}
+          timezone={tz}
           canWrite={write}
           onClose={() => setOpen(null)}
           onSaved={reload}
           onNew={(i) => setOpen(i)}
+          onRecordPayment={(inv) => {
+            setOpen(null);
+            setPay(inv);
+          }}
         />
       )}
-      {pay && <PaymentDialog invoice={pay} onClose={() => setPay(null)} onSaved={reload} />}
+      {pay && (
+        <PaymentDialog
+          invoice={pay}
+          timezone={tz}
+          onClose={() => setPay(null)}
+          onSaved={reload}
+        />
+      )}
     </div>
   );
 }
@@ -468,57 +907,129 @@ function InvoiceEditor({
   invoice,
   customers,
   currency,
+  timezone,
   canWrite,
   onClose,
   onSaved,
   onNew,
+  onRecordPayment,
 }: {
   businessId: string;
   invoice: Invoice | null;
-  customers: { id: string; name: string; code: string; address: string }[];
+  customers: CustomerOpt[];
   currency: string;
+  timezone?: string | undefined;
   canWrite: boolean;
   onClose: () => void;
   onSaved: () => void;
   onNew: (i: Invoice) => void;
+  onRecordPayment?: (i: Invoice) => void;
 }) {
+  const locale = useBusinessLocale(businessId);
   const products = useProducts(businessId);
+  const todayStr = todayInTz(timezone || locale.timezone);
   const docCurrency = invoice?.currency || currency;
   const locked = !!invoice && invoice.status !== "draft";
   const [rows, setRows] = useState<ItemRow[]>(() => toItemRows(invoice?.items));
+  const [discountMode, setDiscountMode] = useState<"amount" | "percent">("amount");
   const [f, setF] = useState(() => ({
     customer: invoice?.customer_id ?? "",
     customer_name: invoice?.customer_name ?? "",
     gstin: invoice?.customer_gstin ?? "",
     address: invoice?.billing_address ?? "",
+    branch_id: invoice?.branch_id ?? "",
+    warehouse_id: invoice?.warehouse_id ?? "",
+    project_id: invoice?.project_id ?? "",
     interstate: invoice?.interstate ?? false,
     discount: invoice ? String(invoice.discount) : "0",
-    issue_date: invoice?.issue_date ?? today(),
-    due_date:
-      invoice?.due_date ?? new Date(Date.now() + 15 * 86_400_000).toISOString().slice(0, 10),
+    issue_date: invoice?.issue_date ?? todayStr,
+    due_date: invoice?.due_date ?? addDaysYmd(todayStr, 15),
     notes: invoice?.notes ?? "",
     terms: invoice?.terms ?? "Thank you for your business.",
   }));
   const [busy, setBusy] = useState(false);
+
+  const refsQ = useQuery({
+    queryKey: ["invoice-editor-refs", businessId],
+    queryFn: async () => {
+      const [br, wh, pr] = await Promise.all([
+        db
+          .from("branches")
+          .select("id, name, display_name, deleted_at, archived_at")
+          .eq("business_id", businessId)
+          .order("name"),
+        db
+          .from("warehouses")
+          .select("id, name, active")
+          .eq("business_id", businessId)
+          .order("name"),
+        db
+          .from("projects")
+          .select("id, name, number, status")
+          .eq("business_id", businessId)
+          .order("created_at", { ascending: false }),
+      ]);
+      if (br.error) throw br.error;
+      if (wh.error) throw wh.error;
+      if (pr.error) throw pr.error;
+      return {
+        branches: (br.data ?? []) as {
+          id: string;
+          name: string;
+          display_name: string;
+          deleted_at: string | null;
+          archived_at: string | null;
+        }[],
+        warehouses: (wh.data ?? []) as { id: string; name: string; active: boolean }[],
+        projects: (pr.data ?? []) as { id: string; name: string; number: string; status: string }[],
+      };
+    },
+  });
+
   const items = toLineItems(rows);
-  const t = invoiceTotals(items, Number(f.discount) || 0, f.interstate);
+  const { subtotal } = lineTotals(items);
+  const rawDiscVal = Math.max(0, Number(f.discount) || 0);
+  const percentTooHigh = discountMode === "percent" && rawDiscVal > 100;
+  const computedDiscountAmount =
+    discountMode === "percent" ? roundMoney((subtotal * rawDiscVal) / 100) : rawDiscVal;
+  const t = invoiceTotals(items, computedDiscountAmount, f.interstate);
+
+  function toggleDiscountMode(nextMode: "amount" | "percent") {
+    if (nextMode === discountMode || ro) return;
+    const currentNum = Number(f.discount) || 0;
+    if (subtotal > 0 && currentNum > 0) {
+      if (nextMode === "percent") {
+        const pct = Math.min(100, roundMoney((currentNum / subtotal) * 100));
+        setF({ ...f, discount: String(pct) });
+      } else {
+        const amt = roundMoney((subtotal * currentNum) / 100);
+        setF({ ...f, discount: String(amt) });
+      }
+    }
+    setDiscountMode(nextMode);
+  }
+
   const payments = useQuery({
     queryKey: ["payments", invoice?.id],
     enabled: !!invoice && invoice.status !== "draft",
     queryFn: async () => {
-      const { data: rows, error } = await db
+      const { data: pRows, error } = await db
         .from("invoice_payments")
         .select("*")
         .eq("invoice_id", invoice!.id)
         .order("paid_on");
       if (error) throw error;
-      return (rows as Row[]) ?? [];
+      return (pRows as Row[]) ?? [];
     },
   });
 
   async function save(issue: boolean) {
     if (!items.length) {
       toast.error("Add at least one item");
+      return;
+    }
+    if (percentTooHigh) {
+      toast.error("Percent discount cannot be more than 100%");
       return;
     }
     if (t.discountTooHigh) {
@@ -531,8 +1042,11 @@ function InvoiceEditor({
         f.customer_name.trim() || customers.find((c) => c.id === f.customer)?.name || "",
       customer_gstin: f.gstin.trim().toUpperCase(),
       billing_address: f.address.trim(),
+      branch_id: f.branch_id || null,
+      warehouse_id: f.warehouse_id || null,
+      project_id: f.project_id || null,
       interstate: f.interstate,
-      discount: Number(f.discount) || 0,
+      discount: computedDiscountAmount,
       issue_date: f.issue_date,
       due_date: f.due_date || null,
       notes: f.notes.trim(),
@@ -600,6 +1114,9 @@ function InvoiceEditor({
         customer_name: invoice.customer_name,
         customer_gstin: invoice.customer_gstin,
         billing_address: invoice.billing_address,
+        branch_id: invoice.branch_id,
+        warehouse_id: invoice.warehouse_id,
+        project_id: invoice.project_id,
         interstate: invoice.interstate,
         items: invoice.items,
         currency: invoice.currency,
@@ -632,6 +1149,33 @@ function InvoiceEditor({
     }
   }
   const ro = locked || !canWrite;
+  const branchOpts = (refsQ.data?.branches ?? [])
+    .filter((b) => (!b.deleted_at && !b.archived_at) || b.id === f.branch_id)
+    .map((b) => ({ value: b.id, label: b.display_name || b.name }));
+  const warehouseOpts = (refsQ.data?.warehouses ?? [])
+    .filter((w) => w.active || w.id === f.warehouse_id)
+    .map((w) => ({ value: w.id, label: w.name }));
+  const projectOpts = (refsQ.data?.projects ?? []).map((p) => ({
+    value: p.id,
+    label: p.number ? `${p.number} · ${p.name}` : p.name,
+  }));
+
+  const isUnpaid =
+    !!invoice &&
+    invoice.kind !== "credit_note" &&
+    ["issued", "partially_paid"].includes(invoice.status) &&
+    Number(invoice.balance) > 0;
+  const selectedCustPhone =
+    customers.find((c) => c.id === (f.customer || invoice?.customer_id || ""))?.phone ?? "";
+  const waUrl =
+    isUnpaid && selectedCustPhone && invoice
+      ? whatsappReminder(
+          selectedCustPhone,
+          `Hi ${invoice.customer_name || "there"}, reminder for invoice ${invoice.number} (${formatMoney(Number(invoice.balance), docCurrency)} due${invoice.due_date ? ` ${invoice.due_date}` : ""})${locale.businessName ? ` from ${locale.businessName}` : ""}. Thank you!`,
+          locale.country || locale.countryIso,
+        )
+      : null;
+
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-5xl">
@@ -652,6 +1196,7 @@ function InvoiceEditor({
           <SimpleSelect
             id="inv-cust"
             label="Customer"
+            disabled={ro}
             value={f.customer || "__none__"}
             onChange={(v) => {
               const c = customers.find((x) => x.id === v);
@@ -709,6 +1254,30 @@ function InvoiceEditor({
               onCheckedChange={(c) => setF({ ...f, interstate: c })}
             />
           </label>
+          <SimpleSelect
+            id="inv-branch"
+            label="Branch"
+            disabled={ro}
+            value={f.branch_id || "__none__"}
+            onChange={(v) => setF({ ...f, branch_id: v === "__none__" ? "" : v })}
+            options={[{ value: "__none__", label: "No branch" }, ...branchOpts]}
+          />
+          <SimpleSelect
+            id="inv-wh"
+            label="Stock warehouse"
+            disabled={ro}
+            value={f.warehouse_id || "__none__"}
+            onChange={(v) => setF({ ...f, warehouse_id: v === "__none__" ? "" : v })}
+            options={[{ value: "__none__", label: "No warehouse" }, ...warehouseOpts]}
+          />
+          <SimpleSelect
+            id="inv-proj"
+            label="Project"
+            disabled={ro}
+            value={f.project_id || "__none__"}
+            onChange={(v) => setF({ ...f, project_id: v === "__none__" ? "" : v })}
+            options={[{ value: "__none__", label: "No project" }, ...projectOpts]}
+          />
           <div className="grid gap-1.5">
             <Label htmlFor="inv-date">Invoice date</Label>
             <Input
@@ -730,7 +1299,37 @@ function InvoiceEditor({
             />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="inv-disc">Discount (amount)</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="inv-disc">
+                Discount ({discountMode === "percent" ? "%" : docCurrency})
+              </Label>
+              <div className="inline-flex rounded-lg border border-border bg-surface-alt p-0.5">
+                <button
+                  type="button"
+                  disabled={ro}
+                  onClick={() => toggleDiscountMode("amount")}
+                  className={`rounded-md px-2 py-0.5 text-xs font-medium transition-colors ${
+                    discountMode === "amount"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {locale.symbol}
+                </button>
+                <button
+                  type="button"
+                  disabled={ro}
+                  onClick={() => toggleDiscountMode("percent")}
+                  className={`inline-flex items-center gap-0.5 rounded-md px-2 py-0.5 text-xs font-medium transition-colors ${
+                    discountMode === "percent"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Percent className="size-3" />
+                </button>
+              </div>
+            </div>
             <Input
               id="inv-disc"
               readOnly={ro}
@@ -738,6 +1337,13 @@ function InvoiceEditor({
               value={f.discount}
               onChange={(e) => setF({ ...f, discount: e.target.value })}
             />
+            {discountMode === "percent" && (
+              <p className="text-[11px] text-muted-foreground">
+                {percentTooHigh
+                  ? "Cannot exceed 100%"
+                  : `= ${formatMoney(computedDiscountAmount, docCurrency)}`}
+              </p>
+            )}
           </div>
         </div>
         <LineItemsEditor
@@ -776,7 +1382,7 @@ function InvoiceEditor({
             <dt>Subtotal</dt>
             <dd className="text-right">{formatMoney(t.subtotal, docCurrency)}</dd>
             <dt>Discount</dt>
-            <dd className={t.discountTooHigh ? "text-right text-destructive" : "text-right"}>
+            <dd className={t.discountTooHigh || percentTooHigh ? "text-right text-destructive" : "text-right"}>
               − {formatMoney(t.discount, docCurrency)}
             </dd>
             {f.interstate ? (
@@ -822,7 +1428,7 @@ function InvoiceEditor({
         )}
         <DialogFooter className="flex-wrap gap-2">
           {invoice && canWrite && invoice.status === "draft" && (
-            <Button variant="ghost" className="mr-auto text-destructive" onClick={remove}>
+            <Button type="button" variant="ghost" className="mr-auto text-destructive" onClick={remove}>
               Delete draft
             </Button>
           )}
@@ -830,7 +1436,7 @@ function InvoiceEditor({
             canWrite &&
             ["issued", "partially_paid", "paid"].includes(invoice.status) &&
             invoice.kind === "invoice" && (
-              <Button variant="ghost" onClick={creditNote}>
+              <Button type="button" variant="ghost" onClick={creditNote}>
                 <FileMinus /> Credit note
               </Button>
             )}
@@ -839,6 +1445,7 @@ function InvoiceEditor({
             invoice.status === "issued" &&
             Number(invoice.amount_paid) === 0 && (
               <Button
+                type="button"
                 variant="ghost"
                 className="text-destructive"
                 onClick={() => setStatus("void")}
@@ -846,6 +1453,18 @@ function InvoiceEditor({
                 <Ban /> Void
               </Button>
             )}
+          {isUnpaid && waUrl && (
+            <Button asChild variant="glass">
+              <a href={waUrl} target="_blank" rel="noreferrer">
+                <MessageCircle /> WhatsApp reminder
+              </a>
+            </Button>
+          )}
+          {isUnpaid && canWrite && onRecordPayment && invoice && (
+            <Button type="button" variant="hero" onClick={() => onRecordPayment(invoice)}>
+              <IndianRupee /> Record payment
+            </Button>
+          )}
           {invoice && (
             <Button asChild variant="glass">
               <Link to="/invoice/$invoiceId" params={{ invoiceId: invoice.id }} target="_blank">
@@ -854,12 +1473,12 @@ function InvoiceEditor({
             </Button>
           )}
           {!ro && (
-            <Button variant="glass" disabled={busy} onClick={() => save(false)}>
+            <Button type="button" variant="glass" disabled={busy} onClick={() => save(false)}>
               Save draft
             </Button>
           )}
           {!ro && (
-            <Button variant="hero" disabled={busy} onClick={() => save(true)}>
+            <Button type="button" variant="hero" disabled={busy} onClick={() => save(true)}>
               {busy ? <Loader2 className="animate-spin" /> : <Send />} Issue
             </Button>
           )}
@@ -871,17 +1490,19 @@ function InvoiceEditor({
 
 function PaymentDialog({
   invoice,
+  timezone,
   onClose,
   onSaved,
 }: {
   invoice: Invoice;
+  timezone?: string | undefined;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [f, setF] = useState({
     amount: String(invoice.balance),
     method: "upi",
-    paid_on: today(),
+    paid_on: todayInTz(timezone),
     reference: "",
   });
   const [busy, setBusy] = useState(false);
@@ -957,7 +1578,7 @@ function PaymentDialog({
           </div>
         </form>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" form="pay-form" variant="hero" disabled={busy}>
@@ -973,17 +1594,91 @@ function PaymentDialog({
 export function ExpensesScreen({
   businessId,
   perms,
+  timezone,
   myStaffId,
 }: ModuleProps & { myStaffId?: string }) {
   const qc = useQueryClient();
+  const locale = useBusinessLocale(businessId);
+  const currency = locale.currency;
+  const tz = timezone || locale.timezone;
+  const todayStr = todayInTz(tz);
   const finance = has(perms, "finance.manage");
   const approver = has(perms, "finance.manage", "expenses.approve");
-  const currency = useCurrency(businessId);
+  const mine = !finance && !approver;
+  const match = mine && myStaffId ? { staff_id: myStaffId } : undefined;
+  const queryKey = ["records", "expenses", businessId, match ?? null];
+
   const [uploading, setUploading] = useState<string | null>(null);
+  const [receiptBusy, setReceiptBusy] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{
+    url: string;
+    fileName: string;
+    vendor: string;
+    amount: number;
+    date: string;
+  } | null>(null);
+  const [summaryMonth, setSummaryMonth] = useState(() => todayStr.slice(0, 7));
+
+  useEffect(() => {
+    setSummaryMonth(todayStr.slice(0, 7));
+  }, [todayStr]);
+
+  useEffect(() => {
+    const url = preview?.url;
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [preview?.url]);
+
+  const summaryQ = useQuery({
+    queryKey,
+    queryFn: () =>
+      readAllPages<Row>((from, to) => {
+        let q = db.from("expenses").select("*").eq("business_id", businessId);
+        if (match?.staff_id) q = q.eq("staff_id", match.staff_id);
+        return q.order("expense_date", { ascending: false }).order("id").range(from, to);
+      }),
+  });
+
+  const categorySummary = useMemo(() => {
+    const rows = (summaryQ.data ?? []).filter((r) =>
+      String(r["expense_date"] ?? "").startsWith(summaryMonth),
+    );
+    const byCat = new Map<string, { approved: number; pending: number; count: number }>();
+    let approvedTotal = 0;
+    let pendingTotal = 0;
+    for (const r of rows) {
+      const cat = String(r["category"] || "other");
+      const amt = Number(r["amount"] ?? 0);
+      const st = String(r["status"] ?? "");
+      const cur = byCat.get(cat) ?? { approved: 0, pending: 0, count: 0 };
+      cur.count += 1;
+      if (st === "approved" || st === "reimbursed") {
+        cur.approved += amt;
+        approvedTotal += amt;
+      } else if (st === "submitted") {
+        cur.pending += amt;
+        pendingTotal += amt;
+      }
+      byCat.set(cat, cur);
+    }
+    const items = [...byCat.entries()]
+      .map(([category, vals]) => ({
+        category,
+        label: EXPENSE_CATEGORIES.find((c) => c.value === category)?.label ?? category,
+        ...vals,
+        total: vals.approved + vals.pending,
+      }))
+      .sort((a, b) => b.total - a.total);
+    return { items, approvedTotal, pendingTotal, count: rows.length };
+  }, [summaryQ.data, summaryMonth]);
+
   const onChanged = () => {
     void qc.invalidateQueries({ queryKey: ["approvals", businessId] });
     void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
+    void qc.invalidateQueries({ queryKey });
   };
+
   async function attach(row: Row, reload: () => void) {
     const input = document.createElement("input");
     input.type = "file";
@@ -1008,7 +1703,11 @@ export function ExpensesScreen({
         toast.error(errorMessage(up.error));
         return;
       }
-      const { error } = await db.from("expenses").update({ receipt_path: path }).eq("id", row.id).eq("business_id", businessId);
+      const { error } = await db
+        .from("expenses")
+        .update({ receipt_path: path })
+        .eq("id", row.id)
+        .eq("business_id", businessId);
       setUploading(null);
       if (error) toast.error(errorMessage(error));
       else {
@@ -1018,200 +1717,395 @@ export function ExpensesScreen({
     };
     input.click();
   }
-  async function viewReceipt(path: string) {
-    // Download through the signed-in session so no reusable link is ever handed out.
-    const { data, error } = await db.storage.from("finance-receipts").download(path);
-    if (error || !data) {
-      toast.error(errorMessage(error));
-      return;
+
+  async function viewReceipt(row: Row) {
+    const path = String(row["receipt_path"] ?? "");
+    if (!path) return;
+    setReceiptBusy(row.id);
+    try {
+      const { data, error } = await db.storage.from("finance-receipts").download(path);
+      if (error || !data) {
+        toast.error(errorMessage(error));
+        return;
+      }
+      const url = URL.createObjectURL(data);
+      if (isImageReceiptPath(path, data.type)) {
+        const ext = path.split(".").pop() ?? "png";
+        setPreview({
+          url,
+          fileName: `receipt_${String(row["expense_date"] ?? todayStr)}.${ext}`,
+          vendor: String(row["vendor"] || "Expense receipt"),
+          amount: Number(row["amount"] ?? 0),
+          date: String(row["expense_date"] ?? ""),
+        });
+      } else {
+        window.open(url, "_blank", "noopener");
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      }
+    } finally {
+      setReceiptBusy(null);
     }
-    const url = URL.createObjectURL(data);
-    window.open(url, "_blank", "noopener");
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
+
+  async function downloadReceipt(row: Row) {
+    const path = String(row["receipt_path"] ?? "");
+    if (!path) return;
+    setReceiptBusy(row.id);
+    try {
+      const { data, error } = await db.storage.from("finance-receipts").download(path);
+      if (error || !data) {
+        toast.error(errorMessage(error));
+        return;
+      }
+      const url = URL.createObjectURL(data);
+      const ext = path.split(".").pop() ?? "bin";
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `receipt_${String(row["expense_date"] ?? todayStr)}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } finally {
+      setReceiptBusy(null);
+    }
+  }
+
   async function decide(row: Row, status: string, reload: () => void) {
-    const { error } = await db.from("expenses").update({ status }).eq("id", row.id).eq("business_id", businessId);
+    const { error } = await db
+      .from("expenses")
+      .update({ status })
+      .eq("id", row.id)
+      .eq("business_id", businessId);
     if (error) toast.error(errorMessage(error));
     else {
       toast.success(`Marked ${status}`);
       reload();
     }
   }
-  const mine = !finance && !approver;
+
   return (
-    <RecordTable
-      businessId={businessId}
-      table="expenses"
-      title={mine ? "My expense claims" : "Expenses & reimbursements"}
-      currency={currency}
-      description={
-        mine
-          ? "Claim money you spent for work. Your manager or finance team approves it."
-          : "Company spending and staff claims. Claims above an approval rule go to the approvals inbox automatically."
-      }
-      canWrite={finance || !!myStaffId}
-      canDelete={finance}
-      onChanged={onChanged}
-      match={mine && myStaffId ? { staff_id: myStaffId } : undefined}
-      defaults={
-        mine && myStaffId ? { staff_id: myStaffId, paid_by: "employee" } : { paid_by: "company" }
-      }
-      allowEdit={(r) => finance || r["status"] === "submitted"}
-      order={{ column: "expense_date" }}
-      filters={[
-        {
-          key: "status",
-          label: "Status",
-          options: opts([
-            ["submitted", "Submitted"],
-            ["approved", "Approved"],
-            ["rejected", "Rejected"],
-            ["reimbursed", "Reimbursed"],
-          ]),
-        },
-      ]}
-      stats={(rows) => [
-        {
-          label: "This month (approved)",
-          value: formatMoney(
-            rows
-              .filter(
-                (r) =>
-                  ["approved", "reimbursed"].includes(String(r["status"])) &&
-                  String(r["expense_date"]).startsWith(today().slice(0, 7)),
-              )
-              .reduce((a, r) => a + Number(r["amount"]), 0),
-            currency,
-          ),
-        },
-        {
-          label: "Waiting for approval",
-          value: rows.filter((r) => r["status"] === "submitted").length,
-        },
-        {
-          label: "To reimburse",
-          value: formatMoney(
-            rows
-              .filter((r) => r["status"] === "approved" && r["paid_by"] === "employee")
-              .reduce((a, r) => a + Number(r["amount"]), 0),
-            currency,
-          ),
-        },
-        { label: "Claims", value: rows.length },
-      ]}
-      fields={[
-        {
-          key: "expense_date",
-          label: "Date",
-          type: "date",
-          required: true,
-          list: true,
-          default: today(),
-        },
-        {
-          key: "category",
-          label: "Category",
-          type: "select",
-          options: EXPENSE_CATEGORIES,
-          required: true,
-          list: true,
-          default: "other",
-        },
-        { key: "amount", label: "Amount (incl. GST)", type: "money", required: true, list: true },
-        { key: "tax_amount", label: "GST included", type: "money" },
-        { key: "vendor", label: "Paid to", list: true },
-        {
-          key: "payment_method",
-          label: "Paid by method",
-          type: "select",
-          options: PAY_METHODS,
-          default: "cash",
-        },
-        ...(mine
-          ? []
-          : [
-              {
-                key: "paid_by",
-                label: "Who paid",
-                type: "select" as const,
-                options: opts([
-                  ["company", "Company"],
-                  ["employee", "Employee (to reimburse)"],
-                ]),
-                required: true,
-              },
-              {
-                key: "staff_id",
-                label: "Employee",
-                type: "ref" as const,
-                ref: { table: "staff_members", label: "full_name" },
-                list: true,
-              },
-              {
-                key: "branch_id",
-                label: "Branch",
-                type: "ref" as const,
-                ref: { table: "branches", label: "name" },
-              },
+    <div className="grid min-w-0 gap-4">
+      <SectionCard
+        title="Monthly category summary"
+        description="Spend breakdown by category for the selected month."
+        actions={
+          <div className="flex items-center gap-2">
+            <Label htmlFor="exp-sum-month" className="text-xs text-muted-foreground">
+              Month
+            </Label>
+            <Input
+              id="exp-sum-month"
+              type="month"
+              className="h-8 w-40 text-xs"
+              value={summaryMonth}
+              onChange={(e) => setSummaryMonth(e.target.value || todayStr.slice(0, 7))}
+            />
+          </div>
+        }
+      >
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+          <Badge variant="success">
+            Approved / reimbursed: {formatMoney(categorySummary.approvedTotal, currency)}
+          </Badge>
+          {categorySummary.pendingTotal > 0 && (
+            <Badge variant="warning">
+              Pending approval: {formatMoney(categorySummary.pendingTotal, currency)}
+            </Badge>
+          )}
+          <span className="text-muted-foreground">
+            {categorySummary.count} claim{categorySummary.count === 1 ? "" : "s"} in {summaryMonth}
+          </span>
+        </div>
+        {categorySummary.items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No expenses logged for {summaryMonth}.</p>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {categorySummary.items.map((item) => {
+              const grand = categorySummary.approvedTotal + categorySummary.pendingTotal;
+              const pct = grand > 0 ? Math.round((item.total / grand) * 100) : 0;
+              return (
+                <div
+                  key={item.category}
+                  className="rounded-xl border border-border bg-surface-alt px-3 py-2 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-medium text-foreground">{item.label}</span>
+                    <span className="shrink-0 font-semibold tabular-nums">
+                      {formatMoney(item.total, currency)}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full rounded-full bg-secondary">
+                    <div className="h-1.5 rounded-full bg-primary" style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
+                    <span>
+                      {item.count} {item.count === 1 ? "entry" : "entries"}
+                    </span>
+                    <span>{pct}% of month</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </SectionCard>
+
+      <RecordTable
+        businessId={businessId}
+        table="expenses"
+        queryKey={queryKey}
+        title={mine ? "My expense claims" : "Expenses & reimbursements"}
+        currency={currency}
+        description={
+          mine
+            ? "Claim money you spent for work. Your manager or finance team approves it."
+            : "Company spending and staff claims. Claims above an approval rule go to the approvals inbox automatically."
+        }
+        canWrite={finance || !!myStaffId}
+        canDelete={finance}
+        onChanged={onChanged}
+        match={match}
+        defaults={
+          mine && myStaffId ? { staff_id: myStaffId, paid_by: "employee" } : { paid_by: "company" }
+        }
+        allowEdit={(r) => finance || r["status"] === "submitted"}
+        order={{ column: "expense_date" }}
+        filters={[
+          {
+            key: "status",
+            label: "Status",
+            options: opts([
+              ["submitted", "Submitted"],
+              ["approved", "Approved"],
+              ["rejected", "Rejected"],
+              ["reimbursed", "Reimbursed"],
             ]),
-        { key: "description", label: "What was it for?", type: "textarea", full: true },
-        {
-          key: "status",
-          label: "Status",
-          type: "select",
-          options: opts([
-            ["submitted", "Submitted"],
-            ["approved", "Approved"],
-            ["rejected", "Rejected"],
-            ["reimbursed", "Reimbursed"],
-          ]),
-          list: true,
-          form: false,
-        },
-      ]}
-      rowActions={(r, reload) => (
-        <>
-          {r["receipt_path"] ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => viewReceipt(String(r["receipt_path"]))}
-            >
-              <Paperclip /> Receipt
-            </Button>
-          ) : r["status"] === "submitted" || finance ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={uploading === r.id}
-              onClick={() => attach(r, reload)}
-            >
-              {uploading === r.id ? <Loader2 className="animate-spin" /> : <Paperclip />} Attach
-            </Button>
-          ) : null}
-          {approver && r["status"] === "submitted" && (
+          },
+        ]}
+        stats={(rows) => [
+          {
+            label: "This month (approved)",
+            value: formatMoney(
+              rows
+                .filter(
+                  (r) =>
+                    ["approved", "reimbursed"].includes(String(r["status"])) &&
+                    String(r["expense_date"]).startsWith(todayStr.slice(0, 7)),
+                )
+                .reduce((a, r) => a + Number(r["amount"]), 0),
+              currency,
+            ),
+          },
+          {
+            label: "Waiting for approval",
+            value: rows.filter((r) => r["status"] === "submitted").length,
+          },
+          {
+            label: "To reimburse",
+            value: formatMoney(
+              rows
+                .filter((r) => r["status"] === "approved" && r["paid_by"] === "employee")
+                .reduce((a, r) => a + Number(r["amount"]), 0),
+              currency,
+            ),
+          },
+          { label: "Claims", value: rows.length },
+        ]}
+        fields={[
+          {
+            key: "expense_date",
+            label: "Date",
+            type: "date",
+            required: true,
+            list: true,
+            default: todayStr,
+          },
+          {
+            key: "category",
+            label: "Category",
+            type: "select",
+            options: EXPENSE_CATEGORIES,
+            required: true,
+            list: true,
+            default: "other",
+          },
+          { key: "amount", label: "Amount (incl. GST)", type: "money", required: true, list: true },
+          { key: "tax_amount", label: "GST included", type: "money" },
+          { key: "vendor", label: "Paid to", list: true },
+          {
+            key: "payment_method",
+            label: "Paid by method",
+            type: "select",
+            options: PAY_METHODS,
+            default: "cash",
+          },
+          ...(mine
+            ? []
+            : [
+                {
+                  key: "paid_by",
+                  label: "Who paid",
+                  type: "select" as const,
+                  options: opts([
+                    ["company", "Company"],
+                    ["employee", "Employee (to reimburse)"],
+                  ]),
+                  required: true,
+                },
+                {
+                  key: "staff_id",
+                  label: "Employee",
+                  type: "ref" as const,
+                  ref: { table: "staff_members", label: "full_name" },
+                  list: true,
+                },
+                {
+                  key: "branch_id",
+                  label: "Branch",
+                  type: "ref" as const,
+                  ref: { table: "branches", label: "name" },
+                },
+              ]),
+          { key: "description", label: "What was it for?", type: "textarea", full: true },
+          {
+            key: "status",
+            label: "Status",
+            type: "select",
+            options: opts([
+              ["submitted", "Submitted"],
+              ["approved", "Approved"],
+              ["rejected", "Rejected"],
+              ["reimbursed", "Reimbursed"],
+            ]),
+            list: true,
+            form: false,
+          },
+        ]}
+        rowActions={(r, reload) => {
+          const path = typeof r["receipt_path"] === "string" ? r["receipt_path"] : "";
+          const isImg = path ? isImageReceiptPath(path) : false;
+          return (
             <>
-              <Button size="sm" variant="glass" onClick={() => decide(r, "approved", reload)}>
-                Approve
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => decide(r, "rejected", reload)}>
-                Reject
-              </Button>
+              {path ? (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={receiptBusy === r.id}
+                    onClick={() => void viewReceipt(r)}
+                  >
+                    {receiptBusy === r.id ? (
+                      <Loader2 className="animate-spin" />
+                    ) : isImg ? (
+                      <Eye />
+                    ) : (
+                      <Paperclip />
+                    )}{" "}
+                    {isImg ? "Preview" : "Receipt"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Download receipt"
+                    title="Download receipt"
+                    disabled={receiptBusy === r.id}
+                    onClick={() => void downloadReceipt(r)}
+                  >
+                    <Download />
+                  </Button>
+                </>
+              ) : r["status"] === "submitted" || finance ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={uploading === r.id}
+                  onClick={() => void attach(r, reload)}
+                >
+                  {uploading === r.id ? <Loader2 className="animate-spin" /> : <Paperclip />} Attach
+                </Button>
+              ) : null}
+              {approver && r["status"] === "submitted" && (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="glass"
+                    onClick={() => void decide(r, "approved", reload)}
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void decide(r, "rejected", reload)}
+                  >
+                    Reject
+                  </Button>
+                </>
+              )}
+              {finance && r["status"] === "approved" && r["paid_by"] === "employee" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="glass"
+                  onClick={() => void decide(r, "reimbursed", reload)}
+                >
+                  Mark reimbursed
+                </Button>
+              )}
             </>
-          )}
-          {finance && r["status"] === "approved" && r["paid_by"] === "employee" && (
-            <Button size="sm" variant="glass" onClick={() => decide(r, "reimbursed", reload)}>
-              Mark reimbursed
-            </Button>
-          )}
-        </>
+          );
+        }}
+      />
+
+      {preview && (
+        <Dialog open onOpenChange={(o) => !o && setPreview(null)}>
+          <DialogContent className="sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>{preview.vendor}</DialogTitle>
+              <DialogDescription>
+                {preview.date ? `${preview.date} · ` : ""}
+                {formatMoney(preview.amount, currency)}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="overflow-hidden rounded-xl border border-border bg-surface-alt p-2">
+              <img
+                src={preview.url}
+                alt={`Receipt for ${preview.vendor}`}
+                className="mx-auto max-h-[65vh] w-auto rounded-lg object-contain"
+              />
+            </div>
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="ghost" onClick={() => setPreview(null)}>
+                Close
+              </Button>
+              <Button asChild variant="glass">
+                <a href={preview.url} target="_blank" rel="noreferrer">
+                  Open full size
+                </a>
+              </Button>
+              <Button asChild variant="hero">
+                <a href={preview.url} download={preview.fileName}>
+                  <Download /> Download
+                </a>
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
-    />
+    </div>
   );
 }
 
-export function BudgetsScreen({ businessId, perms }: ModuleProps) {
-  const currency = useCurrency(businessId);
+export function BudgetsScreen({ businessId, perms, timezone }: ModuleProps) {
+  const locale = useBusinessLocale(businessId);
+  const currency = locale.currency;
+  const todayStr = todayInTz(timezone || locale.timezone);
   return (
     <RecordTable
       businessId={businessId}
@@ -1227,7 +2121,7 @@ export function BudgetsScreen({ businessId, perms }: ModuleProps) {
           label: "Month (YYYY-MM)",
           required: true,
           list: true,
-          default: today().slice(0, 7),
+          default: todayStr.slice(0, 7),
           placeholder: "2026-11",
         },
         {
@@ -1255,8 +2149,51 @@ export function BudgetsScreen({ businessId, perms }: ModuleProps) {
   );
 }
 
-export function AdvancesScreen({ businessId, perms }: ModuleProps) {
-  const currency = useCurrency(businessId);
+export function AdvancesScreen({ businessId, perms, timezone }: ModuleProps) {
+  const qc = useQueryClient();
+  const locale = useBusinessLocale(businessId);
+  const currency = locale.currency;
+  const todayStr = todayInTz(timezone || locale.timezone);
+  const write = has(perms, "payroll.manage");
+  const [recoveringId, setRecoveringId] = useState<string | null>(null);
+
+  async function recordMonthlyRecovery(row: Row, reload: () => void) {
+    if (!write || recoveringId) return;
+    const amount = Number(row["amount"] ?? 0);
+    const recovered = Number(row["recovered"] ?? 0);
+    const deduction = Number(row["monthly_deduction"] ?? 0);
+    const remaining = Math.max(0, roundMoney(amount - recovered));
+
+    if (deduction <= 0 && remaining > 0) {
+      toast.error("Set a monthly deduction greater than 0 first");
+      return;
+    }
+
+    const nextRecovered = Math.min(amount, roundMoney(recovered + deduction));
+    const nextStatus = nextRecovered >= amount ? "closed" : "open";
+    setRecoveringId(row.id);
+    try {
+      const { error } = await db
+        .from("staff_advances")
+        .update({ recovered: nextRecovered, status: nextStatus })
+        .eq("id", row.id)
+        .eq("business_id", businessId);
+      if (error) {
+        toast.error(errorMessage(error));
+        return;
+      }
+      void qc.invalidateQueries({ queryKey: ["payroll-advances", businessId] });
+      toast.success(
+        nextStatus === "closed"
+          ? "Recovery recorded — advance fully settled and closed"
+          : `Recorded ${formatMoney(Math.max(0, roundMoney(nextRecovered - recovered)), currency)} recovery`,
+      );
+      reload();
+    } finally {
+      setRecoveringId(null);
+    }
+  }
+
   return (
     <RecordTable
       businessId={businessId}
@@ -1264,7 +2201,7 @@ export function AdvancesScreen({ businessId, perms }: ModuleProps) {
       title="Salary advances & loans"
       currency={currency}
       description="Track money given to staff and how much has been recovered. Add the monthly deduction to the person's payroll deductions."
-      canWrite={has(perms, "payroll.manage")}
+      canWrite={write}
       stats={(rows) => [
         {
           label: "Outstanding",
@@ -1305,9 +2242,9 @@ export function AdvancesScreen({ businessId, perms }: ModuleProps) {
           type: "date",
           required: true,
           list: true,
-          default: today(),
+          default: todayStr,
         },
-        { key: "monthly_deduction", label: "Monthly deduction", type: "money" },
+        { key: "monthly_deduction", label: "Monthly deduction", type: "money", list: true },
         { key: "recovered", label: "Recovered so far", type: "money", list: true, default: 0 },
         {
           key: "status",
@@ -1323,6 +2260,20 @@ export function AdvancesScreen({ businessId, perms }: ModuleProps) {
         },
         { key: "note", label: "Note", type: "textarea" },
       ]}
+      rowActions={(r, reload) =>
+        write && r["status"] === "open" ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="glass"
+            disabled={recoveringId === r.id}
+            onClick={() => void recordMonthlyRecovery(r, reload)}
+          >
+            {recoveringId === r.id ? <Loader2 className="animate-spin" /> : <CheckCheck />}
+            Record monthly recovery
+          </Button>
+        ) : null
+      }
       transform={(v) =>
         Number(v["recovered"] ?? 0) > Number(v["amount"])
           ? "Recovered cannot be more than the amount"

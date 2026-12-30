@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Brain,
   Building2,
   CheckCircle2,
+  ExternalLink,
   Globe,
   Image as ImageIcon,
   Layers,
@@ -17,10 +20,12 @@ import {
   Phone,
   Plus,
   Save,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
   Users,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -258,6 +263,18 @@ function SubServicesInput({
 
 const isHttpUrl = (v: string) => !v || /^https?:\/\/\S+$/i.test(v);
 
+function moveItem<T>(list: readonly T[], index: number, dir: -1 | 1): T[] {
+  const target = index + dir;
+  if (index < 0 || target < 0 || target >= list.length) return [...list];
+  const next = [...list];
+  const cur = next[index];
+  const other = next[target];
+  if (cur === undefined || other === undefined) return next;
+  next[index] = other;
+  next[target] = cur;
+  return next;
+}
+
 export function SetupTab({
   business,
   team: initialTeam,
@@ -337,6 +354,10 @@ export function SetupTab({
   } | null>(null);
   const [draftLocations, setDraftLocations] = useState<AiBusinessConfigLocation[]>([]);
   const [saving, setSaving] = useState(false);
+  const [teamSearch, setTeamSearch] = useState("");
+  const [teamGenderFilter, setTeamGenderFilter] = useState("all");
+  const [serviceSearch, setServiceSearch] = useState("");
+  const [serviceTypeFilter, setServiceTypeFilter] = useState<"all" | "repeat" | "one-time">("all");
   const [newMember, setNewMember] = useState<Team>({ name: "", gender: "", role: "" });
   const [newService, setNewService] = useState({
     emoji: DEFAULT_SERVICE_EMOJI,
@@ -459,6 +480,47 @@ export function SetupTab({
     ownerRole !== baselines.ownerRole ||
     premisesDirty ||
     aiGuidanceDirty;
+
+  const baseB = useMemo(() => JSON.parse(baselines.b) as Business, [baselines.b]);
+  const customLinksDirty = useMemo(() => {
+    if (!linksLoaded || customLinksQuery.error || !customLinksQuery.data) return false;
+    const keyOf = (rows: readonly CustomLinkRow[]) =>
+      JSON.stringify(
+        rows.map((l) => [
+          l.title.trim(),
+          l.url.trim(),
+          l.link_type,
+          l.custom_type,
+          l.icon,
+          l.is_public,
+          l.is_active,
+          l.open_in_new_tab,
+        ]),
+      );
+    return keyOf(customLinks) !== keyOf(customLinksQuery.data);
+  }, [customLinks, customLinksQuery.data, customLinksQuery.error, linksLoaded]);
+
+  const queuedProfileKeys = useMemo(
+    () =>
+      profileDraft
+        ? Object.entries(profileDraft)
+            .filter(([, v]) => v !== undefined && String(v).trim() !== "")
+            .map(([k]) => k)
+        : [],
+    [profileDraft],
+  );
+  const hasQueuedAi = queuedProfileKeys.length > 0 || draftLocations.length > 0;
+  const hasUnsavedChanges = dirty || customLinksDirty || hasQueuedAi;
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasUnsavedChanges]);
 
   useEffect(() => {
     const nextB = { ...business, whatsapp: whatsappFieldValue(business.whatsapp) };
@@ -1117,6 +1179,90 @@ export function SetupTab({
     (a, c) => a - c,
   );
 
+  const infoDirty =
+    b.name !== baseB.name ||
+    b.location !== baseB.location ||
+    (b.description ?? "") !== (baseB.description ?? "") ||
+    b.business_type !== baseB.business_type ||
+    b.custom_business_type_name !== baseB.custom_business_type_name ||
+    (b.industry_category ?? "") !== (baseB.industry_category ?? "") ||
+    (b.industry_subcategory ?? "") !== (baseB.industry_subcategory ?? "") ||
+    (b.industry_item ?? "") !== (baseB.industry_item ?? "") ||
+    b.custom_subcategory !== baseB.custom_subcategory ||
+    JSON.stringify(b.business_models) !== JSON.stringify(baseB.business_models) ||
+    JSON.stringify(b.operating_structures) !== JSON.stringify(baseB.operating_structures) ||
+    b.google_place_id !== baseB.google_place_id ||
+    b.manual_review_url !== baseB.manual_review_url ||
+    b.owner_name !== baseB.owner_name ||
+    b.owner_gender !== baseB.owner_gender ||
+    b.is_gender_specific !== baseB.is_gender_specific ||
+    ownerRole !== baselines.ownerRole ||
+    premisesDirty;
+  const logoDirty = b.logo_url !== baseB.logo_url;
+  const teamDirty = JSON.stringify(team) !== baselines.team;
+  const servicesDirty = JSON.stringify(services) !== baselines.services;
+  const contactDirty =
+    b.phone !== baseB.phone ||
+    b.phone2 !== baseB.phone2 ||
+    b.phone3 !== baseB.phone3 ||
+    b.whatsapp !== baseB.whatsapp ||
+    b.facebook !== baseB.facebook ||
+    b.instagram !== baseB.instagram ||
+    b.youtube !== baseB.youtube ||
+    b.twitter !== baseB.twitter ||
+    b.linkedin !== baseB.linkedin ||
+    b.maps_direction_link !== baseB.maps_direction_link ||
+    customLinksDirty;
+
+  const navSectionMeta: Record<string, { complete?: boolean; dirty?: boolean }> = {
+    "setup-ai": { complete: aiFilled || hasQueuedAi, dirty: aiFilled || hasQueuedAi },
+    "setup-info": { complete: essentialsOk, dirty: infoDirty },
+    "setup-logo": { complete: Boolean(b.logo_url?.trim()), dirty: logoDirty },
+    "setup-team": { complete: team.length > 0, dirty: teamDirty },
+    "setup-services": { complete: services.length > 0, dirty: servicesDirty },
+    "setup-ai-rules": {
+      complete: Boolean(aiGuidance.brand_voice.trim() || aiGuidance.custom_instructions.trim()),
+      dirty: aiGuidanceDirty,
+    },
+    "setup-contact": { complete: contactOk, dirty: contactDirty },
+    "setup-review": {
+      complete: Boolean(
+        b.google_place_id?.trim() || b.manual_review_url?.trim() || b.setup_completed,
+      ),
+    },
+    "setup-locations": {
+      complete: hasPremisesPin || Boolean(b.location.trim()),
+      dirty: draftLocations.length > 0,
+    },
+    "setup-theme": {},
+    "setup-danger": {},
+  };
+
+  const teamTerm = teamSearch.trim().toLowerCase();
+  const isTeamFiltered = Boolean(teamTerm) || teamGenderFilter !== "all";
+  const filteredTeam = team
+    .map((member, index) => ({ member, index }))
+    .filter(({ member }) => {
+      if (teamGenderFilter !== "all" && member.gender !== teamGenderFilter) return false;
+      if (!teamTerm) return true;
+      return (
+        member.name.toLowerCase().includes(teamTerm) ||
+        member.role.toLowerCase().includes(teamTerm)
+      );
+    });
+
+  const serviceTerm = serviceSearch.trim().toLowerCase();
+  const isServiceFiltered = Boolean(serviceTerm) || serviceTypeFilter !== "all";
+  const filteredServices = services
+    .map((service, index) => ({ service, index }))
+    .filter(({ service }) => {
+      if (serviceTypeFilter !== "all" && service.service_type !== serviceTypeFilter) return false;
+      if (!serviceTerm) return true;
+      return [service.name, service.description, service.sub_services.join(" ")].some((v) =>
+        v.toLowerCase().includes(serviceTerm),
+      );
+    });
+
   async function capturePremisesGps() {
     setGpsBusy(true);
     try {
@@ -1164,6 +1310,18 @@ export function SetupTab({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {business.setup_completed && (
+              <Button asChild size="sm" variant="outline">
+                <a
+                  href={`/r/${b.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={`Open live review page (/r/${b.id})`}
+                >
+                  <ExternalLink className="size-3.5" aria-hidden /> Open Live Review Page
+                </a>
+              </Button>
+            )}
             {[
               ["Essentials", essentialsOk],
               [`Team (${team.length})`, team.length > 0],
@@ -1218,15 +1376,34 @@ export function SetupTab({
         aria-label="Setup sections"
         className="glass sticky top-[var(--app-header-h,4rem)] z-20 flex gap-1.5 overflow-x-auto rounded-xl p-2"
       >
-        {SETUP_NAV.map((item) => (
-          <a
-            key={item.id}
-            href={`#${item.id}`}
-            className="inline-flex min-h-8 shrink-0 items-center rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {item.label}
-          </a>
-        ))}
+        {SETUP_NAV.map((item) => {
+          const meta = navSectionMeta[item.id];
+          return (
+            <a
+              key={item.id}
+              href={`#${item.id}`}
+              className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {meta?.complete !== undefined && (
+                <span
+                  className={`size-2 shrink-0 rounded-full ${
+                    meta.complete ? "bg-success" : "bg-muted-foreground/35"
+                  }`}
+                  title={meta.complete ? "Completed" : "Needs details"}
+                  aria-hidden
+                />
+              )}
+              <span>{item.label}</span>
+              {meta?.dirty && (
+                <span
+                  className="size-2 shrink-0 rounded-full bg-warning"
+                  title="Unsaved changes"
+                  aria-label={`${item.label} has unsaved changes`}
+                />
+              )}
+            </a>
+          );
+        })}
       </nav>
 
       {/* AI Assistant */}
@@ -1249,7 +1426,7 @@ export function SetupTab({
           </span>
           <div className="flex flex-wrap gap-2">
             <VoiceInput onText={(t) => setAiSetupPrompt((d) => (d ? `${d} ${t}` : t))} />
-            <Button variant="hero" onClick={runAi} disabled={aiBusy}>
+            <Button type="button" variant="hero" onClick={runAi} disabled={aiBusy}>
               {aiBusy ? <Loader2 className="animate-spin" /> : <Sparkles />}{" "}
               {aiBusy ? "Drafting…" : "Draft my setup"}
             </Button>
@@ -1275,7 +1452,7 @@ export function SetupTab({
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Profile &amp; address details to save on Save setup
               </p>
-              <Button variant="ghost" size="sm" onClick={() => setProfileDraft(null)}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setProfileDraft(null)}>
                 Skip these
               </Button>
             </div>
@@ -1344,7 +1521,7 @@ export function SetupTab({
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 New locations &amp; service areas to add on Save setup ({draftLocations.length})
               </p>
-              <Button variant="ghost" size="sm" onClick={() => setDraftLocations([])}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setDraftLocations([])}>
                 Clear list
               </Button>
             </div>
@@ -1365,6 +1542,7 @@ export function SetupTab({
                     </p>
                   </div>
                   <Button
+                    type="button"
                     variant="ghost"
                     size="icon"
                     aria-label="Remove drafted location"
@@ -1798,58 +1976,146 @@ export function SetupTab({
             No team members added yet. Add your first team member below.
           </p>
         ) : (
-          <div className="space-y-2.5">
-            {team.map((m, i) => (
-              <div
-                key={i}
-                className="grid min-w-0 gap-2 rounded-xl border border-border bg-surface-alt/40 p-3 lg:grid-cols-[minmax(0,1.2fr)_9rem_minmax(0,1fr)_auto] lg:items-center"
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-48 flex-1">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden
+                />
+                <Input
+                  aria-label="Search team members"
+                  placeholder="Search team by name or role…"
+                  className="h-8 pl-8 pr-7 text-xs"
+                  value={teamSearch}
+                  onChange={(e) => setTeamSearch(e.target.value)}
+                />
+                {teamSearch && (
+                  <button
+                    type="button"
+                    aria-label="Clear team search"
+                    onClick={() => setTeamSearch("")}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
+              <select
+                aria-label="Filter team by gender"
+                className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                value={teamGenderFilter}
+                onChange={(e) => setTeamGenderFilter(e.target.value)}
               >
-                <Input
-                  value={m.name}
-                  placeholder="Name"
-                  aria-label="Name"
-                  onChange={(e) =>
-                    setTeam(team.map((t, j) => (j === i ? { ...t, name: e.target.value } : t)))
-                  }
-                />
-                <Select
-                  value={m.gender || ""}
-                  onValueChange={(v) =>
-                    setTeam(team.map((t, j) => (j === i ? { ...t, gender: v } : t)))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Gender" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {GENDERS.map((g) => (
-                      <SelectItem key={g} value={g}>
-                        {g}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Input
-                  list="team-role-options"
-                  maxLength={60}
-                  placeholder="Role"
-                  value={m.role}
-                  aria-label="Role"
-                  onChange={(e) =>
-                    setTeam(team.map((t, j) => (j === i ? { ...t, role: e.target.value } : t)))
-                  }
-                />
+                <option value="all">All genders</option>
+                {GENDERS.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {isTeamFiltered && (
+              <p className="text-[11px] text-muted-foreground">
+                Showing {filteredTeam.length} of {team.length} team members · Clear search/filter to
+                reorder
+              </p>
+            )}
+            {filteredTeam.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+                <span>No team members match your filter.</span>
                 <Button
-                  variant="ghost"
-                  size="icon"
-                  className="justify-self-end text-muted-foreground hover:text-destructive"
-                  aria-label="Remove member"
-                  onClick={() => setTeam(team.filter((_, j) => j !== i))}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setTeamSearch("");
+                    setTeamGenderFilter("all");
+                  }}
                 >
-                  <Trash2 />
+                  Clear filters
                 </Button>
               </div>
-            ))}
+            ) : (
+              <div className="space-y-2.5">
+                {filteredTeam.map(({ member: m, index: i }) => (
+                  <div
+                    key={i}
+                    className="grid min-w-0 gap-2 rounded-xl border border-border bg-surface-alt/40 p-3 lg:grid-cols-[minmax(0,1.2fr)_9rem_minmax(0,1fr)_auto] lg:items-center"
+                  >
+                    <Input
+                      value={m.name}
+                      placeholder="Name"
+                      aria-label="Name"
+                      onChange={(e) =>
+                        setTeam(team.map((t, j) => (j === i ? { ...t, name: e.target.value } : t)))
+                      }
+                    />
+                    <Select
+                      value={m.gender || ""}
+                      onValueChange={(v) =>
+                        setTeam(team.map((t, j) => (j === i ? { ...t, gender: v } : t)))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Gender" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {GENDERS.map((g) => (
+                          <SelectItem key={g} value={g}>
+                            {g}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Input
+                      list="team-role-options"
+                      maxLength={60}
+                      placeholder="Role"
+                      value={m.role}
+                      aria-label="Role"
+                      onChange={(e) =>
+                        setTeam(team.map((t, j) => (j === i ? { ...t, role: e.target.value } : t)))
+                      }
+                    />
+                    <div className="flex items-center justify-end gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        disabled={isTeamFiltered || i === 0}
+                        title={isTeamFiltered ? "Clear filter to reorder" : "Move up"}
+                        aria-label={`Move ${m.name || "member"} up`}
+                        onClick={() => setTeam((prev) => moveItem(prev, i, -1))}
+                      >
+                        <ArrowUp className="size-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        disabled={isTeamFiltered || i === team.length - 1}
+                        title={isTeamFiltered ? "Clear filter to reorder" : "Move down"}
+                        aria-label={`Move ${m.name || "member"} down`}
+                        onClick={() => setTeam((prev) => moveItem(prev, i, 1))}
+                      >
+                        <ArrowDown className="size-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="text-muted-foreground hover:text-destructive"
+                        aria-label="Remove member"
+                        onClick={() => setTeam(team.filter((_, j) => j !== i))}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
         <div className="mt-4 grid min-w-0 gap-2 rounded-xl border border-dashed border-border p-3 lg:grid-cols-[minmax(0,1.2fr)_9rem_minmax(0,1fr)_auto]">
@@ -1888,7 +2154,7 @@ export function SetupTab({
               <option key={r} value={r} />
             ))}
           </datalist>
-          <Button variant="hero" onClick={addMember}>
+          <Button type="button" variant="hero" onClick={addMember}>
             <Plus /> Add
           </Button>
         </div>
@@ -1942,152 +2208,239 @@ export function SetupTab({
           </p>
         ) : (
           <div className="space-y-3">
-            {services.map((s, i) => {
-              const upd = (patch: Partial<Service>) =>
-                setServices(services.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-              const showFoodCategory =
-                foodDietaryEnabled ||
-                s.service_category === "Veg" ||
-                s.service_category === "Non-Veg";
-              return (
-                <div
-                  key={i}
-                  className="grid gap-2.5 rounded-xl border border-border bg-surface-alt/40 p-3.5"
-                >
-                  <div
-                    className={`grid min-w-0 gap-2 lg:items-center ${
-                      showFoodCategory
-                        ? "lg:grid-cols-[minmax(0,1fr)_8.5rem_8.5rem_auto]"
-                        : "lg:grid-cols-[minmax(0,1fr)_8.5rem_auto]"
-                    }`}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-48 flex-1">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden
+                />
+                <Input
+                  aria-label="Search services"
+                  placeholder="Search services, descriptions or sub-items…"
+                  className="h-8 pl-8 pr-7 text-xs"
+                  value={serviceSearch}
+                  onChange={(e) => setServiceSearch(e.target.value)}
+                />
+                {serviceSearch && (
+                  <button
+                    type="button"
+                    aria-label="Clear service search"
+                    onClick={() => setServiceSearch("")}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                   >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span
-                        className="grid h-9 w-10 shrink-0 place-items-center rounded-lg border border-border bg-card text-primary"
-                        title="Icon chosen from the service name"
-                      >
-                        <ServiceIcon name={s.name} className="size-4" />
-                      </span>
-                      <Input
-                        value={s.name}
-                        placeholder="Service name"
-                        aria-label="Service name"
-                        className="min-w-0 flex-1"
-                        onChange={(e) => upd({ name: e.target.value })}
-                      />
-                    </div>
-                    <Select value={s.service_type} onValueChange={(v) => upd({ service_type: v })}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="repeat">Repeat</SelectItem>
-                        <SelectItem value="one-time">One-time</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    {showFoodCategory && (
-                      <Select
-                        value={s.service_category}
-                        onValueChange={(v) => upd({ service_category: v })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {["General", "Veg", "Non-Veg"].map((c) => (
-                            <SelectItem key={c} value={c}>
-                              {c}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="justify-self-end text-muted-foreground hover:text-destructive"
-                      aria-label="Remove service"
-                      onClick={() => setServices(services.filter((_, j) => j !== i))}
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
+              <select
+                aria-label="Filter services by type"
+                className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                value={serviceTypeFilter}
+                onChange={(e) =>
+                  setServiceTypeFilter(e.target.value as "all" | "repeat" | "one-time")
+                }
+              >
+                <option value="all">All types</option>
+                <option value="repeat">Repeat</option>
+                <option value="one-time">One-time</option>
+              </select>
+            </div>
+            {isServiceFiltered && (
+              <p className="text-[11px] text-muted-foreground">
+                Showing {filteredServices.length} of {services.length} services · Clear search/filter
+                to reorder
+              </p>
+            )}
+            {filteredServices.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+                <span>No services match your filter.</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setServiceSearch("");
+                    setServiceTypeFilter("all");
+                  }}
+                >
+                  Clear filters
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredServices.map(({ service: s, index: i }) => {
+                  const upd = (patch: Partial<Service>) =>
+                    setServices(services.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+                  const showFoodCategory =
+                    foodDietaryEnabled ||
+                    s.service_category === "Veg" ||
+                    s.service_category === "Non-Veg";
+                  return (
+                    <div
+                      key={i}
+                      className="grid gap-2.5 rounded-xl border border-border bg-surface-alt/40 p-3.5"
                     >
-                      <Trash2 />
-                    </Button>
-                  </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <Input
-                      value={s.description}
-                      placeholder="Short description"
-                      aria-label="Description"
-                      onChange={(e) => upd({ description: e.target.value })}
-                    />
-                    <SubServicesInput
-                      items={s.sub_services}
-                      onChange={(next) => upd({ sub_services: next })}
-                    />
-                  </div>
-                  {b.is_gender_specific && (() => {
-                    const gTag = classifyServiceGender(s);
-                    const applyTag = (target: "general" | "unisex" | "male" | "female" | "kids") => {
-                      const stripped = s.name
-                        .replace(/^(?:men'?s|mens|gents'?|women'?s|womens|ladies'?|kids'?|child(?:ren)?'?s|boys'?|girls'?|unisex)\s+/i, "")
-                        .trim();
-                      const base = stripped || s.name.trim();
-                      const nextName =
-                        target === "male"
-                          ? `Men's ${base}`
-                          : target === "female"
-                            ? `Women's ${base}`
-                            : target === "kids"
-                              ? `Kids ${base}`
-                              : target === "unisex"
-                                ? `Unisex ${base}`
-                                : base;
-                      upd({ name: nextName.slice(0, 120) });
-                    };
-                    return (
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                        <span className="text-muted-foreground">Audience:</span>
-                        {(
-                          [
-                            ["general", "General"],
-                            ["unisex", "Unisex"],
-                            ["male", "Men's"],
-                            ["female", "Women's"],
-                            ["kids", "Kids"],
-                          ] as const
-                        ).map(([val, text]) => (
-                          <button
-                            key={val}
-                            type="button"
-                            aria-pressed={gTag === val}
-                            onClick={() => applyTag(val)}
-                            className={`inline-flex min-h-8 items-center rounded-full border px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                              gTag === val
-                                ? "border-primary bg-primary/15 text-foreground"
-                                : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground"
-                            }`}
+                      <div
+                        className={`grid min-w-0 gap-2 lg:items-center ${
+                          showFoodCategory
+                            ? "lg:grid-cols-[minmax(0,1fr)_8.5rem_8.5rem_auto]"
+                            : "lg:grid-cols-[minmax(0,1fr)_8.5rem_auto]"
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="grid h-9 w-10 shrink-0 place-items-center rounded-lg border border-border bg-card text-primary"
+                            title="Icon chosen from the service name"
                           >
-                            {text}
-                          </button>
-                        ))}
+                            <ServiceIcon name={s.name} className="size-4" />
+                          </span>
+                          <Input
+                            value={s.name}
+                            placeholder="Service name"
+                            aria-label="Service name"
+                            className="min-w-0 flex-1"
+                            onChange={(e) => upd({ name: e.target.value })}
+                          />
+                        </div>
+                        <Select value={s.service_type} onValueChange={(v) => upd({ service_type: v })}>
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="repeat">Repeat</SelectItem>
+                            <SelectItem value="one-time">One-time</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        {showFoodCategory && (
+                          <Select
+                            value={s.service_category}
+                            onValueChange={(v) => upd({ service_category: v })}
+                          >
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {["General", "Veg", "Non-Veg"].map((c) => (
+                                <SelectItem key={c} value={c}>
+                                  {c}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        )}
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={isServiceFiltered || i === 0}
+                            title={isServiceFiltered ? "Clear filter to reorder" : "Move up"}
+                            aria-label={`Move ${s.name || "service"} up`}
+                            onClick={() => setServices((prev) => moveItem(prev, i, -1))}
+                          >
+                            <ArrowUp className="size-4" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={isServiceFiltered || i === services.length - 1}
+                            title={isServiceFiltered ? "Clear filter to reorder" : "Move down"}
+                            aria-label={`Move ${s.name || "service"} down`}
+                            onClick={() => setServices((prev) => moveItem(prev, i, 1))}
+                          >
+                            <ArrowDown className="size-4" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="text-muted-foreground hover:text-destructive"
+                            aria-label="Remove service"
+                            onClick={() => setServices(services.filter((_, j) => j !== i))}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </div>
                       </div>
-                    );
-                  })()}
-                  {s.sub_services.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5" aria-label="Items with their icons">
-                      {s.sub_services.map((x) => (
-                        <span
-                          key={x}
-                          className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-xs"
-                        >
-                          <ServiceIcon name={x} className="size-3 text-primary" />
-                          {x}
-                        </span>
-                      ))}
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <Input
+                          value={s.description}
+                          placeholder="Short description"
+                          aria-label="Description"
+                          onChange={(e) => upd({ description: e.target.value })}
+                        />
+                        <SubServicesInput
+                          items={s.sub_services}
+                          onChange={(next) => upd({ sub_services: next })}
+                        />
+                      </div>
+                      {b.is_gender_specific && (() => {
+                        const gTag = classifyServiceGender(s);
+                        const applyTag = (target: "general" | "unisex" | "male" | "female" | "kids") => {
+                          const stripped = s.name
+                            .replace(/^(?:men'?s|mens|gents'?|women'?s|womens|ladies'?|kids'?|child(?:ren)?'?s|boys'?|girls'?|unisex)\s+/i, "")
+                            .trim();
+                          const base = stripped || s.name.trim();
+                          const nextName =
+                            target === "male"
+                              ? `Men's ${base}`
+                              : target === "female"
+                                ? `Women's ${base}`
+                                : target === "kids"
+                                  ? `Kids ${base}`
+                                  : target === "unisex"
+                                    ? `Unisex ${base}`
+                                    : base;
+                          upd({ name: nextName.slice(0, 120) });
+                        };
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            <span className="text-muted-foreground">Audience:</span>
+                            {(
+                              [
+                                ["general", "General"],
+                                ["unisex", "Unisex"],
+                                ["male", "Men's"],
+                                ["female", "Women's"],
+                                ["kids", "Kids"],
+                              ] as const
+                            ).map(([val, text]) => (
+                              <button
+                                key={val}
+                                type="button"
+                                aria-pressed={gTag === val}
+                                onClick={() => applyTag(val)}
+                                className={`inline-flex min-h-8 items-center rounded-full border px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                  gTag === val
+                                    ? "border-primary bg-primary/15 text-foreground"
+                                    : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                                }`}
+                              >
+                                {text}
+                              </button>
+                            ))}
+                          </div>
+                        );
+                      })()}
+                      {s.sub_services.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5" aria-label="Items with their icons">
+                          {s.sub_services.map((x) => (
+                            <span
+                              key={x}
+                              className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-xs"
+                            >
+                              <ServiceIcon name={x} className="size-3 text-primary" />
+                              {x}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
         <div className="mt-4 grid gap-2.5 rounded-xl border border-dashed border-border p-3.5">
@@ -2158,7 +2511,7 @@ export function SetupTab({
               value={newService.subs}
               onChange={(e) => setNewService({ ...newService, subs: e.target.value })}
             />
-            <Button variant="hero" onClick={addService}>
+            <Button type="button" variant="hero" onClick={addService}>
               <Plus /> Add service
             </Button>
           </div>
@@ -2279,16 +2632,36 @@ export function SetupTab({
               />
             </Field>
             <Field label="WhatsApp number" hint="Include country code (e.g. +1, +44, +91).">
-              <Input
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
-                maxLength={20}
-                value={b.whatsapp}
-                placeholder="+1 555 010 1234"
-                aria-invalid={!waCheck.ok}
-                onChange={(e) => set("whatsapp", e.target.value)}
-              />
+              <div className="space-y-1.5">
+                <Input
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  maxLength={20}
+                  value={b.whatsapp}
+                  placeholder="+1 555 010 1234"
+                  aria-invalid={!waCheck.ok}
+                  onChange={(e) => set("whatsapp", e.target.value)}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2.5 text-xs"
+                    disabled={!b.phone.trim()}
+                    onClick={() => {
+                      const raw = b.phone.trim();
+                      if (!raw) return;
+                      const parsed = parseWhatsAppNumber(raw);
+                      set("whatsapp", parsed.ok ? parsed.value : whatsappFieldValue(raw));
+                      toast.success("Copied primary phone to WhatsApp");
+                    }}
+                  >
+                    Same as Primary Phone
+                  </Button>
+                </div>
+              </div>
               {!waCheck.ok && (
                 <p className="text-xs font-medium text-destructive">
                   Enter a valid WhatsApp phone number, not a URL.
@@ -2445,6 +2818,7 @@ export function SetupTab({
       >
         <div className="flex flex-wrap gap-2">
           <Button
+            type="button"
             variant="outline"
             disabled={!team.length}
             onClick={() => {
@@ -2456,6 +2830,7 @@ export function SetupTab({
             Clear team
           </Button>
           <Button
+            type="button"
             variant="outline"
             disabled={!services.length}
             onClick={() => {
@@ -2467,6 +2842,7 @@ export function SetupTab({
             Clear services
           </Button>
           <Button
+            type="button"
             variant="outline"
             onClick={() => {
               if (window.confirm("Clear all phone numbers and social links from this draft?")) {
@@ -2495,14 +2871,35 @@ export function SetupTab({
 
       {/* Clean Sticky Save Bar */}
       <div className="glass sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border px-4 py-3 shadow-lg lg:bottom-0">
-        <div className="min-w-0 text-xs sm:text-sm">
+        <div className="min-w-0 space-y-1 text-xs sm:text-sm">
           {missingEssentials.length > 0 ? (
             <p className="font-medium text-destructive">Required: {missingEssentials.join(", ")}</p>
           ) : (
             <p className="text-muted-foreground">
               {team.length} team · {services.length} services
-              {dirty ? " · Unsaved changes" : " · Ready to save"}
+              {hasUnsavedChanges ? " · Unsaved changes" : " · Ready to save"}
             </p>
+          )}
+          {hasQueuedAi && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Badge variant="info" className="gap-1 font-normal">
+                <Sparkles className="size-3" aria-hidden />
+                Queued AI Assistant changes:
+                {queuedProfileKeys.length > 0
+                  ? ` ${queuedProfileKeys.length} profile field${queuedProfileKeys.length === 1 ? "" : "s"}`
+                  : ""}
+                {queuedProfileKeys.length > 0 && draftLocations.length > 0 ? " +" : ""}
+                {draftLocations.length > 0
+                  ? ` ${draftLocations.length} location${draftLocations.length === 1 ? "" : "s"}`
+                  : ""}
+              </Badge>
+              <a
+                href="#setup-ai"
+                className="font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+              >
+                Review
+              </a>
+            </div>
           )}
         </div>
         <Button type="button" variant="hero" size="lg" onClick={save} disabled={saving}>

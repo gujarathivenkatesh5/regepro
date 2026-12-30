@@ -1,11 +1,40 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { usePlatformAccess, useSession } from "@/hooks/use-auth";
 import { toast } from "sonner";
-import { CheckCircle2, ExternalLink, Link2, Loader2, MessageSquareReply, Play, Plus, RefreshCw, Sparkles, Wand2 } from "lucide-react";
+import {
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Link2,
+  List,
+  Loader2,
+  MessageSquareReply,
+  Minus,
+  Play,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Star,
+  TrendingDown,
+  TrendingUp,
+  Wand2,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,6 +43,7 @@ import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
 import { has, NeedsSetup, StatusBadge, useCurrency, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
+import { readAllPages } from "@/lib/complete-read";
 import { formatMoney } from "@/lib/crm-rules";
 import { runSeoAudit } from "@/lib/seo-audit.functions";
 import { explainAudit, suggestKeywords, writeCaptions } from "@/lib/studio.functions";
@@ -59,6 +89,8 @@ export function SeoAuditScreen({ businessId, perms }: ModuleProps) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [explaining, setExplaining] = useState(false);
+  const [groupBy, setGroupBy] = useState<"category" | "page">("category");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const write = has(perms, "seo.manage");
   async function go() {
     setBusy(true);
@@ -77,8 +109,37 @@ export function SeoAuditScreen({ businessId, perms }: ModuleProps) {
     qc.invalidateQueries({ queryKey: ["seo-audits", businessId] });
     qc.invalidateQueries({ queryKey: ["records", "repair_items", businessId] });
   }
-  const cur = (audits ?? []).find((a) => a.id === open) ?? (audits ?? [])[0];
-  const findings = (cur?.["findings"] as Finding[]) ?? [];
+  const curIdx = (audits ?? []).findIndex((a) => a.id === (open ?? audits?.[0]?.id));
+  const cur = curIdx >= 0 ? (audits ?? [])[curIdx] : (audits ?? [])[0];
+  const prevAudit =
+    curIdx >= 0
+      ? (audits ?? [])
+          .slice(curIdx + 1)
+          .find((a) => a["status"] === "done" && a["score"] != null)
+      : undefined;
+  const scoreDelta =
+    cur && cur["status"] === "done" && cur["score"] != null && prevAudit && prevAudit["score"] != null
+      ? Number(cur["score"]) - Number(prevAudit["score"])
+      : null;
+  const findings = useMemo(() => (cur?.["findings"] as Finding[]) ?? [], [cur]);
+  const groupedFindings = useMemo(() => {
+    const order: Record<Finding["severity"], number> = { high: 0, medium: 1, low: 2 };
+    const sorted = [...findings].sort((a, b) => order[a.severity] - order[b.severity]).slice(0, 120);
+    const map = new Map<string, Finding[]>();
+    for (const f of sorted) {
+      const key =
+        groupBy === "page" ? f.url || "Site-wide" : f.category || "General";
+      const list = map.get(key) ?? [];
+      list.push(f);
+      map.set(key, list);
+    }
+    return [...map.entries()].sort((a, b) => {
+      const aHigh = a[1].filter((x) => x.severity === "high").length;
+      const bHigh = b[1].filter((x) => x.severity === "high").length;
+      if (bHigh !== aHigh) return bHigh - aHigh;
+      return b[1].length - a[1].length;
+    });
+  }, [findings, groupBy]);
   return (
     <div className="grid gap-4">
       <SectionCard
@@ -126,7 +187,22 @@ export function SeoAuditScreen({ businessId, perms }: ModuleProps) {
           title={`Result — ${String(cur["url"])}`}
           description={new Date(String(cur["created_at"])).toLocaleString()}
           actions={
-            <>
+            <div className="flex flex-wrap items-center gap-2">
+              {scoreDelta !== null && (
+                <Badge
+                  variant={scoreDelta > 0 ? "success" : scoreDelta < 0 ? "destructive" : "secondary"}
+                  className="gap-1 tabular-nums"
+                >
+                  {scoreDelta > 0 ? (
+                    <TrendingUp className="size-3" />
+                  ) : scoreDelta < 0 ? (
+                    <TrendingDown className="size-3" />
+                  ) : (
+                    <Minus className="size-3" />
+                  )}
+                  {scoreDelta > 0 ? `+${scoreDelta}` : scoreDelta} pts vs prior
+                </Badge>
+              )}
               {(audits ?? []).length > 1 && (
                 <SimpleSelect
                   id="sa-pick"
@@ -140,6 +216,7 @@ export function SeoAuditScreen({ businessId, perms }: ModuleProps) {
               )}
               {cur["status"] === "done" && has(perms, "ai.use") && (
                 <Button
+                  type="button"
                   size="sm"
                   variant="glass"
                   disabled={explaining}
@@ -158,7 +235,7 @@ export function SeoAuditScreen({ businessId, perms }: ModuleProps) {
                   plain words
                 </Button>
               )}
-            </>
+            </div>
           }
         >
           {cur["status"] === "failed" ? (
@@ -168,7 +245,15 @@ export function SeoAuditScreen({ businessId, perms }: ModuleProps) {
           ) : (
             <div className="grid gap-4">
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <Stat label="Score" value={`${String(cur["score"])}/100`} />
+                <Stat
+                  label="Score"
+                  value={`${String(cur["score"])}/100`}
+                  hint={
+                    scoreDelta !== null
+                      ? `${scoreDelta > 0 ? "+" : ""}${scoreDelta} pts vs prior (${String(prevAudit?.["score"])})`
+                      : undefined
+                  }
+                />
                 <Stat label="Pages checked" value={String(cur["pages_checked"])} />
                 <Stat
                   label="Serious"
@@ -182,28 +267,135 @@ export function SeoAuditScreen({ businessId, perms }: ModuleProps) {
                   {String(cur["summary"])}
                 </p>
               ) : null}
-              <ul className="grid gap-2">
-                {(["high", "medium", "low"] as const)
-                  .flatMap((s) => findings.filter((f) => f.severity === s))
-                  .slice(0, 120)
-                  .map((f, i) => (
-                    <li key={i} className="rounded-xl border border-border p-3 text-sm">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <StatusBadge
-                          value={f.severity === "high" ? "urgent" : f.severity}
-                          label={SEV[f.severity]}
-                        />
-                        <span className="font-medium">{f.title}</span>
-                        <span className="text-xs text-muted-foreground">{f.category}</span>
-                      </div>
-                      <p className="mt-1 text-muted-foreground">
-                        {f.detail}
-                        {f.url ? ` — ${f.url}` : ""}
-                      </p>
-                      <p className="mt-1">Fix: {f.fix}</p>
-                    </li>
-                  ))}
-              </ul>
+              {groupedFindings.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <span className="font-medium text-muted-foreground">Group by:</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={groupBy === "category" ? "hero" : "outline"}
+                        onClick={() => {
+                          setGroupBy("category");
+                          setCollapsed({});
+                        }}
+                      >
+                        Category
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={groupBy === "page" ? "hero" : "outline"}
+                        onClick={() => {
+                          setGroupBy("page");
+                          setCollapsed({});
+                        }}
+                      >
+                        Page
+                      </Button>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setCollapsed({})}
+                      >
+                        Expand all
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setCollapsed(
+                            Object.fromEntries(groupedFindings.map(([g]) => [g, true])),
+                          )
+                        }
+                      >
+                        Collapse all
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-2.5">
+                    {groupedFindings.map(([groupName, groupItems]) => {
+                      const isCollapsed = Boolean(collapsed[`${groupBy}:${groupName}`] ?? collapsed[groupName]);
+                      const highCount = groupItems.filter((x) => x.severity === "high").length;
+                      const medCount = groupItems.filter((x) => x.severity === "medium").length;
+                      const lowCount = groupItems.filter((x) => x.severity === "low").length;
+                      return (
+                        <div key={groupName} className="rounded-xl border border-border bg-card">
+                          <button
+                            type="button"
+                            aria-expanded={!isCollapsed}
+                            onClick={() =>
+                              setCollapsed((prev) => ({
+                                ...prev,
+                                [groupName]: !isCollapsed,
+                              }))
+                            }
+                            className="flex w-full flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left text-sm hover:bg-secondary/30"
+                          >
+                            <span className="flex min-w-0 items-center gap-2 font-medium">
+                              {isCollapsed ? (
+                                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                              ) : (
+                                <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+                              )}
+                              <span className="truncate">{groupName}</span>
+                              <Badge variant="secondary" className="tabular-nums">
+                                {groupItems.length}
+                              </Badge>
+                            </span>
+                            <span className="flex flex-wrap items-center gap-1.5 text-xs">
+                              {highCount > 0 && (
+                                <Badge variant="destructive" className="tabular-nums">
+                                  {highCount} serious
+                                </Badge>
+                              )}
+                              {medCount > 0 && (
+                                <Badge variant="warning" className="tabular-nums">
+                                  {medCount} worth fixing
+                                </Badge>
+                              )}
+                              {lowCount > 0 && (
+                                <Badge variant="outline" className="tabular-nums">
+                                  {lowCount} minor
+                                </Badge>
+                              )}
+                            </span>
+                          </button>
+                          {!isCollapsed && (
+                            <ul className="grid gap-2 border-t border-border p-3">
+                              {groupItems.map((f, i) => (
+                                <li key={i} className="rounded-xl border border-border/80 bg-surface-alt/40 p-3 text-sm">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <StatusBadge
+                                      value={f.severity === "high" ? "urgent" : f.severity}
+                                      label={SEV[f.severity]}
+                                    />
+                                    <span className="font-medium">{f.title}</span>
+                                    <span className="text-xs text-muted-foreground">
+                                      {groupBy === "page" ? f.category : f.url || "Site-wide"}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 text-muted-foreground">
+                                    {f.detail}
+                                    {f.url ? ` — ${f.url}` : ""}
+                                  </p>
+                                  <p className="mt-1">Fix: {f.fix}</p>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </SectionCard>
@@ -351,6 +543,24 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
     queryKey: ["google-status", businessId],
     queryFn: () => googleStatusFn({ data: { businessId } }),
     enabled: isAdmin || prof.data?.state === "ok",
+  });
+  const { data: master } = useQuery({
+    queryKey: ["biz-master", businessId],
+    queryFn: async () => {
+      const { data, error } = await db
+        .from("businesses")
+        .select("name, phone, address, city, website")
+        .eq("id", businessId)
+        .maybeSingle();
+      if (error) throw error;
+      const d = data as Record<string, string> | null;
+      return {
+        name: d?.["name"] ?? "",
+        phone: d?.["phone"] ?? "",
+        address: [d?.["address"], d?.["city"]].filter(Boolean).join(", "),
+        website: d?.["website"] ?? "",
+      };
+    },
   });
   const [days, setDays] = useState(30);
   const [syncing, setSyncing] = useState(false);
@@ -528,6 +738,32 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
     "BUSINESS_IMPRESSIONS_MOBILE_MAPS",
     "BUSINESS_IMPRESSIONS_MOBILE_SEARCH",
   ].reduce((a, k) => a + (t[k] ?? 0), 0);
+  const gbpAddress = [
+    ...(loc.storefrontAddress?.addressLines ?? []),
+    loc.storefrontAddress?.locality,
+    loc.storefrontAddress?.administrativeArea,
+    loc.storefrontAddress?.postalCode,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const profileMismatches = master
+    ? listingMismatches(master, {
+        name: loc.title ?? "",
+        phone: e.phone,
+        address: gbpAddress,
+        website: e.website,
+      })
+    : [];
+  const phoneNeedsFill = Boolean(
+    master?.phone && (profileMismatches.includes("phone") || !e.phone.trim()),
+  );
+  const websiteNeedsFill = Boolean(
+    master?.website && (profileMismatches.includes("website") || !e.website.trim()),
+  );
+  const perfEntries = Object.entries(t);
+  const maxPerfVal = Math.max(1, ...perfEntries.map(([, v]) => Number(v) || 0));
+  const topKeywords = (perf.data?.keywords ?? []).slice(0, 20);
+  const maxKwVal = Math.max(1, ...topKeywords.map((k) => Number(k.value) || 0));
   return (
     <div className="grid gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -649,6 +885,36 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
             />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
+            {owner && master && (phoneNeedsFill || websiteNeedsFill) && (
+              <div className="alert-clear-warning flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs sm:col-span-2">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-semibold">
+                    Differs from Business Setup ({[phoneNeedsFill ? "phone" : "", websiteNeedsFill ? "website" : ""].filter(Boolean).join(" & ")})
+                  </p>
+                  <p className="text-muted-foreground">
+                    {[
+                      phoneNeedsFill ? `Setup phone: ${master.phone}` : "",
+                      websiteNeedsFill ? `Setup website: ${master.website}` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="glass"
+                  onClick={() =>
+                    set({
+                      ...(phoneNeedsFill ? { phone: master.phone } : {}),
+                      ...(websiteNeedsFill ? { website: master.website } : {}),
+                    })
+                  }
+                >
+                  Fill from Business Setup
+                </Button>
+              </div>
+            )}
             <div className="grid gap-1.5">
               <Label htmlFor="gp-phone">Phone</Label>
               <Input
@@ -857,30 +1123,48 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
           <Loader2 className="animate-spin" />
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
-            <ul className="grid gap-1 text-sm">
-              {Object.entries(t).map(([k, v]) => (
-                <li key={k} className="flex flex-wrap justify-between gap-2">
-                  <span className="min-w-0 break-words text-muted-foreground">
-                    {k.replace(/_/g, " ").toLowerCase()}
-                  </span>
-                  <span className="shrink-0 tabular-nums">{v.toLocaleString("en-IN")}</span>
-                </li>
-              ))}
+            <ul className="grid gap-2.5 text-sm">
+              {perfEntries.map(([k, v]) => {
+                const num = Number(v) || 0;
+                const pct = Math.round((num / maxPerfVal) * 100);
+                return (
+                  <li key={k} className="grid gap-1">
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <span className="min-w-0 break-words text-muted-foreground">
+                        {k.replace(/_/g, " ").toLowerCase()}
+                      </span>
+                      <span className="shrink-0 font-medium tabular-nums">
+                        {num.toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                    <Progress value={pct} className="h-1.5" />
+                  </li>
+                );
+              })}
             </ul>
             <div>
-              <p className="mb-1 text-sm font-medium">Searches that showed your profile</p>
-              {(perf.data?.keywords ?? []).length === 0 ? (
+              <p className="mb-2 text-sm font-medium">Searches that showed your profile</p>
+              {topKeywords.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   Google hasn't shared search words yet.
                 </p>
               ) : (
-                <ul className="grid gap-1 text-sm">
-                  {perf.data!.keywords.slice(0, 20).map((k) => (
-                    <li key={k.keyword} className="flex flex-wrap justify-between gap-2">
-                      <span className="min-w-0 break-words">{k.keyword}</span>
-                      <span className="shrink-0 text-muted-foreground tabular-nums">{k.value}</span>
-                    </li>
-                  ))}
+                <ul className="grid gap-2.5 text-sm">
+                  {topKeywords.map((k) => {
+                    const num = Number(k.value) || 0;
+                    const pct = Math.round((num / maxKwVal) * 100);
+                    return (
+                      <li key={k.keyword} className="grid gap-1">
+                        <div className="flex flex-wrap justify-between gap-2">
+                          <span className="min-w-0 break-words">{k.keyword}</span>
+                          <span className="shrink-0 font-medium text-muted-foreground tabular-nums">
+                            {num.toLocaleString("en-IN")}
+                          </span>
+                        </div>
+                        <Progress value={pct} className="h-1.5" />
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -1119,30 +1403,194 @@ export function KeywordsScreen({ businessId, perms }: ModuleProps) {
 }
 
 export function CompetitorsScreen({ businessId, perms }: ModuleProps) {
+  const ownReviewsQ = useQuery({
+    queryKey: ["competitors-own-benchmark", businessId],
+    queryFn: async () => {
+      const [bizRes, inboxRows] = await Promise.all([
+        db.from("businesses").select("name").eq("id", businessId).maybeSingle(),
+        readAllPages<{ rating: number; source: string }>((from, to) =>
+          db
+            .from("review_inbox")
+            .select("rating, source")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
+      ]);
+      if (bizRes.error) throw bizRes.error;
+      const valid = inboxRows.filter((r) => Number(r.rating) > 0);
+      const googleOnly = valid.filter((r) => String(r.source).toLowerCase() === "google");
+      const sample = googleOnly.length > 0 ? googleOnly : valid;
+      const avgRating =
+        sample.length > 0
+          ? sample.reduce((sum, r) => sum + Number(r.rating), 0) / sample.length
+          : null;
+      return {
+        businessName: String((bizRes.data as { name?: string } | null)?.name ?? "Your business"),
+        avgRating,
+        reviewCount: sample.length,
+        sourceLabel: googleOnly.length > 0 ? "Google reviews" : "Synced inbox reviews",
+      };
+    },
+  });
+  const compListQ = useQuery({
+    queryKey: ["records", "competitors", businessId, null],
+    queryFn: () =>
+      readAllPages<Row>((from, to) =>
+        db
+          .from("competitors")
+          .select("*")
+          .eq("business_id", businessId)
+          .order("name", { ascending: true })
+          .order("id")
+          .range(from, to),
+      ),
+  });
+  const compRows = compListQ.data ?? [];
+  const ratedComps = compRows.filter((c) => c["rating"] != null && Number(c["rating"]) > 0);
+  const compAvgRating =
+    ratedComps.length > 0
+      ? ratedComps.reduce((s, c) => s + Number(c["rating"]), 0) / ratedComps.length
+      : null;
+  const countedComps = compRows.filter(
+    (c) => c["review_count"] != null && Number(c["review_count"]) >= 0,
+  );
+  const compAvgReviews =
+    countedComps.length > 0
+      ? Math.round(
+          countedComps.reduce((s, c) => s + Number(c["review_count"]), 0) / countedComps.length,
+        )
+      : null;
+  const own = ownReviewsQ.data;
+  const ratingGap =
+    own?.avgRating != null && compAvgRating != null ? own.avgRating - compAvgRating : null;
+  const maxBenchReviews = Math.max(
+    1,
+    own?.reviewCount ?? 0,
+    ...compRows.map((c) => Number(c["review_count"] ?? 0)),
+  );
+
   return (
-    <RecordTable
-      businessId={businessId}
-      table="competitors"
-      title="Competitors"
-      description="Keep notes on nearby competitors to spot gaps you can fill."
-      canWrite={has(perms, "seo.manage")}
-      order={{ column: "name", ascending: true }}
-      fields={[
-        { key: "name", label: "Name", required: true, list: true },
-        { key: "website", label: "Website", type: "url", list: true },
-        { key: "maps_url", label: "Google Maps link", type: "url" },
-        { key: "rating", label: "Google rating", type: "number", list: true },
-        { key: "review_count", label: "Reviews", type: "number", list: true },
-        { key: "strengths", label: "What they do well", type: "textarea" },
-        { key: "weaknesses", label: "Where they are weak", type: "textarea" },
-        { key: "notes", label: "Notes", type: "textarea" },
-      ]}
-      transform={(v) =>
-        v["rating"] != null && (Number(v["rating"]) < 0 || Number(v["rating"]) > 5)
-          ? "Rating is 0–5"
-          : v
-      }
-    />
+    <div className="grid gap-4">
+      <SectionCard
+        title="Rating & review benchmark"
+        description={`Compares ${own?.businessName ?? "your business"} (${own?.sourceLabel ?? "reviews"}) against tracked competitors.`}
+        actions={
+          ratingGap !== null ? (
+            <Badge
+              variant={ratingGap >= 0 ? "success" : "destructive"}
+              className="gap-1 tabular-nums"
+            >
+              {ratingGap >= 0 ? (
+                <TrendingUp className="size-3" />
+              ) : (
+                <TrendingDown className="size-3" />
+              )}
+              {ratingGap >= 0 ? `+${ratingGap.toFixed(2)}` : ratingGap.toFixed(2)} ★ vs competitor avg
+            </Badge>
+          ) : undefined
+        }
+      >
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <Stat
+            label="Your rating"
+            value={own?.avgRating != null ? `${own.avgRating.toFixed(1)} ★` : "—"}
+            hint={`${own?.reviewCount ?? 0} ${own?.sourceLabel ?? "reviews"}`}
+          />
+          <Stat
+            label="Competitor avg rating"
+            value={compAvgRating != null ? `${compAvgRating.toFixed(1)} ★` : "—"}
+            hint={`Across ${ratedComps.length} tracked`}
+          />
+          <Stat
+            label="Your reviews"
+            value={own?.reviewCount ?? 0}
+            hint={
+              compAvgReviews != null
+                ? `${(own?.reviewCount ?? 0) - compAvgReviews >= 0 ? "+" : ""}${(own?.reviewCount ?? 0) - compAvgReviews} vs avg`
+                : undefined
+            }
+          />
+          <Stat
+            label="Competitor avg reviews"
+            value={compAvgReviews != null ? compAvgReviews : "—"}
+            hint={`Across ${countedComps.length} tracked`}
+          />
+        </div>
+
+        {(own?.avgRating != null || compRows.length > 0) && (
+          <div className="mt-4 grid gap-3 rounded-xl border border-border bg-surface-alt/40 p-3.5 text-sm">
+            <div className="grid gap-1.5">
+              <div className="flex items-center justify-between gap-2 text-xs font-medium">
+                <span className="flex items-center gap-1.5">
+                  <Star className="size-3.5 fill-primary text-primary" />
+                  {own?.businessName ?? "Your business"} (You)
+                </span>
+                <span className="tabular-nums">
+                  {own?.avgRating != null ? `${own.avgRating.toFixed(1)} ★` : "—"} ·{" "}
+                  {own?.reviewCount ?? 0} reviews
+                </span>
+              </div>
+              <Progress value={own?.avgRating != null ? (own.avgRating / 5) * 100 : 0} className="h-2" />
+            </div>
+
+            {compRows.slice(0, 6).map((c) => {
+              const r = c["rating"] != null ? Number(c["rating"]) : null;
+              const rc = c["review_count"] != null ? Number(c["review_count"]) : null;
+              const delta = r != null && own?.avgRating != null ? own.avgRating - r : null;
+              return (
+                <div key={c.id} className="grid gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-medium">{String(c["name"])}</span>
+                    <span className="flex items-center gap-2 tabular-nums text-muted-foreground">
+                      <span>
+                        {r != null ? `${r.toFixed(1)} ★` : "—"} · {rc ?? "—"} reviews
+                      </span>
+                      {delta !== null && (
+                        <Badge variant={delta >= 0 ? "success" : "warning"} className="text-[10px]">
+                          You {delta >= 0 ? `+${delta.toFixed(1)}` : delta.toFixed(1)}
+                        </Badge>
+                      )}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Progress value={r != null ? (r / 5) * 100 : 0} className="h-1.5" />
+                    <Progress
+                      value={rc != null ? Math.round((rc / maxBenchReviews) * 100) : 0}
+                      className="h-1.5"
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </SectionCard>
+
+      <RecordTable
+        businessId={businessId}
+        table="competitors"
+        title="Competitors"
+        description="Keep notes on nearby competitors to spot gaps you can fill."
+        canWrite={has(perms, "seo.manage")}
+        order={{ column: "name", ascending: true }}
+        fields={[
+          { key: "name", label: "Name", required: true, list: true },
+          { key: "website", label: "Website", type: "url", list: true },
+          { key: "maps_url", label: "Google Maps link", type: "url" },
+          { key: "rating", label: "Google rating", type: "number", list: true },
+          { key: "review_count", label: "Reviews", type: "number", list: true },
+          { key: "strengths", label: "What they do well", type: "textarea" },
+          { key: "weaknesses", label: "Where they are weak", type: "textarea" },
+          { key: "notes", label: "Notes", type: "textarea" },
+        ]}
+        transform={(v) =>
+          v["rating"] != null && (Number(v["rating"]) < 0 || Number(v["rating"]) > 5)
+            ? "Rating is 0–5"
+            : v
+        }
+      />
+    </div>
   );
 }
 
@@ -1164,7 +1612,11 @@ export function CampaignsScreen({ businessId, perms }: ModuleProps) {
         return [
           { label: "Active", value: rows.filter((r) => r["status"] === "active").length },
           { label: "Spent", value: formatMoney(spent, currency) },
-          { label: "Leads", value: leads },
+          {
+            label: "Leads",
+            value: leads,
+            hint: leads > 0 ? `CPL ${formatMoney(spent / leads, currency)}` : "No leads yet",
+          },
           {
             label: "Return",
             value: spent ? `${(rev / spent).toFixed(1)}×` : "—",
@@ -1197,8 +1649,51 @@ export function CampaignsScreen({ businessId, perms }: ModuleProps) {
         { key: "start_date", label: "Start", type: "date" },
         { key: "end_date", label: "End", type: "date", list: true },
         { key: "budget", label: "Budget", type: "money", list: true },
-        { key: "spent", label: "Spent", type: "money", list: true },
+        {
+          key: "spent",
+          label: "Spent & Budget",
+          type: "money",
+          list: true,
+          render: (r) => {
+            const budget = Number(r["budget"] ?? 0);
+            const spent = Number(r["spent"] ?? 0);
+            const pct = budget > 0 ? Math.round((spent / budget) * 100) : 0;
+            const over = budget > 0 && spent > budget;
+            return (
+              <div className="min-w-[120px] space-y-1">
+                <span className={`tabular-nums ${over ? "font-semibold text-destructive" : ""}`}>
+                  {formatMoney(spent, currency)}
+                </span>
+                {budget > 0 && (
+                  <div className="space-y-0.5">
+                    <Progress value={Math.min(100, pct)} className="h-1.5" />
+                    <span
+                      className={`block text-[10px] tabular-nums ${over ? "text-destructive" : "text-muted-foreground"}`}
+                    >
+                      {pct}% of {formatMoney(budget, currency)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          },
+        },
         { key: "leads_count", label: "Leads", type: "number", list: true },
+        {
+          key: "cpl",
+          label: "CPL",
+          list: true,
+          form: false,
+          render: (r) => {
+            const spent = Number(r["spent"] ?? 0);
+            const leads = Number(r["leads_count"] ?? 0);
+            return leads > 0 ? (
+              <span className="font-medium tabular-nums">{formatMoney(spent / leads, currency)}</span>
+            ) : (
+              <span className="text-muted-foreground">—</span>
+            );
+          },
+        },
         { key: "revenue", label: "Revenue", type: "money" },
         { key: "notes", label: "Notes", type: "textarea" },
       ]}
@@ -1218,14 +1713,63 @@ const CHANNELS = opts([
   ["email", "Email"],
   ["other", "Other"],
 ]);
+const CALENDAR_STATUS_CLASS: Record<string, string> = {
+  idea: "border-border bg-secondary text-secondary-foreground",
+  draft: "border-warning/35 bg-warning-container text-warning",
+  ready: "border-primary/35 bg-primary/15 text-primary",
+  posted: "border-success/35 bg-success-container text-success",
+  cancelled: "border-destructive/30 bg-destructive-container text-destructive line-through opacity-75",
+};
+
+const CHANNEL_LABEL_MAP = Object.fromEntries(CHANNELS.map((c) => [c.value, c.label]));
+
+function toLocalYmd(isoOrDate: unknown): string {
+  if (!isoOrDate) return "";
+  const d = new Date(String(isoOrDate));
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 export function ContentCalendarScreen({ businessId, perms }: ModuleProps) {
   const write = useServerFn(writeCaptions);
   const [topic, setTopic] = useState("");
   const [channel, setChannel] = useState("instagram");
   const [opts3, setOpts3] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<"table" | "calendar">("table");
+  const [monthCursor, setMonthCursor] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const [selectedYmd, setSelectedYmd] = useState<string | null>(null);
+  const [slotOpen, setSlotOpen] = useState(false);
+  const [slotForm, setSlotForm] = useState({
+    title: "",
+    channel: "instagram",
+    status: "draft",
+    scheduledFor: "",
+    caption: "",
+  });
+  const [slotBusy, setSlotBusy] = useState(false);
   const qc = useQueryClient();
   const can = has(perms, "marketing.manage");
+
+  const calQ = useQuery({
+    queryKey: ["records", "content_calendar", businessId, null],
+    queryFn: () =>
+      readAllPages<Row>((from, to) =>
+        db
+          .from("content_calendar")
+          .select("*")
+          .eq("business_id", businessId)
+          .order("scheduled_for", { ascending: true })
+          .order("id")
+          .range(from, to),
+      ),
+  });
+  const calRows = useMemo(() => calQ.data ?? [], [calQ.data]);
+
   async function use(caption: string) {
     const { error } = await db.from("content_calendar").insert({
       business_id: businessId,
@@ -1233,20 +1777,118 @@ export function ContentCalendarScreen({ businessId, perms }: ModuleProps) {
       channel,
       caption,
       status: "draft",
+      ...(selectedYmd ? { scheduled_for: new Date(`${selectedYmd}T10:00`).toISOString() } : {}),
     });
     if (error) toast.error(errorMessage(error));
     else {
-      toast.success("Added to calendar as a draft");
+      toast.success(
+        selectedYmd ? `Added to calendar for ${selectedYmd}` : "Added to calendar as a draft",
+      );
       qc.invalidateQueries({ queryKey: ["records", "content_calendar", businessId] });
       void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
     }
   }
+
+  function openDateModal(ymd: string) {
+    setSelectedYmd(ymd);
+    setSlotForm({
+      title: "",
+      channel: "instagram",
+      status: "draft",
+      scheduledFor: `${ymd}T10:00`,
+      caption: "",
+    });
+    setSlotOpen(true);
+  }
+
+  async function saveSlot(e: FormEvent) {
+    e.preventDefault();
+    if (!slotForm.title.trim()) {
+      toast.error("Title is required");
+      return;
+    }
+    setSlotBusy(true);
+    const { error } = await db.from("content_calendar").insert({
+      business_id: businessId,
+      title: slotForm.title.trim(),
+      channel: slotForm.channel,
+      status: slotForm.status,
+      scheduled_for: slotForm.scheduledFor ? new Date(slotForm.scheduledFor).toISOString() : null,
+      caption: slotForm.caption.trim(),
+    });
+    setSlotBusy(false);
+    if (error) {
+      toast.error(errorMessage(error));
+      return;
+    }
+    toast.success("Post scheduled");
+    setSlotOpen(false);
+    void qc.invalidateQueries({ queryKey: ["records", "content_calendar", businessId] });
+    void qc.invalidateQueries({ queryKey: ["role-calendar", businessId] });
+  }
+
+  const monthCells = useMemo(() => {
+    const year = monthCursor.getFullYear();
+    const month = monthCursor.getMonth();
+    const firstDow = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells: ({ ymd: string; day: number } | null)[] = [];
+    for (let i = 0; i < firstDow; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) {
+      const ymd = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      cells.push({ ymd, day: d });
+    }
+    while (cells.length % 7 !== 0) cells.push(null);
+    return cells;
+  }, [monthCursor]);
+
+  const rowsByYmd = useMemo(() => {
+    const map = new Map<string, Row[]>();
+    for (const r of calRows) {
+      const ymd = toLocalYmd(r["scheduled_for"]);
+      if (!ymd) continue;
+      const list = map.get(ymd) ?? [];
+      list.push(r);
+      map.set(ymd, list);
+    }
+    return map;
+  }, [calRows]);
+
+  const todayYmd = toLocalYmd(new Date());
+
+  const viewToggle = (
+    <div className="flex items-center gap-1 rounded-lg border border-border bg-surface-alt p-0.5">
+      <Button
+        type="button"
+        size="sm"
+        variant={view === "table" ? "hero" : "ghost"}
+        className="h-7 px-2.5 text-xs"
+        onClick={() => setView("table")}
+      >
+        <List className="size-3.5" /> Table
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant={view === "calendar" ? "hero" : "ghost"}
+        className="h-7 px-2.5 text-xs"
+        onClick={() => setView("calendar")}
+      >
+        <CalendarDays className="size-3.5" /> Calendar
+      </Button>
+    </div>
+  );
+
   return (
     <div className="grid gap-4">
       {can && has(perms, "ai.use") && (
         <SectionCard
           title="Write captions with AI"
-          description="Only true, general statements — no invented offers or prices."
+          description={
+            selectedYmd
+              ? `Only true, general statements — no invented offers or prices. New drafts will be scheduled for ${selectedYmd}.`
+              : "Only true, general statements — no invented offers or prices."
+          }
         >
           <div className="flex flex-wrap items-end gap-2">
             <div className="grid min-w-[180px] flex-1 gap-1.5">
@@ -1267,6 +1909,7 @@ export function ContentCalendarScreen({ businessId, perms }: ModuleProps) {
               options={CHANNELS}
             />
             <Button
+              type="button"
               variant="hero"
               disabled={busy || topic.trim().length < 3}
               onClick={async () => {
@@ -1289,7 +1932,7 @@ export function ContentCalendarScreen({ businessId, perms }: ModuleProps) {
               {opts3.map((o, i) => (
                 <li key={i} className="rounded-xl border border-border p-3 text-sm">
                   <p className="whitespace-pre-wrap">{o}</p>
-                  <Button size="sm" variant="glass" className="mt-2" onClick={() => use(o)}>
+                  <Button type="button" size="sm" variant="glass" className="mt-2" onClick={() => use(o)}>
                     <Plus /> Add to calendar
                   </Button>
                 </li>
@@ -1298,65 +1941,299 @@ export function ContentCalendarScreen({ businessId, perms }: ModuleProps) {
           )}
         </SectionCard>
       )}
-      <RecordTable
-        businessId={businessId}
-        table="content_calendar"
-        title="Content calendar"
-        canWrite={can}
-        order={{ column: "scheduled_for", ascending: true }}
-        description="Posts are marked “Ready” for you to publish. Automatic posting starts once a social account is connected."
-        filters={[
-          {
-            key: "status",
-            label: "Status",
-            options: opts([
-              ["idea", "Idea"],
-              ["draft", "Draft"],
-              ["ready", "Ready to post"],
-              ["posted", "Posted"],
-              ["cancelled", "Cancelled"],
-            ]),
-          },
-          { key: "channel", label: "Channel", options: CHANNELS },
-        ]}
-        fields={[
-          { key: "scheduled_for", label: "Date & time", type: "datetime", list: true },
-          { key: "title", label: "Title", required: true, list: true },
-          {
-            key: "channel",
-            label: "Channel",
-            type: "select",
-            options: CHANNELS,
-            required: true,
-            default: "instagram",
-            list: true,
-          },
-          {
-            key: "campaign_id",
-            label: "Campaign",
-            type: "ref",
-            ref: { table: "marketing_campaigns", label: "name" },
-          },
-          {
-            key: "status",
-            label: "Status",
-            type: "select",
-            options: opts([
-              ["idea", "Idea"],
-              ["draft", "Draft"],
-              ["ready", "Ready to post"],
-              ["posted", "Posted"],
-              ["cancelled", "Cancelled"],
-            ]),
-            required: true,
-            default: "idea",
-            list: true,
-          },
-          { key: "caption", label: "Caption", type: "textarea", max: 5000 },
-          { key: "media_url", label: "Image", type: "image", max: 500, full: true },
-          { key: "posted_url", label: "Link after posting", type: "url" },
-        ]}
-      />
+
+      {view === "calendar" ? (
+        <SectionCard
+          title="Content calendar — Grid view"
+          description="Color-coded by status and channel. Click any date to schedule a post."
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              {viewToggle}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setMonthCursor((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))
+                }
+                aria-label="Previous month"
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const now = new Date();
+                  setMonthCursor(new Date(now.getFullYear(), now.getMonth(), 1));
+                }}
+              >
+                Today
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setMonthCursor((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))
+                }
+                aria-label="Next month"
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+          }
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h4 className="font-display text-base font-semibold">
+              {monthCursor.toLocaleString(undefined, { month: "long", year: "numeric" })}
+            </h4>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              {(["idea", "draft", "ready", "posted", "cancelled"] as const).map((st) => (
+                <span
+                  key={st}
+                  className={`rounded-md border px-2 py-0.5 capitalize ${CALENDAR_STATUS_CLASS[st] ?? ""}`}
+                >
+                  {st}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <div className="grid min-w-[680px] grid-cols-7 gap-1.5">
+              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((wd) => (
+                <div
+                  key={wd}
+                  className="px-2 py-1 text-center text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                >
+                  {wd}
+                </div>
+              ))}
+              {monthCells.map((cell, idx) => {
+                if (!cell) {
+                  return <div key={`empty-${idx}`} className="min-h-24 rounded-xl bg-muted/20 p-1.5" />;
+                }
+                const dayRows = rowsByYmd.get(cell.ymd) ?? [];
+                const isToday = cell.ymd === todayYmd;
+                const isSelected = cell.ymd === selectedYmd;
+                return (
+                  <div
+                    key={cell.ymd}
+                    className={`flex min-h-24 flex-col gap-1 rounded-xl border p-1.5 transition-colors ${
+                      isSelected
+                        ? "border-primary bg-primary/5"
+                        : isToday
+                          ? "border-primary/50 bg-surface-alt/70"
+                          : "border-border bg-card"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className={`text-xs font-semibold tabular-nums ${
+                          isToday ? "text-primary" : "text-muted-foreground"
+                        }`}
+                      >
+                        {cell.day}
+                      </span>
+                      {can && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-5 px-1.5 text-[10px]"
+                          aria-label={`Schedule post on ${cell.ymd}`}
+                          onClick={() => openDateModal(cell.ymd)}
+                        >
+                          <Plus className="size-3" />
+                        </Button>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      {dayRows.slice(0, 3).map((r) => {
+                        const st = String(r["status"] ?? "idea");
+                        const ch = String(r["channel"] ?? "other");
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => openDateModal(cell.ymd)}
+                            className={`w-full truncate rounded-md border px-1.5 py-0.5 text-left text-[11px] font-medium ${CALENDAR_STATUS_CLASS[st] ?? "border-border bg-secondary"}`}
+                            title={`${String(r["title"])} (${CHANNEL_LABEL_MAP[ch] ?? ch} · ${st})`}
+                          >
+                            <span className="opacity-75">[{CHANNEL_LABEL_MAP[ch] ?? ch}]</span>{" "}
+                            {String(r["title"])}
+                          </button>
+                        );
+                      })}
+                      {dayRows.length > 3 && (
+                        <span className="px-1 text-[10px] text-muted-foreground">
+                          +{dayRows.length - 3} more
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </SectionCard>
+      ) : (
+        <RecordTable
+          businessId={businessId}
+          table="content_calendar"
+          title="Content calendar"
+          canWrite={can}
+          order={{ column: "scheduled_for", ascending: true }}
+          description="Posts are marked “Ready” for you to publish. Automatic posting starts once a social account is connected."
+          headerActions={viewToggle}
+          filters={[
+            {
+              key: "status",
+              label: "Status",
+              options: opts([
+                ["idea", "Idea"],
+                ["draft", "Draft"],
+                ["ready", "Ready to post"],
+                ["posted", "Posted"],
+                ["cancelled", "Cancelled"],
+              ]),
+            },
+            { key: "channel", label: "Channel", options: CHANNELS },
+          ]}
+          fields={[
+            { key: "scheduled_for", label: "Date & time", type: "datetime", list: true },
+            { key: "title", label: "Title", required: true, list: true },
+            {
+              key: "channel",
+              label: "Channel",
+              type: "select",
+              options: CHANNELS,
+              required: true,
+              default: "instagram",
+              list: true,
+            },
+            {
+              key: "campaign_id",
+              label: "Campaign",
+              type: "ref",
+              ref: { table: "marketing_campaigns", label: "name" },
+            },
+            {
+              key: "status",
+              label: "Status",
+              type: "select",
+              options: opts([
+                ["idea", "Idea"],
+                ["draft", "Draft"],
+                ["ready", "Ready to post"],
+                ["posted", "Posted"],
+                ["cancelled", "Cancelled"],
+              ]),
+              required: true,
+              default: "idea",
+              list: true,
+            },
+            { key: "caption", label: "Caption", type: "textarea", max: 5000 },
+            { key: "media_url", label: "Image", type: "image", max: 500, full: true },
+            { key: "posted_url", label: "Link after posting", type: "url" },
+          ]}
+        />
+      )}
+
+      <Dialog open={slotOpen} onOpenChange={(o) => !o && !slotBusy && setSlotOpen(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Schedule post{selectedYmd ? ` · ${selectedYmd}` : ""}</DialogTitle>
+            <DialogDescription>
+              Create a new content calendar entry pre-filled with this date.
+            </DialogDescription>
+          </DialogHeader>
+          {selectedYmd && (rowsByYmd.get(selectedYmd)?.length ?? 0) > 0 && (
+            <div className="space-y-1.5 rounded-xl border border-border bg-surface-alt/50 p-3 text-xs">
+              <p className="font-semibold">Already scheduled on {selectedYmd}:</p>
+              <ul className="space-y-1">
+                {rowsByYmd.get(selectedYmd)!.map((r) => (
+                  <li key={r.id} className="flex items-center justify-between gap-2">
+                    <span className="truncate font-medium">{String(r["title"])}</span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {CHANNEL_LABEL_MAP[String(r["channel"])] ?? String(r["channel"])} ·{" "}
+                      {String(r["status"])}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <form id="cc-slot-form" onSubmit={saveSlot} className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="cc-slot-title">Title *</Label>
+              <Input
+                id="cc-slot-title"
+                required
+                maxLength={200}
+                value={slotForm.title}
+                onChange={(e) => setSlotForm({ ...slotForm, title: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <SimpleSelect
+                id="cc-slot-ch"
+                label="Channel"
+                value={slotForm.channel}
+                onChange={(v) => setSlotForm({ ...slotForm, channel: v })}
+                options={CHANNELS}
+              />
+              <SimpleSelect
+                id="cc-slot-st"
+                label="Status"
+                value={slotForm.status}
+                onChange={(v) => setSlotForm({ ...slotForm, status: v })}
+                options={opts([
+                  ["idea", "Idea"],
+                  ["draft", "Draft"],
+                  ["ready", "Ready to post"],
+                  ["posted", "Posted"],
+                  ["cancelled", "Cancelled"],
+                ])}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="cc-slot-dt">Date &amp; time</Label>
+              <Input
+                id="cc-slot-dt"
+                type="datetime-local"
+                value={slotForm.scheduledFor}
+                onChange={(e) => setSlotForm({ ...slotForm, scheduledFor: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="cc-slot-cap">Caption</Label>
+              <Textarea
+                id="cc-slot-cap"
+                rows={3}
+                maxLength={5000}
+                value={slotForm.caption}
+                onChange={(e) => setSlotForm({ ...slotForm, caption: e.target.value })}
+              />
+            </div>
+          </form>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={slotBusy}
+              onClick={() => setSlotOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form="cc-slot-form" variant="hero" disabled={slotBusy}>
+              {slotBusy && <Loader2 className="animate-spin" />} Save post
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

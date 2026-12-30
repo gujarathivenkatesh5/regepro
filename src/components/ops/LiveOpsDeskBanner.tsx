@@ -1,6 +1,8 @@
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  AlertTriangle,
   ArrowRight,
   BedDouble,
   BellRing,
@@ -11,11 +13,14 @@ import {
   RefreshCw,
   Sparkles,
   Truck,
+  Volume2,
+  VolumeX,
   Wine,
   Wrench,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getStaffOpsPulse } from "@/lib/ops-suite.functions";
+import { playNotificationSound, unlockNotificationAudio } from "@/lib/notification-sound";
 
 interface LiveOpsDeskBannerProps {
   businessId: string;
@@ -23,6 +28,32 @@ interface LiveOpsDeskBannerProps {
   allowed?: (target: string) => boolean;
   title?: string;
   description?: string;
+}
+
+const AUDIO_STORAGE_KEY = "rgp:live-ops-audio-alert";
+
+function readAudioPref(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(AUDIO_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeAudioPref(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(AUDIO_STORAGE_KEY, enabled ? "1" : "0");
+  } catch {
+    // Private browsing / quota exceeded
+  }
+}
+
+function formatAgo(seconds: number): string {
+  if (seconds < 60) return `Updated ${Math.max(0, seconds)}s ago`;
+  const mins = Math.floor(seconds / 60);
+  return `Updated ${mins}m ago`;
 }
 
 /**
@@ -43,11 +74,69 @@ export function LiveOpsDeskBanner({
     refetchInterval: 15_000,
   });
 
+  const [audioEnabled, setAudioEnabled] = useState<boolean>(() => readAudioPref());
+  const [alertsOnly, setAlertsOnly] = useState<boolean>(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const prevPulseRef = useRef<{
+    businessId: string;
+    kotNew: number;
+    waiterCalls: number;
+    dispatchReady: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!q.dataUpdatedAt) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1_000);
+    return () => window.clearInterval(id);
+  }, [q.dataUpdatedAt]);
+
+  useEffect(() => {
+    const p = q.data;
+    if (!p) return;
+    const kotNew = p.kot?.newCount ?? 0;
+    const waiterCalls = p.waiterCalls ?? 0;
+    const dispatchReady = p.dispatch?.ready ?? 0;
+    const prev = prevPulseRef.current;
+
+    if (prev && prev.businessId === businessId && audioEnabled) {
+      if (waiterCalls > prev.waiterCalls) {
+        void playNotificationSound("waiter_call", { force: true });
+      } else if (kotNew > prev.kotNew) {
+        void playNotificationSound("kitchen", { force: true });
+      } else if (dispatchReady > prev.dispatchReady) {
+        void playNotificationSound("order", { force: true });
+      }
+    }
+
+    prevPulseRef.current = { businessId, kotNew, waiterCalls, dispatchReady };
+  }, [q.data, businessId, audioEnabled]);
+
+  function toggleAudio() {
+    const next = !audioEnabled;
+    setAudioEnabled(next);
+    writeAudioPref(next);
+    if (next) {
+      void unlockNotificationAudio().then(() =>
+        playNotificationSound("notification", { force: true }),
+      );
+    }
+  }
+
   if (q.isError && !q.data) {
     return (
-      <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-destructive/40 bg-destructive/5 px-4 py-3 text-xs text-destructive">
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-destructive/40 bg-destructive/5 px-4 py-3 text-xs text-destructive"
+      >
         <span>Couldn&apos;t load live operations desk counters.</span>
-        <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void q.refetch()}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 text-xs"
+          onClick={() => void q.refetch()}
+        >
           <RefreshCw className="size-3" /> Retry
         </Button>
       </div>
@@ -177,58 +266,115 @@ export function LiveOpsDeskBanner({
   const visibleCards = allowed ? cards.filter((c) => allowed(c.target)) : cards;
   if (visibleCards.length === 0) return null;
 
+  const alertCount = visibleCards.filter((c) => Boolean(c.alert && c.value > 0)).length;
+  const displayedCards = alertsOnly
+    ? visibleCards.filter((c) => Boolean(c.alert && c.value > 0))
+    : visibleCards;
+  const updatedSec = q.dataUpdatedAt ? Math.floor((nowMs - q.dataUpdatedAt) / 1000) : 0;
+
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-display text-lg font-normal text-foreground">{title}</h2>
-        <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          <span>{description}</span>
+        <div className="min-w-0">
+          <h2 className="font-display text-lg font-normal text-foreground">{title}</h2>
+          <p className="text-xs text-muted-foreground">{description}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          {q.dataUpdatedAt > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-alt px-2.5 py-1 text-[11px] font-medium tabular-nums">
+              <Clock className="size-3" aria-hidden />
+              {q.isFetching ? "Updating…" : formatAgo(updatedSec)}
+            </span>
+          )}
           <Button
+            type="button"
+            variant={alertsOnly ? "secondary" : "outline"}
+            size="sm"
+            className="h-8 text-xs font-medium"
+            aria-pressed={alertsOnly}
+            onClick={() => setAlertsOnly((prev) => !prev)}
+          >
+            <AlertTriangle className="size-3.5" aria-hidden />
+            Alerts only{alertCount > 0 ? ` (${alertCount})` : ""}
+          </Button>
+          <Button
+            type="button"
+            variant={audioEnabled ? "secondary" : "outline"}
+            size="sm"
+            className="h-8 text-xs font-medium"
+            aria-pressed={audioEnabled}
+            onClick={toggleAudio}
+          >
+            {audioEnabled ? (
+              <Volume2 className="size-3.5 text-primary" aria-hidden />
+            ) : (
+              <VolumeX className="size-3.5" aria-hidden />
+            )}
+            Audio {audioEnabled ? "on" : "off"}
+          </Button>
+          <Button
+            type="button"
             variant="outline"
             size="sm"
             className="h-8 text-xs font-medium"
             disabled={q.isFetching}
             onClick={() => void q.refetch({ cancelRefetch: false })}
           >
-            <RefreshCw className={`size-3.5 ${q.isFetching ? "animate-spin" : ""}`} /> Refresh
+            <RefreshCw className={`size-3.5 ${q.isFetching ? "animate-spin" : ""}`} aria-hidden />{" "}
+            Refresh
           </Button>
         </div>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {visibleCards.map((c) => {
-          const Icon = c.icon;
-          const highlighted = c.alert && c.value > 0;
-          return (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => onJump(c.target)}
-              className={`group flex h-full cursor-pointer flex-col justify-between rounded-xl border p-5 text-left transition-colors duration-150 hover:border-primary ${
-                highlighted
-                  ? "border-warning/40 bg-warning-container"
-                  : "border-border bg-card"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-alt text-primary">
-                  <Icon className="size-4" aria-hidden />
-                </span>
-                <ArrowRight
-                  className="size-4 shrink-0 text-primary transition-transform duration-150 group-hover:translate-x-0.5"
-                  aria-hidden
-                />
-              </div>
-              <div className="mt-4">
-                <p className="text-xs font-medium text-muted-foreground">{c.label}</p>
-                <p className="mt-1 font-display text-2xl font-normal tabular-nums text-foreground">
-                  {c.value}
-                </p>
-                <p className="mt-1 truncate text-xs text-muted-foreground">{c.hint}</p>
-              </div>
-            </button>
-          );
-        })}
-      </div>
+      {displayedCards.length === 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
+          <span>All clear — no active alerts across your visible boards.</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 text-xs"
+            onClick={() => setAlertsOnly(false)}
+          >
+            Show all boards
+          </Button>
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {displayedCards.map((c) => {
+            const Icon = c.icon;
+            const highlighted = c.alert && c.value > 0;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => onJump(c.target)}
+                className={`group flex h-full cursor-pointer flex-col justify-between rounded-xl border p-5 text-left transition-colors duration-150 hover:border-primary ${
+                  highlighted
+                    ? "border-warning/40 bg-warning-container"
+                    : "border-border bg-card"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-alt text-primary">
+                    <Icon className="size-4" aria-hidden />
+                  </span>
+                  <ArrowRight
+                    className="size-4 shrink-0 text-primary transition-transform duration-150 group-hover:translate-x-0.5"
+                    aria-hidden
+                  />
+                </div>
+                <div className="mt-4">
+                  <p className="text-xs font-medium text-muted-foreground">{c.label}</p>
+                  <p className="mt-1 font-display text-2xl font-normal tabular-nums text-foreground">
+                    {c.value}
+                  </p>
+                  <p className="mt-1 truncate text-xs text-muted-foreground">{c.hint}</p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

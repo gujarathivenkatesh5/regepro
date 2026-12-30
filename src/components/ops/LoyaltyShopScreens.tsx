@@ -1,22 +1,27 @@
 import { useServerFn } from "@tanstack/react-start";
 import { correctPoints } from "@/lib/loyalty-corrections.functions";
 import { correctionReasonProblem, correctionMessage } from "@/lib/loyalty-corrections";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   Award,
   Check,
+  CheckCircle2,
+  Circle,
   ExternalLink,
   Gift,
   LayoutGrid,
   Loader2,
+  Lock,
   MapPin,
+  MessageCircle,
   Minus,
   Plus,
   QrCode,
   RefreshCw,
+  Search,
   Settings2,
   ShieldCheck,
   Sparkles,
@@ -53,12 +58,17 @@ import { VisitPacks } from "@/components/loyalty/VisitPacks";
 import { LoyaltyAccounts } from "@/components/loyalty/LoyaltyAccounts";
 import { CustomerVouchers } from "@/components/loyalty/CustomerVouchers";
 import { MediaUploader } from "@/components/media/MediaUploader";
+import { ShareLink } from "@/components/operations/ShareLink";
 import { has, useCurrency, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
+import { emitLiveSync } from "@/lib/live-sync";
 import { readAllPages } from "@/lib/complete-read";
 import { loyaltyAccess } from "@/lib/loyalty-access";
+import { counterTerminalState } from "@/lib/loyalty-counter-qr";
+import { listLoyaltyCounters } from "@/lib/loyalty-counter-qr.functions";
 import { limitAwareMessage } from "@/lib/loyalty-stamps";
 import { formatMoney } from "@/lib/crm-rules";
+import { whatsappReminder } from "@/lib/operations";
 import { tierFor } from "@/lib/ops-rules";
 import { Textarea } from "@/components/ui/textarea";
 import { IMAGE_URL_ERROR, isImageUrl } from "@/lib/digital-shop";
@@ -87,6 +97,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
   const access = loyaltyAccess(perms);
   const write = access.manage;
   const currency = useCurrency(businessId);
+  const listCountersFn = useServerFn(listLoyaltyCounters);
   const { data, error, refetch } = useQuery({
     queryKey: ["loyalty", businessId],
     queryFn: async () => {
@@ -125,9 +136,40 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
       };
     },
   });
+  const countersQ = useQuery({
+    queryKey: ["loyalty-counter-terminals", businessId],
+    enabled: access.read || access.manage,
+    queryFn: () => listCountersFn({ data: { businessId } }),
+  });
+  const pendingRefQ = useQuery({
+    queryKey: ["loyalty-pending-referrals", businessId],
+    enabled: access.read || access.referrals || access.manage,
+    queryFn: async () => {
+      const [r1, r2] = await Promise.all([
+        db
+          .from("referrals")
+          .select("id", { count: "exact", head: true })
+          .eq("business_id", businessId)
+          .eq("status", "pending"),
+        db
+          .from("loyalty_referrals")
+          .select("id", { count: "exact", head: true })
+          .eq("business_id", businessId)
+          .eq("status", "pending"),
+      ]);
+      return {
+        referrals: r1.error ? 0 : Number(r1.count ?? 0),
+        stampReferrals: r2.error ? 0 : Number(r2.count ?? 0),
+      };
+    },
+  });
   const [edit, setEdit] = useState<Loyalty | null>(null);
   const [saving, setSaving] = useState(false);
   const [adjust, setAdjust] = useState(false);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [memberTier, setMemberTier] = useState("all");
+  const [ledgerSearch, setLedgerSearch] = useState("");
+  const [ledgerKind, setLedgerKind] = useState<"all" | "earn" | "redeem">("all");
   useEffect(() => {
     setEdit(null);
   }, [businessId]);
@@ -174,6 +216,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
         qc.invalidateQueries({ queryKey: ["unified-wallets", businessId] }),
         qc.invalidateQueries({ queryKey: ["records", "referrals", businessId] }),
         qc.invalidateQueries({ queryKey: ["records", "vouchers", businessId] }),
+        qc.invalidateQueries({ queryKey: ["loyalty-pending-referrals", businessId] }),
       ]);
       toast.success("All loyalty modules synced");
     } finally {
@@ -185,7 +228,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
     return (
       <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
         <span>{errorMessage(error)}</span>
-        <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
       </div>
     );
   }
@@ -196,7 +239,43 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
     ...rawS,
     tiers: Array.isArray(rawS.tiers) ? rawS.tiers : LDEFAULT.tiers,
   };
-  const cn = new Map(data.cust.map((c) => [c.id, c.name]));
+  const custById = new Map(data.cust.map((c) => [c.id, c]));
+  const balancesByCustomerId = new Map(
+    data.pts.map((p) => [String(p["customer_id"]), Number(p["balance"] ?? 0)]),
+  );
+  const activeCounterCount = (countersQ.data?.terminals ?? []).filter(
+    (t) => counterTerminalState(t) === "active",
+  ).length;
+  const pendingRefCount = pendingRefQ.data?.referrals ?? 0;
+  const pendingStampRefCount = pendingRefQ.data?.stampReferrals ?? 0;
+  const memberTerm = memberSearch.trim().toLowerCase();
+  const sortedMembers = [...data.pts].sort((a, b) => Number(b["balance"]) - Number(a["balance"]));
+  const filteredMembers = sortedMembers.filter((p) => {
+    const cid = String(p["customer_id"]);
+    const cust = custById.get(cid);
+    const tier = tierFor(Number(p["lifetime"]), s.tiers);
+    if (memberTier !== "all" && tier !== memberTier) return false;
+    if (!memberTerm) return true;
+    return [cust?.name ?? "", cust?.phone ?? "", tier].some((v) =>
+      v.toLowerCase().includes(memberTerm),
+    );
+  });
+  const shownMembers = filteredMembers.slice(0, 50);
+  const ledgerTerm = ledgerSearch.trim().toLowerCase();
+  const filteredLedger = data.led.filter((l) => {
+    const ptsVal = Number(l["points"] ?? 0);
+    if (ledgerKind === "earn" && ptsVal <= 0) return false;
+    if (ledgerKind === "redeem" && ptsVal >= 0) return false;
+    if (!ledgerTerm) return true;
+    const cid = l["customer_id"] ? String(l["customer_id"]) : "";
+    const cust = cid ? custById.get(cid) : undefined;
+    return [
+      cust?.name ?? (cid ? "Customer" : "Deleted customer"),
+      cust?.phone ?? "",
+      String(l["reason"] ?? ""),
+      String(l["reference"] ?? ""),
+    ].some((v) => v.toLowerCase().includes(ledgerTerm));
+  });
   async function save() {
     if (!write || saving) return;
     setSaving(true);
@@ -253,7 +332,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
               {access.manage ? "Full Manager Access" : "Role-Scoped Access"}
             </Badge>
           </div>
-          <Button size="sm" variant="outline" disabled={syncing} onClick={() => void syncAll()}>
+          <Button type="button" size="sm" variant="outline" disabled={syncing} onClick={() => void syncAll()}>
             <RefreshCw className={`size-3.5 ${syncing ? "animate-spin" : ""}`} /> Sync all
           </Button>
         </div>
@@ -273,7 +352,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
             </div>
           </div>
           {canAdjustPoints && (
-            <Button variant="hero" size="sm" onClick={() => setAdjust(true)}>
+            <Button type="button" variant="hero" size="sm" onClick={() => setAdjust(true)}>
               <Award className="size-4" /> Add / redeem points
             </Button>
           )}
@@ -359,12 +438,30 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
               className="gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
             >
               <QrCode className="size-3.5" /> Live Counter QR
+              {activeCounterCount > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="ml-0.5 h-4 px-1.5 text-[10px] tabular-nums"
+                  aria-label={`${activeCounterCount} live QR counters`}
+                >
+                  {activeCounterCount}
+                </Badge>
+              )}
             </TabsTrigger>
             <TabsTrigger
               value="stamps"
               className="gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
             >
               <Sparkles className="size-3.5" /> Stamp &amp; Pass Suite
+              {pendingStampRefCount > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="ml-0.5 h-4 px-1.5 text-[10px] tabular-nums"
+                  aria-label={`${pendingStampRefCount} pending stamp referrals`}
+                >
+                  {pendingStampRefCount}
+                </Badge>
+              )}
             </TabsTrigger>
             <TabsTrigger
               value="balances"
@@ -389,6 +486,15 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
               className="gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
             >
               <Users className="size-3.5" /> Referrals &amp; Promos
+              {pendingRefCount > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="ml-0.5 h-4 px-1.5 text-[10px] tabular-nums"
+                  aria-label={`${pendingRefCount} pending referrals`}
+                >
+                  {pendingRefCount}
+                </Badge>
+              )}
             </TabsTrigger>
             <TabsTrigger
               value="settings"
@@ -436,7 +542,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
               title="Top members"
               actions={
                 canAdjustPoints ? (
-                  <Button size="sm" variant="hero" onClick={() => setAdjust(true)}>
+                  <Button type="button" size="sm" variant="hero" onClick={() => setAdjust(true)}>
                     <Award /> Add / redeem points
                   </Button>
                 ) : undefined
@@ -445,24 +551,91 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
               {data.pts.length === 0 ? (
                 <p className="py-4 text-center text-sm text-muted-foreground">No points yet.</p>
               ) : (
-                <ul className="divide-y divide-border text-sm">
-                  {[...data.pts]
-                    .sort((a, b) => Number(b["balance"]) - Number(a["balance"]))
-                    .slice(0, 50)
-                    .map((p) => (
-                      <li key={String(p["customer_id"])} className="flex justify-between py-2">
-                        <span>
-                          {cn.get(String(p["customer_id"])) ?? "Customer"}{" "}
-                          <span className="text-xs text-muted-foreground">
-                            · {tierFor(Number(p["lifetime"]), s.tiers)}
-                          </span>
-                        </span>
-                        <span className="font-semibold tabular-nums">
-                          {String(p["balance"])} pts
-                        </span>
-                      </li>
-                    ))}
-                </ul>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap gap-2">
+                    <div className="relative min-w-44 flex-1">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                      <Input
+                        aria-label="Search top members"
+                        placeholder="Search member name or phone…"
+                        className="h-8 pl-8 pr-7 text-xs"
+                        value={memberSearch}
+                        onChange={(e) => setMemberSearch(e.target.value)}
+                      />
+                      {memberSearch && (
+                        <button
+                          type="button"
+                          aria-label="Clear member search"
+                          onClick={() => setMemberSearch("")}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {s.tiers.length > 0 && (
+                      <select
+                        aria-label="Filter members by tier"
+                        className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                        value={memberTier}
+                        onChange={(e) => setMemberTier(e.target.value)}
+                      >
+                        <option value="all">All tiers</option>
+                        {s.tiers
+                          .filter((t) => t.name.trim())
+                          .map((t) => (
+                            <option key={t.name} value={t.name}>
+                              {t.name}
+                            </option>
+                          ))}
+                      </select>
+                    )}
+                  </div>
+                  {(memberTerm || memberTier !== "all" || data.pts.length > 50) && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Showing {shownMembers.length} of {filteredMembers.length} matching members
+                      {filteredMembers.length !== data.pts.length ? ` (${data.pts.length} total)` : ""}
+                    </p>
+                  )}
+                  {shownMembers.length === 0 ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
+                      <span>No members match your filter.</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-xs"
+                        onClick={() => {
+                          setMemberSearch("");
+                          setMemberTier("all");
+                        }}
+                      >
+                        Clear
+                      </Button>
+                    </div>
+                  ) : (
+                    <ul className="max-h-96 divide-y divide-border overflow-y-auto pr-1 text-sm">
+                      {shownMembers.map((p) => {
+                        const cid = String(p["customer_id"]);
+                        const cust = custById.get(cid);
+                        return (
+                          <li key={cid} className="flex justify-between gap-2 py-2">
+                            <span className="min-w-0 truncate">
+                              {cust?.name ?? "Customer"}{" "}
+                              <span className="text-xs text-muted-foreground">
+                                {cust?.phone ? `· ${cust.phone} ` : ""}·{" "}
+                                {tierFor(Number(p["lifetime"]), s.tiers)}
+                              </span>
+                            </span>
+                            <span className="shrink-0 font-semibold tabular-nums">
+                              {String(p["balance"])} pts
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
               )}
             </SectionCard>
 
@@ -477,26 +650,86 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
               {data.led.length === 0 ? (
                 <p className="py-4 text-center text-sm text-muted-foreground">No activity yet.</p>
               ) : (
-                <ul className="max-h-96 divide-y divide-border overflow-y-auto pr-1 text-sm">
-                  {data.led.map((l) => (
-                    <li key={l.id} className="flex justify-between gap-2 py-2">
-                      <span className="min-w-0 truncate">
-                        {new Date(String(l["created_at"])).toLocaleDateString()} ·{" "}
-                        {l["customer_id"]
-                          ? (cn.get(String(l["customer_id"])) ?? "Customer")
-                          : "Deleted customer"}{" "}
-                        · {String(l["reason"])}
-                        {l["reference"] ? ` · ${String(l["reference"])}` : ""}
-                      </span>
-                      <span
-                        className={`shrink-0 font-semibold tabular-nums ${Number(l["points"]) < 0 ? "text-destructive" : "text-success"}`}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap gap-2">
+                    <div className="relative min-w-44 flex-1">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                      <Input
+                        aria-label="Search points history"
+                        placeholder="Search customer, reason or ref…"
+                        className="h-8 pl-8 pr-7 text-xs"
+                        value={ledgerSearch}
+                        onChange={(e) => setLedgerSearch(e.target.value)}
+                      />
+                      {ledgerSearch && (
+                        <button
+                          type="button"
+                          aria-label="Clear history search"
+                          onClick={() => setLedgerSearch("")}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      aria-label="Filter points direction"
+                      className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                      value={ledgerKind}
+                      onChange={(e) => setLedgerKind(e.target.value as "all" | "earn" | "redeem")}
+                    >
+                      <option value="all">All entries</option>
+                      <option value="earn">Earned / added (+)</option>
+                      <option value="redeem">Redeemed / deducted (-)</option>
+                    </select>
+                  </div>
+                  {(ledgerTerm || ledgerKind !== "all") && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Showing {filteredLedger.length} of {data.led.length} entries
+                    </p>
+                  )}
+                  {filteredLedger.length === 0 ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
+                      <span>No matching points entries.</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-xs"
+                        onClick={() => {
+                          setLedgerSearch("");
+                          setLedgerKind("all");
+                        }}
                       >
-                        {Number(l["points"]) > 0 ? "+" : ""}
-                        {String(l["points"])}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                        Clear
+                      </Button>
+                    </div>
+                  ) : (
+                    <ul className="max-h-96 divide-y divide-border overflow-y-auto pr-1 text-sm">
+                      {filteredLedger.map((l) => {
+                        const cid = l["customer_id"] ? String(l["customer_id"]) : "";
+                        const custName = cid
+                          ? (custById.get(cid)?.name ?? "Customer")
+                          : "Deleted customer";
+                        return (
+                          <li key={l.id} className="flex justify-between gap-2 py-2">
+                            <span className="min-w-0 truncate">
+                              {new Date(String(l["created_at"])).toLocaleDateString()} · {custName} ·{" "}
+                              {String(l["reason"])}
+                              {l["reference"] ? ` · ${String(l["reference"])}` : ""}
+                            </span>
+                            <span
+                              className={`shrink-0 font-semibold tabular-nums ${Number(l["points"]) < 0 ? "text-destructive" : "text-success"}`}
+                            >
+                              {Number(l["points"]) > 0 ? "+" : ""}
+                              {String(l["points"])}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
               )}
             </SectionCard>
           </div>
@@ -604,6 +837,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
               void qc.invalidateQueries({ queryKey: ["loyalty", businessId] });
               void qc.invalidateQueries({ queryKey: ["loyalty-accounts", businessId] });
               void qc.invalidateQueries({ queryKey: ["stamp-referrals", businessId] });
+              void qc.invalidateQueries({ queryKey: ["loyalty-pending-referrals", businessId] });
             }}
             fields={[
               {
@@ -731,6 +965,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
                     />
                     {write && (
                       <Button
+                        type="button"
                         size="icon"
                         variant="ghost"
                         aria-label="Remove tier"
@@ -744,13 +979,14 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
                 {write && (
                   <div className="flex gap-2">
                     <Button
+                      type="button"
                       size="sm"
                       variant="glass"
                       onClick={() => setEdit({ ...s, tiers: [...s.tiers, { name: "", min: 0 }] })}
                     >
                       <Plus /> Add tier
                     </Button>
-                    <Button size="sm" variant="hero" disabled={saving} onClick={save}>
+                    <Button type="button" size="sm" variant="hero" disabled={saving} onClick={save}>
                       {saving && <Loader2 className="animate-spin" />} Save programme
                     </Button>
                   </div>
@@ -765,6 +1001,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
         <AdjustDialog
           businessId={businessId}
           customers={data.cust}
+          balances={balancesByCustomerId}
           onClose={() => setAdjust(false)}
           onSaved={() => void syncAll()}
         />
@@ -776,17 +1013,34 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
 function AdjustDialog({
   businessId,
   customers,
+  balances,
   onClose,
   onSaved,
 }: {
   businessId: string;
   customers: { id: string; name: string; phone: string }[];
+  balances?: Map<string, number>;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [f, setF] = useState({ customer: "", kind: "adjust", points: "", note: "" });
+  const [custSearch, setCustSearch] = useState("");
   const correct = useServerFn(correctPoints);
   const [requestId] = useState(() => crypto.randomUUID());
+
+  const filteredCustomers = useMemo(() => {
+    const q = custSearch.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter(
+      (c) => c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q),
+    );
+  }, [customers, custSearch]);
+  const selectedCustomer = useMemo(
+    () => (f.customer ? customers.find((c) => c.id === f.customer) ?? null : null),
+    [customers, f.customer],
+  );
+  const visibleCustomers = filteredCustomers.slice(0, 40);
+
   const mutation = useMutation({
     mutationFn: () =>
       correct({
@@ -831,19 +1085,96 @@ function AdjustDialog({
           <DialogDescription>Redeeming more than the balance is refused.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
-          <SimpleSelect
-            id="la-c"
-            label="Customer"
-            value={f.customer || "__none__"}
-            onChange={(v) => setF({ ...f, customer: v === "__none__" ? "" : v })}
-            options={[
-              { value: "__none__", label: "—" },
-              ...customers.map((c) => ({
-                value: c.id,
-                label: `${c.name}${c.phone ? ` · ${c.phone}` : ""}`,
-              })),
-            ]}
-          />
+          <div className="grid gap-1.5">
+            <Label htmlFor="la-c-search">Customer</Label>
+            {selectedCustomer ? (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{selectedCustomer.name}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {selectedCustomer.phone || "No phone"}
+                    {balances ? ` · ${balances.get(selectedCustomer.id) ?? 0} pts` : ""}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => setF({ ...f, customer: "" })}
+                >
+                  Change
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                  <Input
+                    id="la-c-search"
+                    aria-label="Search customer"
+                    placeholder={`Search ${customers.length} customer${customers.length === 1 ? "" : "s"} by name or phone…`}
+                    className="pl-8 pr-8"
+                    value={custSearch}
+                    onChange={(e) => setCustSearch(e.target.value)}
+                  />
+                  {custSearch && (
+                    <button
+                      type="button"
+                      aria-label="Clear customer search"
+                      onClick={() => setCustSearch("")}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div
+                  role="listbox"
+                  aria-label="Matching customers"
+                  className="max-h-44 divide-y divide-border overflow-y-auto rounded-xl border border-border bg-card"
+                >
+                  {visibleCustomers.length === 0 ? (
+                    <p className="p-3 text-center text-xs text-muted-foreground">
+                      No customers match &ldquo;{custSearch}&rdquo;.
+                    </p>
+                  ) : (
+                    visibleCustomers.map((c) => {
+                      const pts = balances?.get(c.id);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          role="option"
+                          aria-selected={f.customer === c.id}
+                          onClick={() => setF({ ...f, customer: c.id })}
+                          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-accent"
+                        >
+                          <span className="min-w-0 truncate">
+                            <span className="font-medium text-foreground">{c.name}</span>
+                            {c.phone ? (
+                              <span className="text-muted-foreground"> · {c.phone}</span>
+                            ) : null}
+                          </span>
+                          {pts !== undefined && (
+                            <span className="shrink-0 text-muted-foreground tabular-nums">
+                              {pts} pts
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                {filteredCustomers.length > 40 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Showing first 40 of {filteredCustomers.length} matches — type a name or phone
+                    to narrow.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
           <SimpleSelect
             id="la-k"
             label="Type"
@@ -875,10 +1206,10 @@ function AdjustDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="ghost" disabled={busy} onClick={onClose}>
+          <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="hero" disabled={busy} onClick={save}>
+          <Button type="button" variant="hero" disabled={busy} onClick={save}>
             {busy && <Loader2 className="animate-spin" />} Save
           </Button>
         </DialogFooter>
@@ -924,6 +1255,21 @@ const ORDER_STATUS = opts([
   ["cancelled", "Cancelled"],
 ]);
 
+const NEXT_FULFILMENT_STEP: Record<string, { next: string; label: string }> = {
+  new: { next: "confirmed", label: "Confirm" },
+  confirmed: { next: "packed", label: "Pack" },
+  packed: { next: "shipped", label: "Ship" },
+  shipped: { next: "delivered", label: "Deliver" },
+};
+const ORDER_STATUS_LABEL: Record<string, string> = {
+  new: "New",
+  confirmed: "Confirmed",
+  packed: "Packed",
+  shipped: "Out for delivery",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+};
+
 export function ShopScreen({ businessId, perms }: ModuleProps) {
   const qc = useQueryClient();
   const currency = useCurrency(businessId);
@@ -936,8 +1282,22 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
       return (row as Shop | null) ?? SHOP_DEFAULTS;
     },
   });
+  const { data: visibleProducts = 0, isError: visibleProductsError } = useQuery({
+    queryKey: ["shop-visible-products-count", businessId],
+    queryFn: async () => {
+      const { count, error: cErr } = await db
+        .from("products")
+        .select("id", { count: "exact", head: true })
+        .eq("business_id", businessId)
+        .eq("active", true)
+        .eq("show_in_shop", true);
+      if (cErr) throw cErr;
+      return count ?? 0;
+    },
+  });
   const [edit, setEdit] = useState<Shop | null>(null);
   const [saving, setSaving] = useState(false);
+  const [progressingOrderId, setProgressingOrderId] = useState<string | null>(null);
   useEffect(() => {
     setEdit(null);
   }, [businessId]);
@@ -961,12 +1321,68 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
       setSaving(false);
     }
   }
+  async function advanceOrder(row: Row, nextStatus: string, label: string, reload: () => void) {
+    if (!write || progressingOrderId) return;
+    setProgressingOrderId(row.id);
+    try {
+      const { error: updErr } = await db
+        .from("shop_orders")
+        .update({ status: nextStatus })
+        .eq("id", row.id)
+        .eq("business_id", businessId);
+      if (updErr) {
+        toast.error(errorMessage(updErr));
+        return;
+      }
+      toast.success(`Order #${String(row["number"] ?? "")} updated: ${label}`);
+      emitLiveSync({ businessId, domains: ["ops", "calendar"] });
+      reload();
+    } finally {
+      setProgressingOrderId(null);
+    }
+  }
+
+  const readiness = s
+    ? [
+        {
+          label: "Shop open",
+          ok: s.enabled,
+          hint: s.enabled ? "Visible to customers" : "Switch on Shop is open",
+        },
+        {
+          label: ">=1 visible product",
+          ok: !visibleProductsError && visibleProducts >= 1,
+          hint: visibleProductsError
+            ? "Could not check products"
+            : visibleProducts >= 1
+              ? `${visibleProducts} listed`
+              : "Enable Show in online shop on a product",
+        },
+        {
+          label: "Cover image",
+          ok: Boolean(s.cover_url.trim()),
+          hint: s.cover_url.trim() ? "Banner configured" : "Upload or paste banner URL",
+        },
+        {
+          label: "Delivery/pickup configured",
+          ok: s.accept_cod || s.allow_pickup,
+          hint:
+            s.accept_cod || s.allow_pickup
+              ? [s.accept_cod ? "Delivery" : "", s.allow_pickup ? "Pickup" : ""]
+                  .filter(Boolean)
+                  .join(" & ")
+              : "Enable Delivery or Pickup",
+        },
+      ]
+    : [];
+  const readyCount = readiness.filter((item) => item.ok).length;
+
   return (
     <div className="grid gap-4">
       {error && (
         <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
           <span>{errorMessage(error)}</span>
-          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>
       )}
       {isLoading && !s && <div className="glass h-48 animate-pulse rounded-2xl" />}
@@ -982,6 +1398,52 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
             </Button>
           }
         >
+          <div className="mb-4 space-y-3">
+            <ShareLink
+              path={`/shop/${businessId}`}
+              label="Online shop link & QR"
+              fileName={`shop-${businessId}-qr`}
+            />
+
+            <div className="rounded-xl border border-border bg-muted/25 p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold">Storefront readiness</span>
+                <Badge variant={readyCount === readiness.length ? "success" : "secondary"} className="text-[11px]">
+                  {readyCount}/{readiness.length} ready
+                </Badge>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {readiness.map((item) => (
+                  <div
+                    key={item.label}
+                    className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs ${
+                      item.ok ? "border-success/30 bg-success-container/40" : "border-border bg-card"
+                    }`}
+                  >
+                    {item.ok ? (
+                      <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" aria-hidden />
+                    ) : (
+                      <Circle className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-medium text-foreground">{item.label}</p>
+                      <p className="text-[11px] text-muted-foreground">{item.hint}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {!perms.all && (
+              <div className="flex items-start gap-2 rounded-xl border border-warning/35 bg-warning-container/60 px-3 py-2 text-xs text-foreground">
+                <Lock className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
+                <span>
+                  Storefront settings are locked — only the business owner or a full-access manager can edit shop configuration.
+                  {write ? " You can still share the shop QR link and progress orders below." : ""}
+                </span>
+              </div>
+            )}
+          </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
               Shop is open
@@ -1115,8 +1577,8 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
             )}
           </div>
           {perms.all && (
-            <Button size="sm" variant="hero" className="mt-3" onClick={save}>
-              Save shop settings
+            <Button type="button" size="sm" variant="hero" className="mt-3" disabled={saving} onClick={save}>
+              {saving && <Loader2 className="animate-spin" />} Save shop settings
             </Button>
           )}
         </SectionCard>
@@ -1131,6 +1593,54 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
         order={{ column: "created_at" }}
         search={["number", "customer_name", "phone"]}
         filters={[{ key: "status", label: "Status", options: ORDER_STATUS }]}
+        rowActions={(r, reload) => {
+          const status = String(r["status"] ?? "");
+          const step = NEXT_FULFILMENT_STEP[status];
+          const statusLabel = ORDER_STATUS_LABEL[status] ?? status;
+          const shopTitle = s?.shop_name?.trim() || "our shop";
+          const waMsg = `Hello ${String(r["customer_name"] ?? "Customer")}, update on your order #${String(r["number"] ?? "")} from ${shopTitle}: status is now "${statusLabel}". Total: ${formatMoney(Number(r["total"] ?? 0), currency)}.`;
+          const waUrl = whatsappReminder(String(r["phone"] ?? ""), waMsg);
+          return (
+            <span className="inline-flex items-center gap-1">
+              {write && step && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="hero"
+                  className="h-7 px-2 text-xs"
+                  disabled={progressingOrderId === r.id}
+                  onClick={() => void advanceOrder(r, step.next, step.label, reload)}
+                >
+                  {progressingOrderId === r.id && <Loader2 className="size-3 animate-spin" />}
+                  {step.label}
+                </Button>
+              )}
+              {waUrl ? (
+                <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" asChild>
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Send WhatsApp update to ${String(r["customer_name"] ?? "customer")}`}
+                  >
+                    <MessageCircle className="size-3.5 text-success" /> WhatsApp
+                  </a>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs"
+                  disabled
+                  title="Customer phone required for WhatsApp update"
+                >
+                  <MessageCircle className="size-3.5" /> WhatsApp
+                </Button>
+              )}
+            </span>
+          );
+        }}
         stats={(rows) => [
           { label: "New", value: rows.filter((r) => r["status"] === "new").length },
           {

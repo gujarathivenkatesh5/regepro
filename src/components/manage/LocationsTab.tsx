@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, Eye, EyeOff, Link2, Loader2, MapPin, MapPinned, Pencil, Plus, Power, QrCode, Star, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, Clock, Copy, Eye, EyeOff, Link2, Loader2, MapPin, MapPinned, Pencil, Plus, Power, QrCode, Star, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -10,12 +11,19 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
+import { LocationPickerMap } from "@/components/shared/LocationPickerMap";
+import { UseMyLocationButton } from "@/components/people/ShiftsTab";
+import { copyText } from "@/components/review/copy-text";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { friendlyDbError } from "@/lib/db-errors";
 import { readAllPages } from "@/lib/complete-read";
+import { findLocation } from "@/lib/location.functions";
 import { limitState } from "@/lib/plan-limits";
+import { publicOrigin } from "@/lib/public-origin";
 import { PRESET_PLATFORMS, platformLabel, validateReviewDestinationUrl } from "@/lib/review-platforms";
+import { qrPermanentLink } from "@/lib/review-qr";
 import { parseWhatsAppNumber } from "@/lib/whatsapp";
 import { reviewDestination } from "@/lib/review-rules";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
@@ -30,14 +38,17 @@ import { QrPerformancePanel, ReviewQrPanel } from "./ReviewQrPanel";
 
 type Branch = Tables<"branches">;
 type PlatformRow = Tables<"review_platforms">;
+type LocationQrRow = Pick<Tables<"review_qr_codes">, "id" | "location_id" | "public_id" | "active" | "kind">;
+type ExtendedLocationForm = LocationForm & { opening_hours: string };
 type DbErr = { code?: string | null; message?: string | null } | null;
 /** Messages raised by our own database rules are already written for owners; everything else is translated. */
 const saveError = (e: DbErr) => (e?.code === "P0001" && e.message ? e.message : friendlyDbError(e));
 const urlOf = (r: PlatformRow) => r.direct_review_url || r.profile_url;
 
-function toForm(b: Branch): LocationForm {
+function toForm(b: Branch): ExtendedLocationForm {
   return {
     name: b.name, display_name: b.display_name, location_type: b.location_type, custom_type: b.custom_type, description: b.description, phone: b.phone, email: b.email,
+    opening_hours: b.opening_hours ?? "",
     address: b.address, locality: b.locality, city: b.city, district: b.district, state: b.state, pin_code: b.pin_code, country: b.country,
     maps_link: b.maps_link, latitude: b.latitude === null ? "" : String(b.latitude), longitude: b.longitude === null ? "" : String(b.longitude),
     valid_from: b.valid_from ?? "", valid_until: b.valid_until ?? "", coverage: parseCoverage(b.coverage), parent_id: b.parent_id ?? "",
@@ -47,28 +58,40 @@ function toForm(b: Branch): LocationForm {
 /** One screen for Business Setup (embedded: no reports) and the dashboard; both edit the same saved locations. */
 export function LocationsTab({ businessId, embedded = false }: { businessId: string; embedded?: boolean }) {
   const qc = useQueryClient();
+  const lookup = useServerFn(findLocation);
+  const searchPlace = useCallback(
+    (q: string, signal: AbortSignal) => lookup({ data: { mode: "search", query: q }, signal }),
+    [lookup],
+  );
+  const reversePlace = useCallback(
+    (latitude: number, longitude: number) => lookup({ data: { mode: "reverse", latitude, longitude } }),
+    [lookup],
+  );
   const key = ["locations", businessId];
   const { data, isPending, error, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const [branches, platforms, business, usage] = await Promise.all([
+      const [branches, platforms, qrCodes, business, usage] = await Promise.all([
         readAllPages<Branch>((from, to) => supabase.from("branches").select("*").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).order("position").order("created_at").order("id").range(from, to)),
         readAllPages<PlatformRow>((from, to) => supabase.from("review_platforms").select("*").eq("business_id", businessId).order("sort_order").order("id").range(from, to)),
-        supabase.from("businesses").select("name, location, google_place_id, manual_review_url, review_location_other, setup_completed, facebook, instagram, youtube, twitter, linkedin, whatsapp").eq("id", businessId).maybeSingle(),
+        readAllPages<LocationQrRow>((from, to) => supabase.from("review_qr_codes").select("id, location_id, public_id, active, kind").eq("business_id", businessId).in("kind", ["location", "service_area"]).is("deleted_at", null).is("archived_at", null).is("replaced_at", null).order("created_at").order("id").range(from, to)),
+        supabase.from("businesses").select("name, location, latitude, longitude, google_place_id, manual_review_url, review_location_other, setup_completed, facebook, instagram, youtube, twitter, linkedin, whatsapp").eq("id", businessId).maybeSingle(),
         supabase.rpc("business_usage", { _business_id: businessId }),
       ]);
       if (business.error) throw business.error;
       if (usage.error) throw usage.error;
-      return { branches, platforms, business: business.data, usage: usage.data?.[0] ?? null };
+      return { branches, platforms, qrCodes, business: business.data, usage: usage.data?.[0] ?? null };
     },
   });
   const refresh = () => {
     void invalidateBusinessConfig(qc, businessId, ["locations"]);
+    void qc.invalidateQueries({ queryKey: ["review-qr-panel", businessId] });
   };
 
-  const [form, setForm] = useState<LocationForm | null>(null);
+  const [form, setForm] = useState<ExtendedLocationForm | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [copyingQrFor, setCopyingQrFor] = useState<string | null>(null);
   const [linksFor, setLinksFor] = useState<string | null>(null);
   const [qrFor, setQrFor] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Branch | null>(null);
@@ -95,7 +118,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
   }, [all, query, filter, sort]);
 
   if (isPending) return <p role="status" className="text-sm text-muted-foreground">Loading locations…</p>;
-  if (error || !data) return <div role="alert" className="grid gap-2"><p>Locations couldn't be loaded.</p><Button className="w-fit" variant="tile" onClick={() => void refetch()}>Try again</Button></div>;
+  if (error || !data) return <div role="alert" className="grid gap-2"><p>Locations couldn&apos;t be loaded.</p><Button type="button" className="w-fit" variant="tile" onClick={() => void refetch()}>Try again</Button></div>;
 
   const places = shown.filter((b) => locationGroup(b.location_type) === "location");
   const areas = shown.filter((b) => locationGroup(b.location_type) === "service_area");
@@ -104,6 +127,30 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
   const setupGoogle = reviewDestination(data.business?.google_place_id ?? "", data.business?.manual_review_url ?? "", data.business?.name ?? "", data.business?.location ?? "");
   const setupGoogleUrl = setupGoogle.kind === "maps_search" ? "" : setupGoogle.url;
   const businessRows = data.platforms.filter((r) => !r.branch_id);
+  const allPlatforms = data.platforms;
+
+  function locationHasEffectiveReviewLink(b: Branch, parentNow: Branch | null): boolean {
+    const ownRows = allPlatforms.filter((r) => r.branch_id === b.id);
+    if (ownRows.some((r) => r.enabled && urlOf(r))) return true;
+    const parentRows = parentNow ? allPlatforms.filter((r) => r.branch_id === parentNow.id) : [];
+    const keys = new Set<string>();
+    if (setupGoogleUrl || b.google_place_id.trim() || parentNow?.google_place_id.trim()) keys.add("google");
+    for (const r of [...businessRows, ...parentRows, ...ownRows]) keys.add(r.platform_key);
+    for (const k of keys) {
+      const ownRow = ownRows.find((r) => r.platform_key === k);
+      const parentRow = parentRows.find((r) => r.platform_key === k);
+      const bizRow = businessRows.find((r) => r.platform_key === k && r.enabled && urlOf(r));
+      const ownSetting = rowSetting(ownRow) ?? (!ownRow && k === "google" && b.google_place_id.trim() ? { mode: "own" as const, value: reviewDestination(b.google_place_id, "", "", "").url } : undefined);
+      const parentSetting = rowSetting(parentRow) ?? (!parentRow && k === "google" && parentNow?.google_place_id.trim() ? { mode: "own" as const, value: reviewDestination(parentNow.google_place_id, "", "", "").url } : undefined);
+      const bizUrl = k === "google" ? (setupGoogleUrl || (bizRow ? urlOf(bizRow) : "")) : (bizRow ? urlOf(bizRow) : "");
+      const resolved = resolveInherited(
+        [{ name: "this location", setting: ownSetting }, ...(parentNow ? [{ name: parentNow.display_name || parentNow.name, setting: parentSetting }] : [])],
+        bizUrl,
+      );
+      if (resolved.status === "own" || resolved.status === "inherited") return true;
+    }
+    return false;
+  }
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -111,7 +158,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
     const problem = locationFormProblem(form);
     if (problem) { toast.error(problem); return; }
     setBusy(true);
-    const values = locationFormValues(form);
+    const values = { ...locationFormValues(form), opening_hours: form.opening_hours.trim().slice(0, 300) };
     const res = editingId
       ? await supabase.from("branches").update(values).eq("id", editingId).eq("business_id", businessId)
       : await supabase.from("branches").insert({ ...values, business_id: businessId, position: all.reduce((m, b) => Math.max(m, b.position), -1) + 1 });
@@ -159,19 +206,78 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
     const { error: err } = await supabase.from("businesses").update({ review_location_other: on }).eq("id", businessId);
     if (err) toast.error(saveError(err)); else refresh();
   }
+  async function copyLocationQrLink(b: Branch, existingQr: LocationQrRow | undefined) {
+    if (existingQr) {
+      const ok = await copyText(qrPermanentLink(publicOrigin(), existingQr.public_id));
+      if (ok) {
+        toast.success(existingQr.active ? "QR link copied" : "QR link copied (note: this QR is currently switched off)");
+      } else {
+        toast.error("Couldn't copy QR link");
+      }
+      return;
+    }
+    if (!data?.business?.setup_completed) {
+      toast.info("Save Business Setup first to generate permanent QR links for locations.");
+      return;
+    }
+    if (!customerVisible(b)) {
+      toast.info("Activate and show this location to customers to generate its QR link.");
+      return;
+    }
+    setCopyingQrFor(b.id);
+    const { error: genErr } = await supabase.rpc("ensure_review_qr_codes", { _business_id: businessId });
+    if (genErr) {
+      setCopyingQrFor(null);
+      toast.error(saveError(genErr));
+      return;
+    }
+    const { data: qrRow, error: fetchErr } = await supabase
+      .from("review_qr_codes")
+      .select("id, location_id, public_id, active, kind")
+      .eq("business_id", businessId)
+      .eq("location_id", b.id)
+      .in("kind", ["location", "service_area"])
+      .is("deleted_at", null)
+      .is("archived_at", null)
+      .is("replaced_at", null)
+      .maybeSingle();
+    setCopyingQrFor(null);
+    refresh();
+    if (fetchErr || !qrRow) {
+      toast.error("This location has no QR link yet. Check your plan QR allowance in Your QR codes below.");
+      return;
+    }
+    const ok = await copyText(qrPermanentLink(publicOrigin(), qrRow.public_id));
+    if (ok) toast.success("QR link copied");
+    else toast.error("Couldn't copy QR link");
+  }
 
   const businessSocial = (k: SocialKey) => data.business?.[k] ?? "";
   const mode = form ? addressMode(form.location_type) : "optional";
-  const set = (patchForm: Partial<LocationForm>) => form && setForm({ ...form, ...patchForm });
-  const field = (id: keyof LocationForm & string, label: string, max: number, extra: { type?: string; placeholder?: string } = {}) => form && (
-    <div className="grid gap-1.5"><Label htmlFor={`loc-${id}`}>{label}</Label><Input id={`loc-${id}`} maxLength={max} type={extra.type ?? "text"} placeholder={extra.placeholder} value={form[id] as string} onChange={(e) => set({ [id]: e.target.value } as Partial<LocationForm>)} /></div>
+  const set = (patchForm: Partial<ExtendedLocationForm>) => setForm((prev) => (prev ? { ...prev, ...patchForm } : prev));
+  const field = (id: keyof ExtendedLocationForm & string, label: string, max: number, extra: { type?: string; placeholder?: string } = {}) => form && (
+    <div className="grid gap-1.5"><Label htmlFor={`loc-${id}`}>{label}</Label><Input id={`loc-${id}`} maxLength={max} type={extra.type ?? "text"} placeholder={extra.placeholder} value={form[id] as string} onChange={(e) => set({ [id]: e.target.value } as Partial<ExtendedLocationForm>)} /></div>
   );
+
+  const modalLat = form && form.latitude.trim() !== "" ? Number(form.latitude) : null;
+  const modalLng = form && form.longitude.trim() !== "" ? Number(form.longitude) : null;
+  const hasModalCoords =
+    modalLat !== null &&
+    modalLng !== null &&
+    Number.isFinite(modalLat) &&
+    Number.isFinite(modalLng) &&
+    modalLat >= -90 &&
+    modalLat <= 90 &&
+    modalLng >= -180 &&
+    modalLng <= 180;
 
   const card = (b: Branch) => {
     const index = all.findIndex((x) => x.id === b.id);
     const own = data.platforms.filter((r) => r.branch_id === b.id && r.enabled && urlOf(r));
     const visible = customerVisible(b);
     const parentNow = inEffectParent(b, all);
+    const hasEffectiveLink = locationHasEffectiveReviewLink(b, parentNow);
+    const qrRow = data.qrCodes.find((q) => q.location_id === b.id);
     const area = [b.locality, b.city].filter(Boolean).join(", ") || [b.district, b.state].filter(Boolean).join(", ");
     return (
       <li key={b.id} className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-4">
@@ -179,10 +285,16 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
           <div className="min-w-0">
             <p className="truncate font-semibold">{b.display_name || b.name}</p>
             <p className="truncate text-sm text-muted-foreground">{locationTypeLabel(b.location_type, b.custom_type)}{area ? ` · ${area}` : ""}</p>
+            {b.opening_hours && (
+              <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
+                <Clock className="size-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{b.opening_hours}</span>
+              </p>
+            )}
           </div>
           <div className="flex shrink-0 gap-1">
-            <Button size="icon" variant="ghost" aria-label={`Move ${b.name} up`} disabled={sort !== "order" || index <= 0} onClick={() => void move(b, -1)}><ArrowUp /></Button>
-            <Button size="icon" variant="ghost" aria-label={`Move ${b.name} down`} disabled={sort !== "order" || index >= all.length - 1} onClick={() => void move(b, 1)}><ArrowDown /></Button>
+            <Button type="button" size="icon" variant="ghost" aria-label={`Move ${b.name} up`} disabled={sort !== "order" || index <= 0} onClick={() => void move(b, -1)}><ArrowUp /></Button>
+            <Button type="button" size="icon" variant="ghost" aria-label={`Move ${b.name} down`} disabled={sort !== "order" || index >= all.length - 1} onClick={() => void move(b, 1)}><ArrowDown /></Button>
           </div>
         </div>
         <div className="mt-2 flex flex-wrap gap-1.5">
@@ -190,18 +302,30 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
           {b.is_default && <Badge>Default</Badge>}
           <Badge variant="outline">{visible ? "Shown to customers" : !b.is_active ? "Hidden (inactive)" : b.show_on_review_page && b.collect_reviews ? "Hidden (outside its dates)" : "Hidden from customers"}</Badge>
           {own.map((r) => <Badge key={r.id} variant="outline">{r.display_label || r.name} link</Badge>)}
-          {!own.length && <Badge variant="outline">{parentNow ? "Inherits review links" : "Uses business review links"}</Badge>}
+          {!own.length && (
+            hasEffectiveLink ? (
+              <Badge variant="outline">{parentNow ? "Inherits review links" : "Uses business review links"}</Badge>
+            ) : (
+              <Badge variant="warning" className="gap-1">
+                <AlertTriangle className="size-3" aria-hidden="true" />
+                No review link yet
+              </Badge>
+            )
+          )}
           {parentNow && <Badge variant="outline">Under {parentNow.display_name || parentNow.name}</Badge>}
           {b.location_type === "service_area" && b.parent_id && !parentNow && <Badge variant="outline">Parent not in effect</Badge>}
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" variant="tile" onClick={() => { setEditingId(b.id); setForm(toForm(b)); }}><Pencil /> Edit</Button>
-          <Button size="sm" variant="tile" onClick={() => setLinksFor(b.id)}><Link2 /> Links & social</Button>
-          {data.business?.setup_completed && <Button size="sm" variant="tile" onClick={() => setQrFor(b.id)}><QrCode /> QR code</Button>}
-          {!b.is_default && b.is_active && <Button size="sm" variant="tile" onClick={() => void patch(b, { is_default: true }, "Default location set")}><Star /> Set as default</Button>}
-          <Button size="sm" variant="tile" onClick={() => void patch(b, { is_active: !b.is_active }, b.is_active ? "Location deactivated" : "Location activated")}><Power /> {b.is_active ? "Deactivate" : "Activate"}</Button>
-          <Button size="sm" variant="tile" onClick={() => void patch(b, { show_on_review_page: !b.show_on_review_page }, b.show_on_review_page ? "Hidden from the customer review page" : "Shown on the customer review page")}>{b.show_on_review_page ? <><EyeOff /> Hide from customers</> : <><Eye /> Show to customers</>}</Button>
-          <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleting(b)}><Trash2 /> Delete</Button>
+          <Button type="button" size="sm" variant="tile" onClick={() => { setEditingId(b.id); setForm(toForm(b)); }}><Pencil /> Edit</Button>
+          <Button type="button" size="sm" variant="tile" onClick={() => setLinksFor(b.id)}><Link2 /> Links & social</Button>
+          {data.business?.setup_completed && <Button type="button" size="sm" variant="tile" onClick={() => setQrFor(b.id)}><QrCode /> QR code</Button>}
+          <Button type="button" size="sm" variant="tile" disabled={copyingQrFor === b.id} onClick={() => void copyLocationQrLink(b, qrRow)}>
+            {copyingQrFor === b.id ? <Loader2 className="animate-spin" /> : <Copy />} Copy QR link
+          </Button>
+          {!b.is_default && b.is_active && <Button type="button" size="sm" variant="tile" onClick={() => void patch(b, { is_default: true }, "Default location set")}><Star /> Set as default</Button>}
+          <Button type="button" size="sm" variant="tile" onClick={() => void patch(b, { is_active: !b.is_active }, b.is_active ? "Location deactivated" : "Location activated")}><Power /> {b.is_active ? "Deactivate" : "Activate"}</Button>
+          <Button type="button" size="sm" variant="tile" onClick={() => void patch(b, { show_on_review_page: !b.show_on_review_page }, b.show_on_review_page ? "Hidden from the customer review page" : "Shown on the customer review page")}>{b.show_on_review_page ? <><EyeOff /> Hide from customers</> : <><Eye /> Show to customers</>}</Button>
+          <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleting(b)}><Trash2 /> Delete</Button>
         </div>
       </li>
     );
@@ -213,7 +337,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
       <SectionCard
         title="Locations & Service Areas"
         description="Business locations are real places you work from. Service areas are places you serve without a branch there. Customers choose from these when they write a review."
-        actions={<Button variant="hero" onClick={() => { setEditingId(null); setForm(EMPTY_LOCATION); }}><Plus /> Add Location</Button>}
+        actions={<Button type="button" variant="hero" onClick={() => { setEditingId(null); setForm({ ...EMPTY_LOCATION, opening_hours: "" }); }}><Plus /> Add Location</Button>}
       >
         <div className="grid min-w-0 grid-cols-1 gap-3 min-[400px]:grid-cols-2 lg:grid-cols-4">
           <Stat label="Total locations" value={all.length} />
@@ -221,10 +345,10 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
           <Stat label="Service areas" value={all.filter((b) => b.location_type === "service_area").length} />
           <Stat label="Default location" value={<span className="block truncate text-base">{defaultOne ? defaultOne.display_name || defaultOne.name : "Not set"}</span>} />
         </div>
-        {data.usage?.max_branches != null && <p className="mt-3 text-xs text-muted-foreground">Your plan allows {data.usage.max_branches} branch-type location{data.usage.max_branches === 1 ? "" : "s"} ({branchUse.used} used). Service areas and online entries don't count.</p>}
+        {data.usage?.max_branches != null && <p className="mt-3 text-xs text-muted-foreground">Your plan allows {data.usage.max_branches} branch-type location{data.usage.max_branches === 1 ? "" : "s"} ({branchUse.used} used). Service areas and online entries don&apos;t count.</p>}
         <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm">
           <Switch checked={data.business?.review_location_other ?? false} className="mt-0.5 shrink-0" onCheckedChange={(on) => void setOther(on)} aria-label="Let customers choose Not listed" />
-          <span className="min-w-0 flex-1 leading-snug"><span className="font-medium">Let customers choose “Other location / not listed”</span><span className="block text-muted-foreground">They can add a short note. It is saved as the customer's own words and is never treated as one of your locations.</span></span>
+          <span className="min-w-0 flex-1 leading-snug"><span className="font-medium">Let customers choose “Other location / not listed”</span><span className="block text-muted-foreground">They can add a short note. It is saved as the customer&apos;s own words and is never treated as one of your locations.</span></span>
         </label>
         <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="grid min-w-0 gap-1.5"><Label htmlFor="loc-search">Search</Label><Input id="loc-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, city or type" /></div>
@@ -255,15 +379,36 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
               {form.location_type === "service_area" && <div className="grid gap-1">
                 <SimpleSelect id="loc-parent" label="Parent location (optional)" value={form.parent_id || "none"} onChange={(v) => set({ parent_id: v === "none" ? "" : v })}
                   options={[{ value: "none", label: "None — uses the business settings" }, ...all.filter((x) => x.location_type !== "service_area" && x.id !== editingId).map((x) => ({ value: x.id, label: x.display_name || x.name }))]} />
-                <p className="text-xs text-muted-foreground">This area then uses that location's review and social links unless you give it its own.</p>
+                <p className="text-xs text-muted-foreground">This area then uses that location&apos;s review and social links unless you give it its own.</p>
               </div>}
               {field("phone", "Contact number (optional)", 20, { type: "tel" })}
               {field("email", "Email (optional)", 200, { type: "email" })}
+              <div className="sm:col-span-2">{field("opening_hours", "Opening hours (optional)", 300, { placeholder: "e.g. Mon–Sat 9am–9pm" })}</div>
               <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="loc-description">Description (optional)</Label><Textarea id="loc-description" maxLength={500} rows={2} value={form.description} onChange={(e) => set({ description: e.target.value })} /></div>
             </fieldset>
-            {mode === "none" && <p className="rounded-xl bg-surface-alt p-3 text-sm text-muted-foreground">Online and remote services don't need an address.</p>}
+            {mode === "none" && <p className="rounded-xl bg-surface-alt p-3 text-sm text-muted-foreground">Online and remote services don&apos;t need an address.</p>}
             {mode !== "none" && <fieldset className="grid gap-3 sm:grid-cols-2">
               <legend className="mb-2 text-sm font-semibold">{mode === "coverage" ? "Where this area is" : "Address"}{mode !== "full" ? " (optional)" : ""}</legend>
+              {mode !== "coverage" && (
+                <div className="relative z-30 sm:col-span-2">
+                  <BusinessLocationSearch
+                    search={searchPlace}
+                    reverse={reversePlace}
+                    onSelect={(l) => set({
+                      address: l.address || form.address,
+                      locality: l.locality || form.locality,
+                      city: l.city || form.city,
+                      district: l.district || form.district,
+                      state: l.state || form.state,
+                      pin_code: l.postalCode || form.pin_code,
+                      country: l.country || form.country,
+                      latitude: l.latitude.toFixed(6),
+                      longitude: l.longitude.toFixed(6),
+                    })}
+                    onClear={() => set({ latitude: "", longitude: "" })}
+                  />
+                </div>
+              )}
               {mode !== "coverage" && <div className="sm:col-span-2">{field("address", "Address line", 300)}</div>}
               {field("locality", "Area / locality", 80)}
               {field("city", "City", 80)}
@@ -272,8 +417,38 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
               {mode !== "coverage" && field("pin_code", "PIN code", 12)}
               {field("country", "Country", 80)}
               {mode !== "coverage" && <div className="sm:col-span-2">{field("maps_link", "Google Maps link (optional)", 500, { type: "url", placeholder: "https://…" })}</div>}
+              {mode !== "coverage" && (
+                <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+                  <UseMyLocationButton onFix={(la, ln) => set({ latitude: String(la), longitude: String(ln) })} />
+                  {!hasModalCoords && data.business?.latitude != null && data.business?.longitude != null && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => set({ latitude: String(data.business!.latitude), longitude: String(data.business!.longitude) })}
+                    >
+                      <MapPin className="size-3.5" /> Drop pin at business location
+                    </Button>
+                  )}
+                  {(form.latitude.trim() || form.longitude.trim()) && (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => set({ latitude: "", longitude: "" })}>
+                      Clear pin
+                    </Button>
+                  )}
+                </div>
+              )}
               {mode !== "coverage" && field("latitude", "Latitude (optional)", 20)}
               {mode !== "coverage" && field("longitude", "Longitude (optional)", 20)}
+              {mode !== "coverage" && hasModalCoords && modalLat !== null && modalLng !== null && (
+                <div className="space-y-1.5 sm:col-span-2">
+                  <LocationPickerMap
+                    latitude={modalLat}
+                    longitude={modalLng}
+                    onMove={(la, ln) => set({ latitude: la.toFixed(6), longitude: ln.toFixed(6) })}
+                  />
+                  <p className="text-xs text-muted-foreground">Click or drag the map pin to adjust coordinates.</p>
+                </div>
+              )}
             </fieldset>}
             {form.location_type === "event" && <fieldset className="grid gap-3 sm:grid-cols-2">
               <legend className="mb-2 text-sm font-semibold">Dates (optional)</legend>

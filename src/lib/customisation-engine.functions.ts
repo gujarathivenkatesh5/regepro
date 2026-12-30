@@ -28,6 +28,56 @@ const categoryTeamSchema = z.object({
   staffNames: z.array(z.string().max(80)).max(30).default([]),
 });
 
+const sessionLineItemSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  description: z.string().max(300).optional(),
+  qty: z.number().positive().max(100_000).default(1),
+  unit: z.string().max(20).optional(),
+  price: z.number().min(0).max(100_000_000).default(0),
+  estimated_cost: z.number().min(0).max(100_000_000).optional(),
+  item_type: z.enum(["service", "product", "package"]).optional(),
+  product_id: z.string().max(80).nullable().optional(),
+  service_role: z.string().max(80).optional(),
+});
+
+async function updateProjectDayEndDate(
+  db: ReturnType<typeof asUntypedDb>,
+  businessId: string,
+  projectId: string,
+  dayId: string,
+  endDate: string | null | undefined,
+): Promise<void> {
+  if (endDate === undefined) return;
+  const projRes = await db
+    .from<{ custom: unknown }>("projects")
+    .select("custom")
+    .eq("id", projectId)
+    .eq("business_id", businessId)
+    .maybeSingle();
+  const baseCustom =
+    projRes.data?.custom && typeof projRes.data.custom === "object" && !Array.isArray(projRes.data.custom)
+      ? ({ ...(projRes.data.custom as Record<string, unknown>) })
+      : {};
+  const rawMap =
+    baseCustom["day_end_dates"] &&
+    typeof baseCustom["day_end_dates"] === "object" &&
+    !Array.isArray(baseCustom["day_end_dates"])
+      ? { ...(baseCustom["day_end_dates"] as Record<string, unknown>) }
+      : {};
+  const clean = (endDate ?? "").trim();
+  if (clean) {
+    rawMap[dayId] = clean;
+  } else {
+    delete rawMap[dayId];
+  }
+  baseCustom["day_end_dates"] = rawMap as JsonValue;
+  await db
+    .from("projects")
+    .update({ custom: baseCustom })
+    .eq("id", projectId)
+    .eq("business_id", businessId);
+}
+
 type RpcCaller = {
   rpc: (
     fn: string,
@@ -312,6 +362,7 @@ export type ProjectDayRow = {
   project_id: string;
   day_number: number;
   day_date: string | null;
+  day_end_date?: string | null;
   label: string;
   location: string;
   notes: string;
@@ -766,7 +817,7 @@ export const loadProjectTimeline = createServerFn({ method: "POST" })
         perms: MULTI_DAY_READ_PERMS,
         projectId: data.projectId,
       });
-      const [daysRes, sessRes] = await Promise.all([
+      const [daysRes, sessRes, projRes] = await Promise.all([
         db
           .from("universal_project_days")
           .select("*")
@@ -779,11 +830,30 @@ export const loadProjectTimeline = createServerFn({ method: "POST" })
           .eq("business_id", data.businessId)
           .eq("project_id", data.projectId)
           .order("session_number", { ascending: true }),
+        db
+          .from<{ custom: unknown }>("projects")
+          .select("custom")
+          .eq("id", data.projectId)
+          .eq("business_id", data.businessId)
+          .maybeSingle(),
       ]);
       if (daysRes.error) throw new Error(daysRes.error.message);
       if (sessRes.error) throw new Error(sessRes.error.message);
+      const projCustom =
+        projRes.data?.custom && typeof projRes.data.custom === "object" && !Array.isArray(projRes.data.custom)
+          ? (projRes.data.custom as Record<string, unknown>)
+          : {};
+      const dayEndMap =
+        projCustom["day_end_dates"] &&
+        typeof projCustom["day_end_dates"] === "object" &&
+        !Array.isArray(projCustom["day_end_dates"])
+          ? (projCustom["day_end_dates"] as Record<string, unknown>)
+          : {};
       return {
-        days: (daysRes.data ?? []) as ProjectDayRow[],
+        days: ((daysRes.data ?? []) as ProjectDayRow[]).map((d) => ({
+          ...d,
+          day_end_date: typeof dayEndMap[d.id] === "string" ? (dayEndMap[d.id] as string) : null,
+        })),
         sessions: ((sessRes.data ?? []) as ProjectSessionRow[]).map((s) => ({
           ...s,
           budget: Number(s.budget ?? 0),
@@ -807,6 +877,7 @@ export const addProjectDay = createServerFn({ method: "POST" })
         projectId: z.string().uuid(),
         day_number: z.number().int().min(1).max(365),
         day_date: z.string().nullable().default(null),
+        day_end_date: z.string().nullable().optional(),
         label: z.string().trim().min(1).max(120),
         location: z.string().max(200).default(""),
       })
@@ -814,16 +885,43 @@ export const addProjectDay = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const db = await assertManage(context.supabase, data.businessId);
-    const { error } = await db.from("universal_project_days").insert({
-      business_id: data.businessId,
-      project_id: data.projectId,
-      day_number: data.day_number,
-      day_date: data.day_date || null,
-      label: data.label,
-      location: data.location,
-    });
-    if (error) throw new Error(error.message);
-    return { ok: true };
+    const existingDays = await db
+      .from<{ day_number: number }>("universal_project_days")
+      .select("day_number")
+      .eq("business_id", data.businessId)
+      .eq("project_id", data.projectId);
+    const maxDayNo = (existingDays.data ?? []).reduce(
+      (max, row) => Math.max(max, Number(row.day_number ?? 0)),
+      0,
+    );
+    const safeDayNumber =
+      (existingDays.data ?? []).some((row) => Number(row.day_number) === data.day_number)
+        ? maxDayNo + 1
+        : data.day_number;
+
+    const { data: inserted, error } = await db
+      .from<{ id: string }>("universal_project_days")
+      .insert({
+        business_id: data.businessId,
+        project_id: data.projectId,
+        day_number: safeDayNumber,
+        day_date: data.day_date || null,
+        label: data.label,
+        location: data.location,
+      })
+      .select("id")
+      .single();
+    if (error || !inserted) throw new Error(error?.message ?? "Could not add day / phase");
+    if (data.day_end_date !== undefined) {
+      await updateProjectDayEndDate(
+        db,
+        data.businessId,
+        data.projectId,
+        inserted.id,
+        data.day_end_date,
+      );
+    }
+    return { ok: true, id: inserted.id };
   });
 
 export const addProjectSession = createServerFn({ method: "POST" })
@@ -835,6 +933,7 @@ export const addProjectSession = createServerFn({ method: "POST" })
         projectId: z.string().uuid(),
         dayId: z.string().uuid().nullable().default(null),
         dayDate: z.string().nullable().default(null),
+        session_date: z.string().max(40).nullable().optional(),
         session_number: z.number().int().min(1).max(99).default(1),
         session_name: z.string().trim().min(1).max(160),
         session_type: z.string().max(80).default(""),
@@ -846,6 +945,7 @@ export const addProjectSession = createServerFn({ method: "POST" })
         categories: z.array(z.string().max(80)).max(30).default([]),
         assigned_staff: z.array(z.string().max(80)).max(30).default([]),
         category_teams: z.array(categoryTeamSchema).max(30).optional(),
+        line_items: z.array(sessionLineItemSchema).max(100).optional(),
         assigned_resources: z.array(z.string().max(80)).max(30).default([]),
         deliverables: z.array(z.string().max(120)).max(30).default([]),
         notes: z.string().max(1000).default(""),
@@ -859,16 +959,17 @@ export const addProjectSession = createServerFn({ method: "POST" })
       categories: data.categories,
       assignedStaff: data.assigned_staff,
     });
+    const effectiveDate = (data.session_date ?? "").trim() || data.dayDate;
     let conflicts: {
       conflict_session_id: string;
       conflict_session_name: string;
       overlapping_staff: string[];
       overlapping_resources: string[];
     }[] = [];
-    if (data.dayDate && data.start_time && data.end_time) {
+    if (effectiveDate && data.start_time && data.end_time) {
       const cf = await (context.supabase as RpcCaller).rpc("check_session_conflicts", {
         _business_id: data.businessId,
-        _day_date: data.dayDate,
+        _day_date: effectiveDate,
         _start_time: data.start_time,
         _end_time: data.end_time,
         _staff: merged.assignedStaff,
@@ -894,7 +995,11 @@ export const addProjectSession = createServerFn({ method: "POST" })
       assigned_resources: data.assigned_resources,
       deliverables: data.deliverables,
       notes: data.notes,
-      custom_values: { category_teams: merged.categoryTeams },
+      custom_values: {
+        category_teams: merged.categoryTeams,
+        ...(data.session_date?.trim() ? { session_date: data.session_date.trim() } : {}),
+        ...(data.line_items?.length ? { line_items: data.line_items } : {}),
+      },
       status: "scheduled",
     });
     if (error) throw new Error(error.message);
@@ -1010,6 +1115,7 @@ export const updateProjectDay = createServerFn({ method: "POST" })
         id: z.string().uuid(),
         label: z.string().trim().min(1).max(120),
         day_date: z.string().nullable().default(null),
+        day_end_date: z.string().nullable().optional(),
         location: z.string().max(200).default(""),
         notes: z.string().max(1000).default(""),
       })
@@ -1030,7 +1136,18 @@ export const updateProjectDay = createServerFn({ method: "POST" })
       .select("project_id")
       .maybeSingle();
     if (error) throw new Error(error.message);
-    if (updRow?.project_id) await syncProjectTeamMetadata(db, data.businessId, updRow.project_id);
+    if (updRow?.project_id) {
+      if (data.day_end_date !== undefined) {
+        await updateProjectDayEndDate(
+          db,
+          data.businessId,
+          updRow.project_id,
+          data.id,
+          data.day_end_date,
+        );
+      }
+      await syncProjectTeamMetadata(db, data.businessId, updRow.project_id);
+    }
     return { ok: true };
   });
 
@@ -1056,7 +1173,10 @@ export const deleteProjectDay = createServerFn({ method: "POST" })
       .eq("id", data.id)
       .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);
-    if (dayRow.data?.project_id) await syncProjectTeamMetadata(db, data.businessId, dayRow.data.project_id);
+    if (dayRow.data?.project_id) {
+      await updateProjectDayEndDate(db, data.businessId, dayRow.data.project_id, data.id, null);
+      await syncProjectTeamMetadata(db, data.businessId, dayRow.data.project_id);
+    }
     return { ok: true };
   });
 
@@ -1069,6 +1189,7 @@ export const updateProjectSession = createServerFn({ method: "POST" })
         id: z.string().uuid(),
         dayId: z.string().uuid().nullable().default(null),
         dayDate: z.string().nullable().default(null),
+        session_date: z.string().max(40).nullable().optional(),
         session_name: z.string().trim().min(1).max(160),
         session_type: z.string().max(80).default(""),
         start_time: z.string().nullable().default(null),
@@ -1079,6 +1200,7 @@ export const updateProjectSession = createServerFn({ method: "POST" })
         categories: z.array(z.string().max(80)).max(30).default([]),
         assigned_staff: z.array(z.string().max(80)).max(30).default([]),
         category_teams: z.array(categoryTeamSchema).max(30).optional(),
+        line_items: z.array(sessionLineItemSchema).max(100).optional(),
         assigned_resources: z.array(z.string().max(80)).max(30).default([]),
         deliverables: z.array(z.string().max(120)).max(30).default([]),
         notes: z.string().max(1000).default(""),
@@ -1092,16 +1214,17 @@ export const updateProjectSession = createServerFn({ method: "POST" })
       categories: data.categories,
       assignedStaff: data.assigned_staff,
     });
+    const effectiveDate = (data.session_date ?? "").trim() || data.dayDate;
     let conflicts: {
       conflict_session_id: string;
       conflict_session_name: string;
       overlapping_staff: string[];
       overlapping_resources: string[];
     }[] = [];
-    if (data.dayDate && data.start_time && data.end_time) {
+    if (effectiveDate && data.start_time && data.end_time) {
       const cf = await (context.supabase as RpcCaller).rpc("check_session_conflicts", {
         _business_id: data.businessId,
-        _day_date: data.dayDate,
+        _day_date: effectiveDate,
         _start_time: data.start_time,
         _end_time: data.end_time,
         _staff: merged.assignedStaff,
@@ -1120,8 +1243,16 @@ export const updateProjectSession = createServerFn({ method: "POST" })
       existingRow.data?.custom_values &&
       typeof existingRow.data.custom_values === "object" &&
       !Array.isArray(existingRow.data.custom_values)
-        ? (existingRow.data.custom_values as Record<string, unknown>)
+        ? ({ ...(existingRow.data.custom_values as Record<string, unknown>) })
         : {};
+    if (data.session_date !== undefined) {
+      if (data.session_date?.trim()) prevCustom["session_date"] = data.session_date.trim();
+      else delete prevCustom["session_date"];
+    }
+    if (data.line_items !== undefined) {
+      prevCustom["line_items"] = data.line_items as unknown as JsonValue;
+    }
+    prevCustom["category_teams"] = merged.categoryTeams as unknown as JsonValue;
     const { error } = await db
       .from("universal_project_sessions")
       .update({
@@ -1138,7 +1269,7 @@ export const updateProjectSession = createServerFn({ method: "POST" })
         assigned_resources: data.assigned_resources,
         deliverables: data.deliverables,
         notes: data.notes,
-        custom_values: { ...prevCustom, category_teams: merged.categoryTeams },
+        custom_values: prevCustom,
         updated_at: new Date().toISOString(),
       })
       .eq("id", data.id)
@@ -1267,6 +1398,7 @@ export const syncQuoteToProjectSchedule = createServerFn({ method: "POST" })
     }
 
     const dayIdByNumber = new Map<number, string>();
+    const dayEndDates: Record<string, string> = {};
     for (const d of schedule.days) {
       const dRes = await db
         .from("universal_project_days")
@@ -1281,7 +1413,18 @@ export const syncQuoteToProjectSchedule = createServerFn({ method: "POST" })
         .select("id")
         .single();
       if (dRes.error || !dRes.data) throw new Error(dRes.error?.message ?? "Couldn't insert project day.");
-      dayIdByNumber.set(d.day_number, String((dRes.data as { id: string }).id));
+      const insertedDayId = String((dRes.data as { id: string }).id);
+      dayIdByNumber.set(d.day_number, insertedDayId);
+      if (d.day_end_date) {
+        dayEndDates[insertedDayId] = d.day_end_date;
+      }
+    }
+    if (Object.keys(dayEndDates).length > 0) {
+      await db
+        .from("projects")
+        .update({ custom: { ...projectCustom, day_end_dates: dayEndDates } })
+        .eq("id", projectId)
+        .eq("business_id", data.businessId);
     }
 
     let conflictsTotal = 0;
@@ -1316,7 +1459,11 @@ export const syncQuoteToProjectSchedule = createServerFn({ method: "POST" })
         assigned_staff: ses.assigned_staff,
         assigned_resources: ses.assigned_resources,
         deliverables: ses.deliverables,
-        custom_values: { category_teams: ses.category_teams },
+        custom_values: {
+          category_teams: ses.category_teams,
+          ...(ses.day_date ? { session_date: ses.day_date } : {}),
+          ...(ses.line_items.length > 0 ? { line_items: ses.line_items } : {}),
+        },
         status: "scheduled",
       });
       if (sRes.error) throw new Error(sRes.error.message);

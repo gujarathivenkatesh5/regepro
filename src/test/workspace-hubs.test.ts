@@ -231,5 +231,13 @@ describe("consolidated workspace hubs", () => {
     expect(resolveBlueprintKeysForBusiness("food_beverage", null)).toEqual(["restaurant"]);
     expect(resolveBlueprintKeysForBusiness("photography_videography", null)).toEqual(["photography"]);
     expect(resolveBlueprintKeysForBusiness("custom", null)).not.toEqual(["photography"]);
+
+    // Every one of all 28 business types has a specialized Operations hub label (zero fallbacks)
+    for (const bt of BUSINESS_TYPES) {
+      const disp = resolveOwnerSubTabDisplay("industry_tools", { businessType: bt.id });
+      expect(disp.label, bt.id).not.toBe("Business Hub");
+      const hubDisp = resolveOwnerHubDisplay("industry_tools", { businessType: bt.id }, ["industry_tools"]);
+      expect(hubDisp.label.length, bt.id).toBeGreaterThan(4);
+    }
   });
 });

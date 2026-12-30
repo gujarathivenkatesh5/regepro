@@ -1,8 +1,26 @@
 import { localDateYmd, roundMoney } from "./ops-rules";
 
-// Quote helpers: the business's own price list (from its products, menu, booking services and studio packages — no invented prices),
+// Quote helpers: the business's own price list (from its products, menu, booking services, setup services and studio packages — no invented prices),
 // discount maths and conversion rules. Tested in src/test/quote-rules.test.ts.
-export type PriceItem = { name: string; description: string; price: number; unit: string; tax: number | null; productId: string | null; source: "product" | "menu" | "service" | "package" };
+export type PriceItemSource = "product" | "menu" | "service" | "package" | "setup";
+export type QuoteItemKind = "service" | "product" | "package";
+
+export type PriceItem = {
+  name: string;
+  description: string;
+  price: number;
+  unit: string;
+  tax: number | null;
+  productId: string | null;
+  source: PriceItemSource;
+  itemType?: QuoteItemKind;
+};
+
+export function inferItemTypeFromSource(source: PriceItemSource | string | undefined): QuoteItemKind {
+  if (source === "product" || source === "menu") return "product";
+  if (source === "package") return "package";
+  return "service";
+}
 
 /** First entry wins per name (products first, as they carry unit and tax), empty names and bad prices dropped. */
 export function buildPriceList(groups: PriceItem[][]): PriceItem[] {
@@ -11,7 +29,12 @@ export function buildPriceList(groups: PriceItem[][]): PriceItem[] {
   for (const g of groups) for (const x of g) {
     const k = x.name.trim().toLowerCase();
     if (!k || seen.has(k) || !Number.isFinite(x.price) || x.price < 0) continue;
-    seen.add(k); out.push({ ...x, name: x.name.trim() });
+    seen.add(k);
+    out.push({
+      ...x,
+      name: x.name.trim(),
+      itemType: x.itemType ?? inferItemTypeFromSource(x.source),
+    });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }

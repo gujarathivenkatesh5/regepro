@@ -182,6 +182,14 @@ describe("industry-relevant tools", () => {
   it("every business gets the review reply studio first", () => {
     expect(recommendedTools("custom")[0]?.tool).toBe("responses");
   });
+  it("maps every supported business type without generic gaps", async () => {
+    const { BUSINESS_TYPE_IDS } = await import("@/lib/business-types");
+    for (const id of BUSINESS_TYPE_IDS) {
+      const recs = recommendedTools(id);
+      expect(recs[0]?.tool, id).toBe("responses");
+      expect(recs.length, id).toBeGreaterThanOrEqual(5);
+    }
+  });
 });
 
 describe("landing customization helpers", () => {

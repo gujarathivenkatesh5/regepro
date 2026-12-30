@@ -113,50 +113,77 @@ export const INDUSTRY_CATEGORY_OVERRIDES: Readonly<Record<string, CategoryOverri
   },
   furniture_home_decor_lifestyle: {
     // Custom furniture/interiors regularly quote and track pipelines.
-    enableByDefault: ["crm", "quotes", "sales_reports", "projects"],
+    enableByDefault: ["crm", "quotes", "sales_reports", "projects", "menu", "shop", "products", "stock"],
   },
   construction_building_infrastructure: {
-    // baseType is building_materials_hardware, but construction needs project & quote tracking.
-    enableByDefault: ["crm", "quotes", "sales_reports", "projects"],
+    // baseType is building_materials_hardware, but construction needs project, quote & equipment tracking.
+    enableByDefault: ["crm", "quotes", "sales_reports", "projects", "purchase_orders", "suppliers", "universal_workspace"],
   },
   transport_logistics_delivery: {
     // baseType is rentals_leasing; logistics primarily needs dispatch/work orders.
-    enableByDefault: ["dispatch_board", "service_jobs", "crm", "quotes"],
+    enableByDefault: ["dispatch_board", "service_jobs", "crm", "quotes", "projects", "universal_workspace"],
   },
   marine_shipping_aviation: {
     // baseType is travel_tourism; marine/freight is NOT a hotel by default.
     disableByDefault: ["rooms", "housekeeping"],
-    enableByDefault: ["crm", "quotes", "sales_reports"],
+    enableByDefault: ["crm", "quotes", "sales_reports", "projects", "universal_workspace"],
   },
   online_professionals_creator_economy: {
     // Digital creators don't necessarily manage physical equipment fleets by default.
     disableByDefault: ["equipment_assets"],
-    enableByDefault: ["landing", "content", "booking_page"],
+    enableByDefault: ["landing", "content", "booking_page", "crm", "quotes", "projects"],
   },
   art_crafts_handmade_businesses: {
-    enableByDefault: ["menu", "shop"],
+    enableByDefault: ["menu", "shop", "products", "crm", "quotes"],
   },
   sports_fitness_wellness: {
     // baseType is healthcare_wellness ("Patients"); gyms/studios serve "Members".
     customerWord: { one: "Member", many: "Members" },
+    enableByDefault: ["appointments", "queue", "pos_billing", "loyalty", "projects"],
   },
   senior_care_accessibility: {
     customerWord: { one: "Resident", many: "Residents" },
+    enableByDefault: ["appointments", "projects", "universal_workspace", "pos_billing"],
   },
   children_baby_family_services: {
     customerWord: { one: "Family", many: "Families" },
+    enableByDefault: ["appointments", "projects", "loyalty", "pos_billing"],
   },
   e_commerce_online_businesses: {
-    enableByDefault: ["shop", "menu", "orders", "stock", "suppliers"],
+    enableByDefault: ["shop", "menu", "orders", "stock", "suppliers", "dispatch_board"],
   },
   energy_power_renewables: {
-    enableByDefault: ["crm", "quotes", "sales_reports", "projects", "service_jobs"],
+    enableByDefault: ["crm", "quotes", "sales_reports", "projects", "service_jobs", "universal_workspace"],
   },
   science_engineering_technical_services: {
-    enableByDefault: ["crm", "quotes", "sales_reports", "projects"],
+    enableByDefault: ["crm", "quotes", "sales_reports", "projects", "universal_workspace"],
   },
   industrial_commercial_specialized_services: {
-    enableByDefault: ["crm", "quotes", "sales_reports", "service_jobs"],
+    enableByDefault: ["crm", "quotes", "sales_reports", "service_jobs", "projects"],
+  },
+  security_safety_services: {
+    enableByDefault: ["crm", "quotes", "sales_reports", "projects", "service_jobs", "universal_workspace"],
+  },
+  wedding_special_occasion_businesses: {
+    enableByDefault: ["crm", "quotes", "sales_reports", "projects", "shoots", "appointments", "universal_workspace"],
+  },
+  it_software_digital_technology: {
+    enableByDefault: ["crm", "quotes", "sales_reports", "projects", "universal_workspace", "service_jobs"],
+  },
+  startups_innovation_emerging_businesses: {
+    enableByDefault: ["crm", "quotes", "sales_reports", "projects", "landing", "content"],
+  },
+  import_export_international_trade: {
+    enableByDefault: ["crm", "quotes", "sales_reports", "purchase_orders", "suppliers", "warehouses", "universal_workspace"],
+  },
+  human_resources_employment: {
+    enableByDefault: ["crm", "quotes", "sales_reports", "projects", "universal_workspace"],
+  },
+  mining_minerals_natural_resources: {
+    enableByDefault: ["crm", "quotes", "sales_reports", "projects", "universal_workspace", "warehouses", "suppliers"],
+  },
+  environment_waste_recycling: {
+    enableByDefault: ["crm", "quotes", "sales_reports", "projects", "service_jobs", "universal_workspace"],
   },
 };
 
@@ -497,15 +524,13 @@ export function evaluateFeatureApplicability(
       };
     }
   }
-  // Pickup/Delivery Dispatch applies to food, retail/commerce/logistics, or businesses that enabled Orders/Shop.
+  // Pickup/Delivery Dispatch applies to commerce/logistics/food types or businesses that explicitly enable Dispatch / Orders / Online structures.
   if (baseKey === "dispatch_board") {
     const dispatchDefault =
       ORDER_DISPATCH_TYPES.has(bt) ||
       Boolean(catOverride?.enableByDefault?.includes("dispatch_board")) ||
-      Boolean(catOverride?.enableByDefault?.includes("orders")) ||
       structures.some((s) => ONLINE_OR_OMNI_STRUCTURES.has(s) || s === "Delivery / dispatch") ||
       toolOv["orders" as keyof typeof toolOv] === true ||
-      (moduleToolDefault(bt, "orders") && toolOv["orders" as keyof typeof toolOv] !== false) ||
       (typeof ctx.productsCount === "number" && ctx.productsCount > 0 && toolOv["orders" as keyof typeof toolOv] !== false);
     const dispatchExplicitOff =
       catOverride?.disableByDefault?.includes("dispatch_board") ||
@@ -632,7 +657,11 @@ export function discoverOperationalModules(
     "Online Store",
     "Inventory & Purchasing",
     "CRM & Leads",
+    "Finance",
     "Customer Engagement",
+    "Website & Marketing",
+    "AI & Integrations",
+    "Sales & Recruitment",
   ]);
   return matrix
     .filter(
@@ -642,7 +671,7 @@ export function discoverOperationalModules(
         e.applicable &&
         e.entitled &&
         e.permitted &&
-        e.defaultEnabled &&
+        e.visibleInMenu &&
         priorityAreas.has(e.area),
     )
     .sort((a, b) => {

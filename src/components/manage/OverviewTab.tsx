@@ -28,6 +28,9 @@ import type { Tables } from "@/integrations/supabase/types";
 import { profileCompletion } from "@/lib/review-rules";
 import { recommendedTools } from "@/lib/growth-rules";
 import { getBusinessType } from "@/lib/business-types";
+import { getCategorySpecialisation } from "@/lib/business-category-specialisation";
+import { customerWordForContext, discoverOperationalModules } from "@/lib/feature-registry";
+import { resolveOwnerSubTabDisplay } from "@/lib/workspace-hubs";
 import { languageLabel } from "@/lib/language-script";
 import { InstallApp } from "@/components/system/InstallApp";
 import { GrowthLaunchpad } from "./GrowthLaunchpad";
@@ -202,8 +205,32 @@ export function OverviewTab({
   const monthDrafts = rows.filter((r) => r.created_at.slice(0, 7) === month).length;
 
   const completion = profileCompletion(business);
+  const spec = getCategorySpecialisation(
+    business.business_type || null,
+    business.industry_category || business.custom_business_type_name || null,
+  );
+  const customerNoun = customerWordForContext({
+    businessType: business.business_type,
+    industryCategory: business.industry_category,
+  });
+  const activeOpsTools = discoverOperationalModules(
+    {
+      businessType: business.business_type,
+      industryCategory: business.industry_category,
+      operatingStructures: (business as { operating_structures?: string[] | null }).operating_structures ?? [],
+      toolOverrides: business.tool_overrides,
+      accountStatus: business.account_status,
+    },
+    12,
+  );
   const lists = [
-    { title: "Popular services", items: topCounts(rows.flatMap((r) => r.services)) },
+    {
+      title:
+        business.business_type === "food_beverage"
+          ? "Popular dishes & categories"
+          : "Popular services & products",
+      items: topCounts(rows.flatMap((r) => r.services)),
+    },
     { title: "Popular checklist picks", items: topCounts(rows.flatMap((r) => r.checklist)) },
     { title: "Languages", items: topCounts(rows.map((r) => languageLabel(r.language))) },
   ];
@@ -265,7 +292,7 @@ export function OverviewTab({
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="font-display text-[28px] font-normal leading-9 tracking-tight text-foreground">
-                Live operations pulse
+                {spec.icon} {spec.sectorBadge}
               </h1>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-pill px-2.5 py-0.5 text-xs font-medium tabular-nums ${
@@ -284,7 +311,7 @@ export function OverviewTab({
               </span>
             </div>
             <p className="text-sm text-muted-foreground">
-              Real-time status for active operations enabled on {business.name || "your business"} ({todayDrafts} today).
+              Live status &amp; growth command center for {business.name || "your business"} ({customerNoun.many.toLowerCase()}, {spec.projectNoun.toLowerCase()}s &amp; reviews · {todayDrafts} today).
             </p>
           </div>
         </div>
@@ -682,6 +709,32 @@ export function OverviewTab({
             </button>
           ))}
         </div>
+        {activeOpsTools.length > 0 && (
+          <div className="mt-4 border-t border-border/60 pt-4">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Active {spec.sectorBadge} workspaces &amp; suites
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {activeOpsTools.map((mod) => {
+                const subDisp = resolveOwnerSubTabDisplay(mod.key, {
+                  businessType: business.business_type,
+                  industryCategory: business.industry_category,
+                });
+                return (
+                  <button
+                    key={mod.key}
+                    type="button"
+                    onClick={() => onGo(mod.key)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary hover:bg-primary/5"
+                  >
+                    <span>{subDisp.label}</span>
+                    <ArrowRight className="size-3 text-muted-foreground" aria-hidden />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       <ReviewTrackingPanel businessId={business.id} />

@@ -343,7 +343,23 @@ export function averageResponseHours(rows: { review_date: string; approved_at: s
 
 // ---------- Industry-relevant tools ----------
 export type ToolId =
-  | "drafts" | "responses" | "insights" | "qr" | "invite" | "feedback" | "landing" | "leads" | "content" | "growth";
+  | "drafts"
+  | "responses"
+  | "insights"
+  | "qr"
+  | "invite"
+  | "feedback"
+  | "landing"
+  | "leads"
+  | "content"
+  | "growth"
+  | "quotes"
+  | "projects"
+  | "appointments"
+  | "loyalty"
+  | "promotions"
+  | "ai_studio"
+  | "automations";
 export type Recommendation = { tool: ToolId; label: string; reason: string; template?: string };
 
 const R = (tool: ToolId, label: string, reason: string, template?: string): Recommendation =>
@@ -356,63 +372,167 @@ const CORE: Recommendation[] = [
 const BY_TYPE: Record<string, Recommendation[]> = {
   food_beverage: [
     R("invite", "Table QR & WhatsApp review requests", "A QR on each table and neutral WhatsApp requests."),
+    R("promotions", "Happy hour offers & vouchers", "Create dine-in coupons and repeat visit deals."),
+    R("loyalty", "Diner stamp cards & rewards", "Turn one-time diners into weekly regulars."),
     R("landing", "Food promotion page", "Promote a new menu or offer.", "restaurant_promo"),
     R("landing", "Table & catering enquiries", "Collect table and catering requests.", "catering"),
     R("feedback", "Customer feedback", "See private feedback from unhappy guests."),
   ],
   jewelry_accessories: [
     R("landing", "Gold buying page", "Explain gold buying / pledged-gold release clearly.", "gold_buying"),
+    R("quotes", "Custom design & scheme quotes", "Estimate making charges, gold weight & margins."),
     R("leads", "Customer enquiries & quotes", "Follow up every enquiry."),
-    R("landing", "Jewellery promotion page", "Show a collection or festival offer.", "jewellery_promo"),
+    R("landing", "Jewellery promotion page", "Show a festival offer or new launch.", "jewellery_promo"),
+    R("loyalty", "VIP buyer rewards", "Reward repeat gold & diamond buyers."),
     R("content", "Local SEO content", "SEO title and description for your area."),
     R("invite", "WhatsApp contact", "Send review requests from WhatsApp."),
   ],
   photography_videography: [
     R("landing", "Wedding portfolio page", "Show packages and collect bookings.", "wedding_photo"),
+    R("quotes", "Multi-day event quotations", "Plan Day 1–N sessions, gear & margins."),
+    R("projects", "Shoots, teams & gallery timeline", "Track shoots, category teams & client proofs."),
     R("landing", "Photography packages", "A clear price list for sessions.", "service_catalogue"),
     R("leads", "Booking enquiries", "Track every date request."),
     R("qr", "Digital business card", "Share your card at events."),
   ],
   healthcare_wellness: [
     R("landing", "Appointment page", "Let patients request appointments.", "clinic_consult"),
+    R("appointments", "Live bookings & OPD queue", "Manage doctor slots and walk-in tokens."),
+    R("quotes", "Care plan & treatment estimates", "Provide transparent procedure estimates."),
     R("landing", "Doctor & service profiles", "Introduce doctors and treatments.", "doctor_profiles"),
     R("leads", "Patient enquiries", "Call back every patient request."),
     R("feedback", "Patient feedback", "Private feedback from patients."),
   ],
   retail_ecommerce: [
     R("landing", "Product catalogue", "Show products with WhatsApp enquiry.", "product_catalogue"),
+    R("promotions", "Seasonal offers & discount codes", "Launch flash sales and store coupons."),
+    R("loyalty", "Repeat shopper points & wallets", "Keep local shoppers coming back."),
     R("landing", "Product promotion page", "Launch a product or seasonal offer.", "offer_page"),
     R("leads", "WhatsApp enquiries & leads", "Never miss a customer question."),
   ],
   media_printing_advertising: [
     R("landing", "Agency service page", "Show services and collect client enquiries.", "agency_services"),
+    R("quotes", "Campaign & retainer proposals", "Build phased deliverables with cost margins."),
+    R("ai_studio", "AI Brand & Content Studio", "Generate ads, posts & campaign scripts fast."),
     R("content", "Campaign content studio", "Ads, captions and emails for clients."),
     R("leads", "Lead management", "Track quotations and clients."),
   ],
   beauty_personal_care: [
     R("landing", "Bridal packages page", "Show bridal and beauty packages.", "salon_bridal"),
+    R("appointments", "Stylist booking & walk-in queue", "Fill open chair slots every hour."),
+    R("quotes", "Bridal & multi-day makeup quotes", "Custom trial, wedding & reception package builder."),
+    R("loyalty", "Beauty membership & stamp cards", "Boost repeat salon & spa visits."),
     R("landing", "Appointment requests", "Collect appointment requests.", "booking_page"),
     R("invite", "Review requests", "Ask happy clients and listen to others."),
   ],
   real_estate_construction: [
     R("landing", "Property promotion", "Share a project and collect site-visit requests.", "property_promo"),
+    R("quotes", "BOQ & multi-phase site estimates", "Track phase schedules, materials & contractor costs."),
+    R("projects", "Site phases & team schedules", "Coordinate civil, electrical & handover teams."),
     R("leads", "Site visit leads", "Follow up every buyer."),
   ],
   education_coaching: [
     R("landing", "Admission campaign page", "Course details and student enquiries.", "course_admission"),
+    R("quotes", "Cohort & fee package quotes", "Create instalment & corporate batch proposals."),
+    R("automations", "Admission follow-up workflows", "Never miss a parent callback or demo reminder."),
     R("leads", "Student enquiries", "Call back every parent and student."),
   ],
   automotive: [
     R("landing", "Vehicle service booking", "Service packages and bookings.", "vehicle_service"),
+    R("quotes", "Job cards & repair estimates", "Quote spare parts, labour & painting margins."),
+    R("automations", "Service due reminders", "Auto-remind owners for periodic checkups & reviews."),
     R("leads", "Service enquiries", "Track every booking request."),
   ],
   travel_tourism: [
     R("landing", "Room & package promotions", "Packages and reservation enquiries.", "room_packages"),
+    R("quotes", "Custom itinerary & stay quotes", "Build multi-day trips with hotels, cabs & margin."),
     R("leads", "Reservation enquiries", "Respond to every booking request."),
   ],
   home_services_repairs: [
     R("landing", "Service booking page", "Services, prices and booking requests.", "service_catalogue"),
     R("leads", "Job enquiries", "Track every service call."),
+    R("quotes", "Work estimates & invoices", "Send custom repair quotes & convert to bills."),
+  ],
+  business_professional_services: [
+    R("landing", "Consulting profile page", "Showcase services, credentials and book consultations.", "agency_services"),
+    R("quotes", "Proposal & retainer quotes", "Send phased proposals and convert accepted deals to invoices."),
+    R("leads", "Client enquiries", "Track every corporate and advisory lead."),
+  ],
+  manufacturing_industrial: [
+    R("landing", "Industrial catalogue page", "Showcase product lines, specs and MOQ enquiries.", "product_catalogue"),
+    R("quotes", "RFQ & bulk quotations", "Quote custom batch runs, raw material costs & margins."),
+    R("leads", "Distributor & B2B leads", "Follow up RFQs and trade buyers."),
+  ],
+  building_materials_hardware: [
+    R("landing", "Materials & contractor page", "Show material rates and collect site supply requests.", "product_catalogue"),
+    R("quotes", "BOQ & contractor estimates", "Prepare multi-phase supply estimates and bills."),
+    R("leads", "Builder & contractor leads", "Track ongoing project quotations."),
+  ],
+  publishing_stationery: [
+    R("landing", "Catalogue & print storefront", "List books, kits and custom printing packages.", "product_catalogue"),
+    R("quotes", "Bulk print & school quotes", "Estimate custom print runs and bulk supplies."),
+    R("leads", "Institutional enquiries", "Follow up schools, authors and bulk buyers."),
+  ],
+  fashion_lifestyle: [
+    R("landing", "Lookbook & bridal boutique page", "Showcase collections, fittings and custom orders.", "salon_bridal"),
+    R("quotes", "Bespoke order estimates", "Track measurements, fabric costs and trial stages."),
+    R("invite", "Client review invites", "Turn fitting & boutique buyers into glowing reviews."),
+  ],
+  pets_agriculture_nature: [
+    R("landing", "Pet care & vet booking page", "Let pet parents book grooming or vet consultations.", "booking_page"),
+    R("quotes", "Care plans & boarding quotes", "Estimate multi-day boarding or nursery landscapes."),
+    R("leads", "Client & pet enquiries", "Follow up boarding, vaccination and supply requests."),
+  ],
+  farming_rural_agritech: [
+    R("landing", "Agri products & advisory page", "Showcase equipment, seeds and field agronomy visits.", "product_catalogue"),
+    R("quotes", "Farm & irrigation proposals", "Quote drip/equipment installations and field programs."),
+    R("leads", "Farmer & FPO enquiries", "Track subsidy, equipment and bulk seed enquiries."),
+  ],
+  chemical_pharma_distribution: [
+    R("landing", "Distribution & B2B catalogue", "Present product lines and collect retailer/clinic orders.", "product_catalogue"),
+    R("quotes", "B2B stockist quotations", "Send tiered rate sheets and GST quotations."),
+    R("leads", "Pharmacy & distributor leads", "Follow up restock and dealer enquiries."),
+  ],
+  events_entertainment: [
+    R("landing", "Event production showcase", "Highlight stages, packages and collect event enquiries.", "wedding_photo"),
+    R("quotes", "Multi-day event quotations", "Plan Day 1–N schedules, gear, artists and margins."),
+    R("leads", "Event & wedding leads", "Track venue walkthroughs and confirmed bookings."),
+  ],
+  rentals_leasing: [
+    R("landing", "Fleet & equipment rentals page", "Show available vehicles, gear and rental terms.", "service_catalogue"),
+    R("quotes", "Rental & lease quotations", "Calculate multi-day rentals, deposits and extras."),
+    R("leads", "Booking & lease enquiries", "Confirm availability and follow up inquiries."),
+  ],
+  legal_notary_compliance: [
+    R("landing", "Practice & consultation page", "Present practice areas and appointment booking.", "clinic_consult"),
+    R("quotes", "Retainer & filing estimates", "Outline phase fees, court/filing charges and terms."),
+    R("leads", "Client matter enquiries", "Follow up consultations and compliance prospects."),
+  ],
+  finance_banking: [
+    R("landing", "Advisory & loan desk page", "Highlight financial services and callback requests.", "agency_services"),
+    R("quotes", "Fee & advisory proposals", "Share structured engagement and audit proposals."),
+    R("leads", "Client & loan leads", "Track document collection and application stages."),
+  ],
+  technology_communication: [
+    R("landing", "IT solutions & SaaS page", "Present services, plans and demo booking.", "agency_services"),
+    R("quotes", "Sprint & AMC quotations", "Estimate multi-phase implementation, hardware & AMC."),
+    R("leads", "Demo & RFPs", "Track software, networking and hardware prospects."),
+  ],
+  religious_astrological_spiritual: [
+    R("landing", "Ceremonies & consultation page", "Share pooja/ceremony timings and consultation booking.", "booking_page"),
+    R("quotes", "Ceremony & event arrangements", "Organise multi-day ritual dates, items and team roles."),
+    R("invite", "Devotee & visitor feedback", "Gather respectful community reviews and feedback."),
+  ],
+  government_public_services: [
+    R("landing", "Citizen information portal", "Publish office hours, services and helpdesk links.", "universal_promo"),
+    R("leads", "Public helpdesk requests", "Track citizen applications and follow-up status."),
+    R("feedback", "Citizen feedback inbox", "Collect private service quality suggestions."),
+  ],
+  custom: [
+    R("landing", "Business landing page", "A tailored page that brings customer enquiries.", "universal_promo"),
+    R("quotes", "Custom quotations & schedules", "Build itemised or multi-day estimates with custom dates."),
+    R("leads", "Lead & enquiry CRM", "One place for all customer enquiries and follow-ups."),
+    R("qr", "Review QR & digital card", "Print QR posters and share your business card."),
   ],
 };
 

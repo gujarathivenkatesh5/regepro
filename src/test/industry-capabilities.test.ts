@@ -98,7 +98,12 @@ describe("industry-capabilities", () => {
       "kds_kot",
       "kds_bot",
       "pos_floor",
+      "universal_workspace",
       "projects",
     ]);
+    // Maximized industry capability defaults: salons, clinics, auto, etc. get full non-food modules cleanly
+    expect(isModuleAllowedForIndustry("pos_billing", "beauty_personal_care")).toBe(true);
+    expect(isModuleAllowedForIndustry("universal_workspace", "automotive")).toBe(true);
+    expect(isModuleAllowedForIndustry("contracts_vault", "healthcare_wellness")).toBe(true);
   });
 });

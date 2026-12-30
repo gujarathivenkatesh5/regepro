@@ -371,4 +371,46 @@ describe("Multi-category team normalization, extraction & schedule sync", () => 
       staffNames: ["Priya"],
     });
   });
+
+  it("supports custom Day end dates, per-session custom dates, and product/package line items end-to-end", () => {
+    const days = createDraftDaysFromBlueprint("custom_schedule", "2027-06-01");
+    days[0]!.endDate = "2027-06-03";
+    days[0]!.sessions[0]!.sessionDate = "2027-06-02";
+    days[0]!.sessions[0]!.lines[0] = {
+      ...days[0]!.sessions[0]!.lines[0]!,
+      name: "Custom Modular Wardrobe Kit",
+      itemType: "product",
+      qty: "2",
+      unit: "sets",
+      price: "45000",
+      estimatedCost: "28000",
+    };
+
+    expect(validateMultiSessionDays(days)).toBeNull();
+    const saved = flattenDraftDaysToSavedItems(days);
+    expect(saved[0]!.day_end_date).toBe("2027-06-03");
+    expect(saved[0]!.session_date).toBe("2027-06-02");
+    expect(saved[0]!.item_type).toBe("product");
+
+    const sched = buildProjectScheduleFromQuote(saved);
+    expect(sched.days[0]!.day_end_date).toBe("2027-06-03");
+    expect(sched.sessions[0]!.day_date).toBe("2027-06-02");
+    expect(sched.sessions[0]!.line_items[0]).toMatchObject({
+      name: "Custom Modular Wardrobe Kit",
+      item_type: "product",
+      qty: 2,
+      price: 45000,
+    });
+    expect(sched.startDate).toBe("2027-06-01");
+    expect(sched.dueDate).toBe("2027-06-03");
+
+    const roundTripped = draftDaysFromSavedItems(saved);
+    expect(roundTripped[0]!.endDate).toBe("2027-06-03");
+    expect(roundTripped[0]!.sessions[0]!.sessionDate).toBe("2027-06-02");
+    expect(roundTripped[0]!.sessions[0]!.lines[0]!.itemType).toBe("product");
+
+    // Rejects invalid reversed Day end date
+    days[0]!.endDate = "2027-05-30";
+    expect(validateMultiSessionDays(days)).toContain("End date cannot be earlier");
+  });
 });

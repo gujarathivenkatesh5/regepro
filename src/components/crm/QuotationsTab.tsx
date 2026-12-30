@@ -22,8 +22,9 @@ import { can, type PermissionSet } from "@/lib/people-rules";
 import { formatMoney, localDateYmd, parseStrictDecimal, quoteTotals, roundMoney, type QuoteItem } from "@/lib/crm-rules";
 import { invoicePaymentStatus } from "@/lib/ops-rules";
 import { crmAccess, useCrmRefs } from "./useCrmRefs";
-import { buildPriceList, calcQuoteDiscount, canConvertToInvoice, findPrice, quoteShareUrl, type PriceItem } from "@/lib/quote-rules";
+import { calcQuoteDiscount, canConvertToInvoice, findPrice, quoteShareUrl, type PriceItem } from "@/lib/quote-rules";
 import { MultiSessionQuoteBuilder } from "./MultiSessionQuoteBuilder";
+import { PriceListPicker, useBusinessPriceList } from "./PriceListPicker";
 import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
 import {
   buildProjectScheduleFromQuote,
@@ -472,7 +473,11 @@ function QuoteEditor({
   const teamMap = useMemo(() => new Map(team.map((t) => [t.id, t.full_name])), [team]);
   const [createdInvoiceId, setCreatedInvoiceId] = useState<string | null>(null);
   const activeInvoiceId = createdInvoiceId ?? quote?.invoice_id ?? null;
-  const locked = !!quote && (!!activeInvoiceId || ["accepted", "rejected", "expired"].includes(quote.status));
+  // Only invoiced quotations are locked to preserve linked accounting/GST invoice totals.
+  // Accepted, rejected, or expired quotes remain freely customizable before invoicing.
+  const locked = !!quote && !!activeInvoiceId;
+  const statusAdvisory =
+    !!quote && !locked && ["accepted", "rejected", "expired"].includes(quote.status);
   const inputsDisabled = readOnly || locked;
 
   const initialIsMulti = isMultiSessionQuote(quote?.items);
@@ -560,69 +565,33 @@ function QuoteEditor({
     setBuilderMode(nextMode);
   }
 
-  // The business's own prices (products, menu, booking services, studio packages) so they aren't typed again. No invented prices.
+  // The business's own prices (products, menu, booking services, setup services, packages) so they aren't typed again. No invented prices.
   const {
     data: priceList = [],
     error: priceListError,
     refetch: refetchPriceList,
-  } = useQuery({
-    queryKey: ["crm", "price-list", businessId],
-    enabled: !inputsDisabled,
-    queryFn: async () => {
-      const [products, catalog, booking, packages] = await Promise.all([
-        readAllPages<{ id: string; name: string; description: string | null; unit: string | null; price: number; tax_rate: number | null }>((from, to) =>
-          supabase
-            .from("products")
-            .select("id, name, description, unit, price, tax_rate")
-            .eq("business_id", businessId)
-            .eq("active", true)
-            .order("id")
-            .range(from, to),
-        ),
-        readAllPages<{ id: string; name: string; description: string | null; price: number }>((from, to) =>
-          supabase
-            .from("catalog_items")
-            .select("id, name, description, price")
-            .eq("business_id", businessId)
-            .eq("is_available", true)
-            .order("id")
-            .range(from, to),
-        ),
-        supabase.from("booking_settings").select("services").eq("business_id", businessId).maybeSingle(),
-        readAllPages<{ id: string; name: string; deliverables: string | null; price: number }>((from, to) =>
-          supabase
-            .from("studio_packages")
-            .select("id, name, deliverables, price")
-            .eq("business_id", businessId)
-            .eq("is_active", true)
-            .order("id")
-            .range(from, to),
-        ),
-      ]);
-      if (booking.error) throw booking.error;
-      const svc = ((booking.data?.services ?? []) as { name?: string; price?: number }[]).filter((x) => x.name && Number(x.price) > 0);
-      return buildPriceList([
-        products.map((x): PriceItem => ({ name: x.name, description: x.description ?? "", price: Number(x.price), unit: x.unit ?? "", tax: x.tax_rate == null ? null : Number(x.tax_rate), productId: x.id, source: "product" })),
-        catalog.map((x): PriceItem => ({ name: x.name, description: x.description ?? "", price: Number(x.price), unit: "", tax: null, productId: null, source: "menu" })),
-        svc.map((x): PriceItem => ({ name: String(x.name), description: "", price: Number(x.price), unit: "", tax: null, productId: null, source: "service" })),
-        packages.map((x): PriceItem => ({ name: x.name, description: x.deliverables ?? "", price: Number(x.price), unit: "package", tax: null, productId: null, source: "package" })),
-      ]);
-    },
-  });
+  } = useBusinessPriceList(businessId, !inputsDisabled);
+
+  const applyCatalogItemToRow = (i: number, hit: PriceItem, typedName?: string) => {
+    const r = rows[i];
+    if (!r) return;
+    const nextName = typedName ?? hit.name;
+    const switchedProduct =
+      r.product_id !== hit.productId || r.name.trim().toLowerCase() !== hit.name.trim().toLowerCase();
+    set(i, {
+      name: nextName,
+      price: hit.price > 0 || switchedProduct || !r.price ? String(hit.price) : r.price,
+      description: switchedProduct || !r.description ? hit.description : r.description,
+      unit: switchedProduct || !r.unit ? hit.unit : r.unit,
+      tax: switchedProduct ? (hit.tax == null ? r.tax || "0" : String(hit.tax)) : hit.tax == null ? r.tax : String(hit.tax),
+      product_id: hit.productId,
+    });
+  };
 
   const setName = (i: number, name: string) => {
     const hit = findPrice(priceList, name);
-    const r = rows[i];
-    if (hit && r) {
-      const switchedProduct = r.product_id !== hit.productId || r.name.trim().toLowerCase() !== hit.name.trim().toLowerCase();
-      set(i, {
-        name,
-        price: switchedProduct || !r.price ? String(hit.price) : r.price,
-        description: switchedProduct || !r.description ? hit.description : r.description,
-        unit: switchedProduct || !r.unit ? hit.unit : r.unit,
-        tax: switchedProduct ? (hit.tax == null ? "0" : String(hit.tax)) : hit.tax == null ? r.tax : String(hit.tax),
-        product_id: hit.productId,
-      });
+    if (hit) {
+      applyCatalogItemToRow(i, hit, name);
     } else set(i, { name, product_id: null });
   };
 
@@ -896,8 +865,26 @@ function QuoteEditor({
             <div role="note" className="flex items-center gap-2 rounded-lg border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
               <Lock className="size-3.5 shrink-0" />
               <span>
-                This quotation is locked ({activeInvoiceId ? "invoiced" : STATUS_LABEL_MAP.get(quote?.status ?? "") ?? quote?.status}). Use <strong>Duplicate</strong> to create a revised draft.
+                This quotation is linked to an invoice and stays read-only for billing integrity. Use <strong>Duplicate</strong> to create a new draft revision.
               </span>
+            </div>
+          )}
+          {!readOnly && statusAdvisory && (
+            <div role="note" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">
+              <span>
+                Status is <strong>{STATUS_LABEL_MAP.get(quote?.status ?? "") ?? quote?.status}</strong>. Dates, sessions, days, products, services, and status remain editable before converting to an invoice.
+              </span>
+              {quote?.status !== "draft" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-7 px-2 text-xs"
+                  onClick={() => setF((prev) => ({ ...prev, status: "draft" }))}
+                >
+                  Reopen as Draft
+                </Button>
+              )}
             </div>
           )}
           <form id="quote-form" onSubmit={(e) => void save(e)} className="grid min-w-0 grid-cols-1 gap-3">
@@ -1006,7 +993,20 @@ function QuoteEditor({
                     <tbody>
                       {rows.map((r, i) => (
                         <tr key={i} className="border-t border-border">
-                          <td className="p-1"><Input aria-label={`Item ${i + 1} name`} maxLength={160} disabled={fieldDisabled} list="qt-price-list" value={r.name} onChange={(e) => setName(i, e.target.value)} /></td>
+                          <td className="p-1">
+                            <div className="flex items-center gap-1">
+                              <Input aria-label={`Item ${i + 1} name`} className="min-w-0 flex-1" maxLength={160} disabled={fieldDisabled} list="qt-price-list" placeholder="Product or service name *" value={r.name} onChange={(e) => setName(i, e.target.value)} />
+                              {!inputsDisabled && priceList.length > 0 && (
+                                <PriceListPicker
+                                  items={priceList}
+                                  currency={docCurrency}
+                                  selectedName={r.name}
+                                  buttonLabel=""
+                                  onSelect={(hit) => applyCatalogItemToRow(i, hit)}
+                                />
+                              )}
+                            </div>
+                          </td>
                           <td className="p-1"><Input aria-label={`Item ${i + 1} description`} maxLength={300} disabled={fieldDisabled} value={r.description} onChange={(e) => set(i, { description: e.target.value })} /></td>
                           <td className="p-1"><Input aria-label={`Item ${i + 1} quantity`} inputMode="decimal" disabled={fieldDisabled} value={r.qty} onChange={(e) => set(i, { qty: e.target.value })} /></td>
                           <td className="p-1"><Input aria-label={`Item ${i + 1} unit`} maxLength={20} disabled={fieldDisabled} placeholder="pcs" value={r.unit} onChange={(e) => set(i, { unit: e.target.value })} /></td>
@@ -1035,8 +1035,11 @@ function QuoteEditor({
                         </Button>
                       </div>
                     )}
-                    {priceList.length > 0 && <p className="text-xs text-muted-foreground">Start typing an item name to use a price from your products, menu, services or packages ({priceList.length} items).</p>}
-                    <Button type="button" size="sm" variant="glass" className="justify-self-start" disabled={anyBusy || rows.length >= 100} onClick={() => setRows([...rows, { ...blankRow }])}><Plus /> Add item</Button>
+                    {priceList.length > 0 && <p className="text-xs text-muted-foreground">Type any custom product/service name or click the Catalog icon on a line to pick from your saved items ({priceList.length} loaded).</p>}
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" size="sm" variant="glass" disabled={anyBusy || rows.length >= 100} onClick={() => setRows([...rows, { ...blankRow }])}><Plus /> Add custom product / service</Button>
+                      <Button type="button" size="sm" variant="outline" disabled={anyBusy} onClick={() => switchBuilderMode("multi")}><Calendar className="size-3.5" /> Add custom days &amp; sessions</Button>
+                    </div>
                   </>
                 )}
               </>

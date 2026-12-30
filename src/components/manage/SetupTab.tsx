@@ -768,8 +768,8 @@ export function SetupTab({
   }
 
   function addService() {
-    if (!newService.name.trim() || !newService.description.trim()) {
-      toast.error("Enter a service name and description");
+    if (!newService.name.trim()) {
+      toast.error("Enter a product or service name");
       return;
     }
     if (services.some((s) => s.name.toLowerCase() === newService.name.trim().toLowerCase())) {
@@ -2154,12 +2154,12 @@ export function SetupTab({
         </div>
       </Section>
 
-      {/* Services */}
+      {/* Services & Products */}
       <Section
         id="setup-services"
         icon={Layers}
-        title={`Services (${services.length})`}
-        description="Highlight your main services and sub-items so AI review prompts stay accurate."
+        title={`${foodDietaryEnabled ? "Menu Categories & Dishes" : "Services & Products"} (${services.length})`}
+        description="Highlight your main services, products, or packages and sub-items so quotes, bookings, catalogue, and AI stay in sync."
         badge={aiFilled}
       >
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-alt/40 p-3">
@@ -2439,7 +2439,7 @@ export function SetupTab({
         )}
         <div className="mt-4 grid gap-2.5 rounded-xl border border-dashed border-border p-3.5">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Add new service
+            {foodDietaryEnabled ? "Add menu category / item" : "Add new service or product"}
           </p>
           <div
             className={`grid gap-2 ${
@@ -2456,7 +2456,7 @@ export function SetupTab({
                 <ServiceIcon name={newService.name} className="size-4" />
               </span>
               <Input
-                placeholder="Service name"
+                placeholder={foodDietaryEnabled ? "Category or item name *" : "Service or product name *"}
                 maxLength={120}
                 className="min-w-0 flex-1"
                 value={newService.name}
@@ -2496,17 +2496,17 @@ export function SetupTab({
           </div>
           <div className="grid min-w-0 gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
             <Input
-              placeholder="Short description"
+              placeholder="Short description (optional)"
               value={newService.description}
               onChange={(e) => setNewService({ ...newService, description: e.target.value })}
             />
             <Input
-              placeholder="Items / sub-services, comma separated"
+              placeholder={foodDietaryEnabled ? "Dishes / variants, comma separated" : "Sub-services, items or variants, comma separated"}
               value={newService.subs}
               onChange={(e) => setNewService({ ...newService, subs: e.target.value })}
             />
             <Button type="button" variant="hero" onClick={addService}>
-              <Plus /> Add service
+              <Plus /> Add
             </Button>
           </div>
         </div>

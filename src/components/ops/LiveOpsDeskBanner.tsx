@@ -23,6 +23,8 @@ import {
   Wrench,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useBusinessCategoryMeta } from "@/components/ops/common";
+import { getCategorySpecialisation } from "@/lib/business-category-specialisation";
 import { getStaffOpsPulse } from "@/lib/ops-suite.functions";
 import { playNotificationSound, unlockNotificationAudio } from "@/lib/notification-sound";
 
@@ -68,9 +70,15 @@ export function LiveOpsDeskBanner({
   businessId,
   onJump,
   allowed,
-  title = "Live operations desk",
+  title,
   description = "Auto-refreshes every 15 seconds. Shows only the boards available to your role.",
 }: LiveOpsDeskBannerProps) {
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const spec = getCategorySpecialisation(
+    catMeta.businessType || null,
+    catMeta.industryCategory || catMeta.customBusinessTypeName || null,
+  );
+  const resolvedTitle = title ?? `${spec.icon} ${spec.sectorBadge} · Live desk`;
   const pulseFn = useServerFn(getStaffOpsPulse);
   const q = useQuery({
     queryKey: ["staff-ops-pulse", businessId],
@@ -236,11 +244,19 @@ export function LiveOpsDeskBanner({
     });
   }
   if (p.serviceJobsOpen !== null) {
+    const jobLabel =
+      spec.businessType === "automotive"
+        ? "Workshop job cards"
+        : spec.businessType === "beauty_personal_care"
+          ? "Stylist jobs & packages"
+          : spec.businessType === "healthcare_wellness"
+            ? "Care work orders"
+            : "Service & custom work";
     cards.push({
       id: "jobs",
-      label: "Service & custom work",
+      label: jobLabel,
       value: p.serviceJobsOpen,
-      hint: "Open work orders",
+      hint: `Open ${spec.sessionNoun.toLowerCase()}s`,
       target: "service_jobs",
       icon: Wrench,
     });
@@ -248,9 +264,9 @@ export function LiveOpsDeskBanner({
   if (p.projectsActive !== null && p.projectsActive !== undefined) {
     cards.push({
       id: "projects",
-      label: "Multi-day projects",
+      label: `Active ${spec.projectNoun.split("/")[0]?.trim() || "Project"}s`,
       value: p.projectsActive,
-      hint: `${p.sessionsActive ?? 0} scheduled session(s)`,
+      hint: `${p.sessionsActive ?? 0} scheduled ${spec.sessionNoun.split("/")[0]?.trim().toLowerCase() || "session"}(s)`,
       target: "projects",
       alert: (p.sessionsActive ?? 0) > 0,
       icon: FolderKanban,
@@ -259,7 +275,10 @@ export function LiveOpsDeskBanner({
   if (p.shootsActive !== null && p.shootsActive !== undefined) {
     cards.push({
       id: "shoots",
-      label: "Active shoots",
+      label:
+        spec.businessType === "events_entertainment"
+          ? "Active events & stages"
+          : "Active shoots",
       value: p.shootsActive,
       hint: "Scheduled crew & delivery",
       target: "shoots",
@@ -279,7 +298,12 @@ export function LiveOpsDeskBanner({
   if (p.assetsOut !== null && p.assetsOut !== undefined) {
     cards.push({
       id: "assets",
-      label: "Booked equipment",
+      label:
+        spec.businessType === "automotive" || spec.businessType === "home_services_repairs"
+          ? "Assigned tools & bays"
+          : spec.businessType === "healthcare_wellness"
+            ? "Allocated equipment"
+            : "Reserved resources & kits",
       value: p.assetsOut,
       hint: "Reserved / checked out",
       target: "universal_workspace",
@@ -321,7 +345,7 @@ export function LiveOpsDeskBanner({
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="font-display text-lg font-normal text-foreground">{title}</h2>
+          <h2 className="font-display text-lg font-normal text-foreground">{resolvedTitle}</h2>
           <p className="text-xs text-muted-foreground">{description}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

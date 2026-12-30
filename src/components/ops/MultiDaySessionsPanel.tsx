@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   CalendarDays,
   Check,
+  Copy,
   Pencil,
   Plus,
   Trash2,
@@ -27,17 +28,20 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { SectionCard } from "@/components/manage/shared";
 import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
+import { PriceListPicker, useBusinessPriceList } from "@/components/crm/PriceListPicker";
 import { useBusinessLocale } from "./common";
 import { supabase } from "@/integrations/supabase/client";
 import { getCategorySpecialisation } from "@/lib/business-category-specialisation";
 import { errorMessage } from "@/lib/db";
 import { emitLiveSync } from "@/lib/live-sync";
+import { inferItemTypeFromSource, type PriceItem } from "@/lib/quote-rules";
 import {
   ALL_SUGGESTED_SERVICE_ROLES,
   extractSessionCategoryTeams,
   mergeCategoryTeamsIntoSessionFields,
   normalizeCategoryTeams,
   type CategoryTeamAssignment,
+  type SessionLineItem,
 } from "@/lib/multi-session-quote";
 import {
   addProjectDay,
@@ -80,8 +84,323 @@ type DraftCatRow = {
   extraNames: string;
 };
 
+type DraftSessionLine = {
+  id: string;
+  name: string;
+  item_type: "service" | "product" | "package";
+  qty: string;
+  unit: string;
+  price: string;
+  estimated_cost: string;
+  description: string;
+  product_id: string | null;
+};
+
 function uidRow(): string {
   return Math.random().toString(36).slice(2, 10);
+}
+
+function normalizeSessionLineItems(raw: unknown): SessionLineItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SessionLineItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const name = String(obj["name"] ?? "").trim();
+    if (!name) continue;
+    const kindRaw = String(obj["item_type"] ?? "").trim();
+    const item_type =
+      kindRaw === "product" || kindRaw === "package" ? kindRaw : "service";
+    out.push({
+      name: name.slice(0, 160),
+      description: String(obj["description"] ?? "").trim().slice(0, 300),
+      qty: Math.max(0.01, Number(obj["qty"] ?? 1) || 1),
+      unit: String(obj["unit"] ?? "").trim().slice(0, 20),
+      price: Math.max(0, Number(obj["price"] ?? 0) || 0),
+      ...(obj["estimated_cost"] != null
+        ? { estimated_cost: Math.max(0, Number(obj["estimated_cost"]) || 0) }
+        : {}),
+      item_type,
+      product_id: typeof obj["product_id"] === "string" ? obj["product_id"] : null,
+      ...(obj["service_role"] ? { service_role: String(obj["service_role"]).trim() } : {}),
+    });
+  }
+  return out;
+}
+
+function draftLinesToSaved(rows: readonly DraftSessionLine[]): SessionLineItem[] {
+  return rows
+    .filter((r) => r.name.trim())
+    .map((r) => ({
+      name: r.name.trim().slice(0, 160),
+      description: r.description.trim().slice(0, 300),
+      qty: Math.max(0.01, Number(r.qty) || 1),
+      unit: r.unit.trim().slice(0, 20),
+      price: Math.max(0, Number(r.price) || 0),
+      ...(r.estimated_cost.trim() !== ""
+        ? { estimated_cost: Math.max(0, Number(r.estimated_cost) || 0) }
+        : {}),
+      item_type: r.item_type,
+      product_id: r.product_id,
+    }));
+}
+
+function savedLinesToDraft(items: readonly SessionLineItem[]): DraftSessionLine[] {
+  return items.map((it) => ({
+    id: uidRow(),
+    name: it.name,
+    item_type: it.item_type ?? "service",
+    qty: String(it.qty ?? 1),
+    unit: it.unit ?? "",
+    price: String(it.price ?? 0),
+    estimated_cost: it.estimated_cost != null ? String(it.estimated_cost) : "",
+    description: it.description ?? "",
+    product_id: it.product_id ?? null,
+  }));
+}
+
+function SessionLineItemsEditor({
+  rows,
+  onChange,
+  priceList,
+  currency,
+  onApplyTotals,
+}: {
+  rows: DraftSessionLine[];
+  onChange: (next: DraftSessionLine[]) => void;
+  priceList: readonly PriceItem[];
+  currency: string;
+  onApplyTotals?: (clientTotal: number, costTotal: number) => void;
+}) {
+  const clientSum = rows.reduce(
+    (sum, r) =>
+      sum +
+      (r.name.trim()
+        ? (Math.max(0, Number(r.qty) || 0)) * (Math.max(0, Number(r.price) || 0))
+        : 0),
+    0,
+  );
+  const costSum = rows.reduce(
+    (sum, r) =>
+      sum +
+      (r.name.trim()
+        ? (Math.max(0, Number(r.qty) || 0)) * (Math.max(0, Number(r.estimated_cost) || 0))
+        : 0),
+    0,
+  );
+
+  const addBlank = (kind: "service" | "product" | "package") =>
+    onChange([
+      ...rows,
+      {
+        id: uidRow(),
+        name: "",
+        item_type: kind,
+        qty: "1",
+        unit: kind === "product" ? "pcs" : kind === "package" ? "package" : "service",
+        price: "",
+        estimated_cost: "",
+        description: "",
+        product_id: null,
+      },
+    ]);
+
+  const applyFromCatalog = (rowId: string, item: PriceItem) =>
+    onChange(
+      rows.map((r) =>
+        r.id !== rowId
+          ? r
+          : {
+              ...r,
+              name: item.name,
+              item_type: item.itemType ?? inferItemTypeFromSource(item.source),
+              unit: item.unit || r.unit || "unit",
+              price: String(item.price),
+              description: item.description || r.description,
+              product_id: item.productId,
+            },
+      ),
+    );
+
+  return (
+    <div className="space-y-2 rounded-xl border border-dashed border-border bg-surface-alt/25 p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          Custom Products, Services &amp; Packages ({rows.filter((r) => r.name.trim()).length})
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {priceList.length > 0 && (
+            <PriceListPicker
+              items={priceList}
+              currency={currency}
+              buttonLabel="+ From Catalog"
+              onSelect={(item) =>
+                onChange([
+                  ...rows,
+                  {
+                    id: uidRow(),
+                    name: item.name,
+                    item_type: item.itemType ?? inferItemTypeFromSource(item.source),
+                    qty: "1",
+                    unit: item.unit || "unit",
+                    price: String(item.price),
+                    estimated_cost: "",
+                    description: item.description,
+                    product_id: item.productId,
+                  },
+                ])
+              }
+            />
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-7 px-2 text-xs"
+            onClick={() => addBlank("service")}
+          >
+            <Plus className="size-3" /> Service
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-7 px-2 text-xs"
+            onClick={() => addBlank("product")}
+          >
+            <Plus className="size-3" /> Product
+          </Button>
+        </div>
+      </div>
+
+      {rows.length > 0 && (
+        <div className="space-y-1.5">
+          {rows.map((r) => (
+            <div
+              key={r.id}
+              className="grid gap-1.5 rounded-lg border border-border bg-card p-2 text-xs sm:grid-cols-[84px_minmax(0,1.4fr)_56px_64px_82px_82px_auto]"
+            >
+              <select
+                aria-label="Session item type"
+                className="h-8 rounded-md border border-input bg-background px-1.5 text-xs"
+                value={r.item_type}
+                onChange={(e) =>
+                  onChange(
+                    rows.map((x) =>
+                      x.id === r.id
+                        ? {
+                            ...x,
+                            item_type: e.target.value as "service" | "product" | "package",
+                          }
+                        : x,
+                    ),
+                  )
+                }
+              >
+                <option value="service">Service</option>
+                <option value="product">Product</option>
+                <option value="package">Package</option>
+              </select>
+              <div className="flex min-w-0 items-center gap-1">
+                <Input
+                  className="h-8 min-w-0 flex-1 text-xs"
+                  placeholder="Custom product or service *"
+                  value={r.name}
+                  onChange={(e) =>
+                    onChange(
+                      rows.map((x) =>
+                        x.id === r.id ? { ...x, name: e.target.value, product_id: null } : x,
+                      ),
+                    )
+                  }
+                />
+                {priceList.length > 0 && (
+                  <PriceListPicker
+                    items={priceList}
+                    currency={currency}
+                    selectedName={r.name}
+                    buttonLabel=""
+                    onSelect={(item) => applyFromCatalog(r.id, item)}
+                  />
+                )}
+              </div>
+              <Input
+                className="h-8 text-xs tabular-nums"
+                placeholder="Qty"
+                inputMode="decimal"
+                value={r.qty}
+                onChange={(e) =>
+                  onChange(rows.map((x) => (x.id === r.id ? { ...x, qty: e.target.value } : x)))
+                }
+              />
+              <Input
+                className="h-8 text-xs"
+                placeholder="Unit"
+                value={r.unit}
+                onChange={(e) =>
+                  onChange(rows.map((x) => (x.id === r.id ? { ...x, unit: e.target.value } : x)))
+                }
+              />
+              <Input
+                className="h-8 text-xs tabular-nums"
+                placeholder="Rate"
+                inputMode="decimal"
+                value={r.price}
+                onChange={(e) =>
+                  onChange(rows.map((x) => (x.id === r.id ? { ...x, price: e.target.value } : x)))
+                }
+              />
+              <Input
+                className="h-8 text-xs tabular-nums"
+                placeholder="Cost"
+                inputMode="decimal"
+                value={r.estimated_cost}
+                onChange={(e) =>
+                  onChange(
+                    rows.map((x) =>
+                      x.id === r.id ? { ...x, estimated_cost: e.target.value } : x,
+                    ),
+                  )
+                }
+              />
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="size-8 text-destructive"
+                aria-label="Remove session item"
+                onClick={() => onChange(rows.filter((x) => x.id !== r.id))}
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+            </div>
+          ))}
+          {onApplyTotals && (clientSum > 0 || costSum > 0) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-muted-foreground">
+              <span>
+                Items total: {Math.round(clientSum * 100) / 100} {currency}
+                {costSum > 0 ? ` · Cost: ${Math.round(costSum * 100) / 100} ${currency}` : ""}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="min-h-6 px-2 text-[11px] text-primary"
+                onClick={() =>
+                  onApplyTotals(
+                    Math.round(clientSum * 100) / 100,
+                    Math.round(costSum * 100) / 100,
+                  )
+                }
+              >
+                Apply items total to session price
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function draftRowsToCategoryTeams(rows: readonly DraftCatRow[]): CategoryTeamAssignment[] {
@@ -424,6 +743,8 @@ export function MultiDaySessionsPanel({
     queryFn: () => catsFn({ data: { businessId, moduleKey: "projects" } }),
   });
 
+  const { data: priceList = [] } = useBusinessPriceList(businessId, canWrite);
+
   const [selectedProj, setSelectedProj] = useState<string | null>(null);
   const projectId = preselectedProjectId ?? selectedProj ?? projsQ.data?.[0]?.id ?? null;
   const activeProject = useMemo(
@@ -465,16 +786,23 @@ export function MultiDaySessionsPanel({
     categoryTeams: DraftCatRow[];
   } | null>(null);
 
-  const [dayForm, setDayForm] = useState({ label: "", day_date: "", location: "" });
+  const [dayForm, setDayForm] = useState({
+    label: "",
+    day_date: "",
+    day_end_date: "",
+    location: "",
+  });
   const [editingDay, setEditingDay] = useState<{
     id: string;
     label: string;
     day_date: string;
+    day_end_date: string;
     location: string;
   } | null>(null);
 
   const [sessForm, setSessForm] = useState({
     dayId: "",
+    session_date: "",
     session_name: "",
     session_type: "",
     start_time: "09:00",
@@ -489,12 +817,14 @@ export function MultiDaySessionsPanel({
     deliverables: "",
     notes: "",
     categoryTeams: [] as DraftCatRow[],
+    lineItems: [] as DraftSessionLine[],
   });
   const [teamPickerOpen, setTeamPickerOpen] = useState(false);
 
   const [editSession, setEditSession] = useState<{
     row: ProjectSessionRow;
     dayId: string;
+    session_date: string;
     session_name: string;
     session_type: string;
     start_time: string;
@@ -509,6 +839,7 @@ export function MultiDaySessionsPanel({
     deliverables: string;
     notes: string;
     categoryTeams: DraftCatRow[];
+    lineItems: DraftSessionLine[];
   } | null>(null);
 
   const activeDay = useMemo(
@@ -602,18 +933,29 @@ export function MultiDaySessionsPanel({
   async function onAddDay(e: FormEvent) {
     e.preventDefault();
     if (!projectId || !canWrite) return;
+    if (
+      dayForm.day_date &&
+      dayForm.day_end_date &&
+      dayForm.day_end_date < dayForm.day_date
+    ) {
+      toast.error("Day end date cannot be earlier than start date.");
+      return;
+    }
+    const nextDayNumber =
+      Math.max(0, ...(tlQ.data?.days ?? []).map((d) => Number(d.day_number ?? 0))) + 1;
     try {
       await addDayFn({
         data: {
           businessId,
           projectId,
-          day_number: (tlQ.data?.days.length ?? 0) + 1,
+          day_number: nextDayNumber,
           day_date: dayForm.day_date || null,
+          day_end_date: dayForm.day_end_date || null,
           label: dayForm.label.trim(),
           location: dayForm.location.trim(),
         },
       });
-      setDayForm({ label: "", day_date: "", location: "" });
+      setDayForm({ label: "", day_date: "", day_end_date: "", location: "" });
       await invalidateAll();
       toast.success("Day / phase added");
     } catch (err) {
@@ -623,6 +965,14 @@ export function MultiDaySessionsPanel({
 
   async function onSaveEditDay() {
     if (!editingDay || !editingDay.label.trim() || !canWrite) return;
+    if (
+      editingDay.day_date &&
+      editingDay.day_end_date &&
+      editingDay.day_end_date < editingDay.day_date
+    ) {
+      toast.error("Day end date cannot be earlier than start date.");
+      return;
+    }
     try {
       await updDayFn({
         data: {
@@ -630,6 +980,7 @@ export function MultiDaySessionsPanel({
           id: editingDay.id,
           label: editingDay.label.trim(),
           day_date: editingDay.day_date || null,
+          day_end_date: editingDay.day_end_date || null,
           location: editingDay.location.trim(),
           notes: "",
         },
@@ -663,6 +1014,17 @@ export function MultiDaySessionsPanel({
       assignedStaff: sessForm.staffIds,
       extraStaff: splitTags(sessForm.extraStaff),
     });
+    const savedLineItems = draftLinesToSaved(sessForm.lineItems);
+    const itemsClientTotal = savedLineItems.reduce((s, x) => s + x.qty * x.price, 0);
+    const itemsCostTotal = savedLineItems.reduce(
+      (s, x) => s + x.qty * (x.estimated_cost ?? 0),
+      0,
+    );
+    const manualDeliverables = splitTags(sessForm.deliverables);
+    const nextDeliverables =
+      manualDeliverables.length > 0
+        ? manualDeliverables
+        : savedLineItems.map((it) => (it.qty > 1 ? `${it.qty}× ${it.name}` : it.name)).slice(0, 30);
     try {
       const res = await addSessFn({
         data: {
@@ -670,24 +1032,31 @@ export function MultiDaySessionsPanel({
           projectId,
           dayId: activeDay?.id ?? null,
           dayDate: activeDay?.day_date ?? null,
-          session_number: (tlQ.data?.sessions.length ?? 0) + 1,
+          session_date: sessForm.session_date.trim() || null,
+          session_number:
+            Math.max(0, ...(tlQ.data?.sessions ?? []).map((s) => Number(s.session_number ?? 0))) + 1,
           session_name: sessForm.session_name.trim(),
           session_type: sessForm.session_type.trim(),
           start_time: sessForm.start_time || null,
           end_time: sessForm.end_time || null,
           location: sessForm.location.trim(),
-          budget: Number(sessForm.budget) || 0,
-          estimated_cost: Number(sessForm.estimated_cost) || 0,
+          budget: sessForm.budget.trim() !== "" ? Number(sessForm.budget) || 0 : itemsClientTotal,
+          estimated_cost:
+            sessForm.estimated_cost.trim() !== ""
+              ? Number(sessForm.estimated_cost) || 0
+              : itemsCostTotal,
           categories: merged.categories,
           assigned_staff: merged.assignedStaff,
           category_teams: merged.categoryTeams,
+          line_items: savedLineItems,
           assigned_resources: splitTags(sessForm.resources),
-          deliverables: splitTags(sessForm.deliverables),
+          deliverables: nextDeliverables,
           notes: sessForm.notes.trim(),
         },
       });
       setSessForm({
         ...sessForm,
+        session_date: "",
         session_name: "",
         session_type: "",
         location: "",
@@ -700,6 +1069,7 @@ export function MultiDaySessionsPanel({
         deliverables: "",
         notes: "",
         categoryTeams: [],
+        lineItems: [],
       });
       setTeamPickerOpen(false);
       await invalidateAll();
@@ -725,10 +1095,18 @@ export function MultiDaySessionsPanel({
     const standaloneExtras = s.assigned_staff.filter(
       (nm) => !knownStaffIds.has(nm) && !catTeamStaffSet.has(nm),
     );
+    const customDate =
+      typeof s.custom_values?.["session_date"] === "string"
+        ? (s.custom_values["session_date"] as string)
+        : "";
+    const lineItems = savedLinesToDraft(
+      normalizeSessionLineItems(s.custom_values?.["line_items"]),
+    );
 
     setEditSession({
       row: s,
       dayId: s.day_id ?? "",
+      session_date: customDate,
       session_name: s.session_name,
       session_type: s.session_type ?? "",
       start_time: s.start_time ? s.start_time.slice(0, 5) : "",
@@ -743,7 +1121,50 @@ export function MultiDaySessionsPanel({
       deliverables: s.deliverables.join(", "),
       notes: s.notes ?? "",
       categoryTeams: categoryTeamsToDraftRows(catTeams),
+      lineItems,
     });
+  }
+
+  async function onDuplicateSession(s: ProjectSessionRow) {
+    if (!projectId || !canWrite) return;
+    const catTeams = extractSessionCategoryTeams(s);
+    const customDate =
+      typeof s.custom_values?.["session_date"] === "string"
+        ? (s.custom_values["session_date"] as string)
+        : null;
+    const targetDay = tlQ.data?.days.find((d) => d.id === s.day_id) ?? null;
+    const lineItems = normalizeSessionLineItems(s.custom_values?.["line_items"]);
+    try {
+      await addSessFn({
+        data: {
+          businessId,
+          projectId,
+          dayId: s.day_id ?? null,
+          dayDate: targetDay?.day_date ?? null,
+          session_date: customDate,
+          session_number:
+            Math.max(0, ...(tlQ.data?.sessions ?? []).map((x) => Number(x.session_number ?? 0))) + 1,
+          session_name: `${s.session_name} (Copy)`.slice(0, 160),
+          session_type: s.session_type ?? "",
+          start_time: s.start_time ?? null,
+          end_time: s.end_time ?? null,
+          location: s.location ?? "",
+          budget: Number(s.budget ?? 0),
+          estimated_cost: Number(s.estimated_cost ?? 0),
+          categories: s.categories,
+          assigned_staff: s.assigned_staff,
+          category_teams: catTeams,
+          line_items: lineItems,
+          assigned_resources: s.assigned_resources,
+          deliverables: s.deliverables,
+          notes: s.notes ?? "",
+        },
+      });
+      await invalidateAll();
+      toast.success("Session duplicated");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
   }
 
   async function onSaveEditSession(e: FormEvent) {
@@ -756,6 +1177,7 @@ export function MultiDaySessionsPanel({
       assignedStaff: editSession.staffIds,
       extraStaff: splitTags(editSession.extraStaff),
     });
+    const savedLineItems = draftLinesToSaved(editSession.lineItems);
     const targetDay = tlQ.data?.days.find((d) => d.id === editSession.dayId) ?? null;
     try {
       const res = await updSessDetailsFn({
@@ -764,6 +1186,7 @@ export function MultiDaySessionsPanel({
           id: editSession.row.id,
           dayId: targetDay?.id ?? null,
           dayDate: targetDay?.day_date ?? null,
+          session_date: editSession.session_date.trim() || null,
           session_name: editSession.session_name.trim(),
           session_type: editSession.session_type.trim(),
           start_time: editSession.start_time || null,
@@ -774,6 +1197,7 @@ export function MultiDaySessionsPanel({
           categories: merged.categories,
           assigned_staff: merged.assignedStaff,
           category_teams: merged.categoryTeams,
+          line_items: savedLineItems,
           assigned_resources: splitTags(editSession.resources),
           deliverables: splitTags(editSession.deliverables),
           notes: editSession.notes.trim(),
@@ -958,7 +1382,7 @@ export function MultiDaySessionsPanel({
       {projectId && canWrite && (
         <div className="grid gap-4 lg:grid-cols-2">
           <SectionCard title={`Days / Phases (${spec.dayNoun})`}>
-            <form onSubmit={onAddDay} className="grid items-end gap-2.5 sm:grid-cols-3">
+            <form onSubmit={onAddDay} className="grid items-end gap-2.5 sm:grid-cols-4">
               <div className="grid gap-1">
                 <Label htmlFor="ms-day-label" className="text-[11px] font-medium text-muted-foreground">
                   {spec.dayNoun} label *
@@ -973,13 +1397,24 @@ export function MultiDaySessionsPanel({
               </div>
               <div className="grid gap-1">
                 <Label htmlFor="ms-day-date" className="text-[11px] font-medium text-muted-foreground">
-                  Date
+                  Start date
                 </Label>
                 <Input
                   id="ms-day-date"
                   type="date"
                   value={dayForm.day_date}
                   onChange={(e) => setDayForm({ ...dayForm, day_date: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-day-end-date" className="text-[11px] font-medium text-muted-foreground">
+                  End date (optional)
+                </Label>
+                <Input
+                  id="ms-day-end-date"
+                  type="date"
+                  value={dayForm.day_end_date}
+                  onChange={(e) => setDayForm({ ...dayForm, day_end_date: e.target.value })}
                 />
               </div>
               <div className="grid gap-1">
@@ -993,7 +1428,7 @@ export function MultiDaySessionsPanel({
                   onChange={(e) => setDayForm({ ...dayForm, location: e.target.value })}
                 />
               </div>
-              <Button type="submit" size="sm" variant="hero" className="sm:col-span-3 sm:w-fit">
+              <Button type="submit" size="sm" variant="hero" className="sm:col-span-4 sm:w-fit">
                 <Plus /> Add day / phase
               </Button>
             </form>
@@ -1008,7 +1443,7 @@ export function MultiDaySessionsPanel({
                       className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-2.5 py-2"
                     >
                       {isEditing ? (
-                        <div className="grid flex-1 gap-1.5 sm:grid-cols-3">
+                        <div className="grid flex-1 gap-1.5 sm:grid-cols-4">
                           <Input
                             className="h-7 text-xs"
                             value={editingDay.label}
@@ -1025,6 +1460,15 @@ export function MultiDaySessionsPanel({
                             }
                           />
                           <Input
+                            type="date"
+                            className="h-7 text-xs"
+                            title="Optional custom end date"
+                            value={editingDay.day_end_date}
+                            onChange={(e) =>
+                              setEditingDay({ ...editingDay, day_end_date: e.target.value })
+                            }
+                          />
+                          <Input
                             className="h-7 text-xs"
                             placeholder="Venue"
                             value={editingDay.location}
@@ -1038,7 +1482,11 @@ export function MultiDaySessionsPanel({
                           <b>
                             Day {d.day_number}: {d.label}
                           </b>
-                          {d.day_date ? ` · ${d.day_date}` : ""}
+                          {d.day_date
+                            ? d.day_end_date && d.day_end_date !== d.day_date
+                              ? ` · ${d.day_date} → ${d.day_end_date}`
+                              : ` · ${d.day_date}`
+                            : ""}
                           {d.location ? ` · ${d.location}` : ""}
                         </span>
                       )}
@@ -1070,6 +1518,25 @@ export function MultiDaySessionsPanel({
                           <>
                             <Button
                               type="button"
+                              size="sm"
+                              variant="outline"
+                              className="min-h-7 px-2 text-[11px]"
+                              onClick={() => {
+                                setSessForm((prev) => ({
+                                  ...prev,
+                                  dayId: d.id,
+                                  session_date: d.day_date ?? prev.session_date,
+                                  location: prev.location || d.location || "",
+                                }));
+                                document
+                                  .getElementById("ms-ses-name")
+                                  ?.focus();
+                              }}
+                            >
+                              <Plus className="size-3" /> Session
+                            </Button>
+                            <Button
+                              type="button"
                               size="icon"
                               variant="ghost"
                               className="size-7"
@@ -1079,6 +1546,7 @@ export function MultiDaySessionsPanel({
                                   id: d.id,
                                   label: d.label,
                                   day_date: d.day_date ?? "",
+                                  day_end_date: d.day_end_date ?? "",
                                   location: d.location ?? "",
                                 })
                               }
@@ -1126,6 +1594,17 @@ export function MultiDaySessionsPanel({
                     </option>
                   ))}
                 </select>
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="ms-ses-date" className="text-[11px] font-medium text-muted-foreground">
+                  Custom session date (optional override)
+                </Label>
+                <Input
+                  id="ms-ses-date"
+                  type="date"
+                  value={sessForm.session_date}
+                  onChange={(e) => setSessForm({ ...sessForm, session_date: e.target.value })}
+                />
               </div>
               <div className="grid gap-1">
                 <Label htmlFor="ms-ses-name" className="text-[11px] font-medium text-muted-foreground">
@@ -1209,6 +1688,22 @@ export function MultiDaySessionsPanel({
                   placeholder={`Internal est. cost (${locale.currency})`}
                   value={sessForm.estimated_cost}
                   onChange={(e) => setSessForm({ ...sessForm, estimated_cost: e.target.value })}
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <SessionLineItemsEditor
+                  rows={sessForm.lineItems}
+                  onChange={(next) => setSessForm({ ...sessForm, lineItems: next })}
+                  priceList={priceList}
+                  currency={locale.currency}
+                  onApplyTotals={(cTotal, estTotal) =>
+                    setSessForm((prev) => ({
+                      ...prev,
+                      budget: cTotal > 0 ? String(cTotal) : prev.budget,
+                      estimated_cost: estTotal > 0 ? String(estTotal) : prev.estimated_cost,
+                    }))
+                  }
                 />
               </div>
 
@@ -1344,6 +1839,11 @@ export function MultiDaySessionsPanel({
             <div className="space-y-3">
               {tlQ.data!.sessions.map((s) => {
                 const day = tlQ.data?.days.find((d) => d.id === s.day_id);
+                const customSessionDate =
+                  typeof s.custom_values?.["session_date"] === "string"
+                    ? (s.custom_values["session_date"] as string)
+                    : "";
+                const sessionLineItems = normalizeSessionLineItems(s.custom_values?.["line_items"]);
                 const catTeams = extractSessionCategoryTeams(s);
                 const catStaffSet = new Set(
                   catTeams.flatMap((t) => [...t.staffIds, ...t.staffNames]),
@@ -1367,6 +1867,11 @@ export function MultiDaySessionsPanel({
                           ? `Day ${day.day_number} (${day.label}${day.day_date ? ` · ${day.day_date}` : ""}) · `
                           : ""}
                         {s.session_name}{" "}
+                        {customSessionDate && customSessionDate !== (day?.day_date ?? "") && (
+                          <Badge variant="secondary" className="ml-1 text-[10px]">
+                            {customSessionDate}
+                          </Badge>
+                        )}
                         <Badge variant="outline" className="ml-1 text-[10px] capitalize">
                           {s.status.replace(/_/g, " ")}
                         </Badge>
@@ -1384,6 +1889,18 @@ export function MultiDaySessionsPanel({
                         {s.location ? ` · ${s.location}` : ""}
                         {canWrite && Number(s.budget) > 0 ? ` · ${locale.format(Number(s.budget))}` : ""}
                       </p>
+                      {sessionLineItems.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {sessionLineItems.map((it, idx) => (
+                            <Badge key={`${it.name}-${idx}`} variant="outline" className="text-[11px]">
+                              {it.item_type && it.item_type !== "service" ? `[${it.item_type}] ` : ""}
+                              {it.qty > 1 ? `${it.qty}× ` : ""}
+                              {it.name}
+                              {canWrite && it.price > 0 ? ` · ${locale.format(it.qty * it.price)}` : ""}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
 
                       {catTeams.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
@@ -1462,6 +1979,14 @@ export function MultiDaySessionsPanel({
                             onClick={() => openEditSessionDialog(s)}
                           >
                             <Pencil className="size-3.5" /> Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void onDuplicateSession(s)}
+                          >
+                            <Copy className="size-3.5" /> Duplicate
                           </Button>
                           <Button
                             type="button"
@@ -1662,6 +2187,15 @@ export function MultiDaySessionsPanel({
                 />
               </div>
               <div className="grid gap-1.5">
+                <Label htmlFor="es-date">Custom session date (optional override)</Label>
+                <Input
+                  id="es-date"
+                  type="date"
+                  value={editSession.session_date}
+                  onChange={(e) => setEditSession({ ...editSession, session_date: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-1.5">
                 <Label htmlFor="es-type">Type</Label>
                 <Input
                   id="es-type"
@@ -1716,6 +2250,25 @@ export function MultiDaySessionsPanel({
                   value={editSession.estimated_cost}
                   onChange={(e) =>
                     setEditSession({ ...editSession, estimated_cost: e.target.value })
+                  }
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <SessionLineItemsEditor
+                  rows={editSession.lineItems}
+                  onChange={(next) => setEditSession({ ...editSession, lineItems: next })}
+                  priceList={priceList}
+                  currency={locale.currency}
+                  onApplyTotals={(cTotal, estTotal) =>
+                    setEditSession((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            budget: cTotal > 0 ? String(cTotal) : prev.budget,
+                            estimated_cost: estTotal > 0 ? String(estTotal) : prev.estimated_cost,
+                          }
+                        : null,
+                    )
                   }
                 />
               </div>

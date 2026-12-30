@@ -160,10 +160,16 @@ export function defaultCapabilityEnabled(
       "food_recipes",
       "pos_billing",
       "inventory",
+      "projects",
+      "equipment_assets",
       "workforce_scheduling",
     ].includes(capability);
   }
-  if (t === "photography_videography") {
+  if (
+    t === "photography_videography" ||
+    t === "events_entertainment" ||
+    t === "media_printing_advertising"
+  ) {
     // STRICTLY NO KOT, BOT, TABLES, RESERVATIONS, OR RECIPES!
     return [
       "photo_studio",
@@ -171,23 +177,21 @@ export function defaultCapabilityEnabled(
       "contracts_vault",
       "projects",
       "bookings",
-      "workforce_scheduling",
-    ].includes(capability);
-  }
-  if (t === "events_entertainment") {
-    return [
-      "photo_studio",
-      "equipment_assets",
-      "contracts_vault",
-      "projects",
-      "bookings",
+      "pos_billing",
+      "inventory",
       "workforce_scheduling",
     ].includes(capability);
   }
   if (t === "travel_tourism") {
-    return ["bookings", "equipment_assets", "pos_billing", "workforce_scheduling"].includes(
-      capability,
-    );
+    return [
+      "bookings",
+      "equipment_assets",
+      "contracts_vault",
+      "projects",
+      "pos_billing",
+      "inventory",
+      "workforce_scheduling",
+    ].includes(capability);
   }
   if (
     [
@@ -199,16 +203,52 @@ export function defaultCapabilityEnabled(
       "chemical_pharma_distribution",
       "manufacturing_industrial",
       "farming_rural_agritech",
+      "pets_agriculture_nature",
     ].includes(t)
   ) {
-    return ["pos_billing", "inventory", "workforce_scheduling"].includes(capability);
+    return [
+      "pos_billing",
+      "inventory",
+      "equipment_assets",
+      "contracts_vault",
+      "projects",
+      "bookings",
+      "workforce_scheduling",
+    ].includes(capability);
   }
-  if (t === "media_printing_advertising") {
-    return ["photo_studio", "equipment_assets", "projects", "contracts_vault"].includes(capability);
+  if (
+    [
+      "healthcare_wellness",
+      "beauty_personal_care",
+      "automotive",
+      "home_services_repairs",
+      "real_estate_construction",
+      "rentals_leasing",
+      "technology_communication",
+      "education_coaching",
+      "custom",
+    ].includes(t)
+  ) {
+    // STRICTLY NO food KOT/BOT/Tables/Recipes! Full bookings, projects, POS, inventory, equipment & contracts enabled.
+    return [
+      "bookings",
+      "projects",
+      "pos_billing",
+      "inventory",
+      "equipment_assets",
+      "contracts_vault",
+      "workforce_scheduling",
+    ].includes(capability);
   }
-  // Safe default for clinics, salons, education, automotive, professional services, custom, etc.
+  // Safe default for consulting, legal, finance, spiritual, government, or unrecognized types.
   // NEVER enables restaurant KOT/BOT/Tables by default!
-  return ["bookings", "projects", "workforce_scheduling"].includes(capability);
+  return [
+    "bookings",
+    "projects",
+    "pos_billing",
+    "contracts_vault",
+    "workforce_scheduling",
+  ].includes(capability);
 }
 
 /**

@@ -33,11 +33,8 @@ type CategoryTool = OptionalTool | CategoryModuleTool;
 const CATEGORY_MODULE_IDS = new Set<string>(CATEGORY_MODULE_TOOLS.map((tool) => tool.id));
 const CATEGORY_IDS = new Set<string>([...OPTIONAL_IDS, ...CATEGORY_MODULE_IDS]);
 
-/** Walk-in / appointment businesses that do not send priced quotations. */
-const NO_QUOTES = new Set([
-  "food_beverage", "beauty_personal_care", "healthcare_wellness", "religious_astrological_spiritual",
-  "government_public_services", "retail_ecommerce", "pets_agriculture_nature", "education_coaching", "finance_banking",
-]);
+/** High-velocity counter businesses that hide formal quotations by default (can still be enabled in Choose tools or wholesale/catering overrides). */
+const NO_QUOTES = new Set(["food_beverage", "retail_ecommerce"]);
 
 /** Tools hidden by default for a business category (unknown categories hide nothing). */
 export function defaultHiddenTools(businessType: string | null | undefined): OptionalTool[] {

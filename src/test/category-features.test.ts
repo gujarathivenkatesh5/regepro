@@ -19,8 +19,11 @@ describe("category tool visibility", () => {
   });
   it("keeps industry module defaults and owner overrides through menu saves", () => {
     expect(toolVisible("healthcare_wellness", "menu", {})).toBe(false);
+    expect(toolVisible("healthcare_wellness", "quotes", {})).toBe(true);
+    expect(toolVisible("beauty_personal_care", "quotes", {})).toBe(true);
+    expect(toolVisible("education_coaching", "quotes", {})).toBe(true);
     expect(toolVisible("healthcare_wellness", "menu", { menu: true })).toBe(true);
-    expect(overridesFor("healthcare_wellness", { menu: true, orders: false, rooms: false, shoots: false, quotes: false })).toEqual({ menu: true });
+    expect(overridesFor("healthcare_wellness", { menu: true, orders: false, rooms: false, shoots: false, quotes: true })).toEqual({ menu: true });
   });
   it("ignores unknown or malformed stored choices", () => {
     expect(cleanOverrides({ quotes: "yes", hack: true, awards: false })).toEqual({ awards: false });

@@ -498,6 +498,56 @@ const INDUSTRY_TOOLS_HUB_LABELS: Record<string, { label: string; subLabel: strin
     subLabel: "Tech Delivery Hub",
     description: "Implementation sprints, device/IT assets, rollouts & client milestones.",
   },
+  manufacturing_industrial: {
+    label: "Production, BOM & Plant Ops",
+    subLabel: "Manufacturing Hub",
+    description: "Production batches, shop-floor equipment, quality checks & dispatch schedules.",
+  },
+  building_materials_hardware: {
+    label: "Site Supply, Quotes & Fleet",
+    subLabel: "Hardware & Supply Hub",
+    description: "Contractor estimates, phased material dispatches, fleet loads & site schedules.",
+  },
+  publishing_stationery: {
+    label: "Print Runs, Editions & Orders",
+    subLabel: "Publishing & Print Hub",
+    description: "Print production stages, press machines, bulk orders & distribution.",
+  },
+  fashion_lifestyle: {
+    label: "Custom Tailoring & Lookbooks",
+    subLabel: "Atelier & Boutique Hub",
+    description: "Bespoke fittings, alteration schedules, designer orders & boutique stock.",
+  },
+  pets_agriculture_nature: {
+    label: "Vet Care, Grooming & Nursery",
+    subLabel: "Vet & Pet Care Hub",
+    description: "Pet care plans, grooming slots, vet equipment & farm/garden supply jobs.",
+  },
+  farming_rural_agritech: {
+    label: "Crop Advisory, Inputs & Fleet",
+    subLabel: "Agri-Tech Operations",
+    description: "Field visits, crop programs, farm equipment allocations & rural supply schedules.",
+  },
+  chemical_pharma_distribution: {
+    label: "Batches, Cold-Chain & Supply",
+    subLabel: "Pharma & Chemical Hub",
+    description: "Batch compliance, cold-chain allocations, stockists & B2B schedules.",
+  },
+  government_public_services: {
+    label: "Citizen Cases, Permits & Field",
+    subLabel: "Public Service Desk",
+    description: "Application queues, permit approvals, field inspections & public programs.",
+  },
+  religious_astrological_spiritual: {
+    label: "Ceremonies, Consults & Events",
+    subLabel: "Temple & Advisory Hub",
+    description: "Ceremony bookings, priest schedules, festival preparations & hall bookings.",
+  },
+  custom: {
+    label: "Service Ops, Jobs & Schedules",
+    subLabel: "Business Operations Hub",
+    description: "Custom workflows, multi-day client schedules, equipment & deliverables.",
+  },
 };
 
 export function resolveOwnerHubDisplay(
@@ -675,6 +725,21 @@ export function resolveOwnerSubTabDisplay(
   if (subId === "queue") {
     if (ctx.businessType === "healthcare_wellness") return { label: "OPD Queue Tokens", keywords: "patient token waiting room" };
     if (ctx.businessType === "beauty_personal_care") return { label: "Walk-in Queue", keywords: "walkin queue waitlist display" };
+    if (ctx.industryCategory === "sports_fitness_wellness") return { label: "Class Check-in Queue", keywords: "gym checkin token queue" };
+  }
+  if (subId === "appointments") {
+    if (ctx.businessType === "healthcare_wellness") return { label: "Patient Appointments", keywords: `${baseKeywords} opd doctor slot` };
+    if (ctx.businessType === "beauty_personal_care") return { label: "Salon Appointments", keywords: `${baseKeywords} stylist chair bridal` };
+    if (ctx.businessType === "automotive") return { label: "Service Bay Bookings", keywords: `${baseKeywords} workshop vehicle slot` };
+    if (ctx.industryCategory === "sports_fitness_wellness") return { label: "Class & Trainer Slots", keywords: `${baseKeywords} trainer workout session` };
+  }
+  if (subId === "quotes") {
+    if (ctx.businessType === "healthcare_wellness") return { label: "Care & Treatment Estimates", keywords: `${baseKeywords} treatment package quote` };
+    if (ctx.businessType === "automotive") return { label: "Job Estimates & Quotes", keywords: `${baseKeywords} repair service quote` };
+    if (ctx.businessType === "building_materials_hardware" || ctx.businessType === "real_estate_construction") {
+      return { label: "BOQ & Site Estimates", keywords: `${baseKeywords} boq tender phase estimate` };
+    }
+    if (ctx.businessType === "manufacturing_industrial") return { label: "RFQ & Bulk Quotes", keywords: `${baseKeywords} rfq batch quote` };
   }
   return { label: baseLabel, keywords: baseKeywords };
 }
@@ -893,6 +958,27 @@ export function resolveWorkHubDisplay(
   if (ctx.businessType === "automotive") return "Workshop, Bays & Bookings";
   if (ctx.businessType === "education_coaching") return "Classes, Batches & Bookings";
   if (ctx.businessType === "events_entertainment") return "Events, Gear & Schedules";
+  if (ctx.businessType === "real_estate_construction" || ctx.industryCategory === "construction_building_infrastructure") {
+    return "Sites, Phases & Supply";
+  }
+  if (ctx.businessType === "rentals_leasing") {
+    return ctx.industryCategory === "transport_logistics_delivery"
+      ? "Fleet, Trips & Dispatch"
+      : "Rentals, Fleet & Bookings";
+  }
+  if (ctx.businessType === "manufacturing_industrial" || ctx.businessType === "building_materials_hardware") {
+    return "Production, Quotes & Supply";
+  }
+  if (ctx.businessType === "legal_notary_compliance" || ctx.businessType === "finance_banking" || ctx.businessType === "business_professional_services") {
+    return "Consults, Matters & Docs";
+  }
+  if (ctx.businessType === "home_services_repairs") return "Dispatch, Jobs & Bookings";
+  if (ctx.businessType === "fashion_lifestyle" || ctx.businessType === "jewelry_accessories") {
+    return "Showroom, Custom Orders & POS";
+  }
+  if (ctx.businessType === "pets_agriculture_nature" || ctx.businessType === "farming_rural_agritech") {
+    return "Care, Field & Catalogue";
+  }
   if (isCommerceWorkspace(ctx)) return "POS, Catalogue & Orders";
   return "Bookings, Jobs & Operations";
 }

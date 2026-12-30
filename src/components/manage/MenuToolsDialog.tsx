@@ -21,7 +21,8 @@ import {
   overridesFor,
 } from "@/lib/category-features";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
-import { evaluateFeatureApplicability } from "@/lib/feature-registry";
+import { evaluateFeatureApplicability, customerWordForContext } from "@/lib/feature-registry";
+import { catalogueWord } from "@/lib/operations";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
 
 /** Lets the owner show or hide optional dashboard tools on top of the defaults for their business type. */
@@ -57,8 +58,11 @@ export function MenuToolsDialog({
       ...baseCtx,
       toolOverrides: overrides,
     });
+    const localizedLabel =
+      tool.id === "menu" ? `${catalogueWord(businessType).title} & items` : tool.label;
     return {
       ...tool,
+      label: localizedLabel,
       suggested: suggestedEval.defaultEnabled,
       current: currentEval.applicable && (currentEval.ownerOverride ?? currentEval.defaultEnabled),
       reason: suggestedEval.reason,
@@ -100,7 +104,9 @@ export function MenuToolsDialog({
             Suggested for{" "}
             <CategoryIcon id={type.id} className="inline size-4 align-[-2px] text-primary" />{" "}
             {type.label}. Switched-off tools stay hidden from your sidebar until you turn them back
-            on here. Reviews, feedback, leads, customers and settings are always shown.
+            on here. Reviews, feedback, leads,{" "}
+            {customerWordForContext({ businessType, industryCategory }).many.toLowerCase()} and
+            settings are always shown.
           </DialogDescription>
         </DialogHeader>
         <ul className="grid gap-2">

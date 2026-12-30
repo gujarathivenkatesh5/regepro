@@ -18,12 +18,15 @@ export type MultiSessionQuoteItem = {
   tax: number;
   unit?: string;
   product_id?: string | null;
+  item_type?: "service" | "product" | "package";
   day_number?: number;
   day_label?: string;
   day_date?: string;
+  day_end_date?: string;
   session_key?: string;
   session_name?: string;
   session_type?: string;
+  session_date?: string;
   start_time?: string;
   end_time?: string;
   location?: string;
@@ -37,6 +40,7 @@ export type MultiSessionQuoteItem = {
 export type MultiSessionDraftLine = {
   id: string;
   name: string;
+  itemType?: "service" | "product" | "package";
   serviceRole: string;
   description: string;
   qty: string;
@@ -54,6 +58,7 @@ export type MultiSessionDraftSession = {
   id: string;
   sessionName: string;
   sessionType: string;
+  sessionDate?: string;
   startTime: string;
   endTime: string;
   location: string;
@@ -66,6 +71,7 @@ export type MultiSessionDraftDay = {
   dayNumber: number;
   dayLabel: string;
   dayDate: string;
+  endDate?: string;
   location: string;
   sessions: MultiSessionDraftSession[];
 };
@@ -74,6 +80,7 @@ export type SessionGroupSummary = {
   sessionKey: string;
   sessionName: string;
   sessionType: string;
+  sessionDate?: string;
   startTime: string;
   endTime: string;
   location: string;
@@ -90,6 +97,7 @@ export type DayGroupSummary = {
   dayNumber: number;
   dayLabel: string;
   dayDate: string;
+  endDate?: string;
   location: string;
   sessions: SessionGroupSummary[];
   clientSubtotal: number;
@@ -633,7 +641,8 @@ export function draftDaysFromSavedItems(savedItems: readonly MultiSessionQuoteIt
     const dayNo = typeof it.day_number === "number" && it.day_number > 0 ? Math.floor(it.day_number) : fallbackDayNo;
     const dayLabel = (it.day_label ?? "").trim() || `Day ${dayNo}`;
     const dayDate = (it.day_date ?? "").trim();
-    const dayKey = `${dayNo}::${dayLabel.toLowerCase()}::${dayDate}`;
+    const endDate = (it.day_end_date ?? "").trim();
+    const dayKey = `${dayNo}::${dayLabel.toLowerCase()}::${dayDate}::${endDate}`;
     let day = dayMap.get(dayKey);
     if (!day) {
       day = {
@@ -641,6 +650,7 @@ export function draftDaysFromSavedItems(savedItems: readonly MultiSessionQuoteIt
         dayNumber: dayNo,
         dayLabel,
         dayDate,
+        ...(endDate ? { endDate } : {}),
         location: (it.location ?? "").trim(),
         sessions: [],
       };
@@ -648,12 +658,14 @@ export function draftDaysFromSavedItems(savedItems: readonly MultiSessionQuoteIt
     }
 
     const sesName = (it.session_name ?? "").trim() || "Session 1";
+    const sesDate = (it.session_date ?? "").trim();
     const startTime = (it.start_time ?? "").trim();
     const endTime = (it.end_time ?? "").trim();
     const sesLoc = (it.location ?? "").trim();
     let ses = day.sessions.find(
       (s) =>
         s.sessionName.toLowerCase() === sesName.toLowerCase() &&
+        (s.sessionDate ?? "") === sesDate &&
         s.startTime === startTime &&
         s.endTime === endTime,
     );
@@ -662,6 +674,7 @@ export function draftDaysFromSavedItems(savedItems: readonly MultiSessionQuoteIt
         id: nextDraftUid("ses"),
         sessionName: sesName,
         sessionType: (it.session_type ?? "").trim(),
+        ...(sesDate ? { sessionDate: sesDate } : {}),
         startTime,
         endTime,
         location: sesLoc,
@@ -674,6 +687,7 @@ export function draftDaysFromSavedItems(savedItems: readonly MultiSessionQuoteIt
     ses.lines.push({
       id: nextDraftUid("ln"),
       name: it.name,
+      ...(it.item_type ? { itemType: it.item_type } : {}),
       serviceRole: (it.service_role ?? "").trim(),
       description: it.description ?? "",
       qty: String(it.qty ?? 1),
@@ -737,13 +751,15 @@ export function groupQuoteItemsBySession(rawItems: unknown): MultiSessionQuoteAn
     const dayNo = typeof it.day_number === "number" && it.day_number > 0 ? Math.floor(it.day_number) : 1;
     const dayLabel = String(it.day_label ?? "").trim() || `Day ${dayNo}`;
     const dayDate = String(it.day_date ?? "").trim();
-    const dayKey = `${dayNo}::${dayLabel.toLowerCase()}::${dayDate}`;
+    const dayEndDate = String(it.day_end_date ?? "").trim();
+    const dayKey = `${dayNo}::${dayLabel.toLowerCase()}::${dayDate}::${dayEndDate}`;
     let day = dayMap.get(dayKey);
     if (!day) {
       day = {
         dayNumber: dayNo,
         dayLabel,
         dayDate,
+        ...(dayEndDate ? { endDate: dayEndDate } : {}),
         location: String(it.location ?? "").trim(),
         sessions: [],
         clientSubtotal: 0,
@@ -754,15 +770,17 @@ export function groupQuoteItemsBySession(rawItems: unknown): MultiSessionQuoteAn
     }
 
     const sessionName = String(it.session_name ?? "").trim() || "Session";
+    const sessionDate = String(it.session_date ?? "").trim();
     const startTime = String(it.start_time ?? "").trim();
     const endTime = String(it.end_time ?? "").trim();
-    const sessionKey = `${dayKey}::${sessionName.toLowerCase()}::${startTime}::${endTime}`;
+    const sessionKey = `${dayKey}::${sessionName.toLowerCase()}::${sessionDate}::${startTime}::${endTime}`;
     let ses = day.sessions.find((s) => s.sessionKey === sessionKey);
     if (!ses) {
       ses = {
         sessionKey,
         sessionName,
         sessionType: String(it.session_type ?? "").trim(),
+        ...(sessionDate ? { sessionDate } : {}),
         startTime,
         endTime,
         location: String(it.location ?? "").trim(),
@@ -826,12 +844,15 @@ export function sanitizePublicQuoteItems(items: readonly MultiSessionQuoteItem[]
       ...(typeof it.day_number === "number" ? { day_number: it.day_number } : {}),
       ...(it.day_label ? { day_label: it.day_label } : {}),
       ...(it.day_date ? { day_date: it.day_date } : {}),
+      ...(it.day_end_date ? { day_end_date: it.day_end_date } : {}),
       ...(it.session_name ? { session_name: it.session_name } : {}),
       ...(it.session_type ? { session_type: it.session_type } : {}),
+      ...(it.session_date ? { session_date: it.session_date } : {}),
       ...(it.start_time ? { start_time: it.start_time } : {}),
       ...(it.end_time ? { end_time: it.end_time } : {}),
       ...(it.location ? { location: it.location } : {}),
       ...(it.service_role ? { service_role: it.service_role } : {}),
+      ...(it.item_type ? { item_type: it.item_type } : {}),
     };
     return out;
   });
@@ -846,6 +867,17 @@ export function validateMultiSessionDays(days: readonly MultiSessionDraftDay[]):
   for (let dIdx = 0; dIdx < days.length; dIdx++) {
     const day = days[dIdx]!;
     const dayLabel = day.dayLabel.trim() || `Day ${dIdx + 1}`;
+    const startD = (day.dayDate ?? "").trim();
+    const endD = (day.endDate ?? "").trim();
+    if (
+      startD &&
+      endD &&
+      /^\d{4}-\d{2}-\d{2}$/.test(startD) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(endD) &&
+      endD < startD
+    ) {
+      return `${dayLabel}: End date cannot be earlier than start date.`;
+    }
     for (const ses of day.sessions) {
       const sesLabel = ses.sessionName.trim() || "Session";
       for (const line of ses.lines) {
@@ -885,11 +917,13 @@ export function flattenDraftDaysToSavedItems(
     const dayNumber = dIdx + 1;
     const dayLabel = (day.dayLabel.trim() || `Day ${dayNumber}`).slice(0, 100);
     const dayDate = day.dayDate.trim().slice(0, 20);
+    const dayEndDate = (day.endDate ?? "").trim().slice(0, 20);
     const dayLocation = day.location.trim().slice(0, 160);
 
     for (const ses of day.sessions) {
       const sessionName = (ses.sessionName.trim() || "Session").slice(0, 120);
       const sessionType = ses.sessionType.trim().slice(0, 80);
+      const sessionDate = (ses.sessionDate ?? "").trim().slice(0, 20);
       const startTime = ses.startTime.trim().slice(0, 16);
       const endTime = ses.endTime.trim().slice(0, 16);
       const sessionLocation = (ses.location.trim() || dayLocation).slice(0, 160);
@@ -918,11 +952,14 @@ export function flattenDraftDaysToSavedItems(
           tax,
           unit: line.unit.trim().slice(0, 20),
           product_id: line.productId,
+          ...(line.itemType && line.itemType !== "service" ? { item_type: line.itemType } : {}),
           day_number: dayNumber,
           day_label: dayLabel,
           ...(dayDate ? { day_date: dayDate } : {}),
+          ...(dayEndDate ? { day_end_date: dayEndDate } : {}),
           session_name: sessionName,
           ...(sessionType ? { session_type: sessionType } : {}),
+          ...(sessionDate ? { session_date: sessionDate } : {}),
           ...(startTime ? { start_time: startTime } : {}),
           ...(endTime ? { end_time: endTime } : {}),
           ...(sessionLocation ? { location: sessionLocation } : {}),
@@ -941,8 +978,21 @@ export function flattenDraftDaysToSavedItems(
 export type DerivedProjectDay = {
   day_number: number;
   day_date: string | null;
+  day_end_date?: string | null;
   label: string;
   location: string;
+};
+
+export type SessionLineItem = {
+  name: string;
+  description?: string;
+  qty: number;
+  unit?: string;
+  price: number;
+  estimated_cost?: number;
+  item_type?: "service" | "product" | "package";
+  product_id?: string | null;
+  service_role?: string;
 };
 
 export type DerivedProjectSession = {
@@ -961,6 +1011,7 @@ export type DerivedProjectSession = {
   deliverables: string[];
   day_date: string | null;
   category_teams: CategoryTeamAssignment[];
+  line_items: SessionLineItem[];
 };
 
 const UUID_LIKE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1163,17 +1214,38 @@ export function buildProjectScheduleFromQuote(rawItems: unknown): {
 
   for (const day of analysis.days) {
     const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(day.dayDate) ? day.dayDate : null;
+    const cleanEndDate =
+      day.endDate && /^\d{4}-\d{2}-\d{2}$/.test(day.endDate) ? day.endDate : null;
     if (cleanDate) dates.push(cleanDate);
+    if (cleanEndDate) dates.push(cleanEndDate);
     days.push({
       day_number: day.dayNumber,
       day_date: cleanDate,
+      ...(cleanEndDate ? { day_end_date: cleanEndDate } : {}),
       label: day.dayLabel.slice(0, 120),
       location: day.location.slice(0, 200),
     });
 
     for (const ses of day.sessions) {
+      const sesCustomDate =
+        ses.sessionDate && /^\d{4}-\d{2}-\d{2}$/.test(ses.sessionDate)
+          ? ses.sessionDate
+          : cleanDate;
+      if (sesCustomDate) dates.push(sesCustomDate);
       const catTeamRows: CategoryTeamAssignment[] = [];
+      const lineItems: SessionLineItem[] = [];
       for (const it of ses.items) {
+        lineItems.push({
+          name: it.name,
+          ...(it.description ? { description: it.description } : {}),
+          qty: Number(it.qty ?? 1),
+          ...(it.unit ? { unit: it.unit } : {}),
+          price: Number(it.price ?? 0),
+          ...(it.estimated_cost != null ? { estimated_cost: Number(it.estimated_cost) } : {}),
+          ...(it.item_type ? { item_type: it.item_type } : {}),
+          ...(it.product_id ? { product_id: it.product_id } : {}),
+          ...(it.service_role ? { service_role: it.service_role } : {}),
+        });
         const category = (it.service_role || ses.sessionType || it.name).trim();
         if (!category) continue;
         catTeamRows.push({
@@ -1207,8 +1279,9 @@ export function buildProjectScheduleFromQuote(rawItems: unknown): {
         assigned_staff: mergedSession.assignedStaff.slice(0, 30),
         assigned_resources: ses.resources.slice(0, 30),
         deliverables,
-        day_date: cleanDate,
+        day_date: sesCustomDate,
         category_teams: mergedSession.categoryTeams,
+        line_items: lineItems,
       });
     }
   }

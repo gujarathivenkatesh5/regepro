@@ -21,14 +21,21 @@ import {
   type MultiSessionDraftLine,
   type MultiSessionDraftSession,
 } from "@/lib/multi-session-quote";
-import { findPrice, type PriceItem } from "@/lib/quote-rules";
+import { findPrice, inferItemTypeFromSource, type PriceItem } from "@/lib/quote-rules";
+import { PriceListPicker } from "./PriceListPicker";
 
 type TeamMember = { id: string; full_name: string };
 
-function emptyLine(name = "", serviceRole = "", unit = "service"): MultiSessionDraftLine {
+function emptyLine(
+  name = "",
+  serviceRole = "",
+  unit = "service",
+  itemType: "service" | "product" | "package" = "service",
+): MultiSessionDraftLine {
   return {
     id: nextDraftUid("ln"),
     name,
+    itemType,
     serviceRole,
     description: "",
     qty: "1",
@@ -171,7 +178,6 @@ export function MultiSessionQuoteBuilder({
   }
 
   function removeDay(dayId: string) {
-    if (days.length <= 1) return;
     onChange(
       days
         .filter((d) => d.id !== dayId)
@@ -179,19 +185,24 @@ export function MultiSessionQuoteBuilder({
     );
   }
 
-  function addDay() {
-    const nextNo = days.length + 1;
-    onChange([
-      ...days,
-      {
-        id: nextDraftUid("day"),
-        dayNumber: nextNo,
-        dayLabel: `Day ${nextNo}`,
-        dayDate: "",
-        location: "",
-        sessions: [emptySession(1)],
-      },
-    ]);
+  function addDay(afterDayId?: string) {
+    const newDay: MultiSessionDraftDay = {
+      id: nextDraftUid("day"),
+      dayNumber: days.length + 1,
+      dayLabel: `Day ${days.length + 1}`,
+      dayDate: "",
+      endDate: "",
+      location: "",
+      sessions: [emptySession(1)],
+    };
+    if (!afterDayId) {
+      onChange([...days, newDay]);
+      return;
+    }
+    const idx = days.findIndex((d) => d.id === afterDayId);
+    const next = [...days];
+    next.splice(idx >= 0 ? idx + 1 : next.length, 0, newDay);
+    onChange(next.map((d, i) => ({ ...d, dayNumber: i + 1 })));
   }
 
   function duplicateDay(day: MultiSessionDraftDay) {
@@ -203,7 +214,8 @@ export function MultiSessionQuoteBuilder({
         id: nextDraftUid("day"),
         dayNumber: nextNo,
         dayLabel: `${day.dayLabel} (Copy)`,
-        dayDate: "",
+        dayDate: day.dayDate,
+        ...(day.endDate ? { endDate: day.endDate } : {}),
         sessions: day.sessions.map((s) => ({
           ...s,
           id: nextDraftUid("ses"),
@@ -211,6 +223,24 @@ export function MultiSessionQuoteBuilder({
         })),
       },
     ]);
+  }
+
+  function duplicateSession(dayId: string, ses: MultiSessionDraftSession) {
+    onChange(
+      days.map((d) => {
+        if (d.id !== dayId) return d;
+        const copy: MultiSessionDraftSession = {
+          ...ses,
+          id: nextDraftUid("ses"),
+          sessionName: `${ses.sessionName} (Copy)`,
+          lines: ses.lines.map((l) => ({ ...l, id: nextDraftUid("ln") })),
+        };
+        const idx = d.sessions.findIndex((s) => s.id === ses.id);
+        const nextSessions = [...d.sessions];
+        nextSessions.splice(idx >= 0 ? idx + 1 : nextSessions.length, 0, copy);
+        return { ...d, sessions: nextSessions };
+      }),
+    );
   }
 
   function updateSession(dayId: string, sesId: string, patch: Partial<MultiSessionDraftSession>) {
@@ -236,7 +266,7 @@ export function MultiSessionQuoteBuilder({
   function removeSession(dayId: string, sesId: string) {
     onChange(
       days.map((d) => {
-        if (d.id !== dayId || d.sessions.length <= 1) return d;
+        if (d.id !== dayId) return d;
         return { ...d, sessions: d.sessions.filter((s) => s.id !== sesId) };
       }),
     );
@@ -267,27 +297,42 @@ export function MultiSessionQuoteBuilder({
     );
   }
 
+  function applyCatalogItemToLine(
+    dayId: string,
+    sesId: string,
+    line: MultiSessionDraftLine,
+    hit: PriceItem,
+  ) {
+    const switched =
+      line.productId !== hit.productId ||
+      line.name.trim().toLowerCase() !== hit.name.trim().toLowerCase();
+    updateLine(dayId, sesId, line.id, {
+      name: hit.name,
+      itemType: hit.itemType ?? inferItemTypeFromSource(hit.source),
+      serviceRole: line.serviceRole || hit.name.trim(),
+      price: hit.price > 0 || switched || !line.price ? String(hit.price) : line.price,
+      description: switched || !line.description ? hit.description : line.description,
+      unit: switched || !line.unit ? hit.unit || (hit.itemType === "product" ? "pcs" : "service") : line.unit,
+      tax: switched ? (hit.tax == null ? line.tax || "0" : String(hit.tax)) : hit.tax == null ? line.tax : String(hit.tax),
+      productId: hit.productId,
+    });
+  }
+
   function pickPriceForLine(dayId: string, sesId: string, line: MultiSessionDraftLine, name: string) {
     const hit = findPrice(priceList, name);
     if (hit) {
-      const switched =
-        line.productId !== hit.productId ||
-        line.name.trim().toLowerCase() !== hit.name.trim().toLowerCase();
-      updateLine(dayId, sesId, line.id, {
-        name,
-        serviceRole: line.serviceRole || name.trim(),
-        price: switched || !line.price ? String(hit.price) : line.price,
-        description: switched || !line.description ? hit.description : line.description,
-        unit: switched || !line.unit ? hit.unit : line.unit,
-        tax: switched ? (hit.tax == null ? "0" : String(hit.tax)) : hit.tax == null ? line.tax : String(hit.tax),
-        productId: hit.productId,
-      });
+      applyCatalogItemToLine(dayId, sesId, line, { ...hit, name });
     } else {
       updateLine(dayId, sesId, line.id, { name, productId: null });
     }
   }
 
-  function addRoleOrCustomLine(dayId: string, sesId: string, roleName = "") {
+  function addRoleOrCustomLine(
+    dayId: string,
+    sesId: string,
+    roleName = "",
+    itemType: "service" | "product" | "package" = "service",
+  ) {
     onChange(
       days.map((d) => {
         if (d.id !== dayId) return d;
@@ -297,7 +342,9 @@ export function MultiSessionQuoteBuilder({
             if (s.id !== sesId) return s;
             const hit = roleName ? findPrice(priceList, roleName) : undefined;
             const hasOnlyBlank = s.lines.length === 1 && !s.lines[0]!.name.trim();
-            const created = emptyLine(roleName, roleName, hit?.unit || (roleName ? "unit" : "service"));
+            const defaultUnit =
+              hit?.unit || (itemType === "product" ? "pcs" : itemType === "package" ? "package" : roleName ? "unit" : "service");
+            const created = emptyLine(roleName, roleName, defaultUnit, hit?.itemType ?? itemType);
             if (hit) {
               created.price = String(hit.price);
               created.description = hit.description;
@@ -495,6 +542,21 @@ export function MultiSessionQuoteBuilder({
 
       {/* Per-day and per-session builder cards */}
       <div className="grid gap-3">
+        {days.length === 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-border p-4 text-xs text-muted-foreground">
+            <span>No days or phases added yet. Add a custom day/phase or load a template above.</span>
+            {!disabled && (
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="hero" onClick={() => addDay()}>
+                  <Plus className="size-3.5" /> Add Day / Phase
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => applyBlueprint()}>
+                  Load Template
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
         {days.map((day, dIdx) => {
           const dayPrice = roundMoney(
             day.sessions.reduce(
@@ -523,22 +585,33 @@ export function MultiSessionQuoteBuilder({
                   </Badge>
                   <Input
                     aria-label={`Day ${dIdx + 1} label`}
-                    className="h-8 w-56 font-medium"
+                    className="h-8 w-52 font-medium"
                     maxLength={100}
                     disabled={disabled}
                     placeholder={`e.g. ${spec.dayNoun} 1`}
                     value={day.dayLabel}
                     onChange={(e) => updateDay(day.id, { dayLabel: e.target.value })}
                   />
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     <Calendar className="size-3.5 text-muted-foreground" aria-hidden />
                     <Input
                       aria-label={`Day ${dIdx + 1} date`}
                       type="date"
                       className="h-8 w-36 text-xs"
                       disabled={disabled}
+                      title="Start / single date"
                       value={day.dayDate}
                       onChange={(e) => updateDay(day.id, { dayDate: e.target.value })}
+                    />
+                    <span className="text-[11px] text-muted-foreground">to</span>
+                    <Input
+                      aria-label={`Day ${dIdx + 1} end date`}
+                      type="date"
+                      className="h-8 w-36 text-xs"
+                      disabled={disabled}
+                      title="Optional custom end date (for multi-day phases)"
+                      value={day.endDate ?? ""}
+                      onChange={(e) => updateDay(day.id, { endDate: e.target.value })}
                     />
                   </div>
                   <div className="flex items-center gap-1">
@@ -562,6 +635,15 @@ export function MultiSessionQuoteBuilder({
                     <>
                       <Button
                         type="button"
+                        size="sm"
+                        variant="outline"
+                        className="min-h-8 px-2 text-xs"
+                        onClick={() => addSession(day.id)}
+                      >
+                        <Plus className="size-3" /> Add session
+                      </Button>
+                      <Button
+                        type="button"
                         size="icon"
                         variant="ghost"
                         className="size-8"
@@ -576,7 +658,6 @@ export function MultiSessionQuoteBuilder({
                         size="icon"
                         variant="ghost"
                         className="size-8 text-destructive"
-                        disabled={days.length <= 1}
                         title="Remove day"
                         aria-label={`Remove Day ${dIdx + 1}`}
                         onClick={() => removeDay(day.id)}
@@ -589,6 +670,16 @@ export function MultiSessionQuoteBuilder({
               </div>
 
               <div className="grid gap-2.5">
+                {day.sessions.length === 0 && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
+                    <span>No sessions on this day yet.</span>
+                    {!disabled && (
+                      <Button type="button" size="sm" variant="outline" onClick={() => addSession(day.id)}>
+                        <Plus className="size-3" /> Add session
+                      </Button>
+                    )}
+                  </div>
+                )}
                 {day.sessions.map((ses, sIdx) => (
                   <div
                     key={ses.id}
@@ -601,7 +692,7 @@ export function MultiSessionQuoteBuilder({
                         </span>
                         <Input
                           aria-label={`Day ${dIdx + 1} Session ${sIdx + 1} name`}
-                          className="h-8 w-48 text-xs font-medium"
+                          className="h-8 w-44 text-xs font-medium"
                           maxLength={120}
                           disabled={disabled}
                           placeholder={`e.g. ${spec.sessionNoun}`}
@@ -612,13 +703,24 @@ export function MultiSessionQuoteBuilder({
                         />
                         <Input
                           aria-label={`Day ${dIdx + 1} Session ${sIdx + 1} type`}
-                          className="h-8 w-36 text-xs"
+                          className="h-8 w-32 text-xs"
                           maxLength={80}
                           disabled={disabled}
                           placeholder={`e.g. ${spec.multiDayBlueprintPresets[0]?.days[0]?.sessions[0]?.sessionType || "Stage / Phase"}`}
                           value={ses.sessionType}
                           onChange={(e) =>
                             updateSession(day.id, ses.id, { sessionType: e.target.value })
+                          }
+                        />
+                        <Input
+                          aria-label={`Day ${dIdx + 1} Session ${sIdx + 1} custom date`}
+                          type="date"
+                          className="h-8 w-36 text-xs"
+                          disabled={disabled}
+                          title="Optional custom date for this session (overrides Day date)"
+                          value={ses.sessionDate ?? ""}
+                          onChange={(e) =>
+                            updateSession(day.id, ses.id, { sessionDate: e.target.value })
                           }
                         />
                         <div className="flex items-center gap-1 text-xs">
@@ -657,21 +759,35 @@ export function MultiSessionQuoteBuilder({
                           }
                         />
                       </div>
-                      {!disabled && day.sessions.length > 1 && (
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="size-7 text-destructive"
-                          aria-label={`Remove ${ses.sessionName}`}
-                          onClick={() => removeSession(day.id, ses.id)}
-                        >
-                          <X className="size-3.5" />
-                        </Button>
+                      {!disabled && (
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="size-7"
+                            title="Duplicate session"
+                            aria-label={`Duplicate ${ses.sessionName}`}
+                            onClick={() => duplicateSession(day.id, ses)}
+                          >
+                            <Copy className="size-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="size-7 text-destructive"
+                            title="Remove session"
+                            aria-label={`Remove ${ses.sessionName}`}
+                            onClick={() => removeSession(day.id, ses.id)}
+                          >
+                            <X className="size-3.5" />
+                          </Button>
+                        </div>
                       )}
                     </div>
 
-                    {/* Session line items (services, crew roles, deliverables, resources) */}
+                    {/* Session line items (products, services, packages, crew roles, deliverables) */}
                     <div className="grid gap-2">
                       {ses.lines.map((line, lIdx) => {
                         const qNum = parseStrictDecimal(line.qty) ?? 0;
@@ -683,19 +799,47 @@ export function MultiSessionQuoteBuilder({
                             key={line.id}
                             className="grid gap-1.5 rounded-lg border border-border/70 bg-background/60 p-2 text-xs"
                           >
-                            <div className="grid gap-1.5 sm:grid-cols-[minmax(150px,1.4fr)_minmax(110px,1fr)_62px_68px_90px_90px_62px_auto] sm:items-center">
-                              <Input
-                                aria-label={`Line ${lIdx + 1} service or deliverable`}
-                                className="h-8 text-xs"
-                                list="qt-price-list"
-                                maxLength={160}
+                            <div className="grid gap-1.5 sm:grid-cols-[88px_minmax(170px,1.5fr)_minmax(100px,1fr)_58px_64px_86px_86px_58px_auto] sm:items-center">
+                              <select
+                                aria-label={`Line ${lIdx + 1} item type`}
+                                className="h-8 rounded-md border border-input bg-background px-1.5 text-xs"
                                 disabled={disabled}
-                                placeholder="Deliverable / crew service *"
-                                value={line.name}
+                                value={line.itemType ?? "service"}
                                 onChange={(e) =>
-                                  pickPriceForLine(day.id, ses.id, line, e.target.value)
+                                  updateLine(day.id, ses.id, line.id, {
+                                    itemType: e.target.value as "service" | "product" | "package",
+                                  })
                                 }
-                              />
+                              >
+                                <option value="service">Service</option>
+                                <option value="product">Product</option>
+                                <option value="package">Package</option>
+                              </select>
+                              <div className="flex min-w-0 items-center gap-1">
+                                <Input
+                                  aria-label={`Line ${lIdx + 1} service or deliverable`}
+                                  className="h-8 min-w-0 flex-1 text-xs"
+                                  list="qt-price-list"
+                                  maxLength={160}
+                                  disabled={disabled}
+                                  placeholder="Product, service or deliverable *"
+                                  value={line.name}
+                                  onChange={(e) =>
+                                    pickPriceForLine(day.id, ses.id, line, e.target.value)
+                                  }
+                                />
+                                {!disabled && priceList.length > 0 && (
+                                  <PriceListPicker
+                                    items={priceList}
+                                    currency={currency}
+                                    selectedName={line.name}
+                                    buttonLabel=""
+                                    onSelect={(hit) =>
+                                      applyCatalogItemToLine(day.id, ses.id, line, hit)
+                                    }
+                                  />
+                                )}
+                              </div>
                               <Input
                                 aria-label={`Line ${lIdx + 1} custom role`}
                                 className="h-8 text-xs"
@@ -921,15 +1065,24 @@ export function MultiSessionQuoteBuilder({
                           size="sm"
                           variant="glass"
                           className="h-7 px-2.5 text-xs"
-                          onClick={() => addRoleOrCustomLine(day.id, ses.id, "")}
+                          onClick={() => addRoleOrCustomLine(day.id, ses.id, "", "service")}
                         >
-                          <Plus className="size-3" /> Add custom deliverable
+                          <Plus className="size-3" /> Add custom service
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2.5 text-xs"
+                          onClick={() => addRoleOrCustomLine(day.id, ses.id, "", "product")}
+                        >
+                          <Plus className="size-3" /> Add custom product
                         </Button>
                         {suggestedRoles.slice(0, 10).map((role) => (
                           <button
                             key={role}
                             type="button"
-                            onClick={() => addRoleOrCustomLine(day.id, ses.id, role)}
+                            onClick={() => addRoleOrCustomLine(day.id, ses.id, role, "service")}
                             className="rounded-full border border-dashed border-border px-2.5 py-0.5 text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
                           >
                             + {role}
@@ -942,15 +1095,26 @@ export function MultiSessionQuoteBuilder({
               </div>
 
               {!disabled && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="justify-self-start text-xs"
-                  onClick={() => addSession(day.id)}
-                >
-                  <Plus className="size-3.5" /> Add session to {day.dayLabel || `Day ${dIdx + 1}`}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="text-xs"
+                    onClick={() => addSession(day.id)}
+                  >
+                    <Plus className="size-3.5" /> Add session to {day.dayLabel || `Day ${dIdx + 1}`}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="text-xs"
+                    onClick={() => addDay(day.id)}
+                  >
+                    <Plus className="size-3.5" /> Insert Day after
+                  </Button>
+                </div>
               )}
             </section>
           );
@@ -959,7 +1123,7 @@ export function MultiSessionQuoteBuilder({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         {!disabled && (
-          <Button type="button" size="sm" variant="outline" onClick={addDay}>
+          <Button type="button" size="sm" variant="outline" onClick={() => addDay()}>
             <Plus className="size-3.5" /> Add Day / Phase
           </Button>
         )}

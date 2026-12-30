@@ -66,7 +66,11 @@ export function QuoteScheduleView({
             <div>
               <h3 className="font-semibold text-foreground">
                 {day.dayLabel}
-                {day.dayDate ? ` · ${day.dayDate}` : ""}
+                {day.dayDate
+                  ? day.endDate && day.endDate !== day.dayDate
+                    ? ` · ${day.dayDate} → ${day.endDate}`
+                    : ` · ${day.dayDate}`
+                  : ""}
               </h3>
               {day.location && <p className="text-xs text-muted-foreground">{day.location}</p>}
             </div>
@@ -84,6 +88,9 @@ export function QuoteScheduleView({
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-xs">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-semibold text-foreground">{ses.sessionName}</span>
+                    {ses.sessionDate && ses.sessionDate !== day.dayDate && (
+                      <Badge variant="secondary">{ses.sessionDate}</Badge>
+                    )}
                     {ses.sessionType && <Badge variant="outline">{ses.sessionType}</Badge>}
                     {(ses.startTime || ses.endTime) && (
                       <span className="text-muted-foreground tabular-nums">
@@ -115,6 +122,11 @@ export function QuoteScheduleView({
                         <tr key={idx} className="border-b border-border/40 align-top last:border-0">
                           <td className="py-1.5 pr-2">
                             <span className="font-medium text-foreground">{it.name}</span>
+                            {it.item_type && it.item_type !== "service" && (
+                              <Badge variant="outline" className="ml-1.5 px-1 py-0 text-[10px] capitalize">
+                                {it.item_type}
+                              </Badge>
+                            )}
                             {it.service_role &&
                               it.service_role.toLowerCase() !== it.name.toLowerCase() && (
                                 <span className="ml-1.5 text-[11px] text-muted-foreground">

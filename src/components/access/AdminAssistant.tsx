@@ -8,7 +8,13 @@ import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/db";
 import { askAdminAssistant } from "@/lib/admin-assistant.functions";
 
-const EXAMPLES = ["Why can't I add an API key?", "How can I increase my AI usage limit?", "Which features are included in my subscription?", "Why can't my employee access SEO?"];
+const EXAMPLES = [
+  "Where do I create multi-day multi-session quotations & assign staff?",
+  "Why can't my employee access Quotations or Multi-Day Projects?",
+  "Why can't I add an API key?",
+  "Where do I manage order/quote auto-selected review links?",
+  "Which features are included in my subscription?",
+];
 
 /** Read-only help assistant: explains access and points to the right screen; it never changes settings. */
 export function AdminAssistant({ open, onOpenChange, businessId, initial }: { open: boolean; onOpenChange: (o: boolean) => void; businessId: string | null; initial?: string }) {

@@ -54,6 +54,7 @@ import { amountDue, SHOOT_LABELS, type ShootStatus } from "@/lib/operations";
 import { emitLiveSync } from "@/lib/live-sync";
 import { errMsg } from "./ShareLink";
 import { useBusinessLocale } from "@/components/ops/common";
+import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
 import { invitationOrigin } from "@/lib/public-origin";
 
 type Shoot = StaffShootRow;
@@ -228,14 +229,24 @@ export function ShootsTab({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {onNavigate && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onNavigate("calendars")}
-                >
-                  <Calendar className="size-3.5" /> Calendar
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onNavigate("customisation_engine")}
+                  >
+                    Multi-day sessions &amp; schedules
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onNavigate("calendars")}
+                  >
+                    <Calendar className="size-3.5" /> Calendar
+                  </Button>
+                </>
               )}
               <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
                 <RefreshCw className="size-3.5" /> Refresh
@@ -295,8 +306,17 @@ export function ShootsTab({
                         )}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="secondary">{SHOOT_LABELS[s.status as ShootStatus]}</Badge>
+                      {s.status !== "cancelled" && (
+                        <CopyOrderReviewLinkButton
+                          businessId={businessId}
+                          orderId={s.id}
+                          source="studio_shoots"
+                          orderLabel={s.title}
+                          className="h-8"
+                        />
+                      )}
                       <Button type="button" size="sm" variant="glass" onClick={() => setEdit(s)}>
                         <Pencil /> Open
                       </Button>

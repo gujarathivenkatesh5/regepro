@@ -88,6 +88,10 @@ import {
   summarizeLeadIntelForAi,
 } from "./crm-lead-import";
 import {
+  formatQuoteScheduleDigest,
+  type MultiSessionQuoteItem,
+} from "./multi-session-quote";
+import {
   conversionRate,
   groupLeads,
   isOpen,
@@ -386,7 +390,7 @@ async function loadRecordFacts(opts: {
         loadAllActivities("lead_id", l.id),
         sb
           .from("quotations")
-          .select("number, total, status, title")
+          .select("number, total, status, title, items")
           .eq("lead_id", l.id)
           .eq("business_id", businessId)
           .order("created_at", { ascending: false })
@@ -642,10 +646,16 @@ async function loadRecordFacts(opts: {
         due: a.due_at?.slice(0, 16) ?? null,
         done: a.due_at ? Boolean(a.done_at) : true,
       })),
-      quotations: ((quotes ?? []) as { number: string; total: number; status: string; title: string }[]).map((q) => ({
-        ...q,
-        total: Number(q.total),
-      })),
+      quotations: ((quotes ?? []) as { number: string; total: number; status: string; title: string; items?: unknown }[]).map((q) => {
+        const digest = formatQuoteScheduleDigest(q.items);
+        return {
+          number: q.number,
+          title: q.title,
+          status: q.status,
+          total: Number(q.total),
+          ...(digest ? { scheduleSummary: digest } : {}),
+        };
+      }),
       __meta: {
         recordUpdatedAt: computeLeadContentRevision(l),
         leadTypeConfirmed: resolvedTypeInfo.confirmed,
@@ -676,7 +686,7 @@ async function loadRecordFacts(opts: {
       loadAllActivities("customer_id", c.id),
       sb
         .from("quotations")
-        .select("number, total, status, title")
+        .select("number, total, status, title, items")
         .eq("customer_id", c.id)
         .eq("business_id", businessId)
         .order("created_at", { ascending: false })
@@ -908,10 +918,16 @@ async function loadRecordFacts(opts: {
         due: a.due_at?.slice(0, 16) ?? null,
         done: a.due_at ? Boolean(a.done_at) : true,
       })),
-      quotations: ((quotesRes.data ?? []) as { number: string; total: number; status: string; title: string }[]).map((q) => ({
-        ...q,
-        total: Number(q.total),
-      })),
+      quotations: ((quotesRes.data ?? []) as { number: string; total: number; status: string; title: string; items?: MultiSessionQuoteItem[] }[]).map((q) => {
+        const digest = formatQuoteScheduleDigest(q.items);
+        return {
+          number: q.number,
+          title: q.title,
+          status: q.status,
+          total: Number(q.total),
+          ...(digest ? { scheduleSummary: digest } : {}),
+        };
+      }),
       __meta: {
         recordUpdatedAt: computeLeadContentRevision({
           name: c.name,

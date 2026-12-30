@@ -30,11 +30,17 @@ export function OrderReviewBanner({ s }: { s: ReviewWriterState }) {
         ? "Takeaway / Pickup"
         : order.mode === "invoice"
           ? "Invoice / Counter"
-          : order.tableLabel
-            ? `Table ${order.tableLabel}`
-            : isFoodBusiness
-              ? "Dine-in"
-              : "In-store / Counter";
+          : order.mode === "quotation"
+            ? "Quotation / Proposal"
+            : order.mode === "multi_day_project"
+              ? "Multi-Day Schedule"
+              : order.mode === "shoot"
+                ? "Shoot / Event"
+                : order.tableLabel
+                  ? `Table ${order.tableLabel}`
+                  : isFoodBusiness
+                    ? "Dine-in"
+                    : "In-store / Counter";
 
   function addDish() {
     if (s.addCustomOrderDish(newDish)) setNewDish("");

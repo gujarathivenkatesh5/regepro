@@ -5,6 +5,7 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createPublicClient } from "./public-client.server";
+import { sanitizePublicQuoteItems, type MultiSessionQuoteItem } from "./multi-session-quote";
 import { countryLocale } from "./world-locale";
 
 const bid = z.string().regex(BUSINESS_ID_RE, "Invalid business");
@@ -74,13 +75,20 @@ export const cancelBooking = createServerFn({ method: "POST" }).inputValidator((
   .handler(({ data }) => call<{ number: string; status: string }>("cancel_booking", { _token: data.token }));
 
 export type PublicQuote = {
-  number: string; title: string; items: { name: string; description: string; qty: number; price: number; tax: number; unit?: string }[];
+  number: string; title: string; items: MultiSessionQuoteItem[];
   subtotal: number; discount: number; tax_total: number; total: number; currency: string; status: string; valid_until: string | null;
   notes: string; terms: string; created_at: string; decided_at: string | null;
   business: { name: string; phone: string | null; email: string | null; address: string | null; logo_url: string | null };
 } | null;
 export const getPublicQuote = createServerFn({ method: "GET" }).inputValidator((d: { token: string }) => ({ token: linkToken.parse(d.token) }))
-  .handler(({ data }) => call<PublicQuote>("quote_public", { _token: data.token }));
+  .handler(async ({ data }) => {
+    const q = await call<PublicQuote>("quote_public", { _token: data.token });
+    if (!q) return null;
+    return {
+      ...q,
+      items: sanitizePublicQuoteItems(Array.isArray(q.items) ? q.items : []),
+    };
+  });
 export const answerQuote = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ token: linkToken, accept: z.boolean(), name: z.string().trim().min(1).max(120), comment: z.string().max(1000) }).parse(d))
   .handler(({ data }) => call<string>("decide_quote", { _token: data.token, _accept: data.accept, _name: data.name, _comment: data.comment }));

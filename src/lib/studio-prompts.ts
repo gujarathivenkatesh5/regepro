@@ -24,52 +24,52 @@ export type StudioAssistant = (typeof STUDIO_ASSISTANTS)[number]["id"];
 
 export const STUDIO_STARTER_PROMPTS: Record<StudioAssistant, readonly string[]> = {
   business: [
-    "Give me my top 3 priorities this week based on my live numbers.",
-    "Where am I leaking revenue or customer trust right now?",
+    "Give me my top 3 priorities this week based on my live numbers, orders, bookings, and projects.",
+    "Where am I leaking revenue across quotes, unpaid invoices, or customer follow-ups?",
   ],
   sales: [
-    "Which lead source and stage should I focus on first today?",
-    "Give me a 3-step plan to clear overdue follow-ups and close open quotes.",
+    "Which leads and multi-day quotations should I follow up first today?",
+    "Give me a 3-step plan to convert sent quotations into active schedules and invoices.",
   ],
   support: [
     "Summarise my ticket load and suggest how to clear overdue tickets faster.",
-    "Draft 3 reusable calm reply templates for common customer delays.",
+    "Draft 3 reusable calm reply templates for common customer or delivery delays.",
   ],
   workforce: [
-    "Spot patterns in attendance/leave and suggest supportive check-in topics.",
-    "Help me build a smoother shift handoff checklist for the team.",
+    "Spot patterns in attendance, leave, and multi-session crew workload to suggest check-ins.",
+    "Help me build a smoother shift & event handoff checklist for my roles.",
   ],
   marketing: [
-    "Build a 2-week campaign calendar using my active offers and reviews.",
+    "Build a 2-week campaign calendar using our active offers, online shop, and post-order reviews.",
     "Suggest 3 WhatsApp-ready promotional ideas (no invented discounts).",
   ],
   seo: [
     "Explain my top 3 website/listing fixes in plain English, ranked by impact.",
-    "Suggest local content ideas matching my target keywords.",
+    "Suggest local content ideas matching my target keywords and services.",
   ],
   bi: [
-    "Give an executive scorecard comparing sales, reviews, support, and stock.",
-    "What single metric needs attention most this week and why?",
+    "Give an executive scorecard across leads, quotes, projects, orders, reviews, support, and stock.",
+    "Which operational bottleneck (unassigned sessions, low stock, or overdue tickets) needs attention first?",
   ],
   loyalty: [
-    "How can I nudge active card holders with rewards waiting to visit again?",
-    "Design a polite win-back plan for lapsed customers using our cards.",
+    "How can I nudge active card holders and online shop repeat buyers with rewards waiting?",
+    "Design a polite win-back plan for lapsed customers using our cards and post-order review links.",
   ],
   bookings: [
-    "How do we reduce no-shows and cancellations from our booking numbers?",
-    "Suggest reminder message timing for upcoming appointments.",
+    "How do we streamline appointments, shoots, and multi-day session handoffs from our current volume?",
+    "Suggest reminder & confirmation timing for upcoming multi-day events or appointments.",
   ],
   inventory: [
     "Which low/out-of-stock items should we reorder first and what to check?",
     "Help me tighten reorder alerts and supplier follow-up steps.",
   ],
   finance: [
-    "Diagnose my unpaid invoices vs expenses and suggest cashflow steps.",
+    "Diagnose my unpaid invoices, quotation pipeline, and expenses for quick cashflow wins.",
     "Which expense categories should I review first this month?",
   ],
   appreciation: [
     "Turn our recent customer appreciation into positive team coaching notes.",
-    "Draft a short warm recognition announcement celebrating team strengths.",
+    "Draft a short warm recognition announcement celebrating crew & frontline teams.",
   ],
 };
 

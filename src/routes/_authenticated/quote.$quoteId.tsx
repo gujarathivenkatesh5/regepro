@@ -5,10 +5,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/db";
 import { supabase } from "@/integrations/supabase/client";
-import { formatMoney, roundMoney, type QuoteItem } from "@/lib/crm-rules";
+import { formatMoney, type QuoteItem } from "@/lib/crm-rules";
+import { QuoteScheduleView } from "@/components/crm/QuoteScheduleView";
+import { type MultiSessionQuoteItem } from "@/lib/multi-session-quote";
 import { localeForCurrency } from "@/lib/world-locale";
 
-type SavedQuoteItem = QuoteItem & { unit?: string };
+type SavedQuoteItem = QuoteItem & MultiSessionQuoteItem;
 
 const STATUS_LABEL: Record<string, string> = {
   draft: "Draft",
@@ -102,20 +104,9 @@ function QuotePrint() {
           </section>
         )}
         {q.title && <h2 className="mt-6 break-words font-semibold">{q.title}</h2>}
-        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[540px] tabular-nums text-sm">
-          <thead className="border-b border-border text-left text-xs text-muted-foreground"><tr><th className="py-2">Item</th><th className="py-2 text-right">Qty</th><th className="py-2 text-right">Price</th><th className="py-2 text-right">Tax</th><th className="py-2 text-right">Amount</th></tr></thead>
-          <tbody>
-            {items.map((i, n) => (
-              <tr key={n} className="border-b border-border/60 align-top">
-                <td className="py-2">{i.name}{i.description && <p className="text-xs text-muted-foreground">{i.description}</p>}</td>
-                <td className="py-2 text-right">{i.qty}{i.unit ? ` ${i.unit}` : ""}</td>
-                <td className="py-2 text-right">{formatMoney(i.price, q.currency)}</td>
-                <td className="py-2 text-right">{i.tax}%</td>
-                <td className="py-2 text-right">{formatMoney(roundMoney(i.qty * i.price), q.currency)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table></div>
+        <div className="mt-4">
+          <QuoteScheduleView items={items} currency={q.currency} showTeam />
+        </div>
         <dl className="ml-auto mt-4 grid w-64 grid-cols-2 gap-1 tabular-nums text-sm">
           <dt>Subtotal</dt><dd className="text-right">{formatMoney(Number(q.subtotal), q.currency)}</dd>
           {Number(q.discount) > 0 && <><dt>Discount</dt><dd className="text-right">− {formatMoney(Number(q.discount), q.currency)}</dd></>}

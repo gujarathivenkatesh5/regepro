@@ -7,8 +7,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PublicShell, publicHead } from "@/components/public/PublicShell";
+import { QuoteScheduleView } from "@/components/crm/QuoteScheduleView";
 import { answerQuote, getPublicQuote } from "@/lib/ops-public.functions";
-import { formatMoney, localDateYmd, roundMoney } from "@/lib/crm-rules";
+import { formatMoney, localDateYmd } from "@/lib/crm-rules";
 import { canCustomerDecide } from "@/lib/quote-rules";
 import { localeForCurrency } from "@/lib/world-locale";
 
@@ -98,12 +99,7 @@ function QuotePage() {
             <p className="text-muted-foreground">{[q.business.address, q.business.phone, q.business.email].filter(Boolean).join(" · ")}</p></div>
           <div className="text-right tabular-nums"><p>Date: {new Date(q.created_at).toLocaleDateString(locale)}</p>{q.valid_until && <p>Valid until: {q.valid_until}</p>}<p className="font-medium">{STATUS[status] ?? status}</p></div>
         </div>
-        <div className="overflow-x-auto"><table className="w-full min-w-[520px]">
-          <thead className="text-left text-xs text-muted-foreground"><tr><th className="px-2 py-1">Item</th><th className="px-2 py-1">Qty</th><th className="px-2 py-1">Price</th><th className="px-2 py-1">Tax</th><th className="px-2 py-1 text-right">Amount</th></tr></thead>
-          <tbody>{q.items.map((i, n) => (
-            <tr key={n} className="border-t border-border align-top"><td className="px-2 py-1.5"><p className="font-medium">{i.name}</p>{i.description && <p className="text-xs text-muted-foreground">{i.description}</p>}</td>
-              <td className="px-2 py-1.5 tabular-nums">{i.qty}{i.unit ? ` ${i.unit}` : ""}</td><td className="px-2 py-1.5 tabular-nums">{formatMoney(i.price, cur)}</td><td className="px-2 py-1.5 tabular-nums">{i.tax}%</td><td className="px-2 py-1.5 text-right tabular-nums">{formatMoney(roundMoney(i.qty * i.price), cur)}</td></tr>))}</tbody>
-        </table></div>
+        <QuoteScheduleView items={q.items} currency={cur} />
         <dl className="ml-auto grid w-full max-w-xs grid-cols-2 gap-1 tabular-nums">
           <dt>Subtotal</dt><dd className="text-right">{formatMoney(q.subtotal, cur)}</dd>
           {q.discount > 0 && <><dt>Discount</dt><dd className="text-right">− {formatMoney(q.discount, cur)}</dd></>}

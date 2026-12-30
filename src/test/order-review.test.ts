@@ -247,5 +247,67 @@ describe("post-order review matching & owner custom design rules", () => {
       orderKeywords: ["Good product quality", "Helpful staff"],
     });
     expect(invoicePrompt).toContain("verified billed purchase / service invoice");
+
+    const weddingQuoteOrder: PublicOrderReviewContext = {
+      orderId: "550e8400-e29b-41d4-a716-446655440009",
+      orderNo: 302,
+      mode: "quotation",
+      tableLabel: "",
+      createdAt: "2026-12-30T13:00:00Z",
+      items: [
+        { name: "Traditional Photography", qty: 2, category: "Wedding Ceremony" },
+        { name: "Candid Photography", qty: 2, category: "Sangeet" },
+        { name: "Drone / Aerial Coverage", qty: 1, category: "Wedding Ceremony" },
+      ],
+    };
+    const quoteSeed = deriveOrderReviewSeed({
+      order: weddingQuoteOrder,
+      services: [],
+      checklist: [],
+      dynamicAspects: [],
+      activeStyle: "classic",
+      config: { autoSelectOrderedItems: true, behavior: "match_style", additionalKeywords: [] },
+      businessType: "photography_videography",
+    });
+    expect(quoteSeed.orderedItems).toEqual([
+      "Traditional Photography",
+      "Candid Photography",
+      "Drone / Aerial Coverage",
+    ]);
+    expect(quoteSeed.keywords).toContain("Matched the agreed quote");
+
+    const projectSeed = deriveOrderReviewSeed({
+      order: { ...weddingQuoteOrder, mode: "multi_day_project" },
+      services: [],
+      checklist: [],
+      dynamicAspects: [],
+      activeStyle: "classic",
+      config: { autoSelectOrderedItems: true, behavior: "match_style", additionalKeywords: [] },
+      businessType: "events_entertainment",
+    });
+    expect(projectSeed.keywords).toContain("Smooth multi-day coordination");
+
+    const multiPrompt = buildReviewPrompt({
+      businessName: "Lumiere Weddings",
+      location: "Hyderabad",
+      businessType: "photography_videography",
+      isGenderSpecific: false,
+      reviewerGender: "",
+      rating: 5,
+      serviceName: "Wedding Coverage",
+      combinedServices: "Traditional Photography, Candid Photography",
+      serviceType: "one-time",
+      serviceCategory: "General",
+      staff: null,
+      experience: "",
+      language: DEFAULT_REVIEW_SETTINGS.defaultLanguage,
+      tone: "natural",
+      length: "medium",
+      orderedItems: ["Traditional Photography", "Candid Photography", "Drone / Aerial Coverage"],
+      orderMode: "multi_day_project",
+      orderKeywords: ["Smooth multi-day coordination", "Coordinated team"],
+    });
+    expect(multiPrompt).toContain("multi-day / multi-session project");
+    expect(multiPrompt).toContain("Drone / Aerial Coverage");
   });
 });

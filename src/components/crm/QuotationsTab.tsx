@@ -3,7 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Copy, Download, FileText, Link2, Loader2, Lock, Plus, Printer, Search, Trash2, X } from "lucide-react";
+import { Calendar, Copy, Download, FileText, Layers, Link2, Loader2, Lock, Plus, Printer, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,6 +23,20 @@ import { formatMoney, localDateYmd, parseStrictDecimal, quoteTotals, roundMoney,
 import { invoicePaymentStatus } from "@/lib/ops-rules";
 import { crmAccess, useCrmRefs } from "./useCrmRefs";
 import { buildPriceList, calcQuoteDiscount, canConvertToInvoice, findPrice, quoteShareUrl, type PriceItem } from "@/lib/quote-rules";
+import { MultiSessionQuoteBuilder } from "./MultiSessionQuoteBuilder";
+import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
+import {
+  createDraftDaysFromBlueprint,
+  draftDaysFromSavedItems,
+  flattenDraftDaysToSavedItems,
+  groupQuoteItemsBySession,
+  isMultiSessionQuote,
+  validateMultiSessionDays,
+  type MultiSessionDraftDay,
+  type MultiSessionQuoteItem,
+} from "@/lib/multi-session-quote";
+import { syncQuoteToProjectSchedule } from "@/lib/customisation-engine.functions";
+import { emitLiveSync } from "@/lib/live-sync";
 import { invitationOrigin } from "@/lib/public-origin";
 
 type Quote = Tables<"quotations">;
@@ -288,15 +302,30 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
                   else invBadge = { variant: "outline", label: "Invoiced · unpaid" };
                 }
               }
+              const summary = groupQuoteItemsBySession(x.items);
               return (
                 <li key={x.id} className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm">
                   <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpenId(x.id)}>
                     <p className="break-words font-medium"><span className="font-mono">{x.number}</span> · {who(x) || "No customer"}{x.title ? ` · ${x.title}` : ""}</p>
-                    <p className="text-xs text-muted-foreground">{new Date(x.created_at).toLocaleDateString()}{x.valid_until ? ` · valid until ${x.valid_until}` : ""}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {new Date(x.created_at).toLocaleDateString()}
+                      {x.valid_until ? ` · valid until ${x.valid_until}` : ""}
+                      {summary.isMultiSession ? ` · ${summary.totalDays} day(s), ${summary.totalSessions} session(s)` : ""}
+                    </p>
                   </button>
                   <span className="font-medium">{formatMoney(Number(x.total), x.currency)}</span>
+                  {summary.isMultiSession && <Badge variant="outline">Multi-day ({summary.totalSessions})</Badge>}
                   {invBadge && <Badge variant={invBadge.variant}>{invBadge.label}</Badge>}
                   <Badge variant={x.status === "accepted" ? "default" : "secondary"}>{STATUS_LABEL_MAP.get(x.status) ?? x.status}</Badge>
+                  {["sent", "accepted"].includes(x.status) && (
+                    <CopyOrderReviewLinkButton
+                      businessId={businessId}
+                      orderId={x.id}
+                      source="quotations"
+                      orderLabel={x.number}
+                      className="h-8"
+                    />
+                  )}
                   <Button asChild size="icon" variant="ghost" aria-label={`Print ${x.number}`}><Link to="/quote/$quoteId" params={{ quoteId: x.id }} target="_blank"><Printer /></Link></Button>
                 </li>
               );
@@ -339,7 +368,7 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
 
 type Row = { name: string; description: string; qty: string; price: string; tax: string; unit: string; product_id: string | null };
 const blankRow: Row = { name: "", description: "", qty: "1", price: "", tax: "18", unit: "", product_id: null };
-type SavedItem = QuoteItem & { unit?: string; product_id?: string | null };
+type SavedItem = MultiSessionQuoteItem;
 
 function QuoteEditor({
   businessId,
@@ -369,6 +398,7 @@ function QuoteEditor({
   onSaved: () => void;
 }) {
   const navigate = useNavigate();
+  const syncScheduleFn = useServerFn(syncQuoteToProjectSchedule);
   const docCurrency = quote?.currency || currency;
   const teamMap = useMemo(() => new Map(team.map((t) => [t.id, t.full_name])), [team]);
   const [createdInvoiceId, setCreatedInvoiceId] = useState<string | null>(null);
@@ -376,14 +406,25 @@ function QuoteEditor({
   const locked = !!quote && (!!activeInvoiceId || ["accepted", "rejected", "expired"].includes(quote.status));
   const inputsDisabled = readOnly || locked;
 
+  const initialIsMulti = isMultiSessionQuote(quote?.items);
+  const [builderMode, setBuilderMode] = useState<"standard" | "multi">(
+    initialIsMulti ? "multi" : "standard",
+  );
   const [rows, setRows] = useState<Row[]>(() => {
     const items = (quote?.items as SavedItem[] | undefined) ?? [];
     return items.length ? items.map((i) => ({ name: i.name, description: i.description ?? "", qty: String(i.qty), price: String(i.price), tax: String(i.tax), unit: i.unit ?? "", product_id: i.product_id ?? null })) : [{ ...blankRow }];
+  });
+  const [sessionDays, setSessionDays] = useState<MultiSessionDraftDay[]>(() => {
+    const items = (quote?.items as SavedItem[] | undefined) ?? [];
+    if (isMultiSessionQuote(items)) return draftDaysFromSavedItems(items);
+    if (items.length && items.some((x) => x.name?.trim())) return draftDaysFromSavedItems(items);
+    return createDraftDaysFromBlueprint("custom_schedule");
   });
   const [f, setF] = useState(() => ({
     title: quote?.title ?? "",
     customer: quote?.customer_id ?? NONE,
     lead: quote?.lead_id ?? NONE,
+    assignedStaff: quote?.assigned_staff_id ?? NONE,
     discount: quote ? String(quote.discount_type === "percent" ? quote.discount_value : quote.discount) : "0",
     discountType: (quote?.discount_type ?? "amount") as "amount" | "percent",
     status: quote?.status ?? "draft",
@@ -393,25 +434,62 @@ function QuoteEditor({
   }));
   const [busy, setBusy] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-  const [actionBusy, setActionBusy] = useState<"share" | "convert" | "remove" | "events" | null>(null);
+  const [actionBusy, setActionBusy] = useState<"share" | "convert" | "remove" | "events" | "sync" | null>(null);
   const anyBusy = busy || actionBusy !== null;
 
-  const items: SavedItem[] = rows
-    .filter((r) => r.name.trim())
-    .map((r) => ({
-      name: r.name.trim(),
-      description: r.description.trim(),
-      qty: parseStrictDecimal(r.qty) ?? 0,
-      price: parseStrictDecimal(r.price) ?? 0,
-      tax: parseStrictDecimal(r.tax) ?? 0,
-      unit: r.unit.trim(),
-      product_id: r.product_id,
-    }));
+  const items: SavedItem[] =
+    builderMode === "multi"
+      ? flattenDraftDaysToSavedItems(sessionDays, { teamNameById: teamMap })
+      : rows
+          .filter((r) => r.name.trim())
+          .map((r) => ({
+            name: r.name.trim(),
+            description: r.description.trim(),
+            qty: parseStrictDecimal(r.qty) ?? 0,
+            price: parseStrictDecimal(r.price) ?? 0,
+            tax: parseStrictDecimal(r.tax) ?? 0,
+            unit: r.unit.trim(),
+            product_id: r.product_id,
+          }));
   const sub0 = roundMoney(items.reduce((a, i) => a + roundMoney(i.qty * i.price), 0));
   const discParsed = f.discount.trim() === "" ? 0 : parseStrictDecimal(f.discount);
   const discInfo = calcQuoteDiscount(sub0, f.discountType, discParsed ?? 0);
   const t = quoteTotals(items, discInfo.amount);
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  function switchBuilderMode(nextMode: "standard" | "multi") {
+    if (nextMode === builderMode) return;
+    if (nextMode === "multi") {
+      const currentSaved: SavedItem[] = rows
+        .filter((r) => r.name.trim())
+        .map((r) => ({
+          name: r.name.trim(),
+          description: r.description.trim(),
+          qty: parseStrictDecimal(r.qty) ?? 1,
+          price: parseStrictDecimal(r.price) ?? 0,
+          tax: parseStrictDecimal(r.tax) ?? 18,
+          unit: r.unit.trim(),
+          product_id: r.product_id,
+        }));
+      if (currentSaved.length > 0) setSessionDays(draftDaysFromSavedItems(currentSaved));
+    } else {
+      const flat = flattenDraftDaysToSavedItems(sessionDays, { teamNameById: teamMap });
+      setRows(
+        flat.length
+          ? flat.map((i) => ({
+              name: i.name,
+              description: i.description ?? "",
+              qty: String(i.qty),
+              price: String(i.price),
+              tax: String(i.tax),
+              unit: i.unit ?? "",
+              product_id: i.product_id ?? null,
+            }))
+          : [{ ...blankRow }],
+      );
+    }
+    setBuilderMode(nextMode);
+  }
 
   // The business's own prices (products, menu, booking services, studio packages) so they aren't typed again. No invented prices.
   const {
@@ -569,6 +647,14 @@ function QuoteEditor({
   }
 
   function validateRows(): SavedItem[] | null {
+    if (builderMode === "multi") {
+      const err = validateMultiSessionDays(sessionDays);
+      if (err) {
+        toast.error(err);
+        return null;
+      }
+      return flattenDraftDaysToSavedItems(sessionDays, { teamNameById: teamMap });
+    }
     const out: SavedItem[] = [];
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i]!;
@@ -629,6 +715,7 @@ function QuoteEditor({
       title: f.title.trim(),
       customer_id: f.customer === NONE ? null : f.customer,
       lead_id: f.lead === NONE ? null : f.lead,
+      assigned_staff_id: f.assignedStaff === NONE ? null : f.assignedStaff,
       items: validItems,
       discount: f.discountType === "amount" ? discParsed : 0,
       discount_type: f.discountType,
@@ -651,11 +738,39 @@ function QuoteEditor({
         onClose();
         return;
       }
+      emitLiveSync({ businessId, domains: ["crm", "calendar", "ops", "notifications"] });
       toast.success(copy ? "Copy created as a new draft" : quote ? "Saved" : "Quotation created");
       onSaved();
       onClose();
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function syncToSchedule() {
+    if (!quote || readOnly || anyBusy) return;
+    if (!isMultiSessionQuote(quote.items) && builderMode !== "multi") {
+      toast.error("Switch to Multi-day / Multi-session builder and save before syncing to the calendar.");
+      return;
+    }
+    setActionBusy("sync");
+    try {
+      const res = await syncScheduleFn({ data: { businessId, quotationId: quote.id } });
+      emitLiveSync({ businessId, domains: ["calendar", "ops", "notifications"] });
+      onSaved();
+      if (res.conflictsCount > 0) {
+        toast.warning(
+          `Synced ${res.dayCount} day(s) & ${res.sessionCount} session(s) to Projects & Calendar — ${res.conflictsCount} staff/resource scheduling overlap(s) detected.`,
+        );
+      } else {
+        toast.success(
+          `Synced ${res.dayCount} day(s) & ${res.sessionCount} session(s) to Projects & Role Calendar.`,
+        );
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not sync quotation to schedule.");
+    } finally {
+      setActionBusy(null);
     }
   }
 
@@ -691,7 +806,7 @@ function QuoteEditor({
   return (
     <>
       <Dialog open onOpenChange={(o) => { if (!o && !anyBusy) onClose(); }}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-5xl">
           <DialogHeader>
             <DialogTitle className="break-words">{quote ? `Quotation ${quote.number}` : "New quotation"}</DialogTitle>
             <DialogDescription>Totals shown here are a preview; the saved amounts are calculated by the server. Currency: {docCurrency}.</DialogDescription>
@@ -711,10 +826,10 @@ function QuoteEditor({
             </div>
           )}
           <form id="quote-form" onSubmit={(e) => void save(e)} className="grid min-w-0 grid-cols-1 gap-3">
-            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="grid min-w-0 gap-1.5 sm:col-span-3">
+            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-4">
+              <div className="grid min-w-0 gap-1.5 sm:col-span-4">
                 <Label htmlFor="qt-title">Title</Label>
-                <Input id="qt-title" maxLength={160} disabled={fieldDisabled} placeholder="e.g. Bridal makeup package" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+                <Input id="qt-title" maxLength={160} disabled={fieldDisabled} placeholder="e.g. 3-day wedding photo/video, bridal course, site renovation" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
               </div>
               <SimpleSelect id="qt-cust" label="Customer" disabled={fieldDisabled} value={f.customer} onChange={(v) => setF({ ...f, customer: v })} options={[{ value: NONE, label: "None" }, ...customers.map((c) => ({ value: c.id, label: `${c.name} (${c.code})` }))]} />
               <SimpleSelect
@@ -732,49 +847,100 @@ function QuoteEditor({
                 ]}
               />
               <SimpleSelect id="qt-st" label="Status" disabled={fieldDisabled} value={f.status} onChange={(v) => setF({ ...f, status: v })} options={QUOTE_STATUSES} />
+              <SimpleSelect
+                id="qt-owner"
+                label="Owner / Coordinator"
+                disabled={fieldDisabled}
+                value={f.assignedStaff}
+                onChange={(v) => setF({ ...f, assignedStaff: v })}
+                options={[{ value: NONE, label: "Unassigned" }, ...team.map((m) => ({ value: m.id, label: m.full_name }))]}
+              />
               {f.customer !== NONE && f.lead !== NONE && (
-                <p className="text-xs text-muted-foreground sm:col-span-3">
+                <p className="text-xs text-muted-foreground sm:col-span-4">
                   Optional: link both only when this customer converted from that lead.
                 </p>
               )}
             </div>
-            <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-border">
-              <table className="w-full min-w-[640px] text-sm tabular-nums">
-                <thead className="text-left text-xs text-muted-foreground"><tr><th className="p-2">Item</th><th className="p-2">Description</th><th className="w-20 p-2">Qty</th><th className="w-20 p-2">Unit</th><th className="w-28 p-2">Price</th><th className="w-20 p-2">Tax %</th><th className="w-28 p-2 text-right">Amount</th><th className="w-10" /></tr></thead>
-                <tbody>
-                  {rows.map((r, i) => (
-                    <tr key={i} className="border-t border-border">
-                      <td className="p-1"><Input aria-label={`Item ${i + 1} name`} maxLength={160} disabled={fieldDisabled} list="qt-price-list" value={r.name} onChange={(e) => setName(i, e.target.value)} /></td>
-                      <td className="p-1"><Input aria-label={`Item ${i + 1} description`} maxLength={300} disabled={fieldDisabled} value={r.description} onChange={(e) => set(i, { description: e.target.value })} /></td>
-                      <td className="p-1"><Input aria-label={`Item ${i + 1} quantity`} inputMode="decimal" disabled={fieldDisabled} value={r.qty} onChange={(e) => set(i, { qty: e.target.value })} /></td>
-                      <td className="p-1"><Input aria-label={`Item ${i + 1} unit`} maxLength={20} disabled={fieldDisabled} placeholder="pcs" value={r.unit} onChange={(e) => set(i, { unit: e.target.value })} /></td>
-                      <td className="p-1"><Input aria-label={`Item ${i + 1} price`} inputMode="decimal" disabled={fieldDisabled} value={r.price} onChange={(e) => set(i, { price: e.target.value })} /></td>
-                      <td className="p-1"><Input aria-label={`Item ${i + 1} tax`} inputMode="decimal" disabled={fieldDisabled} value={r.tax} onChange={(e) => set(i, { tax: e.target.value })} /></td>
-                      <td className="p-2 text-right">{formatMoney(roundMoney((parseStrictDecimal(r.qty) ?? 0) * (parseStrictDecimal(r.price) ?? 0)), docCurrency)}</td>
-                      <td className="p-1"><Button type="button" size="icon" variant="ghost" aria-label={`Remove item ${i + 1}`} disabled={fieldDisabled || rows.length === 1} onClick={() => setRows(rows.filter((_, j) => j !== i))}><X /></Button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/20 p-2">
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Layers className="size-3.5 text-primary" />
+                <span>Builder mode:</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={builderMode === "standard" ? "hero" : "outline"}
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => switchBuilderMode("standard")}
+                >
+                  Standard items
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={builderMode === "multi" ? "hero" : "outline"}
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => switchBuilderMode("multi")}
+                >
+                  <Calendar className="size-3" /> Multi-day &amp; Multi-session estimator
+                </Button>
+              </div>
             </div>
-            {!inputsDisabled && (
+            {builderMode === "multi" ? (
               <>
                 <datalist id="qt-price-list">{priceList.map((p) => <option key={p.name} value={p.name}>{formatMoney(p.price, docCurrency)}{p.unit ? ` / ${p.unit}` : ""}</option>)}</datalist>
-                {priceListError && (
-                  <div
-                    role="alert"
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/45 bg-warning-container/60 px-3 py-2 text-xs text-foreground"
-                  >
-                    <span>
-                      Couldn&apos;t load saved price list: {priceListError instanceof Error ? priceListError.message : "Database error"}. You can still enter items manually.
-                    </span>
-                    <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void refetchPriceList()}>
-                      Retry
-                    </Button>
-                  </div>
+                <MultiSessionQuoteBuilder
+                  days={sessionDays}
+                  onChange={setSessionDays}
+                  team={team}
+                  priceList={priceList}
+                  currency={docCurrency}
+                  disabled={fieldDisabled}
+                  onApplyDefaultTitle={(tTitle) => setF((prev) => ({ ...prev, title: prev.title.trim() || tTitle }))}
+                />
+              </>
+            ) : (
+              <>
+                <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-border">
+                  <table className="w-full min-w-[640px] text-sm tabular-nums">
+                    <thead className="text-left text-xs text-muted-foreground"><tr><th className="p-2">Item</th><th className="p-2">Description</th><th className="w-20 p-2">Qty</th><th className="w-20 p-2">Unit</th><th className="w-28 p-2">Price</th><th className="w-20 p-2">Tax %</th><th className="w-28 p-2 text-right">Amount</th><th className="w-10" /></tr></thead>
+                    <tbody>
+                      {rows.map((r, i) => (
+                        <tr key={i} className="border-t border-border">
+                          <td className="p-1"><Input aria-label={`Item ${i + 1} name`} maxLength={160} disabled={fieldDisabled} list="qt-price-list" value={r.name} onChange={(e) => setName(i, e.target.value)} /></td>
+                          <td className="p-1"><Input aria-label={`Item ${i + 1} description`} maxLength={300} disabled={fieldDisabled} value={r.description} onChange={(e) => set(i, { description: e.target.value })} /></td>
+                          <td className="p-1"><Input aria-label={`Item ${i + 1} quantity`} inputMode="decimal" disabled={fieldDisabled} value={r.qty} onChange={(e) => set(i, { qty: e.target.value })} /></td>
+                          <td className="p-1"><Input aria-label={`Item ${i + 1} unit`} maxLength={20} disabled={fieldDisabled} placeholder="pcs" value={r.unit} onChange={(e) => set(i, { unit: e.target.value })} /></td>
+                          <td className="p-1"><Input aria-label={`Item ${i + 1} price`} inputMode="decimal" disabled={fieldDisabled} value={r.price} onChange={(e) => set(i, { price: e.target.value })} /></td>
+                          <td className="p-1"><Input aria-label={`Item ${i + 1} tax`} inputMode="decimal" disabled={fieldDisabled} value={r.tax} onChange={(e) => set(i, { tax: e.target.value })} /></td>
+                          <td className="p-2 text-right">{formatMoney(roundMoney((parseStrictDecimal(r.qty) ?? 0) * (parseStrictDecimal(r.price) ?? 0)), docCurrency)}</td>
+                          <td className="p-1"><Button type="button" size="icon" variant="ghost" aria-label={`Remove item ${i + 1}`} disabled={fieldDisabled || rows.length === 1} onClick={() => setRows(rows.filter((_, j) => j !== i))}><X /></Button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {!inputsDisabled && (
+                  <>
+                    <datalist id="qt-price-list">{priceList.map((p) => <option key={p.name} value={p.name}>{formatMoney(p.price, docCurrency)}{p.unit ? ` / ${p.unit}` : ""}</option>)}</datalist>
+                    {priceListError && (
+                      <div
+                        role="alert"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/45 bg-warning-container/60 px-3 py-2 text-xs text-foreground"
+                      >
+                        <span>
+                          Couldn&apos;t load saved price list: {priceListError instanceof Error ? priceListError.message : "Database error"}. You can still enter items manually.
+                        </span>
+                        <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void refetchPriceList()}>
+                          Retry
+                        </Button>
+                      </div>
+                    )}
+                    {priceList.length > 0 && <p className="text-xs text-muted-foreground">Start typing an item name to use a price from your products, menu, services or packages ({priceList.length} items).</p>}
+                    <Button type="button" size="sm" variant="glass" className="justify-self-start" disabled={anyBusy || rows.length >= 100} onClick={() => setRows([...rows, { ...blankRow }])}><Plus /> Add item</Button>
+                  </>
                 )}
-                {priceList.length > 0 && <p className="text-xs text-muted-foreground">Start typing an item name to use a price from your products, menu, services or packages ({priceList.length} items).</p>}
-                <Button type="button" size="sm" variant="glass" className="justify-self-start" disabled={anyBusy || rows.length >= 100} onClick={() => setRows([...rows, { ...blankRow }])}><Plus /> Add item</Button>
               </>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
@@ -847,6 +1013,20 @@ function QuoteEditor({
               <Button type="button" variant="glass" disabled={anyBusy} onClick={() => void convert()}>
                 {actionBusy === "convert" ? <Loader2 className="animate-spin" /> : <FileText />} Convert to invoice
               </Button>
+            )}
+            {quote && !readOnly && isMultiSessionQuote(quote.items) && (
+              <Button type="button" variant="glass" disabled={anyBusy} onClick={() => void syncToSchedule()}>
+                {actionBusy === "sync" ? <Loader2 className="animate-spin" /> : <Calendar />} Sync schedule &amp; crew
+              </Button>
+            )}
+            {quote && ["sent", "accepted"].includes(quote.status) && (
+              <CopyOrderReviewLinkButton
+                businessId={businessId}
+                orderId={quote.id}
+                source="quotations"
+                orderLabel={quote.number}
+                compact
+              />
             )}
             {activeInvoiceId && (
               <Button asChild variant="ghost">

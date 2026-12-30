@@ -919,68 +919,119 @@ async function loadVerifiedOrderWithCatalog(
   const { asUntypedDb } = await import("./untyped-db");
   const db = asUntypedDb(supabaseAdmin);
 
-  const [ordRes, shopOrdRes, invRes, catRes, prodRes] = await Promise.all([
-    db
-      .from<{
-        id: string;
-        business_id: string;
-        order_no?: number | string | null;
-        mode?: string | null;
-        order_type?: string | null;
-        table_label?: string | null;
-        items?: unknown;
-        created_at?: string | null;
-      }>("customer_orders")
-      .select("id, business_id, order_no, mode, order_type, table_label, items, created_at")
-      .eq("id", orderId)
-      .eq("business_id", businessId)
-      .maybeSingle(),
-    db
-      .from<{
-        id: string;
-        business_id: string;
-        number?: string | null;
-        fulfilment?: string | null;
-        items?: unknown;
-        created_at?: string | null;
-      }>("shop_orders")
-      .select("id, business_id, number, fulfilment, items, created_at")
-      .eq("id", orderId)
-      .eq("business_id", businessId)
-      .maybeSingle(),
-    db
-      .from<{
-        id: string;
-        business_id: string;
-        number?: string | null;
-        kind?: string | null;
-        status?: string | null;
-        items?: unknown;
-        created_at?: string | null;
-      }>("invoices")
-      .select("id, business_id, number, kind, status, items, created_at")
-      .eq("id", orderId)
-      .eq("business_id", businessId)
-      .maybeSingle(),
-    db
-      .from<{
-        name?: string | null;
-        category?: string | null;
-        diet?: string | null;
-        spice_level?: string | null;
-        menu_window?: string | null;
-      }>("catalog_items")
-      .select("name, category, diet, spice_level, menu_window")
-      .eq("business_id", businessId),
-    db
-      .from<{
-        id: string;
-        name?: string | null;
-        category?: string | null;
-      }>("products")
-      .select("id, name, category")
-      .eq("business_id", businessId),
-  ]);
+  const [ordRes, shopOrdRes, invRes, quoteRes, projRes, projSessRes, shootRes, catRes, prodRes] =
+    await Promise.all([
+      db
+        .from<{
+          id: string;
+          business_id: string;
+          order_no?: number | string | null;
+          mode?: string | null;
+          order_type?: string | null;
+          table_label?: string | null;
+          items?: unknown;
+          created_at?: string | null;
+        }>("customer_orders")
+        .select("id, business_id, order_no, mode, order_type, table_label, items, created_at")
+        .eq("id", orderId)
+        .eq("business_id", businessId)
+        .maybeSingle(),
+      db
+        .from<{
+          id: string;
+          business_id: string;
+          number?: string | null;
+          fulfilment?: string | null;
+          items?: unknown;
+          created_at?: string | null;
+        }>("shop_orders")
+        .select("id, business_id, number, fulfilment, items, created_at")
+        .eq("id", orderId)
+        .eq("business_id", businessId)
+        .maybeSingle(),
+      db
+        .from<{
+          id: string;
+          business_id: string;
+          number?: string | null;
+          kind?: string | null;
+          status?: string | null;
+          items?: unknown;
+          created_at?: string | null;
+        }>("invoices")
+        .select("id, business_id, number, kind, status, items, created_at")
+        .eq("id", orderId)
+        .eq("business_id", businessId)
+        .maybeSingle(),
+      db
+        .from<{
+          id: string;
+          business_id: string;
+          number?: string | null;
+          title?: string | null;
+          status?: string | null;
+          items?: unknown;
+          created_at?: string | null;
+        }>("quotations")
+        .select("id, business_id, number, title, status, items, created_at")
+        .eq("id", orderId)
+        .eq("business_id", businessId)
+        .maybeSingle(),
+      db
+        .from<{
+          id: string;
+          business_id: string;
+          number?: string | null;
+          name?: string | null;
+          status?: string | null;
+          created_at?: string | null;
+        }>("projects")
+        .select("id, business_id, number, name, status, created_at")
+        .eq("id", orderId)
+        .eq("business_id", businessId)
+        .maybeSingle(),
+      db
+        .from<{
+          session_name?: string | null;
+          session_type?: string | null;
+          categories?: string[] | null;
+          deliverables?: string[] | null;
+        }>("universal_project_sessions")
+        .select("session_name, session_type, categories, deliverables")
+        .eq("business_id", businessId)
+        .eq("project_id", orderId),
+      db
+        .from<{
+          id: string;
+          business_id: string;
+          title?: string | null;
+          package_id?: string | null;
+          status?: string | null;
+          created_at?: string | null;
+        }>("studio_shoots")
+        .select("id, business_id, title, package_id, status, created_at")
+        .eq("id", orderId)
+        .eq("business_id", businessId)
+        .maybeSingle(),
+      db
+        .from<{
+          name?: string | null;
+          category?: string | null;
+          diet?: string | null;
+          spice_level?: string | null;
+          menu_window?: string | null;
+        }>("catalog_items")
+        .select("name, category, diet, spice_level, menu_window")
+        .eq("business_id", businessId),
+      db
+        .from<{
+          id: string;
+          name?: string | null;
+          category?: string | null;
+        }>("products")
+        .select("id, name, category")
+        .eq("business_id", businessId),
+    ]);
 
   const custOrd = ordRes.error ? null : ordRes.data;
   const shopOrd = !custOrd && !shopOrdRes.error ? shopOrdRes.data : null;
@@ -994,7 +1045,38 @@ async function loadVerifiedOrderWithCatalog(
     invRes.data.status !== "voided"
       ? invRes.data
       : null;
-  if (!custOrd && !shopOrd && !invOrd) return null;
+  const quoteOrd =
+    !custOrd &&
+    !shopOrd &&
+    !invOrd &&
+    !quoteRes.error &&
+    quoteRes.data &&
+    !["rejected", "expired"].includes(String(quoteRes.data.status ?? ""))
+      ? quoteRes.data
+      : null;
+  const projOrd =
+    !custOrd &&
+    !shopOrd &&
+    !invOrd &&
+    !quoteOrd &&
+    !projRes.error &&
+    projRes.data &&
+    projRes.data.status !== "cancelled"
+      ? projRes.data
+      : null;
+  const shootOrd =
+    !custOrd &&
+    !shopOrd &&
+    !invOrd &&
+    !quoteOrd &&
+    !projOrd &&
+    !shootRes.error &&
+    shootRes.data &&
+    shootRes.data.status !== "cancelled"
+      ? shootRes.data
+      : null;
+
+  if (!custOrd && !shopOrd && !invOrd && !quoteOrd && !projOrd && !shootOrd) return null;
 
   const catalogByNorm = new Map<string, VerifiedOrderItem>();
   for (const c of catRes.data ?? []) {
@@ -1024,39 +1106,101 @@ async function loadVerifiedOrderWithCatalog(
     if (!catalogByNorm.has(norm)) catalogByNorm.set(norm, itemMeta);
   }
 
-  const rawItems = custOrd
-    ? Array.isArray(custOrd.items)
-      ? custOrd.items
-      : []
-    : shopOrd
-      ? Array.isArray(shopOrd.items)
-        ? shopOrd.items
-        : []
-      : Array.isArray(invOrd?.items)
-        ? invOrd.items
-        : [];
-  const items: VerifiedOrderItem[] = [];
   const allowedItems = new Map<string, VerifiedOrderItem>(catalogByNorm);
-  for (const it of rawItems) {
-    if (!it || typeof it !== "object") continue;
-    const rec = it as Record<string, unknown>;
-    const productId = String(rec["product_id"] ?? rec["id"] ?? "").trim();
-    const prod = productId ? productById.get(productId) : undefined;
-    const rawName = String(rec["name"] ?? rec["title"] ?? rec["description"] ?? prod?.name ?? "").trim();
-    const cleanName = rawName.slice(0, 100);
-    const norm = normalizeOrderLabel(cleanName);
-    if (!norm) continue;
-    const cat = catalogByNorm.get(norm) ?? prod;
-    const entry: VerifiedOrderItem = {
-      name: cleanName,
-      qty: Math.max(1, Number(rec["qty"] ?? 1) || 1),
-      ...(typeof rec["diet"] === "string" && rec["diet"] ? { diet: rec["diet"] } : cat?.diet ? { diet: cat.diet } : {}),
-      ...(cat?.category ? { category: cat.category } : {}),
-      ...(cat?.spiceLevel ? { spiceLevel: cat.spiceLevel } : {}),
-      ...(cat?.menuWindow ? { menuWindow: cat.menuWindow } : {}),
-    };
-    items.push(entry);
-    allowedItems.set(norm, entry);
+  const items: VerifiedOrderItem[] = [];
+
+  if (custOrd || shopOrd || invOrd) {
+    const rawItems = custOrd
+      ? Array.isArray(custOrd.items)
+        ? custOrd.items
+        : []
+      : shopOrd
+        ? Array.isArray(shopOrd.items)
+          ? shopOrd.items
+          : []
+        : Array.isArray(invOrd?.items)
+          ? invOrd.items
+          : [];
+    for (const it of rawItems) {
+      if (!it || typeof it !== "object") continue;
+      const rec = it as Record<string, unknown>;
+      const productId = String(rec["product_id"] ?? rec["id"] ?? "").trim();
+      const prod = productId ? productById.get(productId) : undefined;
+      const rawName = String(rec["name"] ?? rec["title"] ?? rec["description"] ?? prod?.name ?? "").trim();
+      const cleanName = rawName.slice(0, 100);
+      const norm = normalizeOrderLabel(cleanName);
+      if (!norm) continue;
+      const cat = catalogByNorm.get(norm) ?? prod;
+      const entry: VerifiedOrderItem = {
+        name: cleanName,
+        qty: Math.max(1, Number(rec["qty"] ?? 1) || 1),
+        ...(typeof rec["diet"] === "string" && rec["diet"] ? { diet: rec["diet"] } : cat?.diet ? { diet: cat.diet } : {}),
+        ...(cat?.category ? { category: cat.category } : {}),
+        ...(cat?.spiceLevel ? { spiceLevel: cat.spiceLevel } : {}),
+        ...(cat?.menuWindow ? { menuWindow: cat.menuWindow } : {}),
+      };
+      items.push(entry);
+      allowedItems.set(norm, entry);
+    }
+  } else {
+    const { extractSessionReviewItems } = await import("./multi-session-quote");
+    let extracted: { name: string; qty: number; category?: string }[] = [];
+    if (quoteOrd) {
+      extracted = extractSessionReviewItems({ quoteItems: quoteOrd.items });
+    } else if (projOrd) {
+      const projSessions = projSessRes.error ? [] : (projSessRes.data ?? []);
+      extracted = extractSessionReviewItems({ projectSessions: projSessions });
+      if (extracted.length === 0 && projOrd.name?.trim()) {
+        extracted = [{ name: projOrd.name.trim(), qty: 1 }];
+      }
+    } else if (shootOrd) {
+      const [pkgRes, crewRes] = await Promise.all([
+        shootOrd.package_id
+          ? db
+              .from<{ name?: string | null; deliverables?: string | null }>("studio_packages")
+              .select("name, deliverables")
+              .eq("business_id", businessId)
+              .eq("id", shootOrd.package_id)
+              .maybeSingle()
+          : Promise.resolve({ data: null, error: null }),
+        db
+          .from<{ meta?: Record<string, unknown> | null }>("industry_module_records")
+          .select("meta")
+          .eq("business_id", businessId)
+          .eq("record_type", "shoot_crew")
+          .eq("meta->>shoot_id", shootOrd.id),
+      ]);
+      const crewRoles: string[] = [];
+      let shootCategory = "";
+      for (const row of crewRes.error ? [] : (crewRes.data ?? [])) {
+        const meta = row.meta ?? {};
+        if (!shootCategory && typeof meta["shoot_category"] === "string") {
+          shootCategory = meta["shoot_category"];
+        }
+        if (typeof meta["role_category"] === "string") {
+          crewRoles.push(meta["role_category"]);
+        }
+      }
+      extracted = extractSessionReviewItems({
+        shootTitle: pkgRes.data?.name || shootOrd.title || "",
+        shootCategory,
+        shootDeliverables: pkgRes.data?.deliverables ?? "",
+        crewRoles,
+      });
+    }
+    for (const ex of extracted) {
+      const norm = normalizeOrderLabel(ex.name);
+      if (!norm) continue;
+      const cat = catalogByNorm.get(norm);
+      const entry: VerifiedOrderItem = {
+        name: ex.name,
+        qty: ex.qty,
+        ...(cat?.diet ? { diet: cat.diet } : {}),
+        ...(ex.category ? { category: ex.category } : cat?.category ? { category: cat.category } : {}),
+      };
+      items.push(entry);
+      allowedItems.set(norm, entry);
+    }
   }
 
   if (custOrd) {
@@ -1088,14 +1232,58 @@ async function loadVerifiedOrderWithCatalog(
     };
   }
 
-  const parsedInvNo = Number(String(invOrd!.number ?? "").replace(/\D+/g, "")) || 0;
+  if (invOrd) {
+    const parsedInvNo = Number(String(invOrd.number ?? "").replace(/\D+/g, "")) || 0;
+    return {
+      order: {
+        orderId: invOrd.id,
+        orderNo: parsedInvNo,
+        mode: "invoice",
+        tableLabel: "",
+        createdAt: String(invOrd.created_at ?? ""),
+        items,
+      },
+      allowedItems,
+    };
+  }
+
+  if (quoteOrd) {
+    const parsedQuoteNo = Number(String(quoteOrd.number ?? "").replace(/\D+/g, "")) || 0;
+    return {
+      order: {
+        orderId: quoteOrd.id,
+        orderNo: parsedQuoteNo,
+        mode: "quotation",
+        tableLabel: "",
+        createdAt: String(quoteOrd.created_at ?? ""),
+        items,
+      },
+      allowedItems,
+    };
+  }
+
+  if (projOrd) {
+    const parsedProjNo = Number(String(projOrd.number ?? "").replace(/\D+/g, "")) || 0;
+    return {
+      order: {
+        orderId: projOrd.id,
+        orderNo: parsedProjNo,
+        mode: "multi_day_project",
+        tableLabel: "",
+        createdAt: String(projOrd.created_at ?? ""),
+        items,
+      },
+      allowedItems,
+    };
+  }
+
   return {
     order: {
-      orderId: invOrd!.id,
-      orderNo: parsedInvNo,
-      mode: "invoice",
+      orderId: shootOrd!.id,
+      orderNo: 0,
+      mode: "shoot",
       tableLabel: "",
-      createdAt: String(invOrd!.created_at ?? ""),
+      createdAt: String(shootOrd!.created_at ?? ""),
       items,
     },
     allowedItems,

@@ -73,6 +73,7 @@ export const CALL_SCRIPT_QUESTION_MODES = [
   { id: "service_fit", label: "Service or product fit", hint: "Clarify which item, package, model, or service matches their need" },
   { id: "timing", label: "Timing & scheduling", hint: "Focus on preferred date, time, and availability" },
   { id: "scope", label: "Requirements & budget", hint: "Politely clarify scope, requirements, and expectations" },
+  { id: "multi_day", label: "Multi-day / multi-session scope", hint: "Clarify event/phase dates, sessions per day, locations, and deliverables or crew needed per session" },
   { id: "decision", label: "Timeline & decision makers", hint: "Understand who else is involved and ideal start/event date" },
   { id: "next_step", label: "Confirm next step only", hint: "Quick check-in focused on agreeing the next step" },
   { id: "custom_only", label: "Only my custom questions", hint: "Ask strictly the questions you type below" },
@@ -942,7 +943,8 @@ export type RecordFacts = {
   callCustomQuestions?: string;
   intelligence?: IntelligenceBrief;
   activities: { when: string; kind: string; summary: string; outcome: string; due?: string | null; done?: boolean }[];
-  quotations: { number: string; total: number; status: string; title: string }[];
+  quotations: { number: string; total: number; status: string; title: string; scheduleSummary?: string }[];
+  multiDaySchedules?: string[];
 };
 
 /** Builds a deterministic, factual summary of all attributes analysed for display in the AI panel. */
@@ -1215,6 +1217,7 @@ function callScriptQuestionInstructions(f: RecordFacts): string {
     service_fit: "Clarify which specific service, product, package, model, or care option best fits what they need.",
     timing: "Focus questions on convenient timing, dates, or scheduling.",
     scope: "Politely clarify requirements, expectations, or approximate budget/scope (no pressure).",
+    multi_day: "Ask respectfully about total days/phases, individual sessions or events per day, venues/sites, and specific services, deliverables, or team/crew needed for each session.",
     decision: "Politely understand their ideal start/event timeline and whether anyone else should be included in the decision.",
     next_step: "Focus questions solely on confirming whether and how they'd like to proceed next.",
   };
@@ -1467,7 +1470,13 @@ function buildRecordFactsWithList(
   if (f.quotations.length) {
     add(
       "Quotations",
-      `Quotations: ${f.quotations.map((q) => `${q.number} ${q.title ? `"""${quote(q.title)}""" ` : ""}${hideInternal ? "" : `${q.total} ${f.currency} `}(${q.status})`).join("; ")}`,
+      `Quotations: ${f.quotations.map((q) => `${q.number} ${q.title ? `"""${quote(q.title)}""" ` : ""}${hideInternal ? "" : `${q.total} ${f.currency} `}(${q.status})${q.scheduleSummary ? ` [Schedule: """${quote(q.scheduleSummary, 350)}"""]` : ""}`).join("; ")}`,
+    );
+  }
+  if (f.multiDaySchedules?.length) {
+    add(
+      "Multi-day schedules",
+      `Active multi-day schedules: ${f.multiDaySchedules.map((s) => `"""${quote(s, 300)}"""`).join("; ")}`,
     );
   }
   if (f.activities.length) {
@@ -1561,7 +1570,7 @@ function buildRecordAskMap(f: RecordFacts): Record<Exclude<CrmTask, "pipeline">,
     email:
       "After analysing all attributes silently, output ONLY a polished email with a clear Subject line, proper greeting (person vs business name), tailored value matching their vertical/company/stage, brief 3-bullet 'How it works' section when helpful, CTA matching the Primary goal, and a friendly sign-off using the sender's name (when provided) and our business name.",
     proposal:
-      "After analysing all attributes silently, draft a crisp, structured proposal outline tailored to this recipient's company/vertical/interest/custom fields/stage/quotes: Greeting, Understanding of their need, How we help their business (only from real matched services/description), How it works (3 steps), Suggested services list, Next steps, and clear \"[add price]\" placeholders wherever pricing is not provided.",
+      "After analysing all attributes silently, draft a crisp, structured proposal outline tailored to this recipient's company/vertical/interest/custom fields/stage/quotes: Greeting, Understanding of their need, How we help their business (only from real matched services/description), Day/Phase & Session Breakdown (whenever multi-day or multi-session quotation/schedule details are provided above — list each day/session with its tailored deliverables/roles cleanly), Simple Next Steps, and clear \"[add price]\" placeholders wherever pricing is not provided.",
     call_script:
       `After analysing all attributes silently, write a concise, practical phone call opening script tailored to this sender, recipient (person vs business name), stage, preferred time, and our real business/services: (1) polite opening greeting + check if it's a good time, (2) 1-sentence intro of our business tied strictly to what we actually offer, (3) ${callScriptQuestionInstructions(f)} (4) one brief, calm line for a realistic hesitation (optional — skip if not needed), and (5) a warm, zero-pressure wrap-up.`,
     call_conversation_script:

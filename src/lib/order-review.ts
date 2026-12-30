@@ -137,6 +137,31 @@ function defaultOrderModeKeywords(
   const isFood = bt ? bt === "food_beverage" || items.some((it) => Boolean(it.diet && it.diet.trim())) : true;
   const qtyTotal = items.reduce((n, it) => n + Math.max(1, it.qty || 1), 0);
 
+  if (m === "quotation") {
+    return [
+      "Matched the agreed quote",
+      "Clear communication",
+      "Great quality & delivery",
+      qtyTotal >= 3 ? "Smooth multi-session coordination" : "Great value for money",
+    ];
+  }
+  if (m === "multi_day_project") {
+    return [
+      "Smooth multi-day coordination",
+      "Coordinated team",
+      "Delivered as promised",
+      qtyTotal >= 3 ? "Consistent quality across sessions" : "Great overall execution",
+    ];
+  }
+  if (m === "shoot") {
+    return [
+      "Comfortable coordination",
+      "Creative quality",
+      "Timely delivery",
+      qtyTotal >= 3 ? "Captured every moment well" : "Great team effort",
+    ];
+  }
+
   if (!isFood) {
     const base: string[] = [];
     if (m === "delivery") {

@@ -406,11 +406,17 @@ export function buildReviewPrompt(p: PromptInput): string {
           ? "This was a takeaway / pickup order (do NOT mention table seating)."
           : mode === "invoice"
             ? "This was a verified billed purchase / service invoice."
-            : mode === "dine_in"
-              ? isFood
-                ? "This was a dine-in order at the restaurant."
-                : "This was an in-store / counter order."
-              : "";
+            : mode === "quotation"
+              ? "This review covers services and deliverables from an agreed quotation."
+              : mode === "multi_day_project"
+                ? "This review covers a multi-day / multi-session project or event delivered by the team."
+                : mode === "shoot"
+                  ? "This review covers a scheduled event or shoot and its covered deliverables."
+                  : mode === "dine_in"
+                    ? isFood
+                      ? "This was a dine-in order at the restaurant."
+                      : "This was an in-store / counter order."
+                    : "";
     if (modeNote) context.push(`**Order Channel (STRICT context):** ${modeNote}`);
   }
   if (journeyAnswers.length) {

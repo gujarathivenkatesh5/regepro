@@ -123,12 +123,20 @@ async function facts(sb: Sb, id: string, a: StudioAssistant, currency = ""): Pro
       if (a === "sales" || a === "business" || a === "bi") {
         const [{ data: acts }, { data: quotes }] = await Promise.all([
           sb.from("crm_activities").select("due_at, done_at").eq("business_id", id).is("done_at", null).not("due_at", "is", null).limit(500),
-          sb.from("quotations").select("status, total, currency").eq("business_id", id).eq("status", "sent").limit(200),
+          sb.from("quotations").select("status, total, currency, items").eq("business_id", id).in("status", ["draft", "sent", "accepted"]).limit(300),
         ]);
         const overdue = ((acts ?? []) as { due_at: string }[]).filter((x) => Date.parse(x.due_at) < Date.now()).length;
         if (overdue || (acts ?? []).length) f.push(`Open scheduled follow-ups: ${(acts ?? []).length} (${overdue} overdue)`);
         const qr = (quotes ?? []) as Record<string, unknown>[];
-        if (qr.length) f.push(`Quotations awaiting decision: ${qr.length} worth ${sumByCurrency(qr, "total", currency)}`);
+        if (qr.length) {
+          const { isMultiSessionQuote } = await import("./multi-session-quote");
+          const sentQ = qr.filter((q) => q["status"] === "sent");
+          const accQ = qr.filter((q) => q["status"] === "accepted");
+          const msCount = qr.filter((q) => isMultiSessionQuote(q["items"])).length;
+          f.push(
+            `Quotations: ${qr.length} open/accepted (${sentQ.length} awaiting decision${sentQ.length ? ` worth ${sumByCurrency(sentQ, "total", currency)}` : ""}, ${accQ.length} accepted${msCount ? `, ${msCount} multi-day/multi-session` : ""})`,
+          );
+        }
       }
     });
   }
@@ -222,6 +230,79 @@ async function facts(sb: Sb, id: string, a: StudioAssistant, currency = ""): Pro
       if ((kw ?? []).length) f.push(`Target keywords: ${((kw ?? []) as { keyword: string }[]).map((k) => k.keyword).join(", ")}`);
       const { data: ls } = await sb.from("listings").select("platform, status").eq("business_id", id);
       if ((ls ?? []).length) f.push(`Listings: ${((ls ?? []) as Record<string, unknown>[]).map((l) => `${l["platform"]} ${l["status"]}`).join(", ")}`);
+    });
+  }
+
+  if (["business", "sales", "bookings", "workforce", "bi", "finance"].includes(a)) {
+    await tryq(async () => {
+      const [{ data: projs }, { data: sessRows }] = await Promise.all([
+        sb.from("projects").select("id, status, budget").eq("business_id", id).not("status", "in", '("completed","cancelled")').limit(200),
+        sb.from("universal_project_sessions").select("status, assigned_staff, client_approved").eq("business_id", id).not("status", "in", '("completed","delivered","cancelled")').limit(500),
+      ]);
+      const pList = (projs ?? []) as Record<string, unknown>[];
+      const sList = (sessRows ?? []) as Record<string, unknown>[];
+      if (pList.length || sList.length) {
+        const unassigned = sList.filter((s) => !Array.isArray(s["assigned_staff"]) || (s["assigned_staff"] as unknown[]).length === 0).length;
+        const pendingApp = sList.filter((s) => s["status"] === "awaiting_approval" || !s["client_approved"]).length;
+        f.push(
+          `Multi-day projects & sessions: ${pList.length} active projects, ${sList.length} upcoming/active sessions (${unassigned} unassigned team, ${pendingApp} awaiting client approval)`,
+        );
+      }
+    });
+  }
+
+  if (["business", "bookings", "bi", "finance", "workforce"].includes(a)) {
+    await tryq(async () => {
+      const [{ data: shoots }, { data: jobs }] = await Promise.all([
+        sb.from("studio_shoots").select("status, amount_total").eq("business_id", id).not("status", "in", '("delivered","cancelled")').limit(200),
+        sb.from("industry_module_records").select("record_type, status").eq("business_id", id).neq("record_type", "shoot_crew").not("status", "in", '("completed","cancelled")').limit(300),
+      ]);
+      const shRows = (shoots ?? []) as Record<string, unknown>[];
+      if (shRows.length) {
+        f.push(`Active shoots/events: ${shRows.length} (contracted total ${money(sum(shRows, "amount_total"))})`);
+      }
+      const jRows = (jobs ?? []) as Record<string, unknown>[];
+      if (jRows.length) {
+        f.push(`Open service jobs / field work orders: ${jRows.length}`);
+      }
+    });
+  }
+
+  if (["business", "bi", "finance", "loyalty", "inventory"].includes(a)) {
+    await tryq(async () => {
+      const [{ data: cOrders }, { data: sOrders }] = await Promise.all([
+        sb.from("customer_orders").select("status, grand_total, subtotal").eq("business_id", id).gte("created_at", d30).neq("status", "cancelled").limit(500),
+        sb.from("shop_orders").select("status, total").eq("business_id", id).gte("created_at", d30).neq("status", "cancelled").limit(500),
+      ]);
+      const co = (cOrders ?? []) as Record<string, unknown>[];
+      const so = (sOrders ?? []) as Record<string, unknown>[];
+      if (co.length || so.length) {
+        f.push(`Last 30 days orders: ${co.length} POS/table/online menu orders, ${so.length} Online Shop orders`);
+      }
+    });
+  }
+
+  if (a === "workforce" || a === "business" || a === "bi") {
+    await tryq(async () => {
+      const [{ data: staffRows }, { data: roleRows }] = await Promise.all([
+        sb.from("staff_members").select("id, status").eq("business_id", id).eq("status", "active").is("deleted_at", null).limit(500),
+        sb.from("business_roles").select("name").eq("business_id", id).limit(100),
+      ]);
+      if ((staffRows ?? []).length || (roleRows ?? []).length) {
+        const rNames = ((roleRows ?? []) as { name?: string }[]).map((r) => r.name).filter(Boolean).slice(0, 8);
+        f.push(`Team & roles: ${(staffRows ?? []).length} active staff across ${(roleRows ?? []).length} custom role(s)${rNames.length ? ` (${rNames.join(", ")})` : ""}`);
+      }
+    });
+  }
+
+  if (a === "marketing" || a === "business" || a === "loyalty") {
+    await tryq(async () => {
+      const { data: journey } = await sb.from("review_journeys").select("config").eq("business_id", id).maybeSingle();
+      if (journey?.config) {
+        const { parsePageDesign } = await import("./review-page-styles");
+        const pd = parsePageDesign(journey.config);
+        f.push(`Customer review page style: "${pd.style}", post-order/quote item auto-select: ${pd.orderReview.autoSelectOrderedItems ? "on" : "off"}`);
+      }
     });
   }
 

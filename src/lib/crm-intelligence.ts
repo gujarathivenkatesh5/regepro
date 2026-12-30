@@ -711,6 +711,11 @@ export function computeIntelligenceBrief(f: RecordFacts, nowMs = Date.now()): In
   if (!f.notes?.trim() && !f.message?.trim()) {
     discoveryQuestions.push("Is there anything specific you'd like us to keep in mind before we share options?");
   }
+  if (f.quotations.some((q) => q.scheduleSummary?.includes("session"))) {
+    discoveryQuestions.push(
+      "Could you confirm the date, start/end timing, venue, and deliverables or crew needed for each session?",
+    );
+  }
 
   const outreachPhaseInfo = resolveOutreachPhase(f, nowMs);
   return {

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { asUntypedDb } from "@/lib/untyped-db";
+import { buildProjectScheduleFromQuote, sanitizePublicQuoteItems, type MultiSessionQuoteItem } from "@/lib/multi-session-quote";
 import {
   DEFAULT_WORKFLOW_STAGES,
   filterWidgetsForModels,
@@ -20,22 +21,35 @@ type RpcCaller = {
   ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
 };
 
-async function assertManage(supabase: unknown, businessId: string) {
+const MULTI_DAY_READ_PERMS = ["projects.view", "projects.manage", "shoots.manage", "bookings.view", "bookings.manage", "crm.view", "crm.manage"];
+const MULTI_DAY_WRITE_PERMS = ["projects.manage", "shoots.manage", "bookings.manage", "crm.manage"];
+
+async function assertManage(
+  supabase: unknown,
+  businessId: string,
+  opts?: { write?: boolean; perms?: readonly string[] },
+) {
   const rpc = (supabase as RpcCaller).rpc.bind(supabase);
-  const { data } = await rpc("can_manage_business", {
-    _business_id: businessId,
-  });
-  if (data === true) return asUntypedDb(supabase);
   const auth = (supabase as { auth?: { getUser?: () => Promise<{ data: { user: { id: string } | null } }> } }).auth;
   const userId = auth?.getUser ? (await auth.getUser()).data.user?.id : undefined;
-  if (userId) {
-    const adminRes = await rpc("has_role", { _user_id: userId, _role: "admin" });
-    if (adminRes.data === true) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      return asUntypedDb(supabaseAdmin);
-    }
+  const isWrite = opts?.write !== false;
+  const permKeys = opts?.perms ? [...opts.perms] : MULTI_DAY_WRITE_PERMS;
+  const [canRes, adminRes, permRes, viewAsRes] = await Promise.all([
+    rpc("can_manage_business", { _business_id: businessId }),
+    userId ? rpc("has_role", { _user_id: userId, _role: "admin" }) : Promise.resolve({ data: false }),
+    permKeys.length
+      ? rpc("has_any_business_permission", { _business_id: businessId, _permissions: permKeys })
+      : Promise.resolve({ data: false }),
+    isWrite ? rpc("view_as_active_for", { _business_id: businessId }) : Promise.resolve({ data: false }),
+  ]);
+  if (isWrite && viewAsRes.data === true && adminRes.data !== true) {
+    throw new Error("Exit View-As before making changes.");
   }
-  throw new Error("You don't have permission to manage this business.");
+  if (canRes.data === true || adminRes.data === true || permRes.data === true) {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    return asUntypedDb(supabaseAdmin);
+  }
+  throw new Error("You don't have permission to manage multi-day projects for this business.");
 }
 
 export type FeaturePackageRow = {
@@ -372,7 +386,7 @@ export const listUniversalProjects = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<ProjectSummaryRow[]> => {
-    const db = await assertManage(context.supabase, data.businessId);
+    const db = await assertManage(context.supabase, data.businessId, { write: false, perms: MULTI_DAY_READ_PERMS });
     const { data: rows, error } = await db
       .from("projects")
       .select("id, name, status, start_date, due_date, budget")
@@ -429,7 +443,7 @@ export const loadProjectTimeline = createServerFn({ method: "POST" })
       data,
       context,
     }): Promise<{ days: ProjectDayRow[]; sessions: ProjectSessionRow[] }> => {
-      const db = await assertManage(context.supabase, data.businessId);
+      const db = await assertManage(context.supabase, data.businessId, { write: false, perms: MULTI_DAY_READ_PERMS });
       const [daysRes, sessRes] = await Promise.all([
         db
           .from("universal_project_days")
@@ -574,4 +588,312 @@ export const updateSessionStatus = createServerFn({ method: "POST" })
       .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);
     return { ok: true };
+  });
+
+export const listProjectTeamMembers = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId, { write: false, perms: MULTI_DAY_READ_PERMS });
+    const res = await db
+      .from<{ id: string; full_name: string; display_name?: string | null }>("staff_members")
+      .select("id, full_name, display_name")
+      .eq("business_id", data.businessId)
+      .eq("status", "active")
+      .is("deleted_at", null)
+      .is("archived_at", null)
+      .order("full_name");
+    if (res.error) throw new Error(res.error.message);
+    return (res.data ?? []).map((s) => ({
+      id: s.id,
+      full_name: (s.display_name ?? "").trim() || s.full_name,
+    }));
+  });
+
+export const updateProjectDay = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        id: z.string().uuid(),
+        label: z.string().trim().min(1).max(120),
+        day_date: z.string().nullable().default(null),
+        location: z.string().max(200).default(""),
+        notes: z.string().max(1000).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { error } = await db
+      .from("universal_project_days")
+      .update({
+        label: data.label,
+        day_date: data.day_date || null,
+        location: data.location,
+        notes: data.notes,
+      })
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteProjectDay = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bid, id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    await db
+      .from("universal_project_sessions")
+      .delete()
+      .eq("day_id", data.id)
+      .eq("business_id", data.businessId);
+    const { error } = await db
+      .from("universal_project_days")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const updateProjectSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        id: z.string().uuid(),
+        dayId: z.string().uuid().nullable().default(null),
+        dayDate: z.string().nullable().default(null),
+        session_name: z.string().trim().min(1).max(160),
+        session_type: z.string().max(80).default(""),
+        start_time: z.string().nullable().default(null),
+        end_time: z.string().nullable().default(null),
+        location: z.string().max(200).default(""),
+        budget: z.number().min(0).max(100_000_000).default(0),
+        estimated_cost: z.number().min(0).max(100_000_000).default(0),
+        categories: z.array(z.string().max(80)).max(30).default([]),
+        assigned_staff: z.array(z.string().max(80)).max(30).default([]),
+        assigned_resources: z.array(z.string().max(80)).max(30).default([]),
+        deliverables: z.array(z.string().max(120)).max(30).default([]),
+        notes: z.string().max(1000).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    let conflicts: {
+      conflict_session_id: string;
+      conflict_session_name: string;
+      overlapping_staff: string[];
+      overlapping_resources: string[];
+    }[] = [];
+    if (data.dayDate && data.start_time && data.end_time) {
+      const cf = await (context.supabase as RpcCaller).rpc("check_session_conflicts", {
+        _business_id: data.businessId,
+        _day_date: data.dayDate,
+        _start_time: data.start_time,
+        _end_time: data.end_time,
+        _staff: data.assigned_staff,
+        _resources: data.assigned_resources,
+        _exclude_session_id: data.id,
+      });
+      conflicts = (cf.data as typeof conflicts | null) ?? [];
+    }
+    const { error } = await db
+      .from("universal_project_sessions")
+      .update({
+        day_id: data.dayId,
+        session_name: data.session_name,
+        session_type: data.session_type,
+        start_time: data.start_time || null,
+        end_time: data.end_time || null,
+        location: data.location,
+        budget: data.budget,
+        estimated_cost: data.estimated_cost,
+        categories: data.categories,
+        assigned_staff: data.assigned_staff,
+        assigned_resources: data.assigned_resources,
+        deliverables: data.deliverables,
+        notes: data.notes,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true, conflicts };
+  });
+
+export const deleteProjectSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bid, id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { error } = await db
+      .from("universal_project_sessions")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const syncQuoteToProjectSchedule = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bid, quotationId: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const quoteRes = await db
+      .from<{
+        id: string;
+        number: string;
+        title: string;
+        status: string;
+        customer_id: string | null;
+        lead_id: string | null;
+        assigned_staff_id: string | null;
+        total: number;
+        items: unknown;
+      }>("quotations")
+      .select("id, number, title, status, customer_id, lead_id, assigned_staff_id, total, items")
+      .eq("id", data.quotationId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (quoteRes.error) throw new Error(quoteRes.error.message);
+    const quote = quoteRes.data;
+    if (!quote) throw new Error("Quotation not found.");
+
+    const schedule = buildProjectScheduleFromQuote(quote.items);
+    if (schedule.days.length === 0 || schedule.sessions.length === 0) {
+      throw new Error("Add at least one Day & Session on this quotation before syncing to a multi-day schedule.");
+    }
+
+    const existingRes = await db
+      .from<{ id: string }>("projects")
+      .select("id")
+      .eq("business_id", data.businessId)
+      .eq("custom->>quotation_id", quote.id)
+      .limit(1)
+      .maybeSingle();
+    if (existingRes.error) throw new Error(existingRes.error.message);
+
+    const projectName = (quote.title?.trim() || `Event ${quote.number}`).slice(0, 160);
+    const projectBudget = Math.max(0, Number(quote.total ?? schedule.totalBudget) || schedule.totalBudget);
+    const projectCustom = {
+      quotation_id: quote.id,
+      quotation_number: quote.number,
+      lead_id: quote.lead_id,
+      multi_session: true,
+    };
+
+    let projectId = existingRes.data?.id ?? null;
+    if (projectId) {
+      const upd = await db
+        .from("projects")
+        .update({
+          name: projectName,
+          customer_id: quote.customer_id,
+          manager_staff_id: quote.assigned_staff_id,
+          start_date: schedule.startDate,
+          due_date: schedule.dueDate,
+          budget: projectBudget,
+          status: quote.status === "accepted" ? "active" : "planning",
+          custom: projectCustom,
+        })
+        .eq("id", projectId)
+        .eq("business_id", data.businessId);
+      if (upd.error) throw new Error(upd.error.message);
+      await db.from("universal_project_sessions").delete().eq("project_id", projectId).eq("business_id", data.businessId);
+      await db.from("universal_project_days").delete().eq("project_id", projectId).eq("business_id", data.businessId);
+    } else {
+      const ins = await db
+        .from("projects")
+        .insert({
+          business_id: data.businessId,
+          name: projectName,
+          customer_id: quote.customer_id,
+          manager_staff_id: quote.assigned_staff_id,
+          start_date: schedule.startDate,
+          due_date: schedule.dueDate,
+          budget: projectBudget,
+          status: quote.status === "accepted" ? "active" : "planning",
+          description: `Multi-day schedule synced from quotation ${quote.number}`,
+          custom: projectCustom,
+        })
+        .select("id")
+        .single();
+      if (ins.error || !ins.data) throw new Error(ins.error?.message ?? "Couldn't create linked project.");
+      projectId = String((ins.data as { id: string }).id);
+    }
+
+    const dayIdByNumber = new Map<number, string>();
+    for (const d of schedule.days) {
+      const dRes = await db
+        .from("universal_project_days")
+        .insert({
+          business_id: data.businessId,
+          project_id: projectId,
+          day_number: d.day_number,
+          day_date: d.day_date,
+          label: d.label,
+          location: d.location,
+        })
+        .select("id")
+        .single();
+      if (dRes.error || !dRes.data) throw new Error(dRes.error?.message ?? "Couldn't insert project day.");
+      dayIdByNumber.set(d.day_number, String((dRes.data as { id: string }).id));
+    }
+
+    let conflictsTotal = 0;
+    for (const ses of schedule.sessions) {
+      const dayId = dayIdByNumber.get(ses.day_number) ?? null;
+      if (ses.day_date && ses.start_time && ses.end_time) {
+        const cf = await (context.supabase as RpcCaller).rpc("check_session_conflicts", {
+          _business_id: data.businessId,
+          _day_date: ses.day_date,
+          _start_time: ses.start_time,
+          _end_time: ses.end_time,
+          _staff: ses.assigned_staff,
+          _resources: ses.assigned_resources,
+          _exclude_session_id: null,
+        });
+        const cfArr = (cf.data as unknown[] | null) ?? [];
+        conflictsTotal += cfArr.length;
+      }
+      const sRes = await db.from("universal_project_sessions").insert({
+        business_id: data.businessId,
+        project_id: projectId,
+        day_id: dayId,
+        session_number: ses.session_number,
+        session_name: ses.session_name,
+        session_type: ses.session_type,
+        start_time: ses.start_time,
+        end_time: ses.end_time,
+        location: ses.location,
+        budget: ses.budget,
+        estimated_cost: ses.estimated_cost,
+        categories: ses.categories,
+        assigned_staff: ses.assigned_staff,
+        assigned_resources: ses.assigned_resources,
+        deliverables: ses.deliverables,
+        status: "scheduled",
+      });
+      if (sRes.error) throw new Error(sRes.error.message);
+    }
+
+    const sanitizedPreview: MultiSessionQuoteItem[] = sanitizePublicQuoteItems(
+      Array.isArray(quote.items) ? (quote.items as MultiSessionQuoteItem[]) : [],
+    );
+    return {
+      projectId,
+      dayCount: schedule.days.length,
+      sessionCount: schedule.sessions.length,
+      conflictsCount: conflictsTotal,
+      scheduleItemsCount: sanitizedPreview.length,
+    };
   });

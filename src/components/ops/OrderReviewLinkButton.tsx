@@ -11,7 +11,13 @@ import { cn } from "@/lib/utils";
 type CopyOrderReviewLinkButtonProps = {
   businessId: string;
   orderId: string;
-  source?: "customer_orders" | "shop_orders" | "invoices";
+  source?:
+    | "customer_orders"
+    | "shop_orders"
+    | "invoices"
+    | "quotations"
+    | "projects"
+    | "studio_shoots";
   orderLabel?: string | number;
   className?: string;
   compact?: boolean;

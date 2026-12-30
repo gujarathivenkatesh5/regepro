@@ -160,9 +160,23 @@ export const ROLE_PRESETS: RolePreset[] = [
   {
     key: "shoot_coordinator",
     name: "Shoot / Event Coordinator",
-    description: "Photo shoots, packages, private client galleries and project timelines.",
+    description: "Photo/video shoots, multi-day packages, quotations, crew schedules and client galleries.",
     scope: "business",
-    permissions: ["shoots.manage", "projects.view", "projects.manage", "bookings.view"],
+    permissions: ["shoots.manage", "projects.view", "projects.manage", "bookings.view", "crm.view", "crm.own", "ai.use"],
+  },
+  {
+    key: "multi_day_project_lead",
+    name: "Multi-Day Project & Crew Lead",
+    description: "Run multi-day events, site phases, salon/clinic plans, team sessions and service delivery.",
+    scope: "business",
+    permissions: ["projects.view", "projects.manage", "service_jobs.manage", "bookings.view", "crm.view", "crm.own", "ai.use"],
+  },
+  {
+    key: "sales_quotations",
+    name: "Sales, CRM & Quotations Executive",
+    description: "Manage leads, multi-session estimates, follow-ups, CRM AI drafts and sales pipeline.",
+    scope: "business",
+    permissions: ["crm.view", "crm.manage", "crm.own", "crm.reports", "projects.view", "bookings.view", "ai.use"],
   },
 ];
 

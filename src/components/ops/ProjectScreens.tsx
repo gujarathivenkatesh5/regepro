@@ -34,6 +34,8 @@ import {
 } from "@/components/ui/dialog";
 import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
+import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
+import { MultiDaySessionsPanel } from "@/components/ops/MultiDaySessionsPanel";
 import {
   has,
   StatusBadge,
@@ -525,6 +527,15 @@ function ProjectDetail({
         </Button>
         <h2 className="font-display text-xl font-bold">{String(project["name"])}</h2>
         <StatusBadge value={String(project["status"])} />
+        {String(project["status"]) !== "cancelled" && (
+          <CopyOrderReviewLinkButton
+            businessId={businessId}
+            orderId={project.id}
+            source="projects"
+            orderLabel={String(project["number"] || project["name"])}
+            className="ml-auto h-8"
+          />
+        )}
       </div>
 
       {error && (
@@ -626,6 +637,14 @@ function ProjectDetail({
           </div>
         </div>
       </SectionCard>
+
+      {/* Multi-Day & Multi-Session Schedule (Days, Sessions, Team Assignments, Conflicts) */}
+      <MultiDaySessionsPanel
+        businessId={businessId}
+        preselectedProjectId={project.id}
+        hideProjectSelector
+        canWrite={write}
+      />
 
       {/* Live localStorage-backed Work Timer */}
       {canWorkItems && (

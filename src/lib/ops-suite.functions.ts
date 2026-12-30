@@ -5420,14 +5420,26 @@ export const getOrderReviewLink = createServerFn({ method: "POST" })
       .object({
         businessId: bizId,
         orderId: uuid,
-        source: z.enum(["customer_orders", "shop_orders", "invoices"]).optional(),
+        source: z
+          .enum([
+            "customer_orders",
+            "shop_orders",
+            "invoices",
+            "quotations",
+            "projects",
+            "studio_shoots",
+          ])
+          .optional(),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireOpsPermission(context.supabase, data.businessId, OPS_WORKSPACE_PERMS, {
-      write: false,
-    });
+    await requireOpsPermission(
+      context.supabase,
+      data.businessId,
+      [...OPS_WORKSPACE_PERMS, "shoots.manage", "crm.view", "crm.manage", "crm.own"],
+      { write: false },
+    );
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const table = data.source ?? "customer_orders";
     const q =
@@ -5448,15 +5460,39 @@ export const getOrderReviewLink = createServerFn({ method: "POST" })
               .neq("status", "draft")
               .neq("status", "voided")
               .maybeSingle()
-          : supabaseAdmin
-              .from("customer_orders")
-              .select("id")
-              .eq("id", data.orderId)
-              .eq("business_id", data.businessId)
-              .maybeSingle();
+          : table === "quotations"
+            ? supabaseAdmin
+                .from("quotations")
+                .select("id")
+                .eq("id", data.orderId)
+                .eq("business_id", data.businessId)
+                .not("status", "in", '("rejected","expired")')
+                .maybeSingle()
+            : table === "projects"
+              ? supabaseAdmin
+                  .from("projects")
+                  .select("id")
+                  .eq("id", data.orderId)
+                  .eq("business_id", data.businessId)
+                  .neq("status", "cancelled")
+                  .maybeSingle()
+              : table === "studio_shoots"
+                ? supabaseAdmin
+                    .from("studio_shoots")
+                    .select("id")
+                    .eq("id", data.orderId)
+                    .eq("business_id", data.businessId)
+                    .neq("status", "cancelled")
+                    .maybeSingle()
+                : supabaseAdmin
+                    .from("customer_orders")
+                    .select("id")
+                    .eq("id", data.orderId)
+                    .eq("business_id", data.businessId)
+                    .maybeSingle();
     const { data: row, error } = await q;
     if (error) throw new Error(error.message);
-    if (!row) throw new Error("Order or invoice not found for this business.");
+    if (!row) throw new Error("Record not found for this business.");
     const { orderToken } = await import("./order-token.server");
     const token = await orderToken(row.id);
     return {

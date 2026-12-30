@@ -650,14 +650,13 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
               branch_id: string | null;
               customer_id: string | null;
               notes: string;
+              items: unknown;
             }>("quotations")
-            .select("id, number, title, status, valid_until, total, currency, assigned_staff_id, branch_id, customer_id, notes")
+            .select("id, number, title, status, valid_until, total, currency, assigned_staff_id, branch_id, customer_id, notes, items")
             .eq("business_id", data.businessId)
-            .in("status", ["draft", "sent"])
-            .not("valid_until", "is", null)
-            .lte("valid_until", horizonYmd)
-            .order("valid_until", { ascending: true })
-            .limit(100)
+            .in("status", ["draft", "sent", "accepted"])
+            .order("valid_until", { ascending: true, nullsFirst: false })
+            .limit(120)
         : Promise.resolve({ data: [], error: null }),
       seeSupportAll || seeSupportOwn
         ? (() => {
@@ -1723,42 +1722,98 @@ export const getRoleUpcomingCalendar = createServerFn({ method: "POST" })
       }
     }
 
-    // 4. Open Quotations expiring in horizon
+    // 4. Open Quotations expiring in horizon & dated multi-day quotation sessions
+    const { formatQuoteScheduleDigest, groupQuoteItemsBySession } = await import("./multi-session-quote");
     for (const qt of quotesRes.data ?? []) {
-      if (!qt.valid_until) continue;
       const assignedToMe = Boolean(myStaffId && qt.assigned_staff_id === myStaffId);
-      if (!seeCrmAll && !assignedToMe) continue;
-      if (!allowBranchScoped(qt.branch_id, assignedToMe)) continue;
-      const overdue = qt.valid_until < todayYmd;
+      const digest = formatQuoteScheduleDigest(qt.items);
+      const msAnalysis = groupQuoteItemsBySession(qt.items);
       const linkedCust = qt.customer_id ? customerMap.get(qt.customer_id) : undefined;
-      items.push({
-        id: `quote:${qt.id}`,
-        sourceId: qt.id,
-        sourceType: "quotation",
-        categoryKey: "sales",
-        categoryLabel: CALENDAR_CATEGORY_META.sales.label,
-        date: qt.valid_until,
-        timeLabel: "Quote expiry",
-        title: `Quote ${qt.number || ""}${qt.title ? ` · ${qt.title}` : ""}`.trim(),
-        subtitle: `${formatMoney(Number(qt.total ?? 0), qt.currency || "INR")} · ${qt.status}`,
-        priority: overdue ? "high" : "normal",
-        status: qt.status,
-        overdue,
-        assignedToMe,
-        assigneeId: qt.assigned_staff_id ?? null,
-        assigneeLabel: qt.assigned_staff_id ? (staffNameMap.get(qt.assigned_staff_id) ?? "Sales") : "Sales",
-        branchId: qt.branch_id ?? null,
-        branchLabel: qt.branch_id ? (branchMap.get(qt.branch_id) ?? "") : "",
-        ...(linkedCust?.name ? { customerName: linkedCust.name } : {}),
-        ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
-        ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
-        ...(qt.notes ? { detailNotes: qt.notes } : {}),
-        moduleLabel: "Quotations",
-        manageTab: "quotes",
-        workView: "quotes",
-        canToggleTask: false,
-        taskAllowedStatuses: [],
-      });
+
+      if (qt.valid_until && qt.valid_until <= horizonYmd && ["draft", "sent"].includes(qt.status)) {
+        if (seeCrmAll || assignedToMe) {
+          if (allowBranchScoped(qt.branch_id, assignedToMe)) {
+            const overdue = qt.valid_until < todayYmd;
+            items.push({
+              id: `quote:${qt.id}`,
+              sourceId: qt.id,
+              sourceType: "quotation",
+              categoryKey: "sales",
+              categoryLabel: CALENDAR_CATEGORY_META.sales.label,
+              date: qt.valid_until,
+              timeLabel: "Quote expiry",
+              title: `Quote ${qt.number || ""}${qt.title ? ` · ${qt.title}` : ""}`.trim(),
+              subtitle: `${formatMoney(Number(qt.total ?? 0), qt.currency || "INR")} · ${qt.status}${msAnalysis.isMultiSession ? ` · ${msAnalysis.totalDays}d/${msAnalysis.totalSessions}s` : ""}`,
+              priority: overdue ? "high" : "normal",
+              status: qt.status,
+              overdue,
+              assignedToMe,
+              assigneeId: qt.assigned_staff_id ?? null,
+              assigneeLabel: qt.assigned_staff_id ? (staffNameMap.get(qt.assigned_staff_id) ?? "Sales") : "Sales",
+              branchId: qt.branch_id ?? null,
+              branchLabel: qt.branch_id ? (branchMap.get(qt.branch_id) ?? "") : "",
+              ...(linkedCust?.name ? { customerName: linkedCust.name } : {}),
+              ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
+              ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
+              ...(digest || qt.notes ? { detailNotes: [digest, qt.notes].filter(Boolean).join("\n") } : {}),
+              moduleLabel: "Quotations",
+              manageTab: "quotes",
+              workView: "quotes",
+              canToggleTask: false,
+              taskAllowedStatuses: [],
+            });
+          }
+        }
+      }
+
+      if (msAnalysis.isMultiSession && ["sent", "accepted"].includes(qt.status)) {
+        for (const day of msAnalysis.days) {
+          if (!day.dayDate || day.dayDate > horizonYmd) continue;
+          for (const ses of day.sessions) {
+            const sesStaffIds = ses.staffIds;
+            const sesMine = Boolean(myStaffId && (assignedToMe || sesStaffIds.includes(myStaffId)));
+            if (!seeCrmAll && !sesMine) continue;
+            if (!allowBranchScoped(qt.branch_id, sesMine)) continue;
+            const timeLabel = ses.startTime
+              ? ses.endTime
+                ? `${ses.startTime.slice(0, 5)}–${ses.endTime.slice(0, 5)}`
+                : ses.startTime.slice(0, 5)
+              : day.dayLabel;
+            const loc = ses.location || day.location || "";
+            const roles = ses.items.map((x) => `${x.qty}× ${x.name}`).join(", ");
+            items.push({
+              id: `quote-ses:${qt.id}:${ses.sessionKey}`,
+              sourceId: qt.id,
+              sourceType: "quotation",
+              categoryKey: "sales",
+              categoryLabel: CALENDAR_CATEGORY_META.sales.label,
+              date: day.dayDate,
+              timeLabel,
+              title: `${qt.number ? `${qt.number}: ` : ""}${day.dayLabel} — ${ses.sessionName}`,
+              subtitle: `${roles || ses.sessionType || "Quoted session"} (${qt.status})`,
+              priority: day.dayDate < todayYmd ? "high" : "normal",
+              status: qt.status,
+              overdue: day.dayDate < todayYmd,
+              assignedToMe: sesMine,
+              assigneeId: sesStaffIds[0] ?? qt.assigned_staff_id ?? null,
+              assigneeLabel: ses.staffNames.join(", ") || (qt.assigned_staff_id ? (staffNameMap.get(qt.assigned_staff_id) ?? "Sales") : "Quoted team"),
+              ...(sesStaffIds.length > 0 ? { relatedStaffIds: sesStaffIds } : {}),
+              branchId: qt.branch_id ?? null,
+              branchLabel: qt.branch_id ? (branchMap.get(qt.branch_id) ?? "") : "",
+              ...(linkedCust?.name ? { customerName: linkedCust.name } : {}),
+              ...(linkedCust?.phone ? { contactPhone: linkedCust.phone } : {}),
+              ...(linkedCust?.email ? { contactEmail: linkedCust.email } : {}),
+              ...(loc ? { location: loc } : {}),
+              ...(roles ? { detailNotes: `Quoted deliverables: ${roles}${qt.notes ? `\n${qt.notes}` : ""}` } : {}),
+              moduleLabel: "Multi-Day Quote Schedule",
+              manageTab: "quotes",
+              workView: "quotes",
+              canToggleTask: false,
+              taskAllowedStatuses: [],
+            });
+          }
+        }
+      }
     }
 
     // 5. Support Tickets

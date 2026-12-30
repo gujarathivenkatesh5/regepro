@@ -175,7 +175,7 @@ export const OWNER_WORKSPACE_HUBS: readonly WorkspaceHubDef[] = [
       { id: "housekeeping", label: "Housekeeping", keywords: "room turnovers cleaning" },
       { id: "rooms", label: "Rooms & Stays", keywords: "hotel suites checkin checkout" },
       { id: "shoots", label: "Photo Shoots", keywords: "studio galleries client selection" },
-      { id: "projects", label: "Projects", keywords: "milestones deliverables" },
+      { id: "projects", label: "Projects & Multi-Day Schedules", keywords: "milestones deliverables multi day sessions events crew" },
     ],
   },
 
@@ -289,7 +289,7 @@ export const OWNER_WORKSPACE_HUBS: readonly WorkspaceHubDef[] = [
       { id: "profile", label: "Business Profile", keywords: "logo theme hours name" },
       { id: "locations", label: "Locations & Areas", keywords: "branches service radius" },
       { id: "industry_setup", label: "Industry & Modules", keywords: "capabilities switches category" },
-      { id: "customisation_engine", label: "Feature Customisation", keywords: "toggles sidebar labels" },
+      { id: "customisation_engine", label: "Feature Customisation & Schedules", keywords: "toggles sidebar labels multi day wedding event sessions crew" },
       { id: "templates", label: "Industry Templates", keywords: "presets packs" },
       { id: "custom_fields", label: "Custom Fields", keywords: "metadata schema attributes" },
     ],

@@ -176,3 +176,101 @@ export const placeShopOrder = createServerFn({ method: "POST" })
     }
     return { orderNumber, orderId, token };
   });
+
+export type GuestShopOrderSummary = {
+  id: string;
+  number: string;
+  status: string;
+  fulfilment: string;
+  subtotal: number;
+  tax: number;
+  total: number;
+  created_at: string;
+  token: string;
+  items: { name: string; qty: number; price: number }[];
+};
+
+export const getGuestShopOrders = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        orders: z
+          .array(
+            z.object({
+              orderId: z.string().uuid(),
+              orderToken: z.string().min(10).max(200),
+            }),
+          )
+          .max(15),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<GuestShopOrderSummary[]> => {
+    if (data.orders.length === 0) return [];
+    const { orderTokenMatches } = await import("./order-token.server");
+    const deduped = new Map<string, string>();
+    for (const o of data.orders) {
+      if (!deduped.has(o.orderId)) deduped.set(o.orderId, o.orderToken);
+    }
+    const verified = await Promise.all(
+      [...deduped.entries()].map(async ([orderId, tok]) => ({
+        orderId,
+        tok,
+        ok: await orderTokenMatches(orderId, tok),
+      })),
+    );
+    const verifiedMap = new Map<string, string>();
+    for (const v of verified) {
+      if (v.ok) verifiedMap.set(v.orderId, v.tok);
+    }
+    const ids = [...verifiedMap.keys()];
+    if (ids.length === 0) return [];
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const [ordRes, prodRes] = await Promise.all([
+      supabaseAdmin
+        .from("shop_orders")
+        .select("id, number, status, fulfilment, items, subtotal, tax_total, total, created_at")
+        .eq("business_id", data.businessId)
+        .in("id", ids)
+        .order("created_at", { ascending: false }),
+      supabaseAdmin
+        .from("products")
+        .select("id, name")
+        .eq("business_id", data.businessId),
+    ]);
+    if (ordRes.error) throw new Error(ordRes.error.message);
+    const prodNames = new Map<string, string>();
+    for (const p of prodRes.data ?? []) {
+      if (p.id && p.name) prodNames.set(p.id, String(p.name));
+    }
+
+    return (ordRes.data ?? []).map((row) => {
+      const rawItems: unknown[] = Array.isArray(row.items) ? row.items : [];
+      const items = rawItems
+        .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === "object" && !Array.isArray(it)))
+        .map((it) => {
+          const pid = String(it["product_id"] ?? it["id"] ?? "").trim();
+          const rawLabel = typeof it["name"] === "string" ? it["name"] : typeof it["title"] === "string" ? it["title"] : "";
+          const name = (rawLabel.trim() || (pid ? prodNames.get(pid) ?? "" : "") || "Item").trim();
+          return {
+            name: name || "Item",
+            qty: Math.max(1, Number(it["qty"] ?? 1) || 1),
+            price: Number(it["price"] ?? 0) || 0,
+          };
+        });
+      return {
+        id: row.id,
+        number: String(row.number ?? ""),
+        status: String(row.status ?? "new"),
+        fulfilment: String(row.fulfilment ?? "delivery"),
+        subtotal: Number(row.subtotal ?? 0),
+        tax: Number(row.tax_total ?? 0),
+        total: Number(row.total ?? 0),
+        created_at: String(row.created_at ?? ""),
+        token: verifiedMap.get(row.id) ?? "",
+        items,
+      };
+    });
+  });

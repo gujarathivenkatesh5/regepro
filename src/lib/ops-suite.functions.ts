@@ -12,6 +12,7 @@ import { asUntypedDb, type JsonValue } from "./untyped-db";
 import { chunkIds } from "./chunk";
 import { readAllPages } from "./complete-read";
 import { assertBusinessCapability } from "./industry-capabilities.functions";
+import { buildMenuImportRowsFromSetup } from "./operations";
 import { countryLocale } from "./world-locale";
 import {
   calculateGstBill,
@@ -5104,8 +5105,13 @@ export const saveStudioPackageForStaff = createServerFn({ method: "POST" })
     if (data.copyFromServices) {
       const [svcRes, pkgRes] = await Promise.all([
         db
-          .from<{ name: string; description: string | null }>("business_services")
-          .select("name, description")
+          .from<{
+            name: string;
+            description: string | null;
+            service_category?: string | null;
+            sub_services?: string[] | null;
+          }>("business_services")
+          .select("name, description, service_category, sub_services")
           .eq("business_id", data.businessId)
           .order("position"),
         db
@@ -5116,16 +5122,24 @@ export const saveStudioPackageForStaff = createServerFn({ method: "POST" })
       if (svcRes.error) throw new Error(svcRes.error.message);
       if (pkgRes.error) throw new Error(pkgRes.error.message);
       const existing = pkgRes.data ?? [];
-      const have = new Set(existing.map((p) => p.name.trim().toLowerCase()));
-      const rows = (svcRes.data ?? [])
-        .filter((s) => s.name.trim() && !have.has(s.name.trim().toLowerCase()))
-        .map((s, i) => ({
-          business_id: data.businessId,
-          name: s.name.trim().slice(0, 120),
-          deliverables: (s.description ?? "").slice(0, 600),
-          price: 0,
-          position: existing.length + i,
-        }));
+      const expanded = buildMenuImportRowsFromSetup({
+        businessId: data.businessId,
+        setupServices: svcRes.data ?? [],
+        existingNames: existing.map((p) => p.name),
+        startPosition: existing.length,
+      });
+      const rows = expanded.map((item) => ({
+        business_id: data.businessId,
+        name: item.name,
+        deliverables: (item.category
+          ? item.description
+            ? `${item.category} — ${item.description}`
+            : item.category
+          : item.description
+        ).slice(0, 600),
+        price: 0,
+        position: item.position,
+      }));
       if (rows.length > 0) {
         const ins = await db.from("studio_packages").insert(rows);
         if (ins.error) throw new Error(ins.error.message);
@@ -5406,7 +5420,7 @@ export const getOrderReviewLink = createServerFn({ method: "POST" })
       .object({
         businessId: bizId,
         orderId: uuid,
-        source: z.enum(["customer_orders", "shop_orders"]).optional(),
+        source: z.enum(["customer_orders", "shop_orders", "invoices"]).optional(),
       })
       .parse(d),
   )
@@ -5424,15 +5438,25 @@ export const getOrderReviewLink = createServerFn({ method: "POST" })
             .eq("id", data.orderId)
             .eq("business_id", data.businessId)
             .maybeSingle()
-        : supabaseAdmin
-            .from("customer_orders")
-            .select("id")
-            .eq("id", data.orderId)
-            .eq("business_id", data.businessId)
-            .maybeSingle();
+        : table === "invoices"
+          ? supabaseAdmin
+              .from("invoices")
+              .select("id")
+              .eq("id", data.orderId)
+              .eq("business_id", data.businessId)
+              .neq("kind", "credit_note")
+              .neq("status", "draft")
+              .neq("status", "voided")
+              .maybeSingle()
+          : supabaseAdmin
+              .from("customer_orders")
+              .select("id")
+              .eq("id", data.orderId)
+              .eq("business_id", data.businessId)
+              .maybeSingle();
     const { data: row, error } = await q;
     if (error) throw new Error(error.message);
-    if (!row) throw new Error("Order not found for this business.");
+    if (!row) throw new Error("Order or invoice not found for this business.");
     const { orderToken } = await import("./order-token.server");
     const token = await orderToken(row.id);
     return {

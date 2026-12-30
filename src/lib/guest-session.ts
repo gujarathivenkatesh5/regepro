@@ -688,3 +688,53 @@ export function summarizeApplicableGuestBill(
     paidTotal: round2(paidTotal),
   };
 }
+
+// Separate shop-order tracker cache (localStorage per business) so online store
+// guests can reopen order status & review links without bloating dining cookies.
+export const SHOP_GUEST_CACHE_PREFIX = "rgp_shop_orders_v1:";
+
+export function readGuestShopOrders(businessId: string): GuestTrackedOrderRef[] {
+  const cleanId = businessId.trim();
+  if (!cleanId || !isBrowser()) return [];
+  try {
+    const raw = window.localStorage.getItem(`${SHOP_GUEST_CACHE_PREFIX}${cleanId}`);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const cleaned: GuestTrackedOrderRef[] = [];
+    for (const item of parsed) {
+      const ref = cleanOrderRef(item);
+      if (ref) cleaned.push(ref);
+    }
+    return dedupeAndCapOrders(cleaned);
+  } catch {
+    return [];
+  }
+}
+
+export function recordGuestShopOrder(
+  businessId: string,
+  order: GuestTrackedOrderRef,
+): GuestTrackedOrderRef[] {
+  const cleanId = businessId.trim();
+  const valid = cleanOrderRef(order);
+  if (!cleanId || !valid || !isBrowser()) return readGuestShopOrders(cleanId);
+  const existing = readGuestShopOrders(cleanId);
+  const next = dedupeAndCapOrders([valid, ...existing]);
+  try {
+    window.localStorage.setItem(`${SHOP_GUEST_CACHE_PREFIX}${cleanId}`, JSON.stringify(next));
+  } catch {
+    // Storage full or unavailable
+  }
+  return next;
+}
+
+export function clearGuestShopOrders(businessId: string): void {
+  const cleanId = businessId.trim();
+  if (!cleanId || !isBrowser()) return;
+  try {
+    window.localStorage.removeItem(`${SHOP_GUEST_CACHE_PREFIX}${cleanId}`);
+  } catch {
+    // Ignore storage errors
+  }
+}

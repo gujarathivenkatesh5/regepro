@@ -348,6 +348,15 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
                   >
                     <Printer className="size-3.5" />
                   </Button>
+                  {t.status !== "cancelled" && (
+                    <CopyOrderReviewLinkButton
+                      businessId={businessId}
+                      orderId={t.order_id}
+                      source="customer_orders"
+                      orderLabel={t.ticket_no}
+                      compact
+                    />
+                  )}
                 </div>
               </article>
             ))}

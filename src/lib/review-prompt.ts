@@ -404,11 +404,13 @@ export function buildReviewPrompt(p: PromptInput): string {
           : "This was an online / delivery order (do NOT mention dining seating, tables, or in-person browsing)."
         : mode === "pickup" || mode === "takeaway"
           ? "This was a takeaway / pickup order (do NOT mention table seating)."
-          : mode === "dine_in"
-            ? isFood
-              ? "This was a dine-in order at the restaurant."
-              : "This was an in-store / counter order."
-            : "";
+          : mode === "invoice"
+            ? "This was a verified billed purchase / service invoice."
+            : mode === "dine_in"
+              ? isFood
+                ? "This was a dine-in order at the restaurant."
+                : "This was an in-store / counter order."
+              : "";
     if (modeNote) context.push(`**Order Channel (STRICT context):** ${modeNote}`);
   }
   if (journeyAnswers.length) {

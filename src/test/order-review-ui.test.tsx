@@ -124,4 +124,33 @@ describe("OrderReviewBanner & non-forced customer controls", () => {
     expect(sent.orderKeywords).toContain("Spicy flavours");
     expect(sent.orderKeywords).not.toContain("Authentic taste");
   });
+
+  it("shows Invoice / Counter and In-store / Counter labels instead of Dine-in for non-food businesses", () => {
+    renderWithQuery(
+      <ReviewWriter
+        styleId="quick"
+        services={[]}
+        staff={[]}
+        businessType="beauty_personal_care"
+        checklist={[]}
+        settings={DEFAULT_REVIEW_SETTINGS}
+        options={{ language: "English", tone: "natural", length: "medium" }}
+        onOptionsChange={() => {}}
+        busy={false}
+        orderContext={{
+          orderId: "550e8400-e29b-41d4-a716-446655440099",
+          orderNo: 88,
+          mode: "invoice",
+          tableLabel: "",
+          createdAt: "2026-12-30T11:00:00Z",
+          items: [{ name: "Keratin Hair Treatment", qty: 1 }],
+        }}
+        onWrite={() => {}}
+      />,
+    );
+
+    const heading = screen.getByRole("heading", { level: 3 });
+    expect(heading.textContent).toContain("Invoice / Counter");
+    expect(heading.textContent).not.toContain("Dine-in");
+  });
 });

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
 import { routeBusinessKey } from "@/lib/route-business-key";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Clock, Loader2, MessageCircle, Minus, Plus, Search, ShoppingBag, Star } from "lucide-react";
+import { Clock, Loader2, MessageCircle, Minus, Plus, Receipt, RefreshCw, Search, ShoppingBag, Star } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,11 +16,15 @@ import { PublicShell, Unavailable, publicHead } from "@/components/public/Public
 import { NextVisitLoopCard } from "@/components/public/NextVisitLoopCard";
 import { ShopImage } from "@/components/shop/ShopImage";
 import { ListingPrice } from "@/components/shop/ListingPrice";
-import { getShopPage, placeShopOrder } from "@/lib/ops-public.functions";
+import { getGuestShopOrders, getShopPage, placeShopOrder } from "@/lib/ops-public.functions";
 import {
   clearGuestSession,
+  clearGuestShopOrders,
   readGuestSession,
+  readGuestShopOrders,
+  recordGuestShopOrder,
   updateGuestProfile,
+  type GuestTrackedOrderRef,
   type GuestVisitSession,
 } from "@/lib/guest-session";
 import { formatMoney } from "@/lib/crm-rules";
@@ -61,6 +67,7 @@ function ShopPage() {
   const { add } = Route.useSearch();
   useBusinessPageTheme(resolvedId, shop?.businessTheme);
   const place = useServerFn(placeShopOrder);
+  const fetchShopOrders = useServerFn(getGuestShopOrders);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [filter, setFilter] = useState<ListingFilter>({ sort: "featured" });
   const [f, setF] = useState({ name: "", phone: "", email: "", address: "", notes: "", fulfilment: shop?.accept_cod ? "delivery" : "pickup" });
@@ -72,11 +79,15 @@ function ShopPage() {
     token: string | null;
   } | null>(null);
   const [guestSession, setGuestSession] = useState<GuestVisitSession | null>(null);
+  const [shopOrders, setShopOrders] = useState<GuestTrackedOrderRef[]>([]);
+  const [showOrders, setShowOrders] = useState(false);
   const allowOrders = shop?.allow_orders !== false;
   const prevBusinessIdRef = useRef(businessId);
   useEffect(() => {
     const sess = readGuestSession(resolvedId);
+    const savedOrders = readGuestShopOrders(resolvedId);
     setGuestSession(sess);
+    setShopOrders(savedOrders);
     if (prevBusinessIdRef.current !== businessId) {
       prevBusinessIdRef.current = businessId;
       setCart({});
@@ -92,6 +103,7 @@ function ShopPage() {
       setBusy(false);
       setErr("");
       setDone(null);
+      setShowOrders(false);
     } else {
       if (sess) {
         setF((prev) => ({
@@ -114,6 +126,18 @@ function ShopPage() {
     const item = add ? shop?.products.find((p) => p.id === add) : undefined;
     if (item && isOrderable(item, allowOrders)) setCart((c) => (c[item.id] ? c : { ...c, [item.id]: 1 }));
   }, [add, shop, allowOrders]);
+  const shopOrdersKey = useMemo(() => shopOrders.map((o) => o.orderId).join(","), [shopOrders]);
+  const trackedShopQ = useQuery({
+    queryKey: ["guest-shop-orders", resolvedId, shopOrdersKey],
+    enabled: Boolean(shop && showOrders && shopOrders.length > 0),
+    queryFn: () =>
+      fetchShopOrders({
+        data: {
+          businessId: resolvedId,
+          orders: shopOrders.map((o) => ({ orderId: o.orderId, orderToken: o.orderToken })),
+        },
+      }),
+  });
   const lines = useMemo(() => (shop?.products ?? []).filter((p) => cart[p.id]).map((p) => ({ product_id: p.id, name: p.name, qty: cart[p.id] ?? 0, price: effectivePrice(p), tax: Number(p.tax) })), [cart, shop]);
   const shown = useMemo(() => filterListings(shop?.products ?? [], filter), [shop, filter]);
   if (!shop) return <Unavailable what="This shop" />;
@@ -130,7 +154,10 @@ function ShopPage() {
   const add1 = (id: string, n: number) => setCart((c) => { const q = Math.max(0, (c[id] ?? 0) + n); const next = { ...c }; if (q) next[id] = q; else delete next[id]; return next; });
   function clearSavedGuest() {
     clearGuestSession(resolvedId);
+    clearGuestShopOrders(resolvedId);
     setGuestSession(null);
+    setShopOrders([]);
+    setShowOrders(false);
     setF((prev) => ({ ...prev, name: "", phone: "", address: "" }));
   }
   async function submit(e: FormEvent) {
@@ -146,18 +173,88 @@ function ShopPage() {
         customerAddress: f.address,
       });
       setGuestSession(saved);
+      if (orderRes.orderId && orderRes.token) {
+        setShopOrders(
+          recordGuestShopOrder(resolvedId, {
+            orderId: orderRes.orderId,
+            orderToken: orderRes.token,
+            placedAt: new Date().toISOString(),
+          }),
+        );
+      }
       setDone(orderRes);
       setCart({});
     }
     catch (x) { setErr(x instanceof Error ? x.message : "Couldn't place the order"); }
     setBusy(false);
   }
-  if (done) return <PublicShell title={name}><div className="grid gap-4"><div className="glass rounded-2xl p-6 text-center"><ShoppingBag className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 font-semibold">Order {done.orderNumber} placed</p><p className="text-sm text-muted-foreground">The business will contact you to confirm. Pay on {f.fulfilment === "pickup" ? "pickup" : "delivery"}.</p>{guestSession && <p className="mt-2 text-xs text-muted-foreground">Details saved on this device ({guestSession.guestId}) for faster checkout. <button type="button" onClick={clearSavedGuest} className="underline hover:text-foreground">Clear saved details</button></p>}</div><NextVisitLoopCard businessId={resolvedId} {...(done.orderId && done.token ? { reviewSearch: { order: done.orderId, t: done.token } } : {})} /></div></PublicShell>;
+  if (done) return <PublicShell title={name}><div className="grid gap-4"><div className="glass rounded-2xl p-6 text-center"><ShoppingBag className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 font-semibold">Order {done.orderNumber} placed</p><p className="text-sm text-muted-foreground">The business will contact you to confirm. Pay on {f.fulfilment === "pickup" ? "pickup" : "delivery"}.</p>{guestSession && <p className="mt-2 text-xs text-muted-foreground">Details saved on this device ({guestSession.guestId}) for faster checkout. <button type="button" onClick={clearSavedGuest} className="underline hover:text-foreground">Clear saved details</button></p>}<div className="mt-4 flex flex-wrap justify-center gap-2"><Button type="button" variant="outline" size="sm" onClick={() => setDone(null)}>Back to shop</Button>{shopOrders.length > 0 && <Button type="button" variant="glass" size="sm" onClick={() => { setDone(null); setShowOrders(true); }}><Receipt className="size-3.5" /> View my orders ({shopOrders.length})</Button>}</div></div><NextVisitLoopCard businessId={resolvedId} {...(done.orderId && done.token ? { reviewSearch: { order: done.orderId, t: done.token } } : {})} /></div></PublicShell>;
   const chip = (on: boolean) => `rounded-full border px-3 py-1 text-xs ${on ? "border-primary bg-primary/15 text-foreground" : "border-border text-muted-foreground hover:border-primary/50"}`;
   return (
     <PublicShell title={name} subtitle={shop.description || (allowOrders ? "Order online" : "Our catalogue")} wide>
       {shop.cover ? <ShopImage src={shop.cover} alt={`${name} cover`} className="h-40 w-full rounded-2xl sm:h-56" /> : shop.logo ? <img src={shop.logo} alt="" className="mx-auto h-16 w-auto" /> : null}
-      {shopEnquiry && <div className="flex justify-center"><Button asChild variant="glass" size="sm"><a href={shopEnquiry} target="_blank" rel="noreferrer"><MessageCircle /> Chat on WhatsApp</a></Button></div>}
+      {(shopEnquiry || shopOrders.length > 0) && (
+        <div className="flex flex-wrap justify-center gap-2">
+          {shopEnquiry && <Button asChild variant="glass" size="sm"><a href={shopEnquiry} target="_blank" rel="noreferrer"><MessageCircle /> Chat on WhatsApp</a></Button>}
+          {shopOrders.length > 0 && (
+            <Button type="button" variant={showOrders ? "hero" : "outline"} size="sm" onClick={() => setShowOrders((v) => !v)}>
+              <Receipt className="size-3.5" /> {showOrders ? "Hide my orders" : `My recent orders (${shopOrders.length})`}
+            </Button>
+          )}
+        </div>
+      )}
+      {showOrders && shopOrders.length > 0 && (
+        <section aria-label="Your recent shop orders" className="glass grid gap-3 rounded-2xl border border-border p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-semibold">Your recent shop orders</h2>
+              <p className="text-xs text-muted-foreground">Track live order progress or leave a review with your ordered items pre-selected.</p>
+            </div>
+            <Button type="button" size="sm" variant="ghost" disabled={trackedShopQ.isFetching} onClick={() => void trackedShopQ.refetch()}>
+              <RefreshCw className={`size-3.5 ${trackedShopQ.isFetching ? "animate-spin" : ""}`} /> Refresh
+            </Button>
+          </div>
+          {trackedShopQ.isLoading ? (
+            <p className="text-sm text-muted-foreground">Loading your orders…</p>
+          ) : trackedShopQ.isError ? (
+            <p className="text-sm text-destructive">Couldn&apos;t load recent orders right now.</p>
+          ) : (trackedShopQ.data ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">No verified orders found on this device.</p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(trackedShopQ.data ?? []).map((o) => (
+                <article key={o.id} className="grid gap-2 rounded-xl border border-border bg-background/60 p-3.5 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold tabular-nums">Order {o.number}</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Badge variant="outline" className="capitalize">{o.fulfilment}</Badge>
+                      <Badge variant={o.status === "cancelled" ? "destructive" : o.status === "delivered" ? "success" : "secondary"} className="capitalize">{o.status}</Badge>
+                    </div>
+                  </div>
+                  <ul className="space-y-0.5 text-xs text-muted-foreground tabular-nums">
+                    {o.items.map((it, idx) => (
+                      <li key={idx} className="flex justify-between gap-2">
+                        <span className="min-w-0 truncate">{it.qty} × {it.name}</span>
+                        <span>{formatMoney(it.price * it.qty, shopCurrency)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
+                    <span className="font-semibold tabular-nums">{formatMoney(o.total, shopCurrency)}</span>
+                    {o.token && o.status !== "cancelled" && (
+                      <Button asChild size="sm" variant="hero">
+                        <Link to="/r/$businessId" params={{ businessId: resolvedId }} search={{ order: o.id, t: o.token }}>
+                          <Star className="size-3.5" aria-hidden /> Review order
+                        </Link>
+                      </Button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
       <div className={`grid gap-5 ${allowOrders ? "lg:grid-cols-[1fr_360px]" : ""}`}>
         <section className="grid content-start gap-3">
           <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">

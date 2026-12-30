@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   clearGuestSession,
+  clearGuestShopOrders,
   getOrCreateGuestSession,
   guestCacheKey,
   guestCookieName,
@@ -8,7 +9,9 @@ import {
   MAX_GUEST_ORDERS,
   parseGuestSession,
   readGuestSession,
+  readGuestShopOrders,
   recordGuestOrder,
+  recordGuestShopOrder,
   removeGuestOrder,
   serializeGuestSessionCookie,
   summarizeApplicableGuestBill,
@@ -199,6 +202,25 @@ describe("guest-session cache & cookies", () => {
     expect(parseGuestSession(raw, "BIZ9999999")).toBeNull();
     expect(parseGuestSession("not-json", "BIZ0000001")).toBeNull();
     expect(parseGuestSession(null, "BIZ0000001")).toBeNull();
+  });
+
+  it("tracks, deduplicates, and clears online store guest shop orders cleanly", () => {
+    expect(readGuestShopOrders("BIZ0000001")).toEqual([]);
+    recordGuestShopOrder("BIZ0000001", {
+      orderId: makeUuid(1),
+      orderToken: makeToken(1),
+      placedAt: "2026-12-30T07:00:00.000Z",
+    });
+    const list = recordGuestShopOrder("BIZ0000001", {
+      orderId: makeUuid(2),
+      orderToken: makeToken(2),
+      placedAt: "2026-12-30T07:05:00.000Z",
+    });
+    expect(list.map((o) => o.orderId)).toEqual([makeUuid(2), makeUuid(1)]);
+    expect(readGuestShopOrders("BIZ0000001")).toHaveLength(2);
+
+    clearGuestShopOrders("BIZ0000001");
+    expect(readGuestShopOrders("BIZ0000001")).toEqual([]);
   });
 });
 

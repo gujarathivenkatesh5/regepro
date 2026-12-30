@@ -22,14 +22,19 @@ export function OrderReviewBanner({ s }: { s: ReviewWriterState }) {
   const inactiveOrderDishes = s.availableOrderDishes.filter(
     (d) => !activeDishNorms.has(normalizeOrderLabel(d)),
   );
+  const isFoodBusiness = (s.props.businessType ?? "").trim().toLowerCase() === "food_beverage";
   const modeLabel =
     order.mode === "delivery"
       ? "Delivery"
       : order.mode === "pickup" || order.mode === "takeaway"
         ? "Takeaway / Pickup"
-        : order.tableLabel
-          ? `Table ${order.tableLabel}`
-          : "Dine-in";
+        : order.mode === "invoice"
+          ? "Invoice / Counter"
+          : order.tableLabel
+            ? `Table ${order.tableLabel}`
+            : isFoodBusiness
+              ? "Dine-in"
+              : "In-store / Counter";
 
   function addDish() {
     if (s.addCustomOrderDish(newDish)) setNewDish("");

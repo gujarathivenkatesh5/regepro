@@ -919,7 +919,7 @@ async function loadVerifiedOrderWithCatalog(
   const { asUntypedDb } = await import("./untyped-db");
   const db = asUntypedDb(supabaseAdmin);
 
-  const [ordRes, shopOrdRes, catRes, prodRes] = await Promise.all([
+  const [ordRes, shopOrdRes, invRes, catRes, prodRes] = await Promise.all([
     db
       .from<{
         id: string;
@@ -950,6 +950,20 @@ async function loadVerifiedOrderWithCatalog(
       .maybeSingle(),
     db
       .from<{
+        id: string;
+        business_id: string;
+        number?: string | null;
+        kind?: string | null;
+        status?: string | null;
+        items?: unknown;
+        created_at?: string | null;
+      }>("invoices")
+      .select("id, business_id, number, kind, status, items, created_at")
+      .eq("id", orderId)
+      .eq("business_id", businessId)
+      .maybeSingle(),
+    db
+      .from<{
         name?: string | null;
         category?: string | null;
         diet?: string | null;
@@ -970,7 +984,17 @@ async function loadVerifiedOrderWithCatalog(
 
   const custOrd = ordRes.error ? null : ordRes.data;
   const shopOrd = !custOrd && !shopOrdRes.error ? shopOrdRes.data : null;
-  if (!custOrd && !shopOrd) return null;
+  const invOrd =
+    !custOrd &&
+    !shopOrd &&
+    !invRes.error &&
+    invRes.data &&
+    invRes.data.kind !== "credit_note" &&
+    invRes.data.status !== "draft" &&
+    invRes.data.status !== "voided"
+      ? invRes.data
+      : null;
+  if (!custOrd && !shopOrd && !invOrd) return null;
 
   const catalogByNorm = new Map<string, VerifiedOrderItem>();
   for (const c of catRes.data ?? []) {
@@ -1004,9 +1028,13 @@ async function loadVerifiedOrderWithCatalog(
     ? Array.isArray(custOrd.items)
       ? custOrd.items
       : []
-    : Array.isArray(shopOrd?.items)
-      ? shopOrd.items
-      : [];
+    : shopOrd
+      ? Array.isArray(shopOrd.items)
+        ? shopOrd.items
+        : []
+      : Array.isArray(invOrd?.items)
+        ? invOrd.items
+        : [];
   const items: VerifiedOrderItem[] = [];
   const allowedItems = new Map<string, VerifiedOrderItem>(catalogByNorm);
   for (const it of rawItems) {
@@ -1014,7 +1042,7 @@ async function loadVerifiedOrderWithCatalog(
     const rec = it as Record<string, unknown>;
     const productId = String(rec["product_id"] ?? rec["id"] ?? "").trim();
     const prod = productId ? productById.get(productId) : undefined;
-    const rawName = String(rec["name"] ?? rec["title"] ?? prod?.name ?? "").trim();
+    const rawName = String(rec["name"] ?? rec["title"] ?? rec["description"] ?? prod?.name ?? "").trim();
     const cleanName = rawName.slice(0, 100);
     const norm = normalizeOrderLabel(cleanName);
     if (!norm) continue;
@@ -1045,14 +1073,29 @@ async function loadVerifiedOrderWithCatalog(
     };
   }
 
-  const parsedShopNo = Number(String(shopOrd!.number ?? "").replace(/\D+/g, "")) || 0;
+  if (shopOrd) {
+    const parsedShopNo = Number(String(shopOrd.number ?? "").replace(/\D+/g, "")) || 0;
+    return {
+      order: {
+        orderId: shopOrd.id,
+        orderNo: parsedShopNo,
+        mode: String(shopOrd.fulfilment || "delivery"),
+        tableLabel: "",
+        createdAt: String(shopOrd.created_at ?? ""),
+        items,
+      },
+      allowedItems,
+    };
+  }
+
+  const parsedInvNo = Number(String(invOrd!.number ?? "").replace(/\D+/g, "")) || 0;
   return {
     order: {
-      orderId: shopOrd!.id,
-      orderNo: parsedShopNo,
-      mode: String(shopOrd!.fulfilment || "delivery"),
+      orderId: invOrd!.id,
+      orderNo: parsedInvNo,
+      mode: "invoice",
       tableLabel: "",
-      createdAt: String(shopOrd!.created_at ?? ""),
+      createdAt: String(invOrd!.created_at ?? ""),
       items,
     },
     allowedItems,

@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 type CopyOrderReviewLinkButtonProps = {
   businessId: string;
   orderId: string;
-  source?: "customer_orders" | "shop_orders";
+  source?: "customer_orders" | "shop_orders" | "invoices";
   orderLabel?: string | number;
   className?: string;
   compact?: boolean;
@@ -19,7 +19,7 @@ type CopyOrderReviewLinkButtonProps = {
 
 /**
  * Copies a signed post-order review link (/r/:businessId?order=...&t=...)
- * for KOT, BOT, table, POS, or online store orders so customers get auto-selected items.
+ * for KOT, BOT, table, POS, online store, or billed invoice orders.
  */
 export function CopyOrderReviewLinkButton({
   businessId,

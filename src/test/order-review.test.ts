@@ -225,5 +225,27 @@ describe("post-order review matching & owner custom design rules", () => {
     });
     expect(retailPrompt).toContain("in-store / counter order");
     expect(retailPrompt).not.toContain("at the restaurant");
+
+    const invoicePrompt = buildReviewPrompt({
+      businessName: "Aura Salon & Studio",
+      location: "Hyderabad",
+      businessType: "beauty_personal_care",
+      isGenderSpecific: false,
+      reviewerGender: "",
+      rating: 5,
+      serviceName: "Hair Care",
+      combinedServices: "Keratin Hair Treatment",
+      serviceType: "repeat",
+      serviceCategory: "General",
+      staff: null,
+      experience: "",
+      language: DEFAULT_REVIEW_SETTINGS.defaultLanguage,
+      tone: "natural",
+      length: "medium",
+      orderedItems: ["Keratin Hair Treatment"],
+      orderMode: "invoice",
+      orderKeywords: ["Good product quality", "Helpful staff"],
+    });
+    expect(invoicePrompt).toContain("verified billed purchase / service invoice");
   });
 });

@@ -35,6 +35,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
+import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
 import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
 import { LineItemsEditor, toItemRows, toLineItems, type ItemRow } from "./LineItems";
 import { has, StatusBadge, useBusinessLocale, useCurrency, useProducts, type ModuleProps } from "./common";
@@ -867,6 +868,15 @@ export function InvoicesScreen({ businessId, perms, timezone }: ModuleProps) {
                       <Printer />
                     </Link>
                   </Button>
+                  {i.kind !== "credit_note" && i.status !== "draft" && i.status !== "voided" && (
+                    <CopyOrderReviewLinkButton
+                      businessId={businessId}
+                      orderId={i.id}
+                      source="invoices"
+                      orderLabel={i.number}
+                      className="h-8"
+                    />
+                  )}
                 </li>
               );
             })}

@@ -21,6 +21,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/manage/shared";
+import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
 import { useBusinessLocale } from "./common";
 import { ThermalPrinterSettingsDialog } from "./ThermalPrinterSettingsDialog";
 import { printThermalKot } from "@/lib/thermal-printer-client";
@@ -383,6 +384,15 @@ export function KitchenBarDisplayPanel({
             <Printer className="size-3.5" />
             {t.reprint_count > 0 ? ` (${t.reprint_count})` : ""}
           </Button>
+          {t.status !== "cancelled" && (
+            <CopyOrderReviewLinkButton
+              businessId={businessId}
+              orderId={t.order_id}
+              source="customer_orders"
+              orderLabel={t.ticket_no}
+              compact
+            />
+          )}
           {t.status !== "served" && t.status !== "cancelled" && (
             <Button
               type="button"

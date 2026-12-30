@@ -43,6 +43,7 @@ export function printPayslip(item: Item, businessName: string) {
 <p><small>Prepared for records. This payslip does not transfer money.</small></p><script>window.onload=()=>window.print()</script></body></html>`;
   const w = window.open("", "_blank");
   if (!w) { toast.error("Allow pop-ups to print the payslip"); return; }
+  w.opener = null;
   w.document.write(html);
   w.document.close();
 }

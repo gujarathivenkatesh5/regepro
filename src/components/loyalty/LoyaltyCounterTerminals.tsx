@@ -153,6 +153,7 @@ export function LoyaltyCounterTerminals({
 
   async function openDisplay(t: LoyaltyCounterTerminal) {
     const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
     const k = await act(t, "link");
     if (!k) {
       tab?.close();

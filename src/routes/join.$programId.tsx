@@ -188,8 +188,9 @@ function JoinPage() {
               {q.type === "choice" && opts.length > 0 ? (
                 <select
                   id={`sc-q-${q.label}`}
-                  className="h-11 w-full rounded-lg border border-input bg-surface-alt px-3 text-sm"
-                  value={answers[q.label] ?? ""}
+                  aria-label={q.label}
+                  className="h-11 w-full min-w-0 max-w-full rounded-lg border border-input bg-surface-alt px-3 text-sm"
+                  value={opts.includes(answers[q.label] ?? "") ? (answers[q.label] ?? "") : ""}
                   onChange={(e) => setAnswers((a) => ({ ...a, [q.label]: e.target.value }))}
                 >
                   <option value="">Choose an option</option>

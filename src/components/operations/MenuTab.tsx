@@ -596,6 +596,7 @@ function TablesSection({ businessId }: { businessId: string }) {
       toast.error("Allow pop-ups to print");
       return;
     }
+    w.opener = null;
     w.document.write(
       `<!doctype html><html><head><title>Table QR codes</title><style>@page{size:A4;margin:10mm}body{font-family:system-ui}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:8mm}.c{border:0.2mm dashed #999;padding:4mm;text-align:center;break-inside:avoid}.c svg{width:50mm;height:50mm}h2{margin:2mm 0 0;font-size:14pt}p{margin:0;font-size:9pt}</style></head><body><div class="g">${active.map((t, i) => `<div class="c">${svgs[i]}<h2>Table ${t.label.replace(/[<>&]/g, "")}</h2><p>Scan to see the menu &amp; order</p></div>`).join("")}</div><script>setTimeout(()=>print(),300)</script></body></html>`,
     );

@@ -12,7 +12,7 @@ type MyRow = { id: string; created_at: string; rating: number; message: string; 
 
 /** An employee's own appreciation, awards and personal QR code. Only their own records (my_appreciations). */
 export function MyAppreciation({ staffId, businessId, timezone }: { staffId: string; businessId: string; timezone: string }) {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["my-appreciation", staffId],
     queryFn: async () => {
       const [mine, awards, me, biz] = await Promise.all([
@@ -21,12 +21,26 @@ export function MyAppreciation({ staffId, businessId, timezone }: { staffId: str
         supabase.from("staff_members").select("full_name, display_name, designation, job_title, appreciation_code, appreciation_enabled, photo_url, show_photo").eq("id", staffId).maybeSingle(),
         supabase.from("businesses").select("name, bid, logo_url").eq("id", businessId).maybeSingle(),
       ]);
+      if (mine.error) throw mine.error;
+      if (awards.error) throw awards.error;
+      if (me.error) throw me.error;
+      if (biz.error) throw biz.error;
       const m = (mine.data ?? { allowed: false, rows: [] }) as { allowed: boolean; rows: MyRow[] };
       return { ...m, awards: awards.data ?? [], me: me.data, business: biz.data ?? { name: "", bid: "", logo_url: "" } };
     },
   });
   const [qr, setQr] = useState(false);
-  if (isLoading || !data) return <div className="glass h-40 animate-pulse rounded-2xl" />;
+  if (isLoading) return <div className="glass h-40 animate-pulse rounded-2xl" />;
+  if (error || !data) {
+    return (
+      <SectionCard title="My appreciation">
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4 text-sm">
+          <span>{error instanceof Error ? error.message : "Could not load your appreciation records."}</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      </SectionCard>
+    );
+  }
   const now = new Date().toISOString();
   const inP = (p: "month" | "quarter" | "year") => data.rows.filter((r) => periodKey(r.created_at, p, timezone) === periodKey(now, p, timezone)).length;
   const sum = summarize(data.rows);
@@ -41,7 +55,7 @@ export function MyAppreciation({ staffId, businessId, timezone }: { staffId: str
     <div className="space-y-6">
       {data.me?.appreciation_enabled && (
         <SectionCard title="My appreciation QR" description="Show it to customers you serve so they can thank you personally."
-          actions={<Button size="sm" variant="glass" onClick={() => setQr(true)}><QrCode /> Show my QR</Button>}>
+          actions={<Button type="button" size="sm" variant="glass" onClick={() => setQr(true)}><QrCode /> Show my QR</Button>}>
           <p className="text-sm text-muted-foreground">Customers write in their own words. Nothing is posted online automatically.</p>
         </SectionCard>
       )}
@@ -107,7 +121,7 @@ export function MyAppreciation({ staffId, businessId, timezone }: { staffId: str
             {data.awards.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2">
                 <span><Award className="mr-1 inline size-4 text-primary" /> {a.title || awardLabel(a.award_type)}{a.period_label && ` · ${a.period_label}`} · {a.points} pts</span>
-                <Button size="sm" variant="ghost" onClick={() => printCertificate(a, data.business.name)}><Printer /> Certificate</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => printCertificate(a, data.business.name)}><Printer /> Certificate</Button>
               </li>
             ))}
           </ul>

@@ -142,11 +142,37 @@ describe("live-sync core registry & event bus", () => {
       ["admin-businesses"],
       ["admin-notifications"],
     ]);
+    expect(queryKeysForLiveSync(["logs"], bid, uid)).toEqual([
+      ["log-retention-center"],
+      ["log-retention-single"],
+      ["audit-logs"],
+      ["ai-log-mgmt"],
+      ["ai-log-info"],
+      ["ai-request-logs"],
+      ["ai-usage-summary"],
+      ["ai-overview"],
+      ["ai-diagnostics"],
+      ["background-jobs"],
+      ["ad-tracking-admin"],
+      ["email-domain-admin"],
+      ["api-tower"],
+      ["bulk-qr"],
+      ["admin-notifications"],
+      ["sc"],
+      ["url-redirects"],
+      ["activity", bid],
+      ["automations", bid],
+      ["webhook-deliveries", bid],
+      ["business-ai", bid],
+      ["smart-nfc-attendance", bid],
+      ["growth", bid],
+      ["redirects", bid],
+    ]);
   });
 
   it("produces strictly duplicate-free key lists across overlapping domains and 'all'", () => {
     const combined = queryKeysForLiveSync(
-      ["calendar", "tasks", "crm", "leads", "orders", "ops", "shoots", "bookings", "rooms", "notifications", "admin"],
+      ["calendar", "tasks", "crm", "leads", "orders", "ops", "shoots", "bookings", "rooms", "notifications", "admin", "logs"],
       "BIZ1",
       "USR1",
     );
@@ -198,6 +224,7 @@ describe("live-sync core registry & event bus", () => {
       "rooms",
       "notifications",
       "admin",
+      "logs",
       "all",
     ]);
 

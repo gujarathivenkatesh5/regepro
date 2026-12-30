@@ -292,9 +292,10 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
               <Input className="h-8" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className="grid gap-1">
-              <Label className="text-xs">Apply to surface</Label>
+              <Label htmlFor="ts-surface" className="text-xs">Apply to surface</Label>
               <select
-                className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+                id="ts-surface"
+                className="h-8 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-xs"
                 value={surfaceTarget}
                 onChange={(e) =>
                   setSurfaceTarget(e.target.value as "all" | "dashboard" | "customer_portal")
@@ -344,8 +345,9 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
 
           <div className="grid grid-cols-3 gap-2">
             <select
-              className="h-8 rounded-md border border-border bg-background px-2 text-xs"
-              value={tokens.fontFamily}
+              aria-label="Font family"
+              className="h-8 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-xs"
+              value={(SAFE_FONTS as readonly string[]).includes(tokens.fontFamily) ? tokens.fontFamily : SAFE_FONTS[0]}
               onChange={(e) =>
                 setTokens({ ...tokens, fontFamily: e.target.value, headingFont: e.target.value })
               }
@@ -357,7 +359,8 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
               ))}
             </select>
             <select
-              className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+              aria-label="Corner radius"
+              className="h-8 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-xs"
               value={tokens.radius}
               onChange={(e) =>
                 setTokens({
@@ -371,7 +374,8 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
               <option value="square">Square</option>
             </select>
             <select
-              className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+              aria-label="Visual surface effect"
+              className="h-8 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-xs"
               value={tokens.effect}
               onChange={(e) => setTokens({ ...tokens, effect: e.target.value as VisualEffect })}
             >
@@ -590,7 +594,7 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
       {q.isError && (
         <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs">
           <span>Saved themes could not be loaded.</span>
-          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
             Retry
           </Button>
         </div>

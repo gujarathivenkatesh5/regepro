@@ -37,6 +37,9 @@ const REALTIME_BUSINESS_TABLES = [
   "room_reservations",
   "queue_tokens",
   "support_tickets",
+  "automation_runs",
+  "webhook_deliveries",
+  "attendance_qr_events",
 ] as const;
 
 const DEBOUNCE_MS = 150;
@@ -106,13 +109,13 @@ export function useLiveAppSync({
     const { bid: activeBid, uid: activeUid, isAdmin: activeAdmin } = scopeRef.current;
     const out: LiveSyncDomain[] = [];
     if (activeBid) {
-      out.push("calendar", "tasks", "crm", "orders", "ops", "shoots", "bookings", "rooms");
+      out.push("calendar", "tasks", "crm", "orders", "ops", "shoots", "bookings", "rooms", "logs");
     }
     if (activeUid) {
       out.push("notifications");
     }
     if (activeAdmin) {
-      out.push("admin");
+      out.push("admin", "logs");
     }
     return out;
   }, []);
@@ -126,9 +129,9 @@ export function useLiveAppSync({
     });
 
     const matchesScope = (payloadBid: string | null | undefined, payloadUid: string | null | undefined) => {
-      const { bid: activeBid, uid: activeUid } = scopeRef.current;
+      const { bid: activeBid, uid: activeUid, isAdmin: activeAdmin } = scopeRef.current;
       if (payloadBid && activeBid && payloadBid !== activeBid) return false;
-      if (payloadBid && !activeBid) return false;
+      if (payloadBid && !activeBid && !activeAdmin) return false;
       if (payloadUid && activeUid && payloadUid !== activeUid) return false;
       return true;
     };
@@ -289,7 +292,8 @@ export function useLiveAppSync({
   // Supabase Realtime business operational + CRM channel
   useEffect(() => {
     if (!enabled || !bid || typeof window === "undefined") {
-      if (!bid) setLiveSyncStatusState({ realtimeConnected: false });
+      const { uid: activeUid, isAdmin: activeAdmin } = scopeRef.current;
+      if (!bid && !activeUid && !activeAdmin) setLiveSyncStatusState({ realtimeConnected: false });
       return;
     }
 
@@ -336,4 +340,55 @@ export function useLiveAppSync({
       }
     };
   }, [enabled, bid, instanceId, scheduleSync]);
+
+  // Supabase Realtime admin log cleanup channel
+  useEffect(() => {
+    if (!enabled || !isAdmin || typeof window === "undefined") return;
+
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    try {
+      channel = supabase
+        .channel(`rgp-live-admin-logs-${uid ?? "anon"}-${instanceId}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "log_cleanup_runs",
+          },
+          () => {
+            scheduleSync(["logs"]);
+          },
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "ai_log_cleanup_runs",
+          },
+          () => {
+            scheduleSync(["logs"]);
+          },
+        )
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") {
+            setLiveSyncStatusState({ realtimeConnected: true });
+            recordLiveSyncTimestamp("logs");
+          }
+        });
+    } catch {
+      channel = null;
+    }
+
+    return () => {
+      if (channel) {
+        try {
+          void supabase.removeChannel(channel);
+        } catch {
+          // Ignore transport cleanup errors.
+        }
+      }
+    };
+  }, [enabled, isAdmin, uid, instanceId, scheduleSync]);
 }

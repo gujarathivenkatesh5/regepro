@@ -9,14 +9,18 @@ import {
   AlertTriangle,
   BarChart3,
   CheckCircle2,
+  Download,
   Globe,
   Info,
   Loader2,
+  Radio,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
   Trash2,
 } from "lucide-react";
+import { downloadCsvFile } from "@/lib/csv-tools";
+import { emitLiveSync } from "@/lib/live-sync";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LogRetentionControl } from "./LogRetentionControl";
 import { Button } from "@/components/ui/button";
@@ -101,11 +105,13 @@ export function AdTrackingAdminPanel() {
   } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
+  const [live, setLive] = useState(true);
 
   const q = useQuery({
     queryKey: ["ad-admin-overview", days, platformFilter, campaignFilter],
     queryFn: () =>
       overviewFn({ data: { days, platform: platformFilter, campaign: campaignFilter } }),
+    refetchInterval: live ? 8000 : false,
   });
 
   const [domainText, setDomainText] = useState<string | null>(null);
@@ -115,7 +121,12 @@ export function AdTrackingAdminPanel() {
   const [retDays, setRetDays] = useState<string | null>(null);
 
   const data = q.data;
-  const reload = () => void qc.invalidateQueries({ queryKey: ["ad-admin-overview"] });
+  const reload = () => {
+    emitLiveSync({ domains: ["logs", "admin"] });
+    void qc.invalidateQueries({ queryKey: ["ad-admin-overview"] });
+    void qc.invalidateQueries({ queryKey: ["log-retention-single", "ad_event_deliveries"] });
+    void qc.invalidateQueries({ queryKey: ["log-retention-single", "ad_conversion_events"] });
+  };
 
   function startEdit(row: IntegrationView) {
     setEditing(row.platform);
@@ -634,50 +645,95 @@ export function AdTrackingAdminPanel() {
           <SectionCard
             title="Server-Side Conversion Delivery Logs"
             actions={
-              data.deliveries.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy === "clear-del-failed"}
-                    onClick={async () => {
-                      if (!window.confirm("Clear all failed conversion delivery logs?")) return;
-                      setBusy("clear-del-failed");
-                      try {
-                        const r = await clearDeliveryFn({ data: { mode: "failed" } });
-                        toast.success(`Cleared ${r.deleted} failed delivery log(s).`);
-                        reload();
-                      } catch (e) {
-                        toast.error(e instanceof Error ? e.message : "Could not clear logs");
-                      } finally {
-                        setBusy(null);
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={live ? "secondary" : "outline"}
+                  aria-pressed={live}
+                  onClick={() => setLive((v) => !v)}
+                >
+                  <Radio className={`size-3.5 ${live ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+                  {live ? "Live · 8s" : "Paused"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={q.isFetching}
+                  onClick={() => void q.refetch()}
+                >
+                  <RefreshCw className={`size-3.5 ${q.isFetching ? "animate-spin" : ""}`} /> Refresh
+                </Button>
+                {data.deliveries.length > 0 && (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        downloadCsvFile(
+                          `ad-delivery-logs-${new Date().toISOString().slice(0, 10)}.csv`,
+                          ["Time", "Platform", "Event", "Provider Event", "Status", "HTTP Status", "Error"],
+                          data.deliveries.map((d) => [
+                            String(d["created_at"] ?? ""),
+                            String(d["platform"] ?? ""),
+                            String(d["event_name"] ?? ""),
+                            String(d["provider_event_name"] ?? ""),
+                            String(d["status"] ?? ""),
+                            String(d["http_status"] ?? ""),
+                            String(d["error_message"] ?? ""),
+                          ]),
+                        )
                       }
-                    }}
-                  >
-                    <Trash2 className="size-3.5" /> Clear failed
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    disabled={busy === "clear-del-all"}
-                    onClick={async () => {
-                      if (!window.confirm("Permanently clear ALL server-side delivery logs?")) return;
-                      setBusy("clear-del-all");
-                      try {
-                        const r = await clearDeliveryFn({ data: { mode: "all" } });
-                        toast.success(`Cleared ${r.deleted} delivery log(s).`);
-                        reload();
-                      } catch (e) {
-                        toast.error(e instanceof Error ? e.message : "Could not clear logs");
-                      } finally {
-                        setBusy(null);
-                      }
-                    }}
-                  >
-                    <Trash2 className="size-3.5" /> Clear all
-                  </Button>
-                </div>
-              ) : undefined
+                    >
+                      <Download className="size-3.5" /> Export CSV
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy === "clear-del-failed"}
+                      onClick={async () => {
+                        if (!window.confirm("Clear all failed conversion delivery logs?")) return;
+                        setBusy("clear-del-failed");
+                        try {
+                          const r = await clearDeliveryFn({ data: { mode: "failed" } });
+                          toast.success(`Cleared ${r.deleted} failed delivery log(s).`);
+                          reload();
+                        } catch (e) {
+                          toast.error(e instanceof Error ? e.message : "Could not clear logs");
+                        } finally {
+                          setBusy(null);
+                        }
+                      }}
+                    >
+                      <Trash2 className="size-3.5" /> Clear failed
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      disabled={busy === "clear-del-all"}
+                      onClick={async () => {
+                        if (!window.confirm("Permanently clear ALL server-side delivery logs?")) return;
+                        setBusy("clear-del-all");
+                        try {
+                          const r = await clearDeliveryFn({ data: { mode: "all" } });
+                          toast.success(`Cleared ${r.deleted} delivery log(s).`);
+                          reload();
+                        } catch (e) {
+                          toast.error(e instanceof Error ? e.message : "Could not clear logs");
+                        } finally {
+                          setBusy(null);
+                        }
+                      }}
+                    >
+                      <Trash2 className="size-3.5" /> Clear all
+                    </Button>
+                  </>
+                )}
+              </div>
             }
           >
             <div className="mb-3 grid gap-2">

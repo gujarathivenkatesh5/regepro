@@ -21,6 +21,7 @@ function esc(v: string) { return v.replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">"
 export function printCertificate(a: Pick<AwardRow, "staff_name" | "designation" | "award_type" | "title" | "period_label" | "reason" | "created_at">, businessName: string) {
   const w = window.open("", "_blank", "width=1000,height=720");
   if (!w) { toast.error("Allow pop-ups to print"); return; }
+  w.opener = null;
   const title = a.title || awardLabel(a.award_type);
   w.document.write(`<!doctype html><title>${esc(title)}</title><style>
 @page{size:A4 landscape;margin:12mm}body{margin:0;font-family:Georgia,serif;color:#1f2937}
@@ -36,7 +37,7 @@ export function AwardsTab({ businessId, perms, timezone }: { businessId: string;
   const qc = useQueryClient();
   const manage = can(perms, "appreciation.manage");
   const key = ["awards", businessId];
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const [awards, rows, staff, biz] = await Promise.all([
@@ -45,6 +46,10 @@ export function AwardsTab({ businessId, perms, timezone }: { businessId: string;
         supabase.from("staff_members").select("id, full_name, display_name").eq("business_id", businessId).neq("status", "revoked").order("full_name"),
         supabase.from("businesses").select("name").eq("id", businessId).maybeSingle(),
       ]);
+      if (awards.error) throw awards.error;
+      if (rows.error) throw rows.error;
+      if (staff.error) throw staff.error;
+      if (biz.error) throw biz.error;
       return { awards: awards.data ?? [], rows: rows.data ?? [], staff: staff.data ?? [], businessName: biz.data?.name ?? "" };
     },
   });
@@ -55,7 +60,17 @@ export function AwardsTab({ businessId, perms, timezone }: { businessId: string;
   const [form, setForm] = useState<{ staff_id: string; award_type: AwardType; title: string; period_label: string; reason: string; points: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (isLoading || !data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
+  if (isLoading) return <div className="glass h-48 animate-pulse rounded-2xl" />;
+  if (error || !data) {
+    return (
+      <SectionCard title="Awards & recognition">
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4 text-sm">
+          <span>{error instanceof Error ? error.message : "Could not load awards."}</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      </SectionCard>
+    );
+  }
   const ref = which === "current" ? now.toISOString()
     : period === "month" ? prevMonth
     : period === "quarter" ? new Date(now.getFullYear(), now.getMonth() - 3, 15).toISOString()
@@ -99,14 +114,14 @@ export function AwardsTab({ businessId, perms, timezone }: { businessId: string;
             {candidates.map((c, i) => (
               <li key={c.key} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-4 py-3">
                 <span><Award className="mr-1 inline size-4 text-primary" /> {i + 1}. <strong>{c.label}</strong> <span className="text-sm text-muted-foreground">— {c.why}</span></span>
-                {manage && <Button size="sm" variant="glass" onClick={() => open(c.key, `Recognised by customers for outstanding service: ${c.why}.`)}>Give award</Button>}
+                {manage && <Button type="button" size="sm" variant="glass" onClick={() => open(c.key, `Recognised by customers for outstanding service: ${c.why}.`)}>Give award</Button>}
               </li>
             ))}
           </ul>
         )}
       </SectionCard>
 
-      <SectionCard title="Awards & recognition" actions={manage ? <Button size="sm" variant="hero" onClick={() => open()} disabled={!data.staff.length}><Plus /> Give an award</Button> : undefined}>
+      <SectionCard title="Awards & recognition" actions={manage ? <Button type="button" size="sm" variant="hero" onClick={() => open()} disabled={!data.staff.length}><Plus /> Give an award</Button> : undefined}>
         {data.awards.length === 0 ? <p className="text-sm text-muted-foreground">No awards yet.</p> : (
           <ul className="divide-y divide-border rounded-xl border border-border text-sm">
             {data.awards.map((a) => (
@@ -117,8 +132,8 @@ export function AwardsTab({ businessId, perms, timezone }: { businessId: string;
                   <p className="text-xs text-muted-foreground">{a.reason}</p>
                 </div>
                 <div className="flex gap-1">
-                  <Button size="sm" variant="ghost" onClick={() => printCertificate(a, data.businessName)}><Printer /> Certificate</Button>
-                  {manage && <Button size="sm" variant="ghost" aria-label="Remove award" onClick={() => remove(a)}><Trash2 /></Button>}
+                  <Button type="button" size="sm" variant="ghost" onClick={() => printCertificate(a, data.businessName)}><Printer /> Certificate</Button>
+                  {manage && <Button type="button" size="sm" variant="ghost" aria-label="Remove award" onClick={() => remove(a)}><Trash2 /></Button>}
                 </div>
               </li>
             ))}
@@ -146,7 +161,7 @@ export function AwardsTab({ businessId, perms, timezone }: { businessId: string;
             </form>
           )}
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
+            <Button type="button" variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
             <Button type="submit" form="award-form" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Give award</Button>
           </DialogFooter>
         </DialogContent>

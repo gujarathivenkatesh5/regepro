@@ -16,13 +16,14 @@ interface SmartConfigHelperProps {
 }
 
 export function SmartConfigHelper({ provider, actionLabel, fallbackUrl, helpText }: SmartConfigHelperProps) {
-  const { data: overrides } = useQuery({
+  const { data: overrides, isError, refetch } = useQuery({
     queryKey: ["developer-shortcuts-active"],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("developer_shortcuts")
         .select("key, provider_slug, label, url, setup_docs_url, help_text, format_hint, active")
         .eq("active", true);
+      if (error) throw error;
       return (data ?? []) as ShortcutOverride[];
     },
     staleTime: 5 * 60_000,
@@ -30,7 +31,21 @@ export function SmartConfigHelper({ provider, actionLabel, fallbackUrl, helpText
 
   const resolved = resolveHelpLink(provider, overrides);
   const primaryUrl = resolved?.url || (fallbackUrl?.startsWith("https://") ? fallbackUrl : null);
-  if (!primaryUrl) return null;
+  if (!primaryUrl) {
+    if (!isError) return null;
+    return (
+      <span role="alert" className="inline-flex items-center gap-1.5 text-xs text-destructive">
+        <span>Help link unavailable.</span>
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          className="font-medium underline underline-offset-2 hover:opacity-80"
+        >
+          Retry
+        </button>
+      </span>
+    );
+  }
 
   const linkText = actionLabel || resolved?.actionLabel || "Get API Key";
   const guideText = helpText || resolved?.helpText || "Open the official developer console to create or copy this credential.";
@@ -56,6 +71,15 @@ export function SmartConfigHelper({ provider, actionLabel, fallbackUrl, helpText
           Setup Guide
           <ExternalLink className="size-3" />
         </a>
+      )}
+      {isError && (
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          className="text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        >
+          Retry shortcuts
+        </button>
       )}
       <Popover>
         <PopoverTrigger asChild>

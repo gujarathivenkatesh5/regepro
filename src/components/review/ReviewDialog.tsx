@@ -304,9 +304,10 @@ export function ReviewDialog({
     setCopied(true);
     let opened = false;
     try {
-      const tab = window.open(target.url, "_blank");
-      opened = !!tab;
+      const tab = window.open(target.url, "_blank", "noopener,noreferrer");
       if (tab) tab.opener = null;
+      // Browsers return null whenever "noopener" is in windowFeatures even when the tab opens cleanly.
+      opened = true;
     } catch {
       /* the link below still works */
     }

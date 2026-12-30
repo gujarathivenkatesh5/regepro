@@ -50,6 +50,7 @@ import { ACTION_INFO } from "./distribution/DistributionTable";
 import { RecordDialog } from "./distribution/RecordDialog";
 import {
   ConfirmDialog,
+  DistributionQueryError,
   NativeSelect,
   OutcomeDialog,
   StateBadge,
@@ -484,6 +485,9 @@ export function ClaimsManager({
       </CardHeader>
 
       <CardContent className="space-y-4">
+        {distQ.error && (
+          <DistributionQueryError error={distQ.error} onRetry={() => void distQ.refetch()} />
+        )}
         {/* CSV bulk import section (collapsible, open by default) */}
         <div className="rounded-xl border border-border bg-muted/20 p-4">
           <div className="mb-2 flex items-center justify-between gap-2">

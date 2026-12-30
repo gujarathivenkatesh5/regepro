@@ -25,6 +25,8 @@ import {
   MessageCircle,
   MessageSquare,
   Plus,
+  Radio,
+  RefreshCw,
   Rocket,
   Save,
   Search,
@@ -43,6 +45,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { AdvancedLogControls } from "@/components/shared/AdvancedLogControls";
+import { useIsAdmin, useSession } from "@/hooks/use-auth";
+import { clearBusinessLogs, forceDeleteBusinessLogs } from "@/lib/business-logs.functions";
+import { downloadCsvFile } from "@/lib/csv-tools";
+import { emitLiveSync } from "@/lib/live-sync";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
@@ -313,9 +320,17 @@ type Act = { type: string; delay_minutes: number; params: Record<string, string>
 
 export function AutomationsScreen({ businessId, perms }: ModuleProps) {
   const qc = useQueryClient();
+  const { user } = useSession();
+  const isMaster = useIsAdmin(user?.id).data === true;
+  const clearBizLogFn = useServerFn(clearBusinessLogs);
+  const forceBizLogFn = useServerFn(forceDeleteBusinessLogs);
   const write = has(perms, "automation.manage");
   const staff = useStaffOptions(businessId);
-  const { data, error } = useQuery({ queryKey: ["automations", businessId], queryFn: async () => {
+  const [liveRuns, setLiveRuns] = useState(true);
+  const { data, error, isFetching, refetch } = useQuery({
+    queryKey: ["automations", businessId],
+    refetchInterval: liveRuns ? 8000 : false,
+    queryFn: async () => {
     const [a, r, w] = await Promise.all([
       db.from("automations").select("*").eq("business_id", businessId).order("created_at"),
       db.from("automation_runs").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(50),
@@ -328,7 +343,10 @@ export function AutomationsScreen({ businessId, perms }: ModuleProps) {
   } });
   const [edit, setEdit] = useState<Row | "new" | null>(null);
   const [hideRuns, setHideRuns] = useState(false);
-  const reload = () => qc.invalidateQueries({ queryKey: ["automations", businessId] });
+  const reload = () => {
+    emitLiveSync({ businessId, domains: ["logs", "ops"] });
+    return qc.invalidateQueries({ queryKey: ["automations", businessId] });
+  };
   async function toggle(r: Row, active: boolean) { const { error: e } = await db.from("automations").update({ active }).eq("id", r.id).eq("business_id", businessId); if (e) toast.error(errorMessage(e)); else reload(); }
   const names = new Map((data?.autos ?? []).map((a) => [a.id, String(a["name"])]));
   if (error) return <p className="glass rounded-2xl p-6 text-sm text-destructive">{errorMessage(error)}</p>;
@@ -344,8 +362,64 @@ export function AutomationsScreen({ businessId, perms }: ModuleProps) {
             </li>))}</ul>
         )}
       </SectionCard>
-      <SectionCard title="Run history" description={(data?.runs.length ?? 0) >= 50 ? "Showing latest 50 runs. Kept to prevent duplicate automation runs." : "Kept to prevent duplicate automation runs."}
-        actions={<Button size="sm" variant="ghost" onClick={() => setHideRuns((v) => !v)}>{hideRuns ? "Show history" : "Hide history"}</Button>}>
+      <SectionCard title="Run history" description={(data?.runs.length ?? 0) >= 50 ? "Showing latest 50 runs (live updates). Kept to prevent duplicate automation runs." : "Live automation run history."}
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <AdvancedLogControls
+              title="Automation Run History"
+              rowCount={(data?.runs ?? []).length}
+              canClear={write}
+              supportsFailed
+              live={liveRuns}
+              onToggleLive={() => setLiveRuns((v) => !v)}
+              onRefresh={() => void refetch()}
+              isRefreshing={isFetching}
+              onExportCsv={() =>
+                downloadCsvFile(
+                  `automation-runs-${businessId}-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ["Time", "Automation", "Event", "Status", "Log"],
+                  (data?.runs ?? []).map((r) => [
+                    String(r["created_at"] ?? ""),
+                    names.get(String(r["automation_id"])) ?? "Automation",
+                    String(r["event"] ?? ""),
+                    String(r["status"] ?? "unknown"),
+                    String(r["log"] ?? ""),
+                  ]),
+                )
+              }
+              onClear={async ({ mode, olderThanDays }) => {
+                const mapped = mode === "suppressed_only" ? "failed_only" : mode;
+                const res = await clearBizLogFn({
+                  data: {
+                    businessId,
+                    logType: "automation_runs",
+                    mode: mapped,
+                    ...(olderThanDays !== undefined ? { olderThanDays } : {}),
+                  },
+                });
+                toast.success(`Cleared ${res.deleted} automation run log(s).`);
+                await reload();
+              }}
+              onForceDelete={
+                isMaster
+                  ? async ({ confirmPhrase, reason }) => {
+                      const res = await forceBizLogFn({
+                        data: {
+                          businessId,
+                          logType: "automation_runs",
+                          confirmPhrase,
+                          reason,
+                        },
+                      });
+                      toast.success(`Force deleted ${res.deleted} automation run log(s).`);
+                      await reload();
+                    }
+                  : undefined
+              }
+            />
+            <Button type="button" size="sm" variant="ghost" onClick={() => setHideRuns((v) => !v)}>{hideRuns ? "Show history" : "Hide history"}</Button>
+          </div>
+        }>
         {hideRuns ? <p className="text-sm text-muted-foreground">Automation run history hidden from view.</p> : (data?.runs ?? []).length === 0 ? <p className="text-sm text-muted-foreground">Nothing has run yet.</p> : <ul className="flex min-w-0 flex-col gap-1 text-sm">{data!.runs.map((r) => <li key={r.id} className="flex min-w-0 flex-wrap justify-between gap-2 border-b border-border/50 py-1"><span className="min-w-0 break-words">{new Date(String(r["created_at"])).toLocaleString()} · {names.get(String(r["automation_id"])) ?? "Automation"} · {String(r["event"] ?? "")}</span>{r["log"] ? <span className="min-w-0 break-words text-muted-foreground">{String(r["log"]).slice(0, 140)}</span> : null}<StatusBadge value={String(r["status"] ?? "unknown")} /></li>)}</ul>}
       </SectionCard>
       {edit && <AutomationEditor businessId={businessId} row={edit === "new" ? null : edit} staff={staff.data ?? []} hooks={data?.hooks ?? []} canWrite={write} onClose={() => setEdit(null)} onSaved={reload} />}
@@ -466,9 +540,14 @@ export function ReportsScreen({ businessId, perms }: ModuleProps) {
 
 export function IntegrationsScreen({ businessId, perms }: ModuleProps) {
   const qc = useQueryClient(); const create = useServerFn(createApiKey);
+  const { user } = useSession();
+  const isMaster = useIsAdmin(user?.id).data === true;
+  const clearBizLogFn = useServerFn(clearBusinessLogs);
+  const forceBizLogFn = useServerFn(forceDeleteBusinessLogs);
   const write = has(perms, "integrations.manage");
   const listHooks = useServerFn(listBusinessWebhooks);
   const googleStatus = useServerFn(getGoogleStatus);
+  const [liveDeliveries, setLiveDeliveries] = useState(true);
   const hooks = useQuery({ queryKey: ["secure-webhooks", businessId], queryFn: () => listHooks({ data: { businessId } }), enabled: write });
   const google = useQuery({ queryKey: ["google-status", businessId], queryFn: () => googleStatus({ data: { businessId } }), enabled: write });
   const keys = useQuery({ queryKey: ["api-keys", businessId], queryFn: async () => {
@@ -476,11 +555,16 @@ export function IntegrationsScreen({ businessId, perms }: ModuleProps) {
     if (error) throw error;
     return (data ?? []) as Row[];
   }, enabled: write });
-  const deliveries = useQuery({ queryKey: ["webhook-deliveries", businessId], queryFn: async () => {
-    const { data, error } = await db.from("webhook_deliveries").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(30);
-    if (error) throw error;
-    return (data ?? []) as Row[];
-  }, enabled: write });
+  const deliveries = useQuery({
+    queryKey: ["webhook-deliveries", businessId],
+    enabled: write,
+    refetchInterval: write && liveDeliveries ? 8000 : false,
+    queryFn: async () => {
+      const { data, error } = await db.from("webhook_deliveries").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(30);
+      if (error) throw error;
+      return (data ?? []) as Row[];
+    },
+  });
   const [label, setLabel] = useState(""); const [leadsWrite, setLeadsWrite] = useState(false); const [shown, setShown] = useState<string | null>(null);
   const [search, setSearch] = useState(""); const [category, setCategory] = useState<string>("All categories");
   async function make() { try { const r = await create({ data: { businessId, label: label || "API key", scopes: leadsWrite ? ["read", "leads.write"] : ["read"] } }); setShown(r.key); setLabel(""); qc.invalidateQueries({ queryKey: ["api-keys", businessId] }); } catch (e) { toast.error(errorMessage(e)); } }
@@ -545,7 +629,66 @@ export function IntegrationsScreen({ businessId, perms }: ModuleProps) {
           <ul className="grid gap-1 text-sm">{(keys.data ?? []).map((k) => <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 py-1"><span>{String(k["label"])} · <code>{String(k["prefix"])}…</code> · {(k["scopes"] as string[]).join(", ")}</span><span className="text-xs text-muted-foreground">{k["revoked_at"] ? "revoked" : k["last_used_at"] ? `used ${new Date(String(k["last_used_at"])).toLocaleString()}` : "never used"}</span>{!k["revoked_at"] && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => revoke(k.id)}>Revoke</Button>}</li>)}</ul>
         </SectionCard>
         <WebhookManager businessId={businessId} endpoints={hooks.data ?? []} loading={hooks.isLoading} onChanged={() => { void hooks.refetch(); void qc.invalidateQueries({ queryKey: ["webhook-deliveries", businessId] }); }} />
-        <SectionCard title="Webhook log" description={(deliveries.data?.length ?? 0) >= 30 ? "Showing latest 30 deliveries." : "Recent webhook deliveries."}>
+        <SectionCard
+          title="Webhook log"
+          description={(deliveries.data?.length ?? 0) >= 30 ? "Showing latest 30 deliveries (live updates)." : "Recent webhook deliveries (live updates)."}
+          actions={
+            <AdvancedLogControls
+              title="Webhook Deliveries"
+              rowCount={(deliveries.data ?? []).length}
+              canClear={write}
+              supportsFailed
+              live={liveDeliveries}
+              onToggleLive={() => setLiveDeliveries((v) => !v)}
+              onRefresh={() => void deliveries.refetch()}
+              isRefreshing={deliveries.isFetching}
+              onExportCsv={() =>
+                downloadCsvFile(
+                  `webhook-deliveries-${businessId}-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ["Time", "Event", "OK", "Status Code", "Error"],
+                  (deliveries.data ?? []).map((d) => [
+                    String(d["created_at"] ?? ""),
+                    String(d["event"] ?? ""),
+                    d["ok"] ? "Yes" : "No",
+                    String(d["status_code"] ?? ""),
+                    String(d["response_body"] ?? d["error"] ?? ""),
+                  ]),
+                )
+              }
+              onClear={async ({ mode, olderThanDays }) => {
+                const mapped = mode === "suppressed_only" ? "failed_only" : mode;
+                const res = await clearBizLogFn({
+                  data: {
+                    businessId,
+                    logType: "webhook_deliveries",
+                    mode: mapped,
+                    ...(olderThanDays !== undefined ? { olderThanDays } : {}),
+                  },
+                });
+                toast.success(`Cleared ${res.deleted} webhook delivery log(s).`);
+                emitLiveSync({ businessId, domains: ["logs", "ops"] });
+                await qc.invalidateQueries({ queryKey: ["webhook-deliveries", businessId] });
+              }}
+              onForceDelete={
+                isMaster
+                  ? async ({ confirmPhrase, reason }) => {
+                      const res = await forceBizLogFn({
+                        data: {
+                          businessId,
+                          logType: "webhook_deliveries",
+                          confirmPhrase,
+                          reason,
+                        },
+                      });
+                      toast.success(`Force deleted ${res.deleted} webhook delivery log(s).`);
+                      emitLiveSync({ businessId, domains: ["logs", "ops"] });
+                      await qc.invalidateQueries({ queryKey: ["webhook-deliveries", businessId] });
+                    }
+                  : undefined
+              }
+            />
+          }
+        >
           {deliveries.error ? <p className="text-sm text-destructive">{errorMessage(deliveries.error)}</p> : (deliveries.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None yet.</p> : <ul className="grid gap-1 text-sm">{deliveries.data!.map((d) => <li key={d.id} className="flex justify-between gap-2"><span>{new Date(String(d["created_at"])).toLocaleString()} · {String(d["event"])}</span><StatusBadge value={d["ok"] ? "success" : "failed"} label={String(d["status_code"] ?? "error")} /></li>)}</ul>}
         </SectionCard>
       </> : <p className="text-sm text-muted-foreground">API keys and webhooks need the “Manage API keys and webhooks” permission.</p>}

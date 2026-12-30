@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Download, Search } from "lucide-react";
+import { Download, Radio, RefreshCw, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { LogRetentionControl } from "./LogRetentionControl";
 import { Button } from "@/components/ui/button";
@@ -32,11 +32,13 @@ const esc = (v: unknown) => { const s = String(v ?? ""); return /^[=+\-@]/.test(
 
 /** Master Admin Loyalty Centre: platform-wide counts only — never customer names, phones or balances. */
 export function LoyaltyCentrePanel() {
+  const [live, setLive] = useState(true);
   const [days, setDays] = useState("30");
   const [q, setQ] = useState("");
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["admin-loyalty-overview", days],
     placeholderData: keepPreviousData,
+    refetchInterval: live ? 15_000 : false,
     queryFn: async () => {
       const { data, error } = await supabase.rpc("admin_loyalty_overview", { _days: Number(days) });
       if (error) throw error;
@@ -104,9 +106,16 @@ export function LoyaltyCentrePanel() {
       <div className="glass rounded-2xl p-5">
         <div className="grid grid-cols-1 gap-2 sm:flex sm:items-center sm:justify-between">
           <h3 className="font-semibold">By business {isFetching ? <span className="text-xs font-normal text-muted-foreground">updating…</span> : null}</h3>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-            <div className="relative min-w-0"><Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" /><Input className="pl-8" placeholder="Search business, ID or city" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search businesses" /></div>
-            <Button variant="outline" onClick={exportCsv} disabled={!rows.length}><Download /> CSV</Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button type="button" size="sm" variant={live ? "secondary" : "outline"} aria-pressed={live} onClick={() => setLive((v) => !v)}>
+              <Radio className={`size-3.5 ${live ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+              {live ? "Live · 15s" : "Paused"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={isFetching} onClick={() => void refetch()}>
+              <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} /> Refresh
+            </Button>
+            <div className="relative min-w-0 flex-1 sm:w-52"><Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" /><Input className="pl-8" placeholder="Search business, ID or city" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search businesses" /></div>
+            <Button type="button" variant="outline" onClick={exportCsv} disabled={!rows.length}><Download /> CSV</Button>
           </div>
         </div>
         {data && !rows.length ? <p className="mt-4 text-sm text-muted-foreground">No business has started a loyalty programme yet.</p> : null}

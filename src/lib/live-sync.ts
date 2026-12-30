@@ -15,6 +15,7 @@ export type LiveSyncDomain =
   | "rooms"
   | "notifications"
   | "admin"
+  | "logs"
   | "all";
 
 export const LIVE_SYNC_CHANNEL_NAME = "rgp-live-sync";
@@ -34,6 +35,7 @@ const CONCRETE_DOMAINS: readonly Exclude<LiveSyncDomain, "all">[] = [
   "rooms",
   "notifications",
   "admin",
+  "logs",
 ];
 
 const VALID_DOMAIN_SET = new Set<string>([...CONCRETE_DOMAINS, "all"]);
@@ -59,6 +61,11 @@ export const REALTIME_TABLE_DOMAIN_MAP: Record<string, LiveSyncDomain[]> = {
   queue_tokens: ["bookings", "ops"],
   support_tickets: ["ops", "notifications"],
   notifications: ["notifications"],
+  log_cleanup_runs: ["logs"],
+  ai_log_cleanup_runs: ["logs"],
+  automation_runs: ["logs"],
+  webhook_deliveries: ["logs"],
+  attendance_qr_events: ["logs"],
 };
 
 function keysForSingleDomain(
@@ -146,6 +153,37 @@ function keysForSingleDomain(
       ];
     case "admin":
       return [["master-bi"], ["admin-businesses"], ["admin-notifications"]];
+    case "logs":
+      return [
+        ["log-retention-center"],
+        ["log-retention-single"],
+        ["audit-logs"],
+        ["ai-log-mgmt"],
+        ["ai-log-info"],
+        ["ai-request-logs"],
+        ["ai-usage-summary"],
+        ["ai-overview"],
+        ["ai-diagnostics"],
+        ["background-jobs"],
+        ["ad-tracking-admin"],
+        ["email-domain-admin"],
+        ["api-tower"],
+        ["bulk-qr"],
+        ["admin-notifications"],
+        ["sc"],
+        ["url-redirects"],
+        ...(businessId
+          ? [
+              ["activity", businessId],
+              ["automations", businessId],
+              ["webhook-deliveries", businessId],
+              ["business-ai", businessId],
+              ["smart-nfc-attendance", businessId],
+              ["growth", businessId],
+              ["redirects", businessId],
+            ]
+          : []),
+      ];
   }
 }
 

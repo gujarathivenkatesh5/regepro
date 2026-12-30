@@ -21,6 +21,7 @@ import {
   Play,
   Plus,
   QrCode,
+  Radio,
   RefreshCw,
   RotateCcw,
   Search,
@@ -31,6 +32,8 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
+import { downloadCsvFile } from "@/lib/csv-tools";
+import { emitLiveSync } from "@/lib/live-sync";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -91,13 +94,22 @@ export function BulkQrAdmin({
     delCampaign = useServerFn(forceDeleteBulkCampaign),
     delBatch = useServerFn(forceDeleteBulkBatch),
     clearEvents = useServerFn(clearBulkQrEvents);
-  const q = useQuery({ queryKey: ["bulk-qr-admin"], queryFn: () => load(), enabled: canViewBulk });
-  const refresh = () =>
-    Promise.all([
+  const [liveEvents, setLiveEvents] = useState(true);
+  const q = useQuery({
+    queryKey: ["bulk-qr-admin"],
+    queryFn: () => load(),
+    enabled: canViewBulk,
+    refetchInterval: liveEvents ? 10_000 : false,
+  });
+  const refresh = () => {
+    emitLiveSync({ domains: ["logs", "admin"] });
+    return Promise.all([
       qc.invalidateQueries({ queryKey: ["bulk-qr-admin"] }),
       qc.invalidateQueries({ queryKey: ["bulk-distribution"] }),
       qc.invalidateQueries({ queryKey: ["revoked-records"] }),
+      qc.invalidateQueries({ queryKey: ["log-retention-single", "bulk_qr_events"] }),
     ]);
+  };
   const [campaign, setCampaign] = useState("");
   const [batch, setBatch] = useState("");
   const [quantity, setQuantity] = useState("100");
@@ -1065,6 +1077,48 @@ export function BulkQrAdmin({
                   ({d.events.length > 100 ? `showing latest 100 of ${d.events.length}` : `${d.events.length} total`})
                 </span>
               </CardTitle>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={liveEvents ? "secondary" : "outline"}
+                  aria-pressed={liveEvents}
+                  onClick={() => setLiveEvents((v) => !v)}
+                >
+                  <Radio className={`size-3.5 ${liveEvents ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+                  {liveEvents ? "Live · 10s" : "Paused"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={q.isFetching}
+                  onClick={() => void q.refetch()}
+                >
+                  <RefreshCw className={`size-3.5 ${q.isFetching ? "animate-spin" : ""}`} /> Refresh
+                </Button>
+                {d.events.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      downloadCsvFile(
+                        `bulk-qr-events-${new Date().toISOString().slice(0, 10)}.csv`,
+                        ["Time", "QR ID", "Event", "Channel"],
+                        d.events.map((e) => [
+                          e.created_at,
+                          d.inventory.find((r) => r.id === e.qr_id)?.qr_id ?? e.qr_id,
+                          e.event,
+                          (e as { channel?: string | null }).channel ?? "",
+                        ]),
+                      )
+                    }
+                  >
+                    <Download className="size-3.5" /> Export CSV
+                  </Button>
+                )}
+              </div>
               {isMaster && d.events.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   <Button

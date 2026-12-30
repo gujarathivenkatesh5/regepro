@@ -10,6 +10,7 @@ import {
   Loader2,
   MapPin,
   Nfc,
+  RefreshCw,
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
@@ -81,6 +82,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
   const q = useQuery({
     queryKey: ["smart-nfc-attendance", businessId],
     queryFn: () => loadFn({ data: { businessId } }),
+    refetchInterval: 15_000,
   });
 
   const [ruleForm, setRuleForm] = useState({
@@ -213,6 +215,10 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
   const staff = d?.staff ?? [];
   const tags = d?.tags ?? [];
   const pendingRisks = (d?.risks ?? []).filter((r) => r.review_status === "pending");
+  const safeBranchId = (val: string) =>
+    branches.some((b) => b.id === val) ? val : (branches[0]?.id ?? "");
+  const safeStaffId = (val: string) =>
+    staff.some((s) => s.id === val) ? val : (staff[0]?.id ?? "");
 
   const premisesEnforcementNotice = premises ? (
     premises.configured && premises.latitude != null && premises.longitude != null ? (
@@ -261,11 +267,28 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
     <SectionCard
       title="Smart NFC + GPS Attendance & Anti-Fraud Control Center"
       description="Two-factor physical workplace verification: registered NFC tag + one-time challenge token AND fresh, accurate GPS inside the authorized branch geofence."
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-pill border border-success/25 bg-success-container px-3 text-xs font-medium text-success">
+            <span className="size-2 rounded-full bg-success" aria-hidden />
+            <span>Live · 15s</span>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={q.isFetching}
+            onClick={() => void q.refetch()}
+          >
+            <RefreshCw className={`size-3.5 ${q.isFetching ? "animate-spin" : ""}`} /> Refresh
+          </Button>
+        </div>
+      }
     >
       {q.error && (
         <div role="alert" className="alert-clear-error border mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
           <span>{q.error instanceof Error ? q.error.message : "Could not load NFC attendance data."}</span>
-          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
         </div>
       )}
       <div className="alert-clear-info mb-4 rounded-xl border p-3.5 text-xs">
@@ -298,6 +321,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
         ).map(({ id, label, Icon }) => (
           <Button
             key={id}
+            type="button"
             size="sm"
             variant={tab === id ? "default" : "outline"}
             onClick={() => setTab(id)}
@@ -315,10 +339,11 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
           {branches.length > 0 ? (
             <div className="grid gap-3 rounded-xl border border-border bg-surface-alt/60 p-4 md:grid-cols-3">
               <div className="grid gap-1">
-                <Label className="text-xs">Branch</Label>
+                <Label htmlFor="nfc-rule-branch" className="text-xs">Branch</Label>
                 <select
+                  id="nfc-rule-branch"
                   className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
-                  value={ruleForm.branchId || branches[0]?.id || ""}
+                  value={safeBranchId(ruleForm.branchId)}
                   onChange={(e) => setRuleForm({ ...ruleForm, branchId: e.target.value })}
                 >
                   {branches.map((b) => (
@@ -329,8 +354,9 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                 </select>
               </div>
               <div className="grid gap-1">
-                <Label className="text-xs">Geofence radius (metres)</Label>
+                <Label htmlFor="nfc-rule-radius" className="text-xs">Geofence radius (metres)</Label>
                 <select
+                  id="nfc-rule-radius"
                   className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
                   value={ruleForm.radiusMeters}
                   onChange={(e) => setRuleForm({ ...ruleForm, radiusMeters: Number(e.target.value) })}
@@ -423,11 +449,12 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
 
       {tab === "tags" && (
         <div className="grid gap-3">
-          {branches.length > 0 && (
+          {branches.length > 0 ? (
             <div className="grid gap-2 rounded-xl border border-border bg-surface-alt/60 p-4 sm:grid-cols-2 lg:grid-cols-3">
               <select
+                aria-label="Branch for NFC tag"
                 className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
-                value={tagForm.branchId || branches[0]?.id || ""}
+                value={safeBranchId(tagForm.branchId)}
                 onChange={(e) => setTagForm({ ...tagForm, branchId: e.target.value })}
               >
                 {branches.map((b) => (
@@ -438,15 +465,18 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
               </select>
               <Input
                 placeholder="Tag label"
+                aria-label="Tag label"
                 value={tagForm.label}
                 onChange={(e) => setTagForm({ ...tagForm, label: e.target.value })}
               />
               <Input
                 placeholder="Tag UID (e.g. 04A1B2C3)"
+                aria-label="Tag UID"
                 value={tagForm.tagUid}
                 onChange={(e) => setTagForm({ ...tagForm, tagUid: e.target.value })}
               />
               <select
+                aria-label="NFC tag type"
                 className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
                 value={tagForm.tagKind}
                 onChange={(e) =>
@@ -483,6 +513,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                   <Nfc className="size-3.5" /> {nfcScanning ? "Tap…" : "Scan"}
                 </Button>
                 <Button
+                  type="button"
                   variant="hero"
                   disabled={busy || tagForm.tagUid.trim().length < 4}
                   onClick={() =>
@@ -492,7 +523,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                           data: {
                             businessId,
                             ...tagForm,
-                            branchId: tagForm.branchId || branches[0]?.id || "",
+                            branchId: safeBranchId(tagForm.branchId),
                           },
                         }).then((r) => {
                           setOneTimeSecret(r.oneTimeProvisionSecret);
@@ -506,6 +537,10 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                 </Button>
               </div>
             </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+              Add a branch under Organisation → Locations to register branch NFC tags.
+            </p>
           )}
           {oneTimeSecret && (
             <div className="alert-clear-warning rounded-xl border p-3.5 text-xs">
@@ -532,8 +567,10 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                 </div>
                 {t.status === "active" ? (
                   <Button
+                    type="button"
                     size="sm"
                     variant="destructive"
+                    disabled={busy}
                     onClick={() =>
                       void run(
                         () =>
@@ -553,12 +590,14 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
         </div>
       )}
 
-      {tab === "assign" && branches.length > 0 && staff.length > 0 && (
+      {tab === "assign" && (
+        branches.length > 0 && staff.length > 0 ? (
         <div className="grid gap-3">
           <div className="grid gap-2 rounded-xl border border-border bg-surface-alt/60 p-4 sm:grid-cols-2 lg:grid-cols-3">
             <select
+              aria-label="Employee to assign"
               className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
-              value={assignForm.staffId || staff[0]?.id || ""}
+              value={safeStaffId(assignForm.staffId)}
               onChange={(e) => setAssignForm({ ...assignForm, staffId: e.target.value })}
             >
               {staff.map((s) => (
@@ -568,8 +607,9 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
               ))}
             </select>
             <select
+              aria-label="Branch to assign"
               className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
-              value={assignForm.branchId || branches[0]?.id || ""}
+              value={safeBranchId(assignForm.branchId)}
               onChange={(e) => setAssignForm({ ...assignForm, branchId: e.target.value })}
             >
               {branches.map((b) => (
@@ -579,6 +619,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
               ))}
             </select>
             <select
+              aria-label="Assignment type"
               className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
               value={assignForm.assignmentKind}
               onChange={(e) =>
@@ -600,6 +641,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
               onChange={(e) => setAssignForm({ ...assignForm, validUntil: e.target.value })}
             />
             <Button
+              type="button"
               variant="hero"
               disabled={busy}
               onClick={() =>
@@ -608,8 +650,8 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                     assignFn({
                       data: {
                         businessId,
-                        staffId: assignForm.staffId || staff[0]?.id || "",
-                        branchId: assignForm.branchId || branches[0]?.id || "",
+                        staffId: safeStaffId(assignForm.staffId),
+                        branchId: safeBranchId(assignForm.branchId),
                         assignmentKind: assignForm.assignmentKind,
                         validUntil: assignForm.validUntil || null,
                       },
@@ -636,19 +678,25 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
             ))}
           </ul>
         </div>
+        ) : (
+          <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+            Add at least one branch and one staff member to configure branch attendance assignments.
+          </p>
+        )
       )}
 
       {tab === "verify" && (
         <div className="grid gap-4">
           {premisesEnforcementNotice}
-          {branches.length > 0 && staff.length > 0 && (
+          {branches.length > 0 && staff.length > 0 ? (
             <div className="grid gap-3 rounded-xl border border-border bg-surface-alt/60 p-4">
               <div className="grid gap-2 md:grid-cols-3">
                 <div className="grid gap-1">
-                  <Label className="text-xs">Branch</Label>
+                  <Label htmlFor="nfc-verify-branch" className="text-xs">Branch</Label>
                   <select
+                    id="nfc-verify-branch"
                     className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
-                    value={verifyForm.branchId || branches[0]?.id || ""}
+                    value={safeBranchId(verifyForm.branchId)}
                     onChange={(e) => setVerifyForm({ ...verifyForm, branchId: e.target.value })}
                   >
                     {branches.map((b) => (
@@ -659,10 +707,11 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                   </select>
                 </div>
                 <div className="grid gap-1">
-                  <Label className="text-xs">Employee</Label>
+                  <Label htmlFor="nfc-verify-staff" className="text-xs">Employee</Label>
                   <select
+                    id="nfc-verify-staff"
                     className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
-                    value={verifyForm.staffId || staff[0]?.id || ""}
+                    value={safeStaffId(verifyForm.staffId)}
                     onChange={(e) => setVerifyForm({ ...verifyForm, staffId: e.target.value })}
                   >
                     {staff.map((s) => (
@@ -673,8 +722,9 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                   </select>
                 </div>
                 <div className="grid gap-1">
-                  <Label className="text-xs">Action</Label>
+                  <Label htmlFor="nfc-verify-action" className="text-xs">Action</Label>
                   <select
+                    id="nfc-verify-action"
                     className="h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs"
                     value={verifyForm.actionKind}
                     onChange={(e) =>
@@ -748,6 +798,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   disabled={busy || nfcScanning}
@@ -757,6 +808,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                   {nfcScanning ? "Waiting for NFC tap…" : "Scan NFC (Chrome Android)"}
                 </Button>
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   disabled={busy}
@@ -765,8 +817,8 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                       challengeFn({
                         data: {
                           businessId,
-                          branchId: verifyForm.branchId || branches[0]?.id || "",
-                          staffId: verifyForm.staffId || staff[0]?.id || "",
+                          branchId: safeBranchId(verifyForm.branchId),
+                          staffId: safeStaffId(verifyForm.staffId),
                         },
                       }).then((r) => {
                         setVerifyForm({ ...verifyForm, challengeNonce: r.nonce });
@@ -778,6 +830,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                   <KeyRound className="size-3.5" /> Issue 90s challenge
                 </Button>
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   onClick={() => {
@@ -804,6 +857,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                   <MapPin className="size-3.5" /> Read device GPS
                 </Button>
                 <Button
+                  type="button"
                   size="sm"
                   variant="hero"
                   disabled={busy}
@@ -812,8 +866,8 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                       verifyFn({
                         data: {
                           businessId,
-                          branchId: verifyForm.branchId || branches[0]?.id || "",
-                          staffId: verifyForm.staffId || staff[0]?.id || "",
+                          branchId: safeBranchId(verifyForm.branchId),
+                          staffId: safeStaffId(verifyForm.staffId),
                           actionKind: verifyForm.actionKind,
                           tagUid: verifyForm.tagUid,
                           tagSecret: verifyForm.tagSecret.trim() || undefined,
@@ -851,6 +905,10 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                 </div>
               )}
             </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+              Add at least one branch and one staff member to run 2FA NFC + GPS attendance verification.
+            </p>
           )}
 
           <div className="rounded-xl border border-border bg-card">
@@ -952,8 +1010,10 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                 {r.review_status === "pending" ? (
                   <div className="flex gap-1.5">
                     <Button
+                      type="button"
                       size="sm"
                       variant="outline"
+                      disabled={busy}
                       onClick={() =>
                         void run(
                           () =>
@@ -967,8 +1027,10 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                       Approve
                     </Button>
                     <Button
+                      type="button"
                       size="sm"
                       variant="ghost"
+                      disabled={busy}
                       onClick={() =>
                         void run(
                           () =>

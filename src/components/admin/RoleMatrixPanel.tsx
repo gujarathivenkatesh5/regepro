@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
+import { Loader2, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getRoleInventoryMatrix } from "@/lib/promotion.functions";
 
 export function RoleMatrixPanel() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["admin-role-inventory-matrix"],
     queryFn: () => getRoleInventoryMatrix(),
   });
@@ -23,16 +25,41 @@ export function RoleMatrixPanel() {
     { layer: "Business Membership", name: "Business Owner", key: "business.owner", scope: "Assigned businesses", dashboard: "/dashboard, /manage/:id", promo: "Own business (when enabled)", assigned: data?.bizMemberCounts.owner ?? 0, active: true },
     { layer: "Business Membership", name: "Business Manager", key: "business.manager", scope: "Assigned businesses", dashboard: "/dashboard, /manage/:id", promo: "Own business (when enabled)", assigned: data?.bizMemberCounts.manager ?? 0, active: true },
     { layer: "Business Staff RBAC", name: "Staff & Custom Roles (9 presets + custom)", key: "business_roles.*", scope: "Business or Branch", dashboard: "/work", promo: "Granular promotions.* + loyalty.manage", assigned: data?.staffRolesCount ?? 0, active: true },
-    { layer: "Organization", name: "Org Owner / Admin / Manager / Staff", key: "org.*", scope: "Organization & linked businesses", dashboard: "/org/:id", promo: "Scoped to managed businesses", assigned: Object.values(data?.orgCounts ?? {}).reduce((a, b) => a + b, 0), active: true },
+    { layer: "Organization", name: "Org Owner / Admin / Manager / Staff", key: "org.*", scope: "Organization & linked businesses", dashboard: "/organizations/$orgId", promo: "Scoped to managed businesses", assigned: Object.values(data?.orgCounts ?? {}).reduce((a, b) => a + b, 0), active: true },
     { layer: "Growth", name: "Affiliate Partner", key: "affiliate", scope: "Own referral codes & commissions", dashboard: "Affiliate portal", promo: "Referral codes only", assigned: data?.affiliatesCount ?? 0, active: true },
     { layer: "Customer", name: "Customer / Visitor", key: "customer", scope: "Public offers & own claims", dashboard: "/offer/:code, /r/:id, /book/:id", promo: "Browse & claim public offers", assigned: data?.customersCount ?? 0, active: true },
   ];
 
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">Complete Project Role & Promotion Access Matrix</CardTitle></CardHeader>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle className="text-base">Complete Project Role & Promotion Access Matrix</CardTitle>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={isFetching}
+          onClick={() => void refetch()}
+        >
+          <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} /> Refresh
+        </Button>
+      </CardHeader>
       <CardContent>
-        {isLoading ? <p className="text-sm text-muted-foreground">Loading role inventory…</p> : (
+        {error ? (
+          <div
+            role="alert"
+            className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"
+          >
+            <span>{error instanceof Error ? error.message : "Could not load role inventory."}</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : isLoading ? (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin text-primary" /> Loading role inventory…
+          </p>
+        ) : (
           <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
             <table className="w-full text-sm">
               <thead>

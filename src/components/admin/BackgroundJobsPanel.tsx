@@ -1,12 +1,14 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Loader2, Pause, Play, RefreshCw, ShieldCheck } from "lucide-react";
+import { Loader2, Pause, Play, Radio, RefreshCw, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/manage/shared";
 import { canPauseJob, describeSchedule, nextRun, runsPerDay, type RunnableJob } from "@/lib/background-jobs";
 import { listBackgroundJobs, runBackgroundJobNow, setBackgroundJobEnabled, type JobRow } from "@/lib/background-jobs.functions";
+import { emitLiveSync } from "@/lib/live-sync";
 import { LogRetentionControl } from "./LogRetentionControl";
 import { errorMessage } from "@/lib/db";
 
@@ -58,11 +60,23 @@ function JobCard({ job, busy, onRun, onToggle }: { job: JobRow; busy: boolean; o
 
 export function BackgroundJobsPanel() {
   const qc = useQueryClient();
+  const [live, setLive] = useState(true);
   const list = useServerFn(listBackgroundJobs);
   const run = useServerFn(runBackgroundJobNow);
   const toggle = useServerFn(setBackgroundJobEnabled);
-  const q = useQuery({ queryKey: ["background-jobs"], queryFn: () => list() });
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["background-jobs"] }), qc.invalidateQueries({ queryKey: ["platform-health"] })]);
+  const q = useQuery({
+    queryKey: ["background-jobs"],
+    queryFn: () => list(),
+    refetchInterval: live ? 5000 : false,
+  });
+  const refresh = () => {
+    emitLiveSync({ domains: ["logs", "admin"] });
+    return Promise.all([
+      qc.invalidateQueries({ queryKey: ["background-jobs"] }),
+      qc.invalidateQueries({ queryKey: ["platform-health"] }),
+      qc.invalidateQueries({ queryKey: ["log-retention-single", "background_job_runs"] }),
+    ]);
+  };
   const runNow = useMutation({
     mutationFn: (job: RunnableJob) => run({ data: { job } }),
     onSuccess: (r) => {
@@ -82,7 +96,27 @@ export function BackgroundJobsPanel() {
   const jobs = q.data ?? [];
   const perDay = jobs.filter((j) => j.enabled).reduce((n, j) => n + (runsPerDay(j.schedule) ?? 0), 0);
   return (
-    <SectionCard title="Background jobs" description="Work the app does by itself. Times are shown in your local time unless marked UTC." actions={<Button size="sm" variant="glass" onClick={() => void q.refetch()}><RefreshCw /> Refresh</Button>}>
+    <SectionCard
+      title="Background jobs"
+      description="Work the app does by itself (live status every 5s). Times are shown in your local time unless marked UTC."
+      actions={
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant={live ? "secondary" : "outline"}
+            aria-pressed={live}
+            onClick={() => setLive((v) => !v)}
+          >
+            <Radio className={`size-3.5 ${live ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+            {live ? "Live · 5s" : "Paused"}
+          </Button>
+          <Button type="button" size="sm" variant="glass" disabled={q.isFetching} onClick={() => void q.refetch()}>
+            <RefreshCw className={q.isFetching ? "animate-spin" : undefined} /> Refresh
+          </Button>
+        </div>
+      }
+    >
       <LogRetentionControl logKey="background_job_runs" label="Background Job Run Logs" className="mb-3" onCleared={() => void refresh()} />
       {q.isLoading ? <Loader2 className="animate-spin" /> : q.error ? <p role="alert" className="text-sm text-destructive">{message(q.error)}</p> : (
         <>

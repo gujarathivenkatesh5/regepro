@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { DynamicEnquiryForm } from "@/components/landing/DynamicEnquiryForm";
 import type { MappedLeadPayload } from "@/lib/enquiry-fields";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
@@ -650,9 +651,9 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
       )}
       <footer className="border-t border-border px-4 py-6 text-center text-xs text-muted-foreground">
         © {new Date().getFullYear()} {business.name} · Page by{" "}
-        <a href="/" className="text-primary hover:underline">
+        <Link to="/" className="text-primary hover:underline">
           ReviewGeniePro
-        </a>
+        </Link>
       </footer>
     </div>
   );

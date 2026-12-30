@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { SiteFooter, SiteHeader } from "@/components/brand/BrandContact";
 import { Crumbs, ProductDetail, StatusBadge } from "@/components/marketing/ProductDetail";
 import { EN_SITE, LanguageSwitcher, useSite, type Site } from "@/components/marketing/SiteLang";
@@ -94,7 +95,7 @@ export function ProductPageView({ slug }: { slug: string }) {
       <SiteHeader />
       <main dir={isRtl(site.lang) ? "rtl" : undefined} className="mx-auto max-w-6xl px-4 pb-16">
         <Crumbs trail={[
-          { name: site.t("home"), to: <a href="/" className="hover:text-foreground">{site.t("home")}</a> },
+          { name: site.t("home"), to: <Link to="/" className="hover:text-foreground">{site.t("home")}</Link> },
           { name: site.t("products"), to: <a href={site.href("/products")} className="hover:text-foreground">{site.t("products")}</a> },
           { name: p.name },
         ]} />

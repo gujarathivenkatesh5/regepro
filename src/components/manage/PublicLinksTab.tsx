@@ -95,6 +95,7 @@ export function PublicLinksTab({ business }: { business: Tables<"businesses"> })
   function print() {
     const w = window.open("", "_blank", "width=700,height=900");
     if (!w) { toast.error("Allow pop-ups to print"); return; }
+    w.opener = null;
     w.document.write(
       `<!doctype html><title>${business.bid} QR</title><style>@page{margin:12mm}body{margin:0;display:grid;place-items:center;min-height:100vh}svg{width:150mm;height:auto}</style>${buildQrSvg(design)}<script>window.onload=()=>{window.print()}</script>`,
     );

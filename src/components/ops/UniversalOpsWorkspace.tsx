@@ -836,7 +836,8 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
             <div className="grid gap-2 text-xs">
               <div className="grid grid-cols-2 gap-2">
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2"
+                  aria-label="Allocation mode"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
                   value={allocForm.mode}
                   onChange={(e) =>
                     setAllocForm({
@@ -850,8 +851,15 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                   <option value="kit">Full Equipment Kit</option>
                 </select>
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2"
-                  value={allocForm.targetId}
+                  aria-label={allocForm.mode === "asset" ? "Select asset" : "Select equipment kit"}
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
+                  value={
+                    (allocForm.mode === "asset"
+                      ? assets.some((a) => a.id === allocForm.targetId)
+                      : activeKits.some((k) => k.id === allocForm.targetId))
+                      ? allocForm.targetId
+                      : ""
+                  }
                   onChange={(e) => setAllocForm({ ...allocForm, targetId: e.target.value })}
                 >
                   <option value="">Select...</option>
@@ -1008,8 +1016,9 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
             <div className="grid gap-2 text-xs">
               <div className="grid grid-cols-2 gap-2">
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2"
-                  value={maintForm.assetId}
+                  aria-label="Asset for maintenance"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
+                  value={assets.some((a) => a.id === maintForm.assetId) ? maintForm.assetId : ""}
                   onChange={(e) => setMaintForm({ ...maintForm, assetId: e.target.value })}
                 >
                   <option value="">Select asset</option>
@@ -1020,7 +1029,8 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                   ))}
                 </select>
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2"
+                  aria-label="Maintenance log type"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
                   value={maintForm.logKind}
                   onChange={(e) =>
                     setMaintForm({
@@ -1114,7 +1124,8 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
         >
           <div className="grid gap-2 text-xs md:grid-cols-4">
             <select
-              className="h-9 rounded-md border border-border bg-background px-2"
+              aria-label="Document type"
+              className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2"
               value={docForm.docKind}
               onChange={(e) => setDocForm({ ...docForm, docKind: e.target.value as DocKind })}
             >
@@ -1286,8 +1297,9 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                     </p>
                   </div>
                   <select
+                    aria-label={`Parent project for ${sh.title}`}
                     className="h-8 rounded border border-border bg-background px-2 text-xs"
-                    value={sh.project_id ?? ""}
+                    value={(d?.projects ?? []).some((p) => p.id === sh.project_id) ? (sh.project_id ?? "") : ""}
                     onChange={(e) =>
                       void run(
                         () =>

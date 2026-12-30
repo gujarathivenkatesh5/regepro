@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Bell, Trash2 } from "lucide-react";
+import { Bell, Download, Radio, RefreshCw, Trash2 } from "lucide-react";
+import { downloadCsvFile } from "@/lib/csv-tools";
+import { emitLiveSync } from "@/lib/live-sync";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,9 +17,9 @@ import { NOTIFICATION_CATEGORIES, type NotificationCategory } from "@/lib/bulk-q
 import { NativeSelect, fmt } from "./shared";
 
 const KEY = ["admin-notifications"] as const;
-export function useAdminNotifications(category = "", search = "", limit = 100) {
+export function useAdminNotifications(category = "", search = "", limit = 100, refetchInterval: number | false = 30_000) {
   const load = useServerFn(getAdminNotifications);
-  return useQuery({ queryKey: [...KEY, category, search, limit], queryFn: () => load({ data: { category, search, limit } }), refetchInterval: 30_000 });
+  return useQuery({ queryKey: [...KEY, category, search, limit], queryFn: () => load({ data: { category, search, limit } }), refetchInterval });
 }
 const catLabel = (id: string) => NOTIFICATION_CATEGORIES.find((c) => c.id === id)?.label ?? id;
 
@@ -40,15 +42,19 @@ const friendlyError = (err: unknown): string => {
 export function NotificationsSection({ onOpen }: { onOpen: (link: string | null) => void }) {
   const { user } = useSession();
   const isMaster = useIsAdmin(user?.id).data === true;
+  const [live, setLive] = useState(true);
   const [category, setCategory] = useState(""); const [search, setSearch] = useState(""); const [limit, setLimit] = useState(100);
-  const q = useAdminNotifications(category, search, limit); const qc = useQueryClient(); const mark = useServerFn(markNotificationsRead);
+  const q = useAdminNotifications(category, search, limit, live ? 8_000 : false); const qc = useQueryClient(); const mark = useServerFn(markNotificationsRead);
   const clearFn = useServerFn(clearAdminNotifications);
   const m = useMutation({ mutationFn: (v: { ids?: string[]; all?: boolean }) => mark({ data: { ids: v.ids ?? [], all: v.all ?? false } }), onSuccess: () => qc.invalidateQueries({ queryKey: KEY }), onError: (e) => toast.error(friendlyError(e)) });
   const clearMut = useMutation({
     mutationFn: (mode: "read" | "older_than_30d" | "all") => clearFn({ data: { mode } }),
     onSuccess: (r) => {
       toast.success(`Cleared ${r.deleted} notification${r.deleted === 1 ? "" : "s"}.`);
+      emitLiveSync({ domains: ["logs", "notifications", "admin"] });
       void qc.invalidateQueries({ queryKey: KEY });
+      void qc.invalidateQueries({ queryKey: ["log-retention-single", "admin_notifications"] });
+      void qc.invalidateQueries({ queryKey: ["log-retention-center"] });
     },
     onError: (e) => toast.error(friendlyError(e)),
   });
@@ -64,6 +70,28 @@ export function NotificationsSection({ onOpen }: { onOpen: (link: string | null)
       <NativeSelect id="ntf-category" label="Category" value={category} onChange={setCategory}><option value="">All (except muted)</option>{NOTIFICATION_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</NativeSelect>
       <div><Label htmlFor="ntf-search" className="text-xs">Search</Label><Input id="ntf-search" className="h-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Business, QR ID or Lead ID" /></div>
       <span role="status" className="text-sm">{q.data?.unread ?? 0} unread</span>
+      <Button type="button" size="sm" variant={live ? "secondary" : "outline"} aria-pressed={live} onClick={() => setLive((v) => !v)}>
+        <Radio className={`size-3.5 ${live ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+        {live ? "Live · 8s" : "Paused"}
+      </Button>
+      <Button type="button" size="sm" variant="outline" disabled={q.isFetching} onClick={() => void q.refetch()}>
+        <RefreshCw className={`size-3.5 ${q.isFetching ? "animate-spin" : ""}`} /> Refresh
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={!(q.data?.items.length)}
+        onClick={() =>
+          downloadCsvFile(
+            `admin-notifications-${new Date().toISOString().slice(0, 10)}.csv`,
+            ["Created", "Category", "Title", "Business", "Lead", "QR ID", "Status", "Read", "Body"],
+            (q.data?.items ?? []).map((n) => [n.created_at, n.category, n.title, n.business_name ?? "", n.lead_code ?? "", n.qr_id ?? "", n.status ?? "", n.read ? "Yes" : "No", n.body ?? ""]),
+          )
+        }
+      >
+        <Download className="size-3.5" /> Export CSV
+      </Button>
       <Button size="sm" variant="outline" disabled={m.isPending} onClick={() => m.mutate({ all: true })}>Mark all as read</Button>
       {isMaster && (
         <>

@@ -350,6 +350,7 @@ function InboxPanel({ businessId }: { businessId: string }) {
             onChange={(e) => setNewForm({ ...newForm, customer_contact: e.target.value })}
           />
           <select
+            aria-label="Channel"
             className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
             value={newForm.channel}
             onChange={(e) => setNewForm({ ...newForm, channel: e.target.value as OmniChannel })}
@@ -408,7 +409,14 @@ function InboxPanel({ businessId }: { businessId: string }) {
 
       <div className="grid min-w-0 gap-4 lg:grid-cols-[300px_1fr]">
         <div className="max-h-[420px] min-w-0 space-y-2 overflow-y-auto rounded-xl border border-border p-2">
-          {convsQ.isLoading ? (
+          {convsQ.error ? (
+            <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2.5 text-xs">
+              <span>{errorMessage(convsQ.error)}</span>
+              <Button type="button" size="sm" variant="outline" onClick={() => void convsQ.refetch()}>
+                Retry
+              </Button>
+            </div>
+          ) : convsQ.isLoading ? (
             <Loader2 className="m-4 size-5 animate-spin text-primary" />
           ) : convs.length === 0 ? (
             <p className="p-4 text-center text-xs text-muted-foreground">
@@ -500,6 +508,14 @@ function InboxPanel({ businessId }: { businessId: string }) {
                 </div>
               </div>
               <div className="max-h-64 space-y-2 overflow-y-auto py-1">
+                {msgsQ.error && (
+                  <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2.5 text-xs">
+                    <span>{errorMessage(msgsQ.error)}</span>
+                    <Button type="button" size="sm" variant="outline" onClick={() => void msgsQ.refetch()}>
+                      Retry
+                    </Button>
+                  </div>
+                )}
                 {(msgsQ.data ?? []).map((m) => (
                   <div
                     key={m.id}
@@ -534,6 +550,7 @@ function InboxPanel({ businessId }: { businessId: string }) {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <select
+                    aria-label="Message type"
                     className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs sm:w-auto"
                     value={direction}
                     onChange={(e) => setDirection(e.target.value as "outbound" | "note")}
@@ -825,6 +842,7 @@ function PortalPanel({ businessId }: { businessId: string }) {
       >
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-3">
           <select
+            aria-label="Document type"
             className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
             value={f.doc_type}
             onChange={(e) => setF({ ...f, doc_type: e.target.value as typeof f.doc_type })}
@@ -893,7 +911,14 @@ function PortalPanel({ businessId }: { businessId: string }) {
       </SectionCard>
 
       <SectionCard title={`Sent documents (${q.data?.length ?? 0})`}>
-        {(q.data ?? []).length === 0 ? (
+        {q.error ? (
+          <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            <span>{errorMessage(q.error)}</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : (q.data ?? []).length === 0 ? (
           <p className="text-sm text-muted-foreground">No portal documents yet.</p>
         ) : (
           <TooltipProvider delayDuration={200}>
@@ -1340,6 +1365,7 @@ function RecurringPanel({ businessId }: { businessId: string }) {
             onChange={(e) => setF({ ...f, amount: e.target.value })}
           />
           <select
+            aria-label="Billing cadence"
             className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
             value={f.cadence}
             onChange={(e) => setF({ ...f, cadence: e.target.value as BillingCadence })}
@@ -1374,7 +1400,14 @@ function RecurringPanel({ businessId }: { businessId: string }) {
       </SectionCard>
 
       <SectionCard title={`Active & paused plans (${q.data?.length ?? 0})`}>
-        {(q.data ?? []).length === 0 ? (
+        {q.error ? (
+          <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            <span>{errorMessage(q.error)}</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : (q.data ?? []).length === 0 ? (
           <p className="text-sm text-muted-foreground">No recurring billing plans yet.</p>
         ) : (
           <div className="space-y-2">
@@ -1639,7 +1672,14 @@ function AutomationsAndWidgetsPanel({ businessId }: { businessId: string }) {
         title="Worldwide automation playbooks"
         description="Save your playbook toggle preferences for missed calls, reviews, no-shows, win-backs, overdue invoices, and birthdays. Automated execution isn't connected yet."
       >
-        {q.isLoading ? (
+        {q.error ? (
+          <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            <span>{errorMessage(q.error)}</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : q.isLoading ? (
           <Loader2 className="size-5 animate-spin text-primary" />
         ) : (
           <div className="grid gap-2.5 sm:grid-cols-2">
@@ -1820,6 +1860,14 @@ function GlobalTaxAndAccountingPanel({ businessId }: { businessId: string }) {
         title="Saved business tax & currency profile"
         description="Persisted per business for invoices, quotes, recurring billing, and international exports."
       >
+        {q.error && (
+          <div role="alert" className="alert-clear-error mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            <span>{errorMessage(q.error)}</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+              Retry
+            </Button>
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1.5">
             <Label htmlFor="gs-country">Country preset</Label>

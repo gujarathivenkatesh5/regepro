@@ -16,12 +16,29 @@ export function NextVisitLoopCard({
   hideBookLink?: boolean;
   className?: string;
 }) {
-  const { data } = useQuery({
+  const { data, isError, error, refetch } = useQuery({
     queryKey: ["public-next-visit-loop", businessId],
     queryFn: () => getPublicNextVisitLoop({ data: { businessId } }),
     staleTime: 60_000,
     retry: false,
   });
+
+  if (isError) {
+    return (
+      <section
+        role="alert"
+        aria-label="Come back & save"
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card p-4 text-left text-xs ${className}`}
+      >
+        <span className="text-muted-foreground">
+          {error instanceof Error ? error.message : "Could not load offers & next-visit links."}
+        </span>
+        <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
+          Retry
+        </Button>
+      </section>
+    );
+  }
 
   if (!data) return null;
 

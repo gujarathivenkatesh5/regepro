@@ -15,6 +15,14 @@ export function useDistribution() {
   const load = useServerFn(getDistributionData);
   return useQuery({ queryKey: DIST_KEY, queryFn: () => load() });
 }
+export function DistributionQueryError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+      <span>{error instanceof Error ? error.message : "Could not load distribution records."}</span>
+      <Button type="button" size="sm" variant="outline" onClick={onRetry}>Retry</Button>
+    </div>
+  );
+}
 export function useRefreshDistribution() {
   const qc = useQueryClient();
   return async () => { await Promise.all([qc.invalidateQueries({ queryKey: DIST_KEY }), qc.invalidateQueries({ queryKey: ["bulk-qr-admin"] }), qc.invalidateQueries({ queryKey: ["admin-notifications"] }), qc.invalidateQueries({ queryKey: ["revoked-records"] }), qc.invalidateQueries({ queryKey: ["revocation-history"] })]); };
@@ -73,7 +81,7 @@ export function OutcomeDialog({ outcome, onClose, title }: { outcome: BulkOutcom
       <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>Result for {outcome?.results.length ?? 0} selected record(s).</DialogDescription></DialogHeader>
       {outcome && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><Stat label="Successfully processed" value={outcome.processed} /><Stat label="Failed" value={outcome.failed} /><Stat label="Skipped" value={outcome.skipped} /><Stat label="Protected" value={outcome.protected} /></div>}
       {problems.length > 0 && <ul aria-label="Records not processed" className="max-h-64 space-y-1 overflow-y-auto text-sm">{problems.map((p) => <li key={p.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-b border-border py-1"><span className="min-w-0"><span className="font-mono text-xs">{p.qrId ?? p.id}</span> — {p.reason}</span><span className="shrink-0 text-xs text-muted-foreground">{p.outcome}</span></li>)}</ul>}
-      <DialogFooter><Button onClick={onClose}>Close</Button></DialogFooter>
+      <DialogFooter><Button type="button" onClick={onClose}>Close</Button></DialogFooter>
     </DialogContent>
   </Dialog>;
 }
@@ -83,7 +91,7 @@ export function ConfirmDialog({ open, title, description, confirmLabel, danger, 
     <DialogContent className="sm:max-w-lg">
       <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
       {children}
-      <DialogFooter className="gap-2"><Button variant="outline" onClick={onCancel}>Cancel</Button><Button variant={danger ? "destructive" : "default"} disabled={busy || disabled} onClick={onConfirm}>{busy ? "Working…" : confirmLabel}</Button></DialogFooter>
+      <DialogFooter className="gap-2"><Button type="button" variant="outline" onClick={onCancel}>Cancel</Button><Button type="button" variant={danger ? "destructive" : "default"} disabled={busy || disabled} onClick={onConfirm}>{busy ? "Working…" : confirmLabel}</Button></DialogFooter>
     </DialogContent>
   </Dialog>;
 }

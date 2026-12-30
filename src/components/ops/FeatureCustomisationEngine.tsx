@@ -488,7 +488,14 @@ function MultiDaySessionsPanel({ businessId }: { businessId: string }) {
           </Button>
         </form>
 
-        {(projsQ.data ?? []).length === 0 ? (
+        {projsQ.error ? (
+          <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            <span>{errorMessage(projsQ.error)}</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => void projsQ.refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : (projsQ.data ?? []).length === 0 ? (
           <p className="text-sm text-muted-foreground">
             Create your first project above to schedule days, sessions, teams, and resources.
           </p>
@@ -497,6 +504,7 @@ function MultiDaySessionsPanel({ businessId }: { businessId: string }) {
             {projsQ.data!.map((p) => (
               <Button
                 key={p.id}
+                type="button"
                 size="sm"
                 variant={projectId === p.id ? "hero" : "outline"}
                 onClick={() => setSelectedProj(p.id)}
@@ -537,7 +545,8 @@ function MultiDaySessionsPanel({ businessId }: { businessId: string }) {
           <SectionCard title="Add session / activity">
             <form onSubmit={onAddSession} className="grid gap-2.5 sm:grid-cols-2">
               <select
-                className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                aria-label="Session day or phase"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
                 value={activeDay?.id ?? ""}
                 onChange={(e) => setSessForm({ ...sessForm, dayId: e.target.value })}
               >
@@ -597,7 +606,14 @@ function MultiDaySessionsPanel({ businessId }: { businessId: string }) {
         <SectionCard
           title={`Timeline (${tlQ.data?.days.length ?? 0} day(s) · ${tlQ.data?.sessions.length ?? 0} session(s))`}
         >
-          {(tlQ.data?.sessions ?? []).length === 0 ? (
+          {tlQ.error ? (
+            <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+              <span>{errorMessage(tlQ.error)}</span>
+              <Button type="button" size="sm" variant="outline" onClick={() => void tlQ.refetch()}>
+                Retry
+              </Button>
+            </div>
+          ) : (tlQ.data?.sessions ?? []).length === 0 ? (
             <p className="text-sm text-muted-foreground">No sessions scheduled yet.</p>
           ) : (
             <div className="space-y-3">
@@ -643,6 +659,7 @@ function MultiDaySessionsPanel({ businessId }: { businessId: string }) {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <select
+                        aria-label={`Status for ${s.session_name}`}
                         className="h-8 rounded-md border border-input bg-background px-2 text-xs"
                         value={s.status}
                         onChange={(e) =>
@@ -779,8 +796,9 @@ function CategoryBuilderPanel({ businessId }: { businessId: string }) {
           onChange={(e) => setF({ ...f, name: e.target.value })}
         />
         <select
-          className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-          value={f.parent_id}
+          aria-label="Parent category"
+          className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
+          value={roots.some((r) => r.id === f.parent_id) ? f.parent_id : ""}
           onChange={(e) => setF({ ...f, parent_id: e.target.value })}
         >
           <option value="">Top-level category</option>
@@ -809,7 +827,14 @@ function CategoryBuilderPanel({ businessId }: { businessId: string }) {
         </div>
       </form>
 
-      {cats.length === 0 ? (
+      {q.error ? (
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+          <span>{errorMessage(q.error)}</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : cats.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No custom categories in <b>{moduleKey}</b> yet.
         </p>
@@ -964,7 +989,14 @@ function WorkflowBuilderPanel({ businessId }: { businessId: string }) {
         </Button>
       </form>
 
-      {(q.data ?? []).length === 0 ? (
+      {q.error ? (
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+          <span>{errorMessage(q.error)}</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : (q.data ?? []).length === 0 ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <AlertTriangle className="size-4 text-warning" /> No stages configured yet for{" "}
           <b>{moduleKey}</b>. Seed defaults or add your own stages above.

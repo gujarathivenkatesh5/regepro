@@ -310,7 +310,7 @@ export function StampPassSuite({
       {q.error && (
         <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
           <span>{q.error instanceof Error ? q.error.message : "Could not load loyalty studio."}</span>
-          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
         </div>
       )}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -581,8 +581,9 @@ export function StampPassSuite({
           {spinProgs.length > 0 && canWrite && (
             <div className="mb-5 grid gap-2 rounded-xl border border-border bg-surface-alt/40 p-4 sm:grid-cols-2 xl:grid-cols-4">
               <select
+                aria-label="Spin wheel programme"
                 className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
-                value={spinMember.programId || spinProgs[0]?.id || ""}
+                value={spinProgs.some((p) => p.id === spinMember.programId) ? spinMember.programId : (spinProgs[0]?.id ?? "")}
                 onChange={(e) => setSpinMember({ ...spinMember, programId: e.target.value })}
               >
                 {spinProgs.map((p) => (
@@ -765,9 +766,10 @@ export function StampPassSuite({
                   />
                 </div>
                 <div className="grid gap-1">
-                  <Label>Display layout</Label>
+                  <Label htmlFor="sp-chal-layout">Display layout</Label>
                   <select
-                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    id="sp-chal-layout"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
                     value={chalForm.layout}
                     onChange={(e) =>
                       setChalForm({ ...chalForm, layout: e.target.value as ChallengeLayout })
@@ -796,9 +798,10 @@ export function StampPassSuite({
                   />
                 </div>
                 <div className="grid gap-1">
-                  <Label>Rest allowance</Label>
+                  <Label htmlFor="sp-chal-rest">Rest allowance</Label>
                   <select
-                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    id="sp-chal-rest"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
                     value={chalForm.restPer}
                     onChange={(e) =>
                       setChalForm({ ...chalForm, restPer: e.target.value as RestPeriod })
@@ -834,9 +837,10 @@ export function StampPassSuite({
                   </div>
                 </div>
                 <div className="grid gap-1">
-                  <Label>Count check-in after</Label>
+                  <Label htmlFor="sp-chal-after">Count check-in after</Label>
                   <select
-                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    id="sp-chal-after"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
                     value={chalForm.countAfterMinutes}
                     onChange={(e) =>
                       setChalForm({
@@ -853,9 +857,10 @@ export function StampPassSuite({
                   </select>
                 </div>
                 <div className="grid gap-1">
-                  <Label>Evening reminder hour</Label>
+                  <Label htmlFor="sp-chal-rem">Evening reminder hour</Label>
                   <select
-                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    id="sp-chal-rem"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
                     value={chalForm.reminderHour === null ? "" : String(chalForm.reminderHour)}
                     onChange={(e) =>
                       setChalForm({
@@ -954,8 +959,9 @@ export function StampPassSuite({
           {chalProgs.length > 0 && canWrite && (
             <div className="mb-5 grid gap-2 rounded-xl border border-border bg-surface-alt/40 p-4 sm:grid-cols-2 xl:grid-cols-4">
               <select
+                aria-label="Challenge programme"
                 className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
-                value={chalMember.programId || chalProgs[0]?.id || ""}
+                value={chalProgs.some((p) => p.id === chalMember.programId) ? chalMember.programId : (chalProgs[0]?.id ?? "")}
                 onChange={(e) => setChalMember({ ...chalMember, programId: e.target.value })}
               >
                 {chalProgs.map((p) => (
@@ -1367,7 +1373,8 @@ export function StampPassSuite({
           <div className="grid gap-3">
             <div className="grid gap-2 md:grid-cols-3">
               <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                aria-label="CSV import target"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
                 value={csvKind}
                 onChange={(e) => {
                   setCsvKind(e.target.value as "customers_only" | "stamp" | "spin" | "challenge");
@@ -1381,41 +1388,59 @@ export function StampPassSuite({
               </select>
               {csvKind === "stamp" && (
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                  value={csvProgramId || stampProgs[0]?.id || ""}
+                  aria-label="Stamp programme for CSV import"
+                  disabled={stampProgs.length === 0}
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
+                  value={stampProgs.some((p) => p.id === csvProgramId) ? csvProgramId : (stampProgs[0]?.id ?? "")}
                   onChange={(e) => setCsvProgramId(e.target.value)}
                 >
-                  {stampProgs.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.stamps_required} stamps)
-                    </option>
-                  ))}
+                  {stampProgs.length === 0 ? (
+                    <option value="">No stamp programmes yet</option>
+                  ) : (
+                    stampProgs.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.stamps_required} stamps)
+                      </option>
+                    ))
+                  )}
                 </select>
               )}
               {csvKind === "spin" && (
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                  value={csvProgramId || spinProgs[0]?.id || ""}
+                  aria-label="Spin wheel for CSV import"
+                  disabled={spinProgs.length === 0}
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
+                  value={spinProgs.some((p) => p.id === csvProgramId) ? csvProgramId : (spinProgs[0]?.id ?? "")}
                   onChange={(e) => setCsvProgramId(e.target.value)}
                 >
-                  {spinProgs.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
+                  {spinProgs.length === 0 ? (
+                    <option value="">No spin wheels yet</option>
+                  ) : (
+                    spinProgs.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               )}
               {csvKind === "challenge" && (
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                  value={csvProgramId || chalProgs[0]?.id || ""}
+                  aria-label="Challenge programme for CSV import"
+                  disabled={chalProgs.length === 0}
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
+                  value={chalProgs.some((p) => p.id === csvProgramId) ? csvProgramId : (chalProgs[0]?.id ?? "")}
                   onChange={(e) => setCsvProgramId(e.target.value)}
                 >
-                  {chalProgs.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
+                  {chalProgs.length === 0 ? (
+                    <option value="">No challenges yet</option>
+                  ) : (
+                    chalProgs.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               )}
               <label className="flex items-center gap-2 text-xs">
@@ -1824,7 +1849,7 @@ export function StampPassSuite({
                       {extraQuestions.map((qItem, idx) => (
                         <div key={idx} className="grid gap-2 rounded-lg border border-border bg-card p-2.5 sm:grid-cols-[minmax(0,1fr)_110px_auto_auto]">
                           <Input placeholder="How did you find us?" maxLength={80} value={qItem.label} onChange={(e) => setExtraQuestions((qs) => qs.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))} />
-                          <select className="h-9 w-full min-w-0 max-w-full rounded-lg border border-input bg-card px-2 text-xs" value={qItem.type} onChange={(e) => setExtraQuestions((qs) => qs.map((x, i) => (i === idx ? { ...x, type: e.target.value as "text" | "choice" } : x)))}>
+                          <select aria-label={`Question ${idx + 1} answer type`} className="h-9 w-full min-w-0 max-w-full rounded-lg border border-input bg-card px-2 text-xs" value={qItem.type} onChange={(e) => setExtraQuestions((qs) => qs.map((x, i) => (i === idx ? { ...x, type: e.target.value as "text" | "choice" } : x)))}>
                             <option value="text">Text</option>
                             <option value="choice">Choice</option>
                           </select>

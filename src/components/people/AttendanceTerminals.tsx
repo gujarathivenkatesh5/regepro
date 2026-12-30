@@ -69,6 +69,7 @@ export function AttendanceTerminals({ businessId, canManage, branchId = null }: 
   async function open(t: Terminal) {
     // Open the tab inside the tap so the browser doesn't block it, then point it at the private link.
     const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
     const k = await act(t, "link");
     if (!k) { tab?.close(); return; }
     const url = `${invitationOrigin()}/attendance-display/${k}`;

@@ -16,12 +16,20 @@ import {
   PauseCircle,
   PlayCircle,
   Plus,
+  Radio,
+  RefreshCw,
   Search,
   Settings2,
   TestTube2,
   Trash2,
   Upload,
 } from "lucide-react";
+import { LogRetentionControl } from "@/components/admin/LogRetentionControl";
+import { AdvancedLogControls } from "@/components/shared/AdvancedLogControls";
+import { useIsAdmin, useSession } from "@/hooks/use-auth";
+import { clearBusinessLogs, forceDeleteBusinessLogs } from "@/lib/business-logs.functions";
+import { downloadCsvFile } from "@/lib/csv-tools";
+import { emitLiveSync } from "@/lib/live-sync";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -114,8 +122,13 @@ export function RedirectManagerPanel(props: Props) {
   const isPlatform = props.mode === "platform";
   const businessId = props.mode === "business" ? props.businessId : "";
   const canManage = props.canManage ?? true;
+  const { user } = useSession();
+  const isMaster = useIsAdmin(user?.id).data === true;
   const qc = useQueryClient();
   const queryKey = isPlatform ? ["url-redirects", "platform"] : ["url-redirects", "business", businessId];
+  const [live, setLive] = useState(true);
+  const clearBizLogFn = useServerFn(clearBusinessLogs);
+  const forceBizLogFn = useServerFn(forceDeleteBusinessLogs);
 
   // Server function bindings
   const fnListPlatform = useServerFn(listPlatformRedirects);
@@ -139,6 +152,7 @@ export function RedirectManagerPanel(props: Props) {
   const query = useQuery({
     queryKey,
     queryFn: () => (isPlatform ? fnListPlatform() : fnListBusiness({ data: { businessId } })),
+    refetchInterval: live ? 10_000 : false,
   });
 
   const rules = (query.data?.rules ?? []) as UrlRedirectRule[];
@@ -444,6 +458,13 @@ export function RedirectManagerPanel(props: Props) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button type="button" variant={live ? "secondary" : "outline"} size="sm" aria-pressed={live} onClick={() => setLive((v) => !v)}>
+            <Radio className={`size-3.5 ${live ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+            {live ? "Live · 10s" : "Paused"}
+          </Button>
+          <Button type="button" variant="outline" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>
+            <RefreshCw className={`size-4 ${query.isFetching ? "animate-spin" : ""}`} /> Refresh
+          </Button>
           <Button variant="glass" size="sm" onClick={() => openTest()}>
             <TestTube2 className="size-4" /> Test
           </Button>
@@ -821,10 +842,90 @@ export function RedirectManagerPanel(props: Props) {
 
         {/* ANALYTICS TAB */}
         <TabsContent value="analytics" className="grid gap-4 md:grid-cols-2">
+          {isPlatform && isMaster && (
+            <div className="md:col-span-2">
+              <LogRetentionControl
+                logKey="url_redirect_hits"
+                label="Short URL Redirect Hits"
+                onCleared={() => {
+                  emitLiveSync({ domains: ["logs", "admin"] });
+                  void qc.invalidateQueries({ queryKey });
+                }}
+              />
+            </div>
+          )}
           <Card className="md:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-base">Daily redirect traffic (last 30 days)</CardTitle>
-              <CardDescription>Aggregated counts only — no IP addresses or personal visitor details are stored.</CardDescription>
+            <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <CardTitle className="text-base">Daily redirect traffic (last 30 days)</CardTitle>
+                <CardDescription>Aggregated counts only — no IP addresses or personal visitor details are stored.</CardDescription>
+              </div>
+              {isPlatform ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!analytics.byDay.length}
+                  onClick={() =>
+                    downloadCsvFile(
+                      `redirect-traffic-${new Date().toISOString().slice(0, 10)}.csv`,
+                      ["Day", "Hits"],
+                      analytics.byDay.map((d) => [d.day, d.count]),
+                    )
+                  }
+                >
+                  <Download className="size-3.5" /> Export CSV
+                </Button>
+              ) : (
+                <AdvancedLogControls
+                  title="Redirect Hit Logs"
+                  rowCount={analytics.totalVisits}
+                  canClear={canManage}
+                  supportsFailed
+                  live={live}
+                  onToggleLive={() => setLive((v) => !v)}
+                  onRefresh={() => void query.refetch()}
+                  isRefreshing={query.isFetching}
+                  onExportCsv={() =>
+                    downloadCsvFile(
+                      `redirect-traffic-${businessId}-${new Date().toISOString().slice(0, 10)}.csv`,
+                      ["Day", "Hits"],
+                      analytics.byDay.map((d) => [d.day, d.count]),
+                    )
+                  }
+                  onClear={async ({ mode, olderThanDays }) => {
+                    const mapped = mode === "suppressed_only" ? "failed_only" : mode;
+                    const res = await clearBizLogFn({
+                      data: {
+                        businessId,
+                        logType: "url_redirect_hits",
+                        mode: mapped,
+                        ...(olderThanDays !== undefined ? { olderThanDays } : {}),
+                      },
+                    });
+                    toast.success(`Cleared ${res.deleted} redirect hit log row(s).`);
+                    emitLiveSync({ businessId, domains: ["logs", "ops"] });
+                    await qc.invalidateQueries({ queryKey });
+                  }}
+                  onForceDelete={
+                    isMaster
+                      ? async ({ confirmPhrase, reason }) => {
+                          const res = await forceBizLogFn({
+                            data: {
+                              businessId,
+                              logType: "url_redirect_hits",
+                              confirmPhrase,
+                              reason,
+                            },
+                          });
+                          toast.success(`Force deleted ${res.deleted} redirect hit log row(s).`);
+                          emitLiveSync({ businessId, domains: ["logs", "ops"] });
+                          await qc.invalidateQueries({ queryKey });
+                        }
+                      : undefined
+                  }
+                />
+              )}
             </CardHeader>
             <CardContent>
               {analytics.byDay.length === 0 ? (

@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ExternalLink, Loader2, RefreshCw, Search } from "lucide-react";
+import { ExternalLink, Download, Loader2, Radio, RefreshCw, Search } from "lucide-react";
+import { downloadCsvFile } from "@/lib/csv-tools";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -87,6 +88,7 @@ export function AiUsagePanel() {
   const summaryFn = useServerFn(aiFilteredUsageSummary); const logsFn = useServerFn(aiAdminRequestLogs); const metaFn = useServerFn(aiUsageSummary);
   const sync = useServerFn(syncAiModelsNow); const setupFn = useServerFn(listAiSetup); const qc = useQueryClient();
   const [busy, setBusy] = useState(false); const [page, setPage] = useState(0);
+  const [live, setLive] = useState(true);
   const [filters, setFilters] = useState<Filters>({ from: "", to: "", provider: "", model: "", businessId: "", feature: "", status: "all" });
   const [hideRequests, setHideRequests] = useState(false);
   const validBusinessFilter = !filters.businessId || isBusinessId(filters.businessId);
@@ -96,8 +98,18 @@ export function AiUsagePanel() {
     const now = new Date(); const to = now.toISOString().slice(0, 10); const from = new Date(now.getTime() - 29 * 86_400_000).toISOString().slice(0, 10);
     setFilters((current) => ({ ...current, from, to }));
   }, [filters.from, filters.to]);
-  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["ai-usage-summary", filters], queryFn: () => summaryFn({ data: filters }), enabled: queryEnabled });
-  const logs = useQuery({ queryKey: ["ai-request-logs", filters, page], queryFn: () => logsFn({ data: { ...filters, page } }), enabled: queryEnabled });
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
+    queryKey: ["ai-usage-summary", filters],
+    queryFn: () => summaryFn({ data: filters }),
+    enabled: queryEnabled,
+    refetchInterval: live && queryEnabled ? 10_000 : false,
+  });
+  const logs = useQuery({
+    queryKey: ["ai-request-logs", filters, page],
+    queryFn: () => logsFn({ data: { ...filters, page } }),
+    enabled: queryEnabled,
+    refetchInterval: live && queryEnabled ? 10_000 : false,
+  });
   const meta = useQuery({ queryKey: ["ai-usage-meta"], queryFn: () => metaFn() });
   const setup = useQuery({ queryKey: ["ai-setup"], queryFn: () => setupFn() });
   async function runSync() {
@@ -121,8 +133,38 @@ export function AiUsagePanel() {
   const providerRows = setup.data?.providers ?? [];
   const modelRows = setup.data?.models ?? [];
   return (
-    <SectionCard title="AI usage and request history" description="Filter requests by date, provider, model, business, feature and outcome. Costs are estimates from saved model prices."
-      actions={<Button size="sm" variant="glass" disabled={busy} onClick={() => void runSync()}>{busy ? <Loader2 className="animate-spin" /> : <RefreshCw />} Refresh models now</Button>}>
+    <SectionCard title="AI usage and request history" description="Filter requests by date, provider, model, business, feature and outcome (live updates every 10s). Costs are estimates from saved model prices."
+      actions={
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button type="button" size="sm" variant={live ? "secondary" : "outline"} aria-pressed={live} onClick={() => setLive((v) => !v)}>
+            <Radio className={`size-3.5 ${live ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+            {live ? "Live · 10s" : "Paused"}
+          </Button>
+          <Button type="button" size="sm" variant="outline" disabled={isFetching || logs.isFetching} onClick={() => { void refetch(); void logs.refetch(); }}>
+            <RefreshCw className={isFetching || logs.isFetching ? "animate-spin" : undefined} /> Refresh
+          </Button>
+          <Button type="button" size="sm" variant="outline" disabled={!logs.data?.rows.length} onClick={() => {
+            const rows = logs.data?.rows ?? [];
+            downloadCsvFile(
+              `ai-usage-requests-${new Date().toISOString().slice(0, 10)}.csv`,
+              ["When", "Business ID", "Feature", "Provider", "Model", "Outcome", "Tokens", "Est Cost USD"],
+              rows.map((row) => [
+                String(row["created_at"] ?? ""),
+                String(row["business_id"] ?? "Platform"),
+                String(row["feature"] ?? row["task"] ?? ""),
+                String(row["provider"] ?? ""),
+                String(row["model"] ?? ""),
+                row["ok"] ? "OK" : String(row["error_kind"] ?? "Failed"),
+                Number(row["input_tokens"] ?? 0) + Number(row["output_tokens"] ?? 0),
+                String(row["est_cost"] ?? ""),
+              ]),
+            );
+          }}>
+            <Download className="size-3.5" /> Export CSV
+          </Button>
+          <Button type="button" size="sm" variant="glass" disabled={busy} onClick={() => void runSync()}>{busy ? <Loader2 className="animate-spin" /> : <RefreshCw />} Refresh models now</Button>
+        </div>
+      }>
       <div className="mb-4 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <div className="grid min-w-0 gap-1"><Label htmlFor="ai-usage-from">From</Label><Input id="ai-usage-from" type="date" value={filters.from} onChange={(e) => { setFilters({ ...filters, from: e.target.value }); setPage(0); }} /></div>
         <div className="grid min-w-0 gap-1"><Label htmlFor="ai-usage-to">To</Label><Input id="ai-usage-to" type="date" value={filters.to} onChange={(e) => { setFilters({ ...filters, to: e.target.value }); setPage(0); }} /></div>

@@ -39,7 +39,10 @@ import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSear
 import { AdvancedLogControls } from "@/components/shared/AdvancedLogControls";
 import { BrowserPermissionsCard } from "@/components/shared/BrowserPermissionsCard";
 import { MapAttributionInfo } from "@/components/shared/MapAttributionInfo";
+import { useIsAdmin, useSession } from "@/hooks/use-auth";
+import { forceDeleteBusinessLogs } from "@/lib/business-logs.functions";
 import { downloadCsvFile } from "@/lib/csv-tools";
+import { emitLiveSync } from "@/lib/live-sync";
 import { FOOTFALL_TEMPLATES, hasValidCoords, parseCoord, RADIUS_PRESETS } from "@/lib/footfall-rules";
 import { findLocation } from "@/lib/location.functions";
 import {
@@ -272,9 +275,12 @@ export function FootfallGrowthEngine({
   canWrite: boolean;
 }) {
   const qc = useQueryClient();
+  const { user } = useSession();
+  const isMaster = useIsAdmin(user?.id).data === true;
   const bizLocale = useBusinessLocale(businessId);
   const [tab, setTab] = useState<EngineTab>("overview");
   const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState(true);
 
   const loadFn = useServerFn(getFootfallWorkspace);
   const createBranchFn = useServerFn(createQuickBranch);
@@ -296,6 +302,7 @@ export function FootfallGrowthEngine({
   const toggleRuleFn = useServerFn(toggleAutomationRule);
   const deleteRuleFn = useServerFn(deleteAutomationRule);
   const clearLogsFn = useServerFn(clearFootfallLogs);
+  const forceBizLogFn = useServerFn(forceDeleteBusinessLogs);
   const sendCampFn = useServerFn(sendCampaignNotification);
   const vapidFn = useServerFn(getVapidPublicKey);
   const savePushSubFn = useServerFn(savePushSubscription);
@@ -307,6 +314,7 @@ export function FootfallGrowthEngine({
   const q = useQuery({
     queryKey: ["footfall-engine", businessId],
     queryFn: () => loadFn({ data: { businessId } }),
+    refetchInterval: live ? 8000 : false,
   });
 
   const [campForm, setCampForm] = useState<{
@@ -874,9 +882,12 @@ export function FootfallGrowthEngine({
         </div>
       )}
       {q.error && (
-        <p role="alert" className="alert-clear-error rounded-xl border p-4 text-sm font-medium">
-          {q.error instanceof Error ? q.error.message : "Could not load Footfall Growth Engine."}
-        </p>
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4 text-sm font-medium">
+          <span>{q.error instanceof Error ? q.error.message : "Could not load Footfall Growth Engine."}</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+            Retry
+          </Button>
+        </div>
       )}
 
       {/* TAB 1: OVERVIEW & INSIGHTS */}
@@ -1023,10 +1034,11 @@ export function FootfallGrowthEngine({
                 />
               </div>
               <div className="grid gap-1">
-                <Label>Target branch</Label>
+                <Label htmlFor="fg-camp-branch">Target branch</Label>
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                  value={campForm.branchId}
+                  id="fg-camp-branch"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
+                  value={branches.some((b) => b.id === campForm.branchId) ? campForm.branchId : ""}
                   onChange={(e) => setCampForm({ ...campForm, branchId: e.target.value })}
                 >
                   <option value="">All branches</option>
@@ -1038,9 +1050,10 @@ export function FootfallGrowthEngine({
                 </select>
               </div>
               <div className="grid gap-1">
-                <Label>Proximity radius (metres)</Label>
+                <Label htmlFor="fg-camp-radius">Proximity radius (metres)</Label>
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                  id="fg-camp-radius"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
                   value={campForm.radiusMeters}
                   onChange={(e) =>
                     setCampForm({ ...campForm, radiusMeters: Number(e.target.value) })
@@ -1054,10 +1067,11 @@ export function FootfallGrowthEngine({
                 </select>
               </div>
               <div className="grid gap-1">
-                <Label>Target segment</Label>
+                <Label htmlFor="fg-camp-segment">Target segment</Label>
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                  value={campForm.segmentId}
+                  id="fg-camp-segment"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
+                  value={segments.some((s) => s.id === campForm.segmentId) ? campForm.segmentId : ""}
                   onChange={(e) => setCampForm({ ...campForm, segmentId: e.target.value })}
                 >
                   <option value="">All customers</option>
@@ -1542,9 +1556,10 @@ export function FootfallGrowthEngine({
                     />
                   </div>
                   <div className="grid gap-1">
-                    <Label className="text-xs">Geofence radius</Label>
+                    <Label htmlFor="fg-qb-radius" className="text-xs">Geofence radius</Label>
                     <select
-                      className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                      id="fg-qb-radius"
+                      className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
                       value={quickBranch.radiusMeters}
                       onChange={(e) =>
                         setQuickBranch({ ...quickBranch, radiusMeters: Number(e.target.value) })
@@ -1602,9 +1617,10 @@ export function FootfallGrowthEngine({
                     />
                   </div>
                   <div className="grid gap-1">
-                    <Label className="text-xs">Loyalty scope</Label>
+                    <Label htmlFor="fg-qb-scope" className="text-xs">Loyalty scope</Label>
                     <select
-                      className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                      id="fg-qb-scope"
+                      className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
                       value={quickBranch.loyaltyScope}
                       onChange={(e) =>
                         setQuickBranch({
@@ -1756,10 +1772,11 @@ export function FootfallGrowthEngine({
             <div className="mb-5 grid gap-3 rounded-xl border border-border bg-surface-alt/70 p-4">
               <div className="grid gap-3 md:grid-cols-3">
                 <div className="grid gap-1">
-                  <Label className="text-xs">Branch</Label>
+                  <Label htmlFor="fg-zone-branch" className="text-xs">Branch</Label>
                   <select
-                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                    value={zoneForm.branchId || branches[0]?.id || ""}
+                    id="fg-zone-branch"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
+                    value={branches.some((b) => b.id === zoneForm.branchId) ? zoneForm.branchId : (branches[0]?.id ?? "")}
                     onChange={(e) => hydrateZoneForBranch(e.target.value)}
                   >
                     {branches.map((b) => (
@@ -1770,9 +1787,10 @@ export function FootfallGrowthEngine({
                   </select>
                 </div>
                 <div className="grid gap-1">
-                  <Label className="text-xs">Geofence radius</Label>
+                  <Label htmlFor="fg-zone-radius" className="text-xs">Geofence radius</Label>
                   <select
-                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    id="fg-zone-radius"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
                     value={zoneForm.radiusMeters}
                     onChange={(e) =>
                       setZoneForm({ ...zoneForm, radiusMeters: Number(e.target.value) })
@@ -1786,9 +1804,10 @@ export function FootfallGrowthEngine({
                   </select>
                 </div>
                 <div className="grid gap-1">
-                  <Label className="text-xs">Loyalty scope</Label>
+                  <Label htmlFor="fg-zone-scope" className="text-xs">Loyalty scope</Label>
                   <select
-                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    id="fg-zone-scope"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
                     value={zoneForm.loyaltyScope}
                     onChange={(e) =>
                       setZoneForm({
@@ -1974,8 +1993,9 @@ export function FootfallGrowthEngine({
             <div className="mb-4 grid grid-cols-1 gap-2 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {walletFilterBar && <div className="sm:col-span-2 lg:col-span-3 xl:col-span-4">{walletFilterBar}</div>}
               <select
+                aria-label="Test geofence branch"
                 className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
-                value={geoSim.branchId || branches[0]?.id || ""}
+                value={branches.some((b) => b.id === geoSim.branchId) ? geoSim.branchId : (branches[0]?.id ?? "")}
                 onChange={(e) => hydrateGeoSimForBranch(e.target.value)}
               >
                 {branches.map((b) => (
@@ -1985,8 +2005,9 @@ export function FootfallGrowthEngine({
                 ))}
               </select>
               <select
+                aria-label="Test geofence customer"
                 className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
-                value={geoSim.customerId}
+                value={selectableCustomers.some((c) => c.id === geoSim.customerId) ? geoSim.customerId : ""}
                 onChange={(e) => setGeoSim({ ...geoSim, customerId: e.target.value })}
               >
                 <option value="">Any / anonymous</option>
@@ -2118,6 +2139,10 @@ export function FootfallGrowthEngine({
                 canClear={canWrite}
                 busy={busy}
                 supportsSuppressed
+                live={live}
+                onToggleLive={() => setLive((v) => !v)}
+                onRefresh={() => void q.refetch()}
+                isRefreshing={q.isFetching}
                 onExportCsv={() =>
                   downloadCsvFile(
                     `geofence-logs-${businessId}.csv`,
@@ -2140,8 +2165,26 @@ export function FootfallGrowthEngine({
                     },
                   });
                   toast.success(`Cleared ${res.deleted} geofence evaluation log row(s)`);
+                  emitLiveSync({ businessId, domains: ["logs", "admin"] });
                   await q.refetch();
                 }}
+                onForceDelete={
+                  isMaster
+                    ? async ({ confirmPhrase, reason }) => {
+                        const res = await forceBizLogFn({
+                          data: {
+                            businessId,
+                            logType: "geofence_events",
+                            confirmPhrase,
+                            reason,
+                          },
+                        });
+                        toast.success(`Force deleted ${res.deleted} geofence log row(s)`);
+                        emitLiveSync({ businessId, domains: ["logs", "admin"] });
+                        await q.refetch();
+                      }
+                    : undefined
+                }
               />
             </div>
             {(d?.geofenceEvents ?? []).length === 0 ? (
@@ -2374,8 +2417,9 @@ export function FootfallGrowthEngine({
             <div className="mb-4 grid grid-cols-1 gap-2 rounded-xl border border-border bg-surface-alt/70 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {walletFilterBar && <div className="sm:col-span-2 lg:col-span-3 xl:col-span-4">{walletFilterBar}</div>}
               <select
+                aria-label="Visit customer"
                 className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
-                value={visitForm.customerId}
+                value={selectableCustomers.some((c) => c.id === visitForm.customerId) ? visitForm.customerId : ""}
                 onChange={(e) => setVisitForm({ ...visitForm, customerId: e.target.value })}
               >
                 <option value="">Walk-in guest</option>
@@ -2391,8 +2435,9 @@ export function FootfallGrowthEngine({
                 onChange={(e) => setVisitForm({ ...visitForm, customerName: e.target.value })}
               />
               <select
+                aria-label="Visit branch"
                 className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
-                value={visitForm.branchId}
+                value={branches.some((b) => b.id === visitForm.branchId) ? visitForm.branchId : ""}
                 onChange={(e) => setVisitForm({ ...visitForm, branchId: e.target.value })}
               >
                 <option value="">Main store</option>
@@ -2404,8 +2449,8 @@ export function FootfallGrowthEngine({
               </select>
               <select
                 aria-label="Campaign attribution"
-                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-                value={visitForm.campaignId}
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-xs"
+                value={campaigns.some((c) => c.id === visitForm.campaignId) ? visitForm.campaignId : ""}
                 onChange={(e) => setVisitForm({ ...visitForm, campaignId: e.target.value })}
               >
                 <option value="">No campaign</option>
@@ -2416,7 +2461,8 @@ export function FootfallGrowthEngine({
                 ))}
               </select>
               <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                aria-label="Verification method"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-xs"
                 value={visitForm.verificationMethod}
                 onChange={(e) =>
                   setVisitForm({
@@ -2529,7 +2575,8 @@ export function FootfallGrowthEngine({
                 onChange={(e) => setRuleForm({ ...ruleForm, name: e.target.value })}
               />
               <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                aria-label="Automation trigger"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-xs"
                 value={ruleForm.triggerKey}
                 onChange={(e) =>
                   setRuleForm({
@@ -2551,7 +2598,8 @@ export function FootfallGrowthEngine({
                 <option value="referral_converted">Referral converted</option>
               </select>
               <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                aria-label="Automation action"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-xs"
                 value={ruleForm.actionType}
                 onChange={(e) =>
                   setRuleForm({
@@ -2733,10 +2781,11 @@ export function FootfallGrowthEngine({
                   <div className="flex flex-wrap items-end gap-2">
                   {customers.length > 0 && (
                     <div className="grid min-w-[200px] gap-1">
-                      <Label className="text-xs">Link device to customer (optional)</Label>
+                      <Label htmlFor="fg-push-customer" className="text-xs">Link device to customer (optional)</Label>
                       <select
-                        className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-                        value={pushTargetCustomerId}
+                        id="fg-push-customer"
+                        className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-xs"
+                        value={selectableCustomers.some((c) => c.id === pushTargetCustomerId) ? pushTargetCustomerId : ""}
                         onChange={(e) => setPushTargetCustomerId(e.target.value)}
                       >
                         <option value="">Business device / owner test</option>
@@ -2819,8 +2868,9 @@ export function FootfallGrowthEngine({
                 {walletFilterBar}
                 <div className="grid gap-2 md:grid-cols-3">
                   <select
-                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                    value={conForm.customerId || selectableCustomers[0]?.id || ""}
+                    aria-label="Customer for consent"
+                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
+                    value={selectableCustomers.length === 0 ? "" : selectableCustomers.some((c) => c.id === conForm.customerId) ? conForm.customerId : (selectableCustomers[0]?.id ?? "")}
                     disabled={selectableCustomers.length === 0}
                     onChange={(e) => hydrateConsentForCustomer(e.target.value)}
                   >
@@ -2995,6 +3045,10 @@ export function FootfallGrowthEngine({
                 busy={busy}
                 supportsSuppressed
                 supportsFailed
+                live={live}
+                onToggleLive={() => setLive((v) => !v)}
+                onRefresh={() => void q.refetch()}
+                isRefreshing={q.isFetching}
                 onExportCsv={() =>
                   downloadCsvFile(
                     `loyalty-notifications-${businessId}.csv`,
@@ -3019,8 +3073,26 @@ export function FootfallGrowthEngine({
                     },
                   });
                   toast.success(`Cleared ${res.deleted} notification log row(s)`);
+                  emitLiveSync({ businessId, domains: ["logs", "admin"] });
                   await q.refetch();
                 }}
+                onForceDelete={
+                  isMaster
+                    ? async ({ confirmPhrase, reason }) => {
+                        const res = await forceBizLogFn({
+                          data: {
+                            businessId,
+                            logType: "loyalty_notification_log",
+                            confirmPhrase,
+                            reason,
+                          },
+                        });
+                        toast.success(`Force deleted ${res.deleted} loyalty notification log row(s)`);
+                        emitLiveSync({ businessId, domains: ["logs", "admin"] });
+                        await q.refetch();
+                      }
+                    : undefined
+                }
               />
             </div>
             {(d.notifications ?? []).length === 0 ? (

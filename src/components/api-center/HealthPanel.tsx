@@ -7,15 +7,19 @@ import {
   Activity,
   AlertTriangle,
   CheckCircle2,
+  Download,
   Gauge,
   Loader2,
   Play,
+  Radio,
   RefreshCw,
   RotateCw,
   ShieldAlert,
   Trash2,
   XCircle,
 } from "lucide-react";
+import { downloadCsvFile } from "@/lib/csv-tools";
+import { emitLiveSync } from "@/lib/live-sync";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LogRetentionControl } from "@/components/admin/LogRetentionControl";
 import { Button } from "@/components/ui/button";
@@ -76,10 +80,12 @@ export function HealthPanel({
     return m;
   }, {});
 
+  const [live, setLive] = useState(true);
   const qKey = ["api-control-tower", businessId];
   const towerQ = useQuery({
     queryKey: qKey,
     queryFn: () => loadFn({ data: businessId ? { businessId } : {} }),
+    refetchInterval: live ? 8000 : false,
     retry: false,
   });
 
@@ -336,6 +342,25 @@ export function HealthPanel({
             <ShieldAlert className="size-4 text-destructive" /> Error monitoring &amp; diagnostics
           </CardTitle>
           <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={live ? "secondary" : "outline"}
+              aria-pressed={live}
+              onClick={() => setLive((v) => !v)}
+            >
+              <Radio className={`size-3.5 ${live ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+              {live ? "Live · 8s" : "Paused"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={towerQ.isFetching}
+              onClick={() => void towerQ.refetch()}
+            >
+              <RefreshCw className={`size-3.5 ${towerQ.isFetching ? "animate-spin" : ""}`} /> Refresh
+            </Button>
             <select
               aria-label="Filter by error category"
               className="h-8 rounded-md border border-input bg-background px-2 text-xs"
@@ -360,9 +385,36 @@ export function HealthPanel({
               <option value="resolved">Resolved</option>
               <option value="all">All statuses</option>
             </select>
+            {filteredErrors.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  downloadCsvFile(
+                    `api-error-logs-${new Date().toISOString().slice(0, 10)}.csv`,
+                    ["Time", "Category", "Integration", "Provider", "HTTP", "Business", "Status", "Retries", "Error"],
+                    filteredErrors.map((err) => [
+                      err.created_at,
+                      err.error_category,
+                      err.integration_name ?? "",
+                      err.provider,
+                      err.http_status ?? "",
+                      err.business_id ?? "",
+                      err.resolution_status,
+                      err.retry_count,
+                      err.error_message,
+                    ]),
+                  )
+                }
+              >
+                <Download className="size-3.5" /> Export CSV
+              </Button>
+            )}
             {isAdmin && (towerQ.data?.errors.length ?? 0) > 0 && (
               <>
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   disabled={clearingErrs}
@@ -372,6 +424,7 @@ export function HealthPanel({
                     try {
                       const r = await clearErrFn({ data: { mode: "resolved", ...(businessId ? { businessId } : {}) } });
                       toast.success(`Cleared ${r.deleted} resolved error log(s).`);
+                      emitLiveSync({ domains: ["logs", "admin"] });
                       await qc.invalidateQueries({ queryKey: qKey });
                     } catch (e) {
                       toast.error(e instanceof Error ? e.message : "Could not clear logs");
@@ -383,6 +436,7 @@ export function HealthPanel({
                   <Trash2 className="size-3.5" /> Clear resolved
                 </Button>
                 <Button
+                  type="button"
                   size="sm"
                   variant="destructive"
                   disabled={clearingErrs}
@@ -392,6 +446,7 @@ export function HealthPanel({
                     try {
                       const r = await clearErrFn({ data: { mode: "all", ...(businessId ? { businessId } : {}) } });
                       toast.success(`Cleared ${r.deleted} API error log(s).`);
+                      emitLiveSync({ domains: ["logs", "admin"] });
                       await qc.invalidateQueries({ queryKey: qKey });
                     } catch (e) {
                       toast.error(e instanceof Error ? e.message : "Could not clear logs");
@@ -496,6 +551,7 @@ export function HealthPanel({
               className="grid gap-2.5 rounded-xl border border-dashed border-border p-3 text-xs sm:grid-cols-4"
             >
               <select
+                aria-label="Rate limit scope"
                 className="h-8 rounded-md border border-input bg-background px-2"
                 value={effectiveScope}
                 onChange={(e) => setLimitForm({ ...limitForm, scope: e.target.value })}
@@ -505,6 +561,7 @@ export function HealthPanel({
                 {businessId && <option value="business">This business</option>}
               </select>
               <select
+                aria-label="Rate limit provider"
                 className="h-8 rounded-md border border-input bg-background px-2"
                 value={limitForm.provider}
                 onChange={(e) => setLimitForm({ ...limitForm, provider: e.target.value })}

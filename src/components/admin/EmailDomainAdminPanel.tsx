@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { CheckCircle2, Eye, Globe, Loader2, Mail, RefreshCw, Send, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, Download, Eye, Globe, Loader2, Mail, Radio, RefreshCw, Send, Trash2, XCircle } from "lucide-react";
+import { downloadCsvFile } from "@/lib/csv-tools";
+import { emitLiveSync } from "@/lib/live-sync";
 import { useIsAdmin, useSession } from "@/hooks/use-auth";
 import { clearEmailLogs } from "@/lib/admin-cleanup.functions";
 import { LogRetentionControl } from "./LogRetentionControl";
@@ -34,6 +36,7 @@ export function EmailDomainAdminPanel() {
   const testFn = useServerFn(sendAdminTestEmail);
   const previewFn = useServerFn(previewAuthEmailTemplate);
   const clearLogsFn = useServerFn(clearEmailLogs);
+  const [live, setLive] = useState(true);
   const [clearingLogs, setClearingLogs] = useState(false);
   const [domainInput, setDomainInput] = useState("reviewgeniepro.in");
   const [checkDns, setCheckDns] = useState(false);
@@ -46,6 +49,7 @@ export function EmailDomainAdminPanel() {
   const q = useQuery({
     queryKey: ["email-center", domainInput, checkDns],
     queryFn: () => statusFn({ data: { checkDns, domain: domainInput } }),
+    refetchInterval: live ? 8000 : false,
   });
 
   const previewQ = useQuery({
@@ -314,20 +318,74 @@ export function EmailDomainAdminPanel() {
           )}
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">Recent Email Logs</h3>
-            {isMaster && s && s.logs.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {s.stats.failed > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant={live ? "secondary" : "outline"}
+                aria-pressed={live}
+                onClick={() => setLive((v) => !v)}
+              >
+                <Radio className={`size-3.5 ${live ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+                {live ? "Live · 8s" : "Paused"}
+              </Button>
+              <Button type="button" size="sm" variant="outline" disabled={q.isFetching} onClick={() => void q.refetch()}>
+                <RefreshCw className={`size-3.5 ${q.isFetching ? "animate-spin" : ""}`} /> Refresh
+              </Button>
+              {s && s.logs.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    downloadCsvFile(
+                      `email-logs-${new Date().toISOString().slice(0, 10)}.csv`,
+                      ["Time", "Recipient", "Subject", "Provider", "Status", "Error"],
+                      s.logs.map((log) => [log.created_at, log.recipient, log.subject, log.provider, log.status, log.error ?? ""]),
+                    )
+                  }
+                >
+                  <Download className="size-3.5" /> Export CSV
+                </Button>
+              )}
+              {isMaster && s && s.logs.length > 0 && (
+                <>
+                  {s.stats.failed > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={clearingLogs}
+                      onClick={async () => {
+                        if (!window.confirm("Clear all failed email logs?")) return;
+                        setClearingLogs(true);
+                        try {
+                          const r = await clearLogsFn({ data: { mode: "failed" } });
+                          toast.success(`Cleared ${r.deleted} failed log(s).`);
+                          emitLiveSync({ domains: ["logs", "admin"] });
+                          void q.refetch();
+                        } catch (e) {
+                          toast.error(e instanceof Error ? e.message : "Could not clear logs");
+                        } finally {
+                          setClearingLogs(false);
+                        }
+                      }}
+                    >
+                      <Trash2 className="size-3.5" /> Clear failed
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     size="sm"
-                    variant="outline"
+                    variant="destructive"
                     disabled={clearingLogs}
                     onClick={async () => {
-                      if (!window.confirm("Clear all failed email logs?")) return;
+                      if (!window.confirm("Permanently clear ALL email delivery logs?")) return;
                       setClearingLogs(true);
                       try {
-                        const r = await clearLogsFn({ data: { mode: "failed" } });
-                        toast.success(`Cleared ${r.deleted} failed log(s).`);
+                        const r = await clearLogsFn({ data: { mode: "all" } });
+                        toast.success(`Cleared ${r.deleted} email log(s).`);
+                        emitLiveSync({ domains: ["logs", "admin"] });
                         void q.refetch();
                       } catch (e) {
                         toast.error(e instanceof Error ? e.message : "Could not clear logs");
@@ -336,32 +394,11 @@ export function EmailDomainAdminPanel() {
                       }
                     }}
                   >
-                    <Trash2 className="size-3.5" /> Clear failed
+                    <Trash2 className="size-3.5" /> Clear all logs
                   </Button>
-                )}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="destructive"
-                  disabled={clearingLogs}
-                  onClick={async () => {
-                    if (!window.confirm("Permanently clear ALL email delivery logs?")) return;
-                    setClearingLogs(true);
-                    try {
-                      const r = await clearLogsFn({ data: { mode: "all" } });
-                      toast.success(`Cleared ${r.deleted} email log(s).`);
-                      void q.refetch();
-                    } catch (e) {
-                      toast.error(e instanceof Error ? e.message : "Could not clear logs");
-                    } finally {
-                      setClearingLogs(false);
-                    }
-                  }}
-                >
-                  <Trash2 className="size-3.5" /> Clear all logs
-                </Button>
-              </div>
-            )}
+                </>
+              )}
+            </div>
           </div>
           {!s || s.logs.length === 0 ? (
             <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">

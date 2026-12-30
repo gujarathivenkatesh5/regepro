@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard } from "@/components/manage/shared";
 import {
@@ -47,7 +49,12 @@ export function IndustryCapabilitiesAdminPanel() {
       description="Control which capabilities (KOT, BOT, Tables, Equipment, Studio, etc.) each industry receives by default. Stored in Postgres (industry_capability_defaults)."
     >
       <div className="mb-3 flex flex-wrap gap-2">
+        <Label htmlFor="admin-industry-type" className="sr-only">
+          Industry type
+        </Label>
         <select
+          id="admin-industry-type"
+          aria-label="Industry type"
           className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-3 text-sm sm:w-auto"
           value={selectedType}
           onChange={(e) => setSelectedType(e.target.value)}
@@ -59,6 +66,17 @@ export function IndustryCapabilitiesAdminPanel() {
           ))}
         </select>
       </div>
+      {q.error && (
+        <div
+          role="alert"
+          className="alert-clear-error mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs"
+        >
+          <span>{q.error instanceof Error ? q.error.message : "Could not load industry defaults."}</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+            Retry
+          </Button>
+        </div>
+      )}
       <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
         {CAPABILITY_DEFS.map((cap) => {
           const val =

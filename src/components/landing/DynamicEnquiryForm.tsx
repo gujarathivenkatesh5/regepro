@@ -157,15 +157,17 @@ export function DynamicEnquiryForm({
     }
 
     if (field.type === "select") {
+      const selectedValue = field.options.includes(value) ? value : "";
       return (
         <div key={field.id} className={`grid gap-1.5 ${span}`}>
           {labelNode}
           <select
             id={id}
+            aria-label={field.label}
             required={field.required}
-            value={value}
+            value={selectedValue}
             onChange={(e) => setVal(field.id, e.target.value)}
-            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            className="h-10 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-3 text-sm"
           >
             <option value="">{field.placeholder || `Choose ${field.label.toLowerCase()}`}</option>
             {field.options.map((opt) => (

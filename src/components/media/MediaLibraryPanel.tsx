@@ -36,7 +36,8 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
       <div className="mb-4 grid gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <select
-            className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+            aria-label="Upload category"
+            className="h-9 min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-xs"
             value={uploadCat}
             onChange={(e) => setUploadCat(e.target.value as MediaCategory)}
           >
@@ -63,7 +64,8 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
           onChange={(e) => setSearch(e.target.value)}
         />
         <select
-          className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+          aria-label="Filter by media category"
+          className="h-8 min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-xs"
           value={category}
           onChange={(e) => setCategory(e.target.value)}
         >
@@ -79,7 +81,7 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
       {q.error ? (
         <div role="alert" className="alert-clear-error border flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
           <span>Could not load media library.</span>
-          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
         </div>
       ) : q.isLoading ? (
         <Loader2 className="my-6 size-5 animate-spin text-primary" />
@@ -122,6 +124,7 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
                 </Badge>
                 <div className="flex gap-0.5">
                   <Button
+                    type="button"
                     size="icon"
                     variant="ghost"
                     aria-label="Copy media URL"
@@ -134,6 +137,7 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
                     <Copy className="size-3.5" />
                   </Button>
                   <Button
+                    type="button"
                     size="icon"
                     variant="ghost"
                     aria-label="Delete media"

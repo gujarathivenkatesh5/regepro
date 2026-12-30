@@ -389,6 +389,7 @@ export function RestaurantFloorPosPanel({
                   onChange={(e) => setFloorName(e.target.value)}
                 />
                 <select
+                  aria-label="Floor area type"
                   className="h-9 rounded-md border border-border bg-background px-2 text-sm"
                   value={floorKind}
                   onChange={(e) => setFloorKind(e.target.value as typeof floorKind)}
@@ -509,7 +510,8 @@ export function RestaurantFloorPosPanel({
                   onChange={(e) => setTblForm({ ...tblForm, capacity: e.target.value })}
                 />
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                  aria-label="Table shape"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
                   value={tblForm.shape}
                   onChange={(e) =>
                     setTblForm({ ...tblForm, shape: e.target.value as typeof tblForm.shape })
@@ -521,8 +523,9 @@ export function RestaurantFloorPosPanel({
                   <option value="combined">Combined</option>
                 </select>
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                  value={tblForm.floorId}
+                  aria-label="Floor"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm"
+                  value={floors.some((f) => f.id === tblForm.floorId) ? tblForm.floorId : ""}
                   onChange={(e) => setTblForm({ ...tblForm, floorId: e.target.value })}
                 >
                   <option value="">Main floor</option>
@@ -934,6 +937,7 @@ export function RestaurantFloorPosPanel({
                       {o.payment_status !== "paid" && (
                         <>
                           <select
+                            aria-label={`Payment method for order #${o.order_no}`}
                             className="h-9 rounded border border-border bg-background px-2 text-xs"
                             value={payMethod}
                             onChange={(e) => setPayMethod(e.target.value as typeof payMethod)}
@@ -1052,7 +1056,8 @@ export function RestaurantFloorPosPanel({
             <div className="space-y-3 text-sm">
               <div className="grid grid-cols-2 gap-2">
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                  aria-label="Order type"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-xs"
                   value={orderType}
                   onChange={(e) => setOrderType(e.target.value as typeof orderType)}
                 >
@@ -1062,8 +1067,9 @@ export function RestaurantFloorPosPanel({
                   <option value="counter">Counter sale</option>
                 </select>
                 <select
-                  className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-                  value={posTableId}
+                  aria-label="Table for order"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-xs"
+                  value={tables.some((t) => t.id === posTableId) ? posTableId : ""}
                   onChange={(e) => setPosTableId(e.target.value)}
                 >
                   <option value="">No table</option>
@@ -1263,6 +1269,7 @@ export function RestaurantFloorPosPanel({
                 onChange={(e) => setStForm({ ...stForm, name: e.target.value })}
               />
               <select
+                aria-label="Station type"
                 className="h-9 rounded-md border border-border bg-background px-2 text-sm"
                 value={stForm.kind}
                 onChange={(e) => setStForm({ ...stForm, kind: e.target.value as "kot" | "bot" })}

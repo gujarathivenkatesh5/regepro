@@ -1,15 +1,19 @@
-// Unified Master Admin Logs & Auto-Clear Retention Center.
-// Surfaces live counts, one-click Clear, and scheduled daily Auto-Clear controls across every module.
+// Unified Master Admin Logs, Live Retention & Force Delete Center.
+// Surfaces live counts (auto-polling + cross-tab sync), Clear, Force Delete, and scheduled daily Auto-Clear controls across every module.
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock,
+  Download,
   Loader2,
   Play,
+  Radio,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
 } from "lucide-react";
@@ -28,9 +32,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { downloadCsvFile } from "@/lib/csv-tools";
+import { emitLiveSync } from "@/lib/live-sync";
 import {
   clearAllEligibleLogs,
   clearModuleLog,
+  forceDeleteAllLogs,
+  forceDeleteModuleLogs,
   listLogRetentionAndCounts,
   runAutoLogCleanupNow,
   saveLogRetention,
@@ -47,20 +55,31 @@ export function LogManagementCenter() {
   const clearOneFn = useServerFn(clearModuleLog);
   const runAutoFn = useServerFn(runAutoLogCleanupNow);
   const clearAllFn = useServerFn(clearAllEligibleLogs);
+  const forceOneFn = useServerFn(forceDeleteModuleLogs);
+  const forceAllFn = useServerFn(forceDeleteAllLogs);
 
+  const [live, setLive] = useState(true);
   const [search, setSearch] = useState("");
   const [groupFilter, setGroupFilter] = useState("all");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [runningAuto, setRunningAuto] = useState(false);
+
   const [clearTarget, setClearTarget] = useState<LogRetentionRow | "ALL" | null>(null);
   const [clearMode, setClearMode] = useState<"older_than" | "all">("all");
   const [olderDays, setOlderDays] = useState("30");
   const [reason, setReason] = useState("Cleared from Logs & Auto-Clear Center");
   const [clearing, setClearing] = useState(false);
 
+  const [forceTarget, setForceTarget] = useState<LogRetentionRow | "BULK" | null>(null);
+  const [forceScope, setForceScope] = useState<"non_audit" | "all">("non_audit");
+  const [forcePhrase, setForcePhrase] = useState("");
+  const [forceReason, setForceReason] = useState("");
+  const [forcing, setForcing] = useState(false);
+
   const q = useQuery({
     queryKey: ["log-retention-center"],
     queryFn: () => listFn(),
+    refetchInterval: live ? 5000 : false,
   });
 
   const groups = useMemo(() => {
@@ -80,10 +99,15 @@ export function LogManagementCenter() {
 
   const totalRows = (q.data?.settings ?? []).reduce((sum, r) => sum + r.row_count, 0);
   const autoEnabledCount = (q.data?.settings ?? []).filter((r) => r.auto_clear_enabled).length;
+  const moduleCount = q.data?.settings.length ?? 0;
 
   async function refresh() {
-    await qc.invalidateQueries({ queryKey: ["log-retention-center"] });
-    await qc.invalidateQueries({ queryKey: ["log-retention-single"] });
+    emitLiveSync({ domains: ["logs", "admin"] });
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["log-retention-center"] }),
+      qc.invalidateQueries({ queryKey: ["log-retention-single"] }),
+      qc.invalidateQueries({ queryKey: ["audit-logs"] }),
+    ]);
   }
 
   async function updateRetention(row: LogRetentionRow, enabled: boolean, days: number) {
@@ -153,6 +177,65 @@ export function LogManagementCenter() {
     }
   }
 
+  const canForceSubmit =
+    forcePhrase.trim().toUpperCase() === "FORCE DELETE" && forceReason.trim().length >= 3 && !forcing;
+
+  async function confirmForceDelete() {
+    if (!forceTarget || !canForceSubmit) return;
+    setForcing(true);
+    try {
+      if (forceTarget === "BULK") {
+        const res = await forceAllFn({
+          data: {
+            scope: forceScope,
+            confirmPhrase: forcePhrase.trim(),
+            reason: forceReason.trim(),
+          },
+        });
+        const errs = res.results.filter((r) => r.error);
+        toast.success(
+          `Force deleted ${res.totalDeleted.toLocaleString()} row(s) across ${res.results.length} log modules${errs.length ? ` (${errs.length} reported errors)` : ""}.`,
+        );
+      } else {
+        const res = await forceOneFn({
+          data: {
+            logKey: forceTarget.log_key,
+            confirmPhrase: forcePhrase.trim(),
+            reason: forceReason.trim(),
+          },
+        });
+        toast.success(`Force deleted ${res.deleted.toLocaleString()} row(s) from ${forceTarget.label}.`);
+      }
+      setForceTarget(null);
+      setForcePhrase("");
+      setForceReason("");
+      await refresh();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setForcing(false);
+    }
+  }
+
+  function exportInventoryCsv() {
+    if (!filtered.length) return;
+    downloadCsvFile(
+      `log-modules-inventory-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["Key", "Module", "Group", "Rows", "Auto-Clear", "Retention Days", "Last Auto-Clear", "Last Deleted", "Description"],
+      filtered.map((r) => [
+        r.log_key,
+        r.label,
+        r.module_group,
+        r.row_count,
+        r.auto_clear_enabled ? "ON" : "OFF",
+        r.retention_days,
+        r.last_auto_cleared_at ?? "",
+        r.last_deleted_count,
+        r.description,
+      ]),
+    );
+  }
+
   return (
     <div className="space-y-4">
       <Card>
@@ -160,23 +243,38 @@ export function LogManagementCenter() {
           <div>
             <CardTitle className="flex items-center gap-2 text-lg">
               <ShieldCheck className="size-5 text-primary" />
-              All Module Logs &amp; Auto-Clear Retention
+              All Module Logs, Live Monitor &amp; Auto-Clear Retention
             </CardTitle>
             <CardDescription>
-              Clear logs manually or schedule automatic daily cleanup across Platform Audit, AI Hub, Bulk QR, Smart NFC, Growth &amp; Revenue, Vouchers &amp; Coupons, Loyalty, Wallets, Email, API Errors &amp; Worker Jobs.
+              Live row counts, instant Clear, Master Admin Force Delete, and scheduled daily cleanup across Platform Audit, AI Hub, Bulk QR, Smart NFC, Geofencing, Automations, Growth &amp; Revenue, Vouchers &amp; Coupons, Loyalty, Wallets, Email, API Errors &amp; Worker Jobs.
             </CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={q.isFetching}>
+            <Button
+              type="button"
+              size="sm"
+              variant={live ? "secondary" : "outline"}
+              aria-pressed={live}
+              onClick={() => setLive((v) => !v)}
+            >
+              <Radio className={`size-3.5 ${live ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+              {live ? "Live · 5s" : "Live paused"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => void refresh()} disabled={q.isFetching}>
               <RefreshCw className={`size-4 ${q.isFetching ? "animate-spin" : ""}`} /> Refresh
             </Button>
-            <Button size="sm" variant="secondary" onClick={() => void handleRunAutoNow()} disabled={runningAuto}>
+            <Button type="button" size="sm" variant="outline" onClick={exportInventoryCsv} disabled={!filtered.length}>
+              <Download className="size-4" /> Export CSV
+            </Button>
+            <Button type="button" size="sm" variant="secondary" onClick={() => void handleRunAutoNow()} disabled={runningAuto}>
               {runningAuto ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
               Run Auto-Clear Now
             </Button>
             <Button
+              type="button"
               size="sm"
-              variant="destructive"
+              variant="outline"
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
               onClick={() => {
                 setClearMode("older_than");
                 setOlderDays("30");
@@ -186,13 +284,26 @@ export function LogManagementCenter() {
             >
               <Trash2 className="size-4" /> Clear All Eligible
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              onClick={() => {
+                setForceScope("non_audit");
+                setForcePhrase("");
+                setForceReason("");
+                setForceTarget("BULK");
+              }}
+            >
+              <ShieldAlert className="size-4" /> Force delete logs
+            </Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-xl border border-border bg-muted/20 p-3">
               <p className="text-xs text-muted-foreground">Log modules managed</p>
-              <p className="mt-1 text-2xl font-bold tabular-nums">{q.data?.settings.length ?? 0}</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums">{moduleCount}</p>
             </div>
             <div className="rounded-xl border border-border bg-muted/20 p-3">
               <p className="text-xs text-muted-foreground">Total stored log rows</p>
@@ -213,13 +324,14 @@ export function LogManagementCenter() {
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 className="pl-9"
-                placeholder="Search log module (e.g. bulk qr, nfc, voucher, loyalty, email)..."
+                placeholder="Search log module (e.g. geofence, automation, bulk qr, nfc, voucher, loyalty, email)..."
+                aria-label="Search log modules"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
             <select
-              aria-label="Filter by module group"
+              aria-label="Filter log module group"
               value={groupFilter}
               onChange={(e) => setGroupFilter(e.target.value)}
               className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
@@ -238,10 +350,17 @@ export function LogManagementCenter() {
               <Loader2 className="size-4 animate-spin" /> Loading live log counts…
             </div>
           ) : q.error ? (
-            <p role="alert" className="text-sm text-destructive">{errorMessage(q.error)}</p>
+            <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+              <span>{errorMessage(q.error)}</span>
+              <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+                Retry
+              </Button>
+            </div>
+          ) : filtered.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">No log modules match your search filter.</p>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-border">
-              <table className="w-full min-w-[780px] text-left text-sm">
+              <table className="w-full min-w-[840px] text-left text-sm">
                 <thead className="bg-muted/40 text-xs font-medium text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2.5">Log Module</th>
@@ -249,14 +368,17 @@ export function LogManagementCenter() {
                     <th className="px-3 py-2.5 text-right">Rows</th>
                     <th className="px-3 py-2.5">Auto-Clear</th>
                     <th className="px-3 py-2.5">Last Auto-Clear</th>
-                    <th className="px-3 py-2.5 text-right">Action</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/70">
                   {filtered.map((row) => (
                     <tr key={row.log_key} className="hover:bg-muted/20">
                       <td className="px-3 py-2.5">
-                        <p className="font-medium text-foreground">{row.label}</p>
+                        <p className="font-medium text-foreground">
+                          {row.label}{" "}
+                          <span className="font-mono text-[11px] font-normal text-muted-foreground">({row.log_key})</span>
+                        </p>
                         <p className="text-xs text-muted-foreground">{row.description}</p>
                       </td>
                       <td className="px-3 py-2.5">
@@ -310,20 +432,37 @@ export function LogManagementCenter() {
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-right">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-8 gap-1 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          disabled={busyKey === row.log_key}
-                          onClick={() => {
-                            setClearMode("all");
-                            setOlderDays(String(row.retention_days));
-                            setReason(`Cleared ${row.label}`);
-                            setClearTarget(row);
-                          }}
-                        >
-                          <Trash2 className="size-3.5" /> Clear
-                        </Button>
+                        <div className="flex justify-end gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-8 gap-1 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            disabled={busyKey === row.log_key}
+                            onClick={() => {
+                              setClearMode("all");
+                              setOlderDays(String(row.retention_days));
+                              setReason(`Cleared ${row.label}`);
+                              setClearTarget(row);
+                            }}
+                          >
+                            <Trash2 className="size-3.5" /> Clear
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            className="h-8 gap-1"
+                            disabled={busyKey === row.log_key}
+                            onClick={() => {
+                              setForcePhrase("");
+                              setForceReason("");
+                              setForceTarget(row);
+                            }}
+                          >
+                            <ShieldAlert className="size-3.5" /> Force
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -337,7 +476,7 @@ export function LogManagementCenter() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Recent Log Cleanup History</CardTitle>
-          <CardDescription>Tracks manual and automatic daily cleanups without re-cluttering cleared logs.</CardDescription>
+          <CardDescription>Tracks manual, auto-clear, and force-delete runs live without re-cluttering cleared logs.</CardDescription>
         </CardHeader>
         <CardContent>
           {!(q.data?.runs.length) ? (
@@ -376,7 +515,7 @@ export function LogManagementCenter() {
         </CardContent>
       </Card>
 
-      <Dialog open={!!clearTarget} onOpenChange={(o) => !o && setClearTarget(null)}>
+      <Dialog open={!!clearTarget} onOpenChange={(o) => !clearing && !o && setClearTarget(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -386,12 +525,12 @@ export function LogManagementCenter() {
             </DialogTitle>
             <DialogDescription>
               {clearTarget === "ALL"
-                ? "Applies to all 34 eligible log/tracking modules. Financial ledgers, legal holds, retired IDs, and deletion_audit_logs stay protected."
+                ? `Applies across all ${moduleCount} eligible log/tracking modules. Financial ledgers, legal holds, retired IDs, and deletion_audit_logs stay protected.`
                 : `Currently has ${clearTarget?.row_count.toLocaleString() ?? 0} row(s).`}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 py-1">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 size="sm"
@@ -433,12 +572,76 @@ export function LogManagementCenter() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setClearTarget(null)} disabled={clearing}>
+            <Button type="button" variant="outline" onClick={() => setClearTarget(null)} disabled={clearing}>
               Cancel
             </Button>
-            <Button variant="destructive" onClick={() => void confirmClear()} disabled={clearing}>
+            <Button type="button" variant="destructive" onClick={() => void confirmClear()} disabled={clearing}>
               {clearing && <Loader2 className="animate-spin" />}
               {clearMode === "all" ? "Confirm Clear All" : `Clear Older Than ${olderDays || 30}d`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!forceTarget} onOpenChange={(o) => !forcing && !o && setForceTarget(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="size-4 shrink-0" />
+              {forceTarget === "BULK"
+                ? "Force delete platform logs"
+                : `Force delete ${forceTarget?.label ?? "log"}`}
+            </DialogTitle>
+            <DialogDescription>
+              {forceTarget === "BULK"
+                ? `Bypasses standard retention protections across ${forceScope === "all" ? `all ${moduleCount} modules (including audit_logs summary)` : `${Math.max(0, moduleCount - 1)} non-audit modules`}. AI usage totals roll up into ai_usage_rollups first.`
+                : `Permanently wipes all ${forceTarget?.row_count.toLocaleString() ?? 0} row(s) from ${forceTarget?.log_key ?? ""}, bypassing standard protection windows.`}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3 py-1">
+            {forceTarget === "BULK" && (
+              <div className="grid gap-1.5">
+                <Label htmlFor="lmc-force-scope">Scope</Label>
+                <select
+                  id="lmc-force-scope"
+                  aria-label="Force delete scope"
+                  value={forceScope}
+                  onChange={(e) => setForceScope(e.target.value as "non_audit" | "all")}
+                  className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                >
+                  <option value="non_audit">All operational &amp; telemetry logs (keep audit trail)</option>
+                  <option value="all">Every log module (including audit_logs + summary row)</option>
+                </select>
+              </div>
+            )}
+            <div className="grid gap-1">
+              <Label htmlFor="lmc-force-phrase">Type FORCE DELETE to confirm</Label>
+              <Input
+                id="lmc-force-phrase"
+                value={forcePhrase}
+                onChange={(e) => setForcePhrase(e.target.value)}
+                placeholder="FORCE DELETE"
+                autoComplete="off"
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="lmc-force-reason">Reason (required, min 3 chars)</Label>
+              <Input
+                id="lmc-force-reason"
+                maxLength={300}
+                value={forceReason}
+                onChange={(e) => setForceReason(e.target.value)}
+                placeholder="e.g. Force purge logs across all test modules"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setForceTarget(null)} disabled={forcing}>
+              Cancel
+            </Button>
+            <Button type="button" variant="destructive" onClick={() => void confirmForceDelete()} disabled={!canForceSubmit}>
+              {forcing ? <Loader2 className="animate-spin" /> : <ShieldAlert className="size-4" />}
+              Force delete permanently
             </Button>
           </DialogFooter>
         </DialogContent>

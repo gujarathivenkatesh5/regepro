@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ChevronDown, Eraser, Loader2, Lock, ShieldCheck, Unlock } from "lucide-react";
+import { AlertTriangle, ChevronDown, Download, Eraser, Loader2, Lock, Radio, RefreshCw, ShieldAlert, ShieldCheck, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,9 +13,13 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SectionCard } from "@/components/manage/shared";
 import { StatusBadge } from "@/components/ops/common";
+import { useIsAdmin, useSession } from "@/hooks/use-auth";
+import { downloadCsvFile } from "@/lib/csv-tools";
 import { errorMessage } from "@/lib/db";
+import { emitLiveSync } from "@/lib/live-sync";
 import { aiAdminRequestLogs, listAiSetup } from "@/lib/ai-admin.functions";
 import { aiLogManagementInfo, clearAiLogs, listLegalHolds, releaseLegalHold, setAiLogRetention, setLegalHold } from "@/lib/data-management.functions";
+import { forceDeleteModuleLogs } from "@/lib/log-cleanup.functions";
 import { AI_LOG_CLEANUP_MODES, cleanupRequestError, isProtectedAiLog, retentionDaysValid, type AiLogCleanupMode } from "@/lib/log-rules";
 import { ALWAYS_KEPT } from "@/lib/deletion-rules";
 import { LogRetentionControl } from "./LogRetentionControl";
@@ -77,11 +81,15 @@ type LogFilters = { from: string; to: string; provider: string; businessId: stri
 /** AI Hub → AI Log Management: one searchable list of every AI request, plus "Clear eligible AI logs now". */
 export function AiLogManagementPanel({ openClearSignal = 0 }: { openClearSignal?: number } = {}) {
   const qc = useQueryClient();
+  const { user } = useSession();
+  const isMaster = useIsAdmin(user?.id).data === true;
   const logsFn = useServerFn(aiAdminRequestLogs); const infoFn = useServerFn(aiLogManagementInfo); const setupFn = useServerFn(listAiSetup);
+  const [live, setLive] = useState(true);
   const [filters, setFilters] = useState<LogFilters>({ from: "", to: "", provider: "", businessId: "", status: "all", errorKind: "" });
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [clearing, setClearing] = useState<AiLogCleanupMode | null>(null);
+  const [forceOpen, setForceOpen] = useState(false);
   const [hideLogs, setHideLogs] = useState(false);
   const [hideHistory, setHideHistory] = useState(false);
   useEffect(() => {
@@ -91,8 +99,17 @@ export function AiLogManagementPanel({ openClearSignal = 0 }: { openClearSignal?
   }, [filters.from]);
   const handledSignal = useRef(0);
   const ready = !!filters.from && !!filters.to && (!filters.businessId || isBusinessId(filters.businessId));
-  const logs = useQuery({ queryKey: ["ai-log-mgmt", filters, page], queryFn: () => logsFn({ data: { ...filters, model: "", feature: "", page } }), enabled: ready });
-  const info = useQuery({ queryKey: ["ai-log-info"], queryFn: () => infoFn() });
+  const logs = useQuery({
+    queryKey: ["ai-log-mgmt", filters, page],
+    queryFn: () => logsFn({ data: { ...filters, model: "", feature: "", page } }),
+    enabled: ready,
+    refetchInterval: live && ready ? 8000 : false,
+  });
+  const info = useQuery({
+    queryKey: ["ai-log-info"],
+    queryFn: () => infoFn(),
+    refetchInterval: live ? 15000 : false,
+  });
   const setup = useQuery({ queryKey: ["ai-setup"], queryFn: () => setupFn(), retry: false });
   useEffect(() => {
     if (openClearSignal > handledSignal.current && info.data?.canDelete) {
@@ -109,15 +126,49 @@ export function AiLogManagementPanel({ openClearSignal = 0 }: { openClearSignal?
     .map((r) => Number(r["id"]));
   const allEligibleSelected = eligibleIds.length > 0 && eligibleIds.every((id) => selected.has(id));
   const someEligibleSelected = eligibleIds.some((id) => selected.has(id));
+  const exportCsv = () => {
+    if (!rows.length) return;
+    downloadCsvFile(
+      `ai-call-logs-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["When", "Business ID", "Feature", "Provider", "Model", "Outcome", "Error", "Tokens", "Est Cost USD", "Latency ms"],
+      rows.map((r) => [
+        String(r["created_at"] ?? ""),
+        String(r["business_id"] ?? "platform"),
+        String(r["feature"] || r["task"] || ""),
+        String(r["provider"] ?? ""),
+        String(r["model"] ?? ""),
+        r["ok"] ? "OK" : "Failed",
+        String(r["error_kind"] ?? ""),
+        Number(r["input_tokens"] ?? 0) + Number(r["output_tokens"] ?? 0),
+        String(r["est_cost"] ?? ""),
+        String(r["ms"] ?? ""),
+      ]),
+    );
+  };
   if (info.error) return <SectionCard title="AI log management"><p className="text-sm text-destructive">{errorMessage(info.error)}</p></SectionCard>;
   return (
-    <SectionCard title="AI log management" description="Every AI request from every provider and business in one place — model runs, tokens, costs, errors, automations and tests. Keys, passwords and tokens are never stored in these logs."
-      actions={<div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="ghost" onClick={() => setHideLogs((v) => !v)}>{hideLogs ? "Show logs" : "Hide logs"}</Button>
+    <SectionCard title="AI log management" description="Every AI request from every provider and business in one place (live updates) — model runs, tokens, costs, errors, automations and tests. Keys, passwords and tokens are never stored in these logs."
+      actions={<div className="flex flex-wrap gap-1.5">
+        <Button type="button" size="sm" variant={live ? "secondary" : "outline"} aria-pressed={live} onClick={() => setLive((v) => !v)}>
+          <Radio className={`size-3.5 ${live ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+          {live ? "Live · 8s" : "Paused"}
+        </Button>
+        <Button type="button" size="sm" variant="outline" disabled={logs.isFetching} onClick={() => { void logs.refetch(); void info.refetch(); }}>
+          <RefreshCw className={`size-3.5 ${logs.isFetching ? "animate-spin" : ""}`} /> Refresh
+        </Button>
+        <Button type="button" size="sm" variant="outline" disabled={!rows.length} onClick={exportCsv}>
+          <Download className="size-3.5" /> Export CSV
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setHideLogs((v) => !v)}>{hideLogs ? "Show logs" : "Hide logs"}</Button>
         {info.data?.canDelete ? <>
-          <Button size="sm" variant="outline" disabled={!selected.size} onClick={() => setClearing("selected")}><Eraser className="size-4" /> Clear selected ({selected.size})</Button>
-          <Button size="sm" variant="destructive" onClick={() => setClearing(selected.size > 0 ? "selected" : "failed")}><Eraser className="size-4" /> Clear logs</Button>
+          <Button type="button" size="sm" variant="outline" disabled={!selected.size} onClick={() => setClearing("selected")}><Eraser className="size-4" /> Clear selected ({selected.size})</Button>
+          <Button type="button" size="sm" variant="outline" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setClearing(selected.size > 0 ? "selected" : "failed")}><Eraser className="size-4" /> Clear logs</Button>
         </> : null}
+        {isMaster && (
+          <Button type="button" size="sm" variant="destructive" onClick={() => setForceOpen(true)}>
+            <ShieldAlert className="size-4" /> Force delete AI logs
+          </Button>
+        )}
       </div>}>
       <div className="mb-3 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
         <div className="grid min-w-0 content-start gap-1"><Label htmlFor="alm-from">From</Label><Input id="alm-from" type="date" value={filters.from} onChange={(e) => set({ from: e.target.value })} /></div>
@@ -176,16 +227,93 @@ export function AiLogManagementPanel({ openClearSignal = 0 }: { openClearSignal?
           onClose={() => setClearing(null)}
           onDone={() => {
             setSelected(new Set());
+            emitLiveSync({ domains: ["logs", "admin"] });
             void qc.invalidateQueries({ queryKey: ["ai-log-mgmt"] });
             void qc.invalidateQueries({ queryKey: ["ai-log-info"] });
             void qc.invalidateQueries({ queryKey: ["ai-request-logs"] });
             void qc.invalidateQueries({ queryKey: ["ai-usage-summary"] });
             void qc.invalidateQueries({ queryKey: ["ai-overview"] });
             void qc.invalidateQueries({ queryKey: ["ai-diagnostics"] });
+            void qc.invalidateQueries({ queryKey: ["log-retention-center"] });
+          }}
+        />
+      )}
+      {forceOpen && (
+        <ForceDeleteAiLogsDialog
+          onClose={() => setForceOpen(false)}
+          onDone={() => {
+            setSelected(new Set());
+            emitLiveSync({ domains: ["logs", "admin"] });
+            void qc.invalidateQueries({ queryKey: ["ai-log-mgmt"] });
+            void qc.invalidateQueries({ queryKey: ["ai-log-info"] });
+            void qc.invalidateQueries({ queryKey: ["ai-request-logs"] });
+            void qc.invalidateQueries({ queryKey: ["ai-usage-summary"] });
+            void qc.invalidateQueries({ queryKey: ["ai-overview"] });
+            void qc.invalidateQueries({ queryKey: ["ai-diagnostics"] });
+            void qc.invalidateQueries({ queryKey: ["log-retention-center"] });
+            void qc.invalidateQueries({ queryKey: ["log-retention-single", "ai_call_logs"] });
           }}
         />
       )}
     </SectionCard>
+  );
+}
+
+function ForceDeleteAiLogsDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const runForce = useServerFn(forceDeleteModuleLogs);
+  const [confirmPhrase, setConfirmPhrase] = useState("");
+  const [reason, setReason] = useState("");
+  const mut = useMutation({
+    mutationFn: () =>
+      runForce({
+        data: {
+          logKey: "ai_call_logs",
+          confirmPhrase: confirmPhrase.trim(),
+          reason: reason.trim(),
+        },
+      }),
+    onSuccess: (r) => {
+      toast.success(`Force deleted ${r.deleted.toLocaleString()} AI log(s); usage totals kept in daily rollups.`);
+      onDone();
+      onClose();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !mut.isPending && !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader className="text-left">
+          <DialogTitle className="flex items-center gap-2 text-destructive">
+            <AlertTriangle className="size-4 shrink-0" />
+            Force delete all AI call logs
+          </DialogTitle>
+          <DialogDescription>
+            Bypasses current-month log locks and clears all <code>ai_call_logs</code> &amp; <code>ai_request_history</code> rows. Daily totals are rolled up into <code>ai_usage_rollups</code> first so plan billing counts stay accurate.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 py-1">
+          <div className="grid gap-1">
+            <Label htmlFor="ai-force-phrase">Type FORCE DELETE to confirm</Label>
+            <Input id="ai-force-phrase" value={confirmPhrase} onChange={(e) => setConfirmPhrase(e.target.value)} placeholder="FORCE DELETE" autoComplete="off" />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ai-force-reason">Reason (required, min 3 chars)</Label>
+            <Input id="ai-force-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Force purge sandbox AI logs" />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={mut.isPending}>Cancel</Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={confirmPhrase.trim().toUpperCase() !== "FORCE DELETE" || reason.trim().length < 3 || mut.isPending}
+            onClick={() => mut.mutate()}
+          >
+            {mut.isPending ? <Loader2 className="animate-spin" /> : <ShieldAlert className="size-4" />} Force delete permanently
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

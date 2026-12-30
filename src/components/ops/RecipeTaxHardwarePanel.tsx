@@ -260,8 +260,9 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
       >
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           <select
+            aria-label="Menu item"
             className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
-            value={recipeForm.catalogItemId}
+            value={(d?.menu ?? []).some((m) => m.id === recipeForm.catalogItemId) ? recipeForm.catalogItemId : ""}
             onChange={(e) => setRecipeForm({ ...recipeForm, catalogItemId: e.target.value })}
           >
             <option value="">Select menu item</option>
@@ -272,8 +273,9 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
             ))}
           </select>
           <select
+            aria-label="Ingredient product"
             className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
-            value={recipeForm.productId}
+            value={(d?.products ?? []).some((p) => p.id === recipeForm.productId) ? recipeForm.productId : ""}
             onChange={(e) => setRecipeForm({ ...recipeForm, productId: e.target.value })}
           >
             <option value="">Ingredient (from Products)</option>
@@ -487,6 +489,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
               onChange={(e) => setPrinterForm({ ...printerForm, name: e.target.value })}
             />
             <select
+              aria-label="Printer role"
               className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
               value={printerForm.role}
               onChange={(e) =>
@@ -500,6 +503,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
               <option value="label">Barcode Label</option>
             </select>
             <select
+              aria-label="Paper width"
               className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:text-xs"
               value={printerForm.paperWidth}
               onChange={(e) =>
@@ -514,6 +518,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
               <option value="A4">A4 sheet</option>
             </select>
             <select
+              aria-label="Connection mode"
               className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-2 text-base sm:col-span-2 sm:text-xs"
               value={printerForm.connectionMode}
               onChange={(e) =>

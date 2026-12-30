@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { z } from "zod";
 import {
   Activity,
@@ -7,6 +8,7 @@ import {
   Eye,
   Package,
   QrCode,
+  Radio,
   RefreshCw,
   ShoppingBag,
   TrendingUp,
@@ -22,9 +24,11 @@ import { useScBusinesses, useScProducts } from "./data";
 
 /** Platform-wide numbers from recorded data only: NFC figures are visits to the stored link, not physical taps. */
 export function OverviewPanel() {
+  const [live, setLive] = useState(true);
   const since = new Date(Date.now() - 30 * 864e5).toISOString();
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["sc", "overview"],
+    refetchInterval: live ? 10_000 : false,
     queryFn: async () => {
       const result = await supabase.rpc("smart_connect_overview", { _since: since });
       if (result.error) throw result.error;
@@ -133,6 +137,28 @@ export function OverviewPanel() {
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">Live Smart Connect operations across QR &amp; NFC activations.</p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button type="button" size="sm" variant={live ? "secondary" : "outline"} aria-pressed={live} onClick={() => setLive((v) => !v)}>
+            <Radio className={`size-3.5 ${live ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+            {live ? "Live · 10s" : "Paused"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isFetching || productQuery.isFetching || businessQuery.isFetching}
+            onClick={() => {
+              void refetch();
+              void productQuery.refetch();
+              void businessQuery.refetch();
+            }}
+          >
+            <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} /> Refresh
+          </Button>
+        </div>
+      </div>
       {/* Hero KPI Row */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {heroStats.map((s) => {

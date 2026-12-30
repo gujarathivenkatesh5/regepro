@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { AlertTriangle, Download, Gift, Loader2, Plus, Share2, Trash2, Upload, Wallet } from "lucide-react";
+import { AlertTriangle, Download, Gift, Loader2, Plus, Radio, RefreshCw, Share2, Trash2, Upload, Wallet } from "lucide-react";
+import { emitLiveSync } from "@/lib/live-sync";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -46,17 +47,22 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
   const load = useServerFn(growthAdminData);
   const [tab, setTab] = useState<string>(section ?? "overview");
   const [range, setRange] = useState({ from: "", to: "" });
+  const [live, setLive] = useState(true);
   const isStandalone = section ? STANDALONE_SECTIONS.has(section) : false;
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["growth-admin", range],
     queryFn: () => load({ data: { from: iso(range.from), to: isoEnd(range.to) } }),
     enabled: !isStandalone,
+    refetchInterval: !isStandalone && live ? 12_000 : false,
   });
   const refresh = () => {
+    emitLiveSync({ domains: ["logs", "admin"] });
     void qc.invalidateQueries({ queryKey: ["commercial-hub"] });
     void qc.invalidateQueries({ queryKey: ["plan-prices"] });
     void qc.invalidateQueries({ queryKey: ["my-growth"] });
     void qc.invalidateQueries({ queryKey: ["admin-referral-analytics"] });
+    void qc.invalidateQueries({ queryKey: ["log-retention-single", "fraud_events"] });
+    void qc.invalidateQueries({ queryKey: ["log-retention-single", "offer_share_events"] });
     return qc.invalidateQueries({ queryKey: ["growth-admin"] });
   };
   if (section === "attribution") return <AttributionSettings />;
@@ -74,22 +80,33 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
   const o = data.overview;
   return (
     <Tabs value={section ?? tab} onValueChange={(v) => { if (!section) setTab(v); }} className="grid min-w-0 grid-cols-1 gap-4">
-      <div className={section ? "hidden" : "overflow-x-auto pb-1"}>
-        <TabsList className="min-w-full sm:min-w-0">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="campaigns">Campaigns</TabsTrigger>
-          <TabsTrigger value="coupons">Coupons</TabsTrigger>
-          <TabsTrigger value="vouchers">Vouchers</TabsTrigger>
-          <TabsTrigger value="referrals">Referrals &amp; loyalty</TabsTrigger>
-          <TabsTrigger value="wallet">Wallet credits</TabsTrigger>
-          <TabsTrigger value="affiliates">Affiliates &amp; payouts</TabsTrigger>
-          <TabsTrigger value="disputes">Referral disputes</TabsTrigger>
-          <TabsTrigger value="attribution">Attribution</TabsTrigger>
-          <TabsTrigger value="commission-rules">Commission rules</TabsTrigger>
-          <TabsTrigger value="affiliate-leads">Affiliate leads</TabsTrigger>
-          <TabsTrigger value="coupon-report">Coupon report</TabsTrigger>
-          <TabsTrigger value="fraud">Fraud review{o.fraud_open ? ` (${o.fraud_open})` : ""}</TabsTrigger>
-        </TabsList>
+      <div className={section ? "hidden" : "flex flex-wrap items-center justify-between gap-2"}>
+        <div className="min-w-0 flex-1 overflow-x-auto pb-1">
+          <TabsList className="min-w-full sm:min-w-0">
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="campaigns">Campaigns</TabsTrigger>
+            <TabsTrigger value="coupons">Coupons</TabsTrigger>
+            <TabsTrigger value="vouchers">Vouchers</TabsTrigger>
+            <TabsTrigger value="referrals">Referrals &amp; loyalty</TabsTrigger>
+            <TabsTrigger value="wallet">Wallet credits</TabsTrigger>
+            <TabsTrigger value="affiliates">Affiliates &amp; payouts</TabsTrigger>
+            <TabsTrigger value="disputes">Referral disputes</TabsTrigger>
+            <TabsTrigger value="attribution">Attribution</TabsTrigger>
+            <TabsTrigger value="commission-rules">Commission rules</TabsTrigger>
+            <TabsTrigger value="affiliate-leads">Affiliate leads</TabsTrigger>
+            <TabsTrigger value="coupon-report">Coupon report</TabsTrigger>
+            <TabsTrigger value="fraud">Fraud review{o.fraud_open ? ` (${o.fraud_open})` : ""}</TabsTrigger>
+          </TabsList>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button type="button" size="sm" variant={live ? "secondary" : "outline"} aria-pressed={live} onClick={() => setLive((v) => !v)}>
+            <Radio className={`size-3.5 ${live ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+            {live ? "Live · 12s" : "Paused"}
+          </Button>
+          <Button type="button" size="sm" variant="outline" disabled={isFetching} onClick={() => void refetch()}>
+            <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} /> Refresh
+          </Button>
+        </div>
       </div>
 
       <TabsContent value="overview" className="grid min-w-0 grid-cols-1 gap-4">
@@ -594,12 +611,34 @@ function Fraud({ isMasterAdmin, rows, onDone }: { isMasterAdmin: boolean; rows: 
     <SectionCard
       title="Fraud & abuse review"
       description="Automatic checks: self-referral, coupon over-use, double wallet spending and refunded payments after a commission payout."
-      actions={isMasterAdmin && rows.length > 0 ? (
+      actions={
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => { if (confirm("Clear all reviewed fraud events?")) void clearFraud({ data: { mode: "resolved" } }).then((r) => { toast.success(`Cleared ${r.deleted} reviewed event(s)`); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Clear reviewed</Button>
-          <Button size="sm" variant="destructive" onClick={() => { if (confirm("Permanently clear ALL fraud events?")) void clearFraud({ data: { mode: "all" } }).then((r) => { toast.success(`Cleared ${r.deleted} event(s)`); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Clear all</Button>
+          {rows.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                downloadCsv(
+                  `fraud-events-${new Date().toISOString().slice(0, 10)}.csv`,
+                  [
+                    ["Time", "Kind", "Severity", "Business ID", "Reviewed"],
+                    ...rows.map((r) => [r.created_at, r.kind, r.severity, r.business_id ?? "", r.resolved ? "Yes" : "No"]),
+                  ],
+                )
+              }
+            >
+              <Download className="size-3.5" /> Export CSV
+            </Button>
+          )}
+          {isMasterAdmin && rows.length > 0 && (
+            <>
+              <Button type="button" size="sm" variant="outline" onClick={() => { if (confirm("Clear all reviewed fraud events?")) void clearFraud({ data: { mode: "resolved" } }).then((r) => { toast.success(`Cleared ${r.deleted} reviewed event(s)`); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Clear reviewed</Button>
+              <Button type="button" size="sm" variant="destructive" onClick={() => { if (confirm("Permanently clear ALL fraud events?")) void clearFraud({ data: { mode: "all" } }).then((r) => { toast.success(`Cleared ${r.deleted} event(s)`); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Clear all</Button>
+            </>
+          )}
         </div>
-      ) : undefined}
+      }
     >
       {isMasterAdmin && (
         <div className="mb-3 grid gap-2">

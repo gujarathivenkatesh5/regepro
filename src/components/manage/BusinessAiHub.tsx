@@ -3,19 +3,23 @@ import { modeBlockMessage } from "@/lib/ai-access-modes";
 // Platform-wide controls (catalogue, platform keys, other businesses) stay admin-only.
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
   Activity,
+  AlertTriangle,
   Building2,
   CheckCircle2,
+  Download,
   KeyRound,
   LayoutDashboard,
   Library,
   Loader2,
+  Radio,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Terminal,
@@ -27,8 +31,20 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { SectionCard } from "@/components/manage/shared";
 import { StatusBadge } from "@/components/ops/common";
+import { useIsAdmin, useSession } from "@/hooks/use-auth";
+import { downloadCsvFile } from "@/lib/csv-tools";
+import { emitLiveSync } from "@/lib/live-sync";
+import { forceDeleteBusinessLogs } from "@/lib/business-logs.functions";
 import { AiOverviewView, ModelTestTable } from "@/components/ai/AiOverview";
 import { ModelRunControl } from "@/components/ai/ModelRunControl";
 import { AiPlayground } from "@/components/ai/AiPlayground";
@@ -67,12 +83,19 @@ const AI_TOOL_LINKS = [
 
 export function BusinessAiHub({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
+  const { user } = useSession();
+  const isMaster = useIsAdmin(user?.id).data === true;
   const ov = useServerFn(myAiOverview); const ms = useServerFn(myAiModels); const t = useServerFn(testMyModel); const base = useServerFn(myBusinessAi);
   const disc = useServerFn(discoverMyModels); const testKey = useServerFn(testMyAiKey); const logsFn = useServerFn(myAiLogs); const addModel = useServerFn(addMyAiModel);
+  const forceLogsFn = useServerFn(forceDeleteBusinessLogs);
   const info = useQuery({ queryKey: ["my-ai", businessId], queryFn: () => base({ data: { businessId } }) });
   const [filters, setFilters] = useState<AnalyticsFilters>({ from: "", to: "", provider: "", model: "", feature: "", status: "all" });
   const [page, setPage] = useState(0);
+  const [liveLogs, setLiveLogs] = useState(true);
   const [hideLogs, setHideLogs] = useState(false);
+  const [forceOpen, setForceOpen] = useState(false);
+  const [forcePhrase, setForcePhrase] = useState("");
+  const [forceReason, setForceReason] = useState("");
   useEffect(() => {
     if (filters.from || filters.to) return;
     const now = new Date(); const to = now.toISOString().slice(0, 10); const from = new Date(now.getTime() - 29 * 86_400_000).toISOString().slice(0, 10);
@@ -82,7 +105,32 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
   const can = (permission: string) => !info.data || info.data.access.hub_permissions.includes(permission);
   const overview = useQuery({ queryKey: ["my-ai-overview", businessId, filters], queryFn: () => ov({ data: { businessId, ...filters } }), enabled: !!info.data && can("usage") && !!filters.from && !!filters.to });
   const models = useQuery({ queryKey: ["my-ai-models", businessId], queryFn: () => ms({ data: { businessId } }), enabled: !!info.data && can("models") && can("keys") });
-  const logs = useQuery({ queryKey: ["my-ai-logs", businessId, filters, page], queryFn: () => logsFn({ data: { businessId, ...filters, page } }), enabled: !!info.data && can("logs") && !!filters.from && !!filters.to });
+  const logs = useQuery({
+    queryKey: ["my-ai-logs", businessId, filters, page],
+    queryFn: () => logsFn({ data: { businessId, ...filters, page } }),
+    enabled: !!info.data && can("logs") && !!filters.from && !!filters.to,
+    refetchInterval: liveLogs && !!info.data && can("logs") && !!filters.from && !!filters.to ? 10_000 : false,
+  });
+  const forceLogsMut = useMutation({
+    mutationFn: () =>
+      forceLogsFn({
+        data: {
+          businessId,
+          logType: "ai_call_logs",
+          confirmPhrase: forcePhrase.trim(),
+          reason: forceReason.trim(),
+        },
+      }),
+    onSuccess: (r) => {
+      toast.success(`Force deleted ${r.deleted.toLocaleString()} business AI log(s).`);
+      setForceOpen(false);
+      setForcePhrase("");
+      setForceReason("");
+      emitLiveSync({ businessId, domains: ["logs", "admin"] });
+      refreshAll();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
   const [busy, setBusy] = useState<string | null>(null);
   const [pq, setPq] = useState("");
   const [manualModel, setManualModel] = useState({ providerId: "", modelId: "" });
@@ -255,8 +303,58 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
       <TabsContent value="keys"><BusinessAiKeysCard businessId={businessId} /></TabsContent>
 
       <TabsContent value="logs">
-        <SectionCard title="Request history" description="Every AI request for your business: which provider and model ran, whether your key or the backup was used, tokens, estimated cost and errors."
-          actions={<Button size="sm" variant="ghost" onClick={() => setHideLogs((v) => !v)}>{hideLogs ? "Show logs" : "Hide logs"}</Button>}>
+        <SectionCard title="Request history" description="Every AI request for your business (live updates every 10s): which provider and model ran, whether your key or the backup was used, tokens, estimated cost and errors."
+          actions={
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button type="button" size="sm" variant={liveLogs ? "secondary" : "outline"} aria-pressed={liveLogs} onClick={() => setLiveLogs((v) => !v)}>
+                <Radio className={`size-3.5 ${liveLogs ? "animate-pulse text-success" : "text-muted-foreground"}`} />
+                {liveLogs ? "Live · 10s" : "Paused"}
+              </Button>
+              <Button type="button" size="sm" variant="outline" disabled={logs.isFetching} onClick={() => void logs.refetch()}>
+                <RefreshCw className={`size-3.5 ${logs.isFetching ? "animate-spin" : ""}`} /> Refresh
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!(logs.data?.rows.length)}
+                onClick={() =>
+                  downloadCsvFile(
+                    `business-ai-logs-${businessId}-${new Date().toISOString().slice(0, 10)}.csv`,
+                    ["Time", "Feature", "Provider", "Model", "Source", "Status", "Input Tokens", "Output Tokens", "Est Cost USD"],
+                    (logs.data?.rows ?? []).map((l) => [
+                      l.created_at,
+                      l.is_test ? "Model test" : featureLabel(l.feature ?? l.task),
+                      l.provider ?? "",
+                      l.model ?? "",
+                      sourceLabel(l.source, l.fallback),
+                      l.ok ? "OK" : l.error_kind ?? "Failed",
+                      l.input_tokens ?? 0,
+                      l.output_tokens ?? 0,
+                      l.est_cost ?? "",
+                    ]),
+                  )
+                }
+              >
+                <Download className="size-3.5" /> Export CSV
+              </Button>
+              {isMaster && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => {
+                    setForcePhrase("");
+                    setForceReason("");
+                    setForceOpen(true);
+                  }}
+                >
+                  <ShieldAlert className="size-3.5" /> Force delete logs
+                </Button>
+              )}
+              <Button type="button" size="sm" variant="ghost" onClick={() => setHideLogs((v) => !v)}>{hideLogs ? "Show logs" : "Hide logs"}</Button>
+            </div>
+          }>
           {hideLogs ? <p className="text-sm text-muted-foreground">Request history hidden from view.</p> : <>
           <div className="mb-3"><AnalyticsFilterBar filters={filters} onChange={changeFilters} /></div>
           {logs.isLoading ? <Loader2 className="animate-spin" /> : logs.error ? <div role="alert" className="space-y-2"><p className="text-sm text-destructive">{errorMessage(logs.error)}</p><Button size="sm" variant="outline" onClick={() => void logs.refetch()}>Retry</Button></div> : !logs.data?.rows.length ? <p className="text-sm text-muted-foreground">No requests match these filters.</p> : (
@@ -281,6 +379,39 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
           </div>
           </>}
         </SectionCard>
+        <Dialog open={forceOpen} onOpenChange={(o) => !forceLogsMut.isPending && setForceOpen(o)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-destructive">
+                <AlertTriangle className="size-4 shrink-0" /> Force delete business AI logs
+              </DialogTitle>
+              <DialogDescription>
+                Permanently deletes all <code>ai_call_logs</code> &amp; <code>ai_request_history</code> for this business. Usage totals are preserved in daily rollups.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-3 py-1">
+              <div className="grid gap-1">
+                <Label htmlFor="bai-force-phrase">Type FORCE DELETE to confirm</Label>
+                <Input id="bai-force-phrase" value={forcePhrase} onChange={(e) => setForcePhrase(e.target.value)} placeholder="FORCE DELETE" autoComplete="off" />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="bai-force-reason">Reason (required, min 3 chars)</Label>
+                <Input id="bai-force-reason" maxLength={300} value={forceReason} onChange={(e) => setForceReason(e.target.value)} placeholder="Short reason for force deletion" />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={forceLogsMut.isPending} onClick={() => setForceOpen(false)}>Cancel</Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={forcePhrase.trim().toUpperCase() !== "FORCE DELETE" || forceReason.trim().length < 3 || forceLogsMut.isPending}
+                onClick={() => forceLogsMut.mutate()}
+              >
+                {forceLogsMut.isPending ? <Loader2 className="animate-spin" /> : <ShieldAlert className="size-4" />} Force delete permanently
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </TabsContent>
     </Tabs>
   );

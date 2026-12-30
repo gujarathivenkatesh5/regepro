@@ -1,3 +1,10 @@
+import {
+  evaluateFeatureApplicability,
+  isContextualModuleAllowed,
+  type BusinessFeatureContext,
+} from "./feature-registry";
+import { resolveOwnerHubDisplay, resolveOwnerSubTabDisplay } from "./workspace-hubs";
+
 // One searchable home for every important setting. Each entry says where it lives, who controls it,
 // and whether it is a plan entitlement (what was bought) or a permission (who may do it).
 export type SettingScope = "business" | "admin" | "global";
@@ -75,10 +82,91 @@ export function isAccessQuestion(q: string): boolean {
   return /\b(why|can'?t|cannot|unable|blocked|denied|missing permission|not allowed|no access|permission required)\b/i.test(q);
 }
 
-/** Ranked settings search. Admin entries are shown only to admins. */
-export function searchSettings(q: string, opts: { isAdmin: boolean; limit?: number }): SettingEntry[] {
+const ENTRY_TAB_MAP: Record<string, string> = {
+  "kot-bot": "dispatch_board",
+  shoots: "shoots",
+  "pos-orders": "orders",
+  "service-jobs": "service_jobs",
+  quotations: "quotes",
+};
+
+/** Ranked settings search. Admin entries are shown only to admins; business entries adapt to the active industry when `ctx` is supplied. */
+export function searchSettings(
+  q: string,
+  opts: { isAdmin: boolean; limit?: number; ctx?: BusinessFeatureContext | undefined },
+): SettingEntry[] {
   const terms = words(q);
-  const pool = SETTINGS.filter((s) => opts.isAdmin || s.scope !== "admin");
+  const ctx = opts.ctx;
+  const pool = SETTINGS.filter((s) => opts.isAdmin || s.scope !== "admin")
+    .filter((s) => {
+      if (!ctx || s.scope !== "business") return true;
+      if (s.id === "shoots") return isContextualModuleAllowed("shoots", ctx);
+      if (s.id === "kot-bot") {
+        return (
+          isContextualModuleAllowed("kds_kot", ctx) ||
+          isContextualModuleAllowed("dispatch_board", ctx)
+        );
+      }
+      if (s.id === "pos-orders") {
+        return (
+          evaluateFeatureApplicability("orders", ctx).visibleInMenu ||
+          evaluateFeatureApplicability("pos_billing", ctx).visibleInMenu ||
+          isContextualModuleAllowed("pos_floor", ctx)
+        );
+      }
+      const mapped = ENTRY_TAB_MAP[s.id];
+      return mapped ? isContextualModuleAllowed(mapped, ctx) : true;
+    })
+    .map((s) => {
+      if (!ctx || s.scope !== "business") return s;
+      if (s.id === "kot-bot") {
+        const food = isContextualModuleAllowed("kds_kot", ctx);
+        const hub = resolveOwnerHubDisplay("kds_kot", ctx);
+        if (!food) {
+          return {
+            ...s,
+            title: hub.label,
+            target: "dispatch_board",
+            keywords: "delivery pickup dispatch courier tracking status",
+            help: hub.description,
+          };
+        }
+      }
+      if (s.id === "pos-orders") {
+        const hub = resolveOwnerHubDisplay("pos_floor", ctx);
+        const food = isContextualModuleAllowed("pos_floor", ctx);
+        if (!food) {
+          return {
+            ...s,
+            title: hub.label,
+            target: "orders",
+            keywords: "pos billing catalogue online orders pickup delivery thermal printer invoice",
+            help: hub.description,
+          };
+        }
+      }
+      if (s.id === "bookings") {
+        const hub = resolveOwnerHubDisplay("appointments", ctx);
+        const hasRooms = isContextualModuleAllowed("rooms", ctx);
+        return {
+          ...s,
+          title: hasRooms ? hub.label : hub.label,
+          keywords: hasRooms
+            ? s.keywords
+            : "appointments booking page opening hours blocked times special days queue tokens",
+          help: hub.description,
+        };
+      }
+      if (s.id === "service-jobs") {
+        const sub = resolveOwnerSubTabDisplay("service_jobs", ctx);
+        return { ...s, title: sub.label, keywords: sub.keywords };
+      }
+      if (s.id === "projects") {
+        const sub = resolveOwnerSubTabDisplay("projects", ctx);
+        return { ...s, title: sub.label, keywords: `${s.keywords} ${sub.keywords}` };
+      }
+      return s;
+    });
   if (terms.length === 0) return [];
   const access = isAccessQuestion(q);
   const scored = pool.map((s) => {

@@ -38,7 +38,7 @@ import {
 import { TABLE_STATUS_META, TICKET_STATUS_META, type TableStatus } from "@/lib/ops-suite-rules";
 import { ORDER_LABELS, ORDER_MODES, type OrderMode, type OrderStatus } from "@/lib/operations";
 import { formatPhoneForWhatsApp } from "@/lib/world-locale";
-import { useBusinessLocale } from "./common";
+import { useBusinessCategoryMeta, useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 
 const DISPATCH_MODES = new Set(["takeaway", "pickup", "delivery", "online"]);
@@ -534,6 +534,8 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
 export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const isFood = catMeta.isFood;
   const [busy, setBusy] = useState<string | null>(null);
   const [filter, setFilter] = useState<"active" | "ready" | "completed">("active");
   const [printerOpen, setPrinterOpen] = useState(false);
@@ -588,7 +590,9 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
     <div className="space-y-4">
       {kotQ.isError && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-          <span>Couldn&apos;t load KOT status badges.</span>
+          <span>
+            {isFood ? "Couldn't load KOT status badges." : "Couldn't load order status badges."}
+          </span>
           <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => void kotQ.refetch()}>
             Retry
           </Button>
@@ -625,8 +629,12 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
       </div>
 
       <SectionCard
-        title="Pickup, takeaway & delivery dispatch"
-        description="Track kitchen completion, hand off packages, and notify customers with one tap."
+        title={isFood ? "Pickup, takeaway & delivery dispatch" : "Pickup & delivery dispatch"}
+        description={
+          isFood
+            ? "Track kitchen completion, hand off packages, and notify customers with one tap."
+            : "Track packed orders, hand off pickup & delivery items, and notify customers with one tap."
+        }
       >
         {q.error && (
           <div role="alert" className="alert-clear-error border mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
@@ -636,7 +644,7 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
         )}
         {dispatchOrders.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-            No {filter} takeaway or delivery orders right now.
+            No {filter} {isFood ? "takeaway or delivery" : "pickup or delivery"} orders right now.
           </p>
         ) : (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">

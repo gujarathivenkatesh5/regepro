@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Command as CommandPrimitive } from "cmdk";
 import { Bot, Clock, Compass, Copy, ExternalLink, History, Link2, Search, Settings2, ShieldCheck } from "lucide-react";
 import { isAccessQuestion, searchSettings, settingHref } from "@/lib/settings-registry";
+import type { BusinessFeatureContext } from "@/lib/feature-registry";
 import { AdminAssistant } from "@/components/access/AdminAssistant";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -105,8 +106,29 @@ export function QuickNav({ isAdmin }: { isAdmin: boolean }) {
     void navigate({ href: recordPath(h.entity_type as EntityType, h.public_id) });
   };
 
+  const qc = useQueryClient();
   const frequent = [...recent].sort((a, b) => (b.hits ?? 0) - (a.hits ?? 0)).slice(0, 4);
-  const settings = q.trim().length >= 2 ? searchSettings(q, { isAdmin, limit: 6 }).map((st) => ({ st, href: settingHref(st, currentBusiness) })) : [];
+  const currentCtx = useMemo<BusinessFeatureContext | undefined>(() => {
+    if (!currentBusiness) return undefined;
+    const caps = qc.getQueryData<{
+      businessType?: string;
+      industryCategory?: string | null;
+      operatingStructures?: string[];
+      toolOverrides?: unknown;
+      overrides?: Record<string, boolean>;
+      defaults?: Record<string, boolean>;
+    }>(["business-capabilities", currentBusiness]);
+    if (!caps?.businessType) return undefined;
+    return {
+      businessType: caps.businessType,
+      industryCategory: caps.industryCategory,
+      operatingStructures: caps.operatingStructures,
+      toolOverrides: caps.toolOverrides,
+      capabilityOverrides: caps.overrides,
+      industryCapabilityDefaults: caps.defaults,
+    };
+  }, [currentBusiness, qc, open]);
+  const settings = q.trim().length >= 2 ? searchSettings(q, { isAdmin, limit: 6, ctx: currentCtx }).map((st) => ({ st, href: settingHref(st, currentBusiness) })) : [];
   const shortcuts = SHORTCUTS.filter((s) => (!s.admin || isAdmin) && (!q || `${s.label} ${s.keywords}`.toLowerCase().includes(q.toLowerCase())));
 
   const Row = ({ h, icon }: { h: { public_id: string; entity_type: string; label: string; sublabel?: string }; icon: ReactNode }) => {

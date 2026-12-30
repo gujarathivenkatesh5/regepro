@@ -87,11 +87,19 @@ import {
 import { cn } from "@/lib/utils";
 import { manageGroupIcon, workTabIcon } from "@/lib/nav-icons";
 import { WorkspaceHubBar } from "@/components/manage/WorkspaceHubBar";
-import { groupWorkTabs, resolveWorkHubForView } from "@/lib/workspace-hubs";
+import {
+  groupWorkTabs,
+  resolveOwnerSubTabDisplay,
+  resolveWorkHubForView,
+} from "@/lib/workspace-hubs";
 import { useModuleAccess } from "@/hooks/use-module-access";
 import { sectionHidden } from "@/lib/module-catalog";
 import { getBusinessCapabilities } from "@/lib/industry-capabilities.functions";
 import { isModuleAllowedForIndustry } from "@/lib/industry-capabilities";
+import {
+  isContextualModuleAllowed,
+  type BusinessFeatureContext,
+} from "@/lib/feature-registry";
 
 const VIEWS = [
   "me",
@@ -344,20 +352,43 @@ function WorkPage() {
   });
   const tabs = [...coreTabs, ...moduleTabs];
   // Team views follow the business's Modules & Features settings; personal views (my tasks, payslips…) always stay.
-  const visible = tabs.filter((t, i) => {
-    if (t.id === "google_profile" && !googleQ.data?.configured) return false;
-    const isModule = i >= coreTabs.length;
-    if (isModule && !capAllowed(t.id)) return false;
-    return (
-      t.show &&
-      !sectionHidden(
-        isModule ? t.id : (WORK_VIEW_KEY[t.id] ?? ""),
+  const workFeatureCtx: BusinessFeatureContext | undefined = capsQ.data
+    ? {
+        businessType: capsQ.data.businessType,
+        industryCategory: capsQ.data.industryCategory,
+        operatingStructures: capsQ.data.operatingStructures,
+        toolOverrides: capsQ.data.toolOverrides,
+        capabilityOverrides: capsQ.data.overrides,
+        industryCapabilityDefaults: capsQ.data.defaults,
         moduleAccess,
-      )
-    );
-  });
+      }
+    : undefined;
+  const coreIdSet = new Set(coreTabs.map((c) => c.id));
+  const visible = tabs
+    .filter((t, i) => {
+      if (t.id === "google_profile" && !googleQ.data?.configured) return false;
+      const isModule = i >= coreTabs.length;
+      if (isModule && !capAllowed(t.id)) return false;
+      if (isModule && workFeatureCtx && !isContextualModuleAllowed(t.id, workFeatureCtx)) {
+        return false;
+      }
+      return (
+        t.show &&
+        !sectionHidden(
+          isModule ? t.id : (WORK_VIEW_KEY[t.id] ?? ""),
+          moduleAccess,
+        )
+      );
+    })
+    .map((t) => {
+      if (!workFeatureCtx || coreIdSet.has(t.id)) return t;
+      return {
+        ...t,
+        label: resolveOwnerSubTabDisplay(t.id, workFeatureCtx).label,
+      };
+    });
   const current = visible.some((t) => t.id === view) ? view : "me";
-  const groupedHubs = groupWorkTabs(visible);
+  const groupedHubs = groupWorkTabs(visible, workFeatureCtx);
   const activeWorkHubId = resolveWorkHubForView(current).id;
   const activeWorkHub = groupedHubs.find((h) => h.id === activeWorkHubId) ?? groupedHubs[0];
 

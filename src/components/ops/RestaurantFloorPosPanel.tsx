@@ -67,7 +67,7 @@ import {
   type TableStatus,
 } from "@/lib/ops-suite-rules";
 import { publicOrigin } from "@/lib/public-origin";
-import { useBusinessLocale } from "./common";
+import { useBusinessCategoryMeta, useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 import { ThermalPrinterSettingsDialog } from "./ThermalPrinterSettingsDialog";
 import { printThermalOrder } from "@/lib/thermal-printer-client";
@@ -92,6 +92,8 @@ export function RestaurantFloorPosPanel({
 }) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const isFoodPos = catMeta.isFood;
   const fmt = bizLocale.format;
   const [tab, setTab] = useState<SubTab>(initialTab);
   const [busy, setBusy] = useState(false);
@@ -215,8 +217,13 @@ export function RestaurantFloorPosPanel({
   // POS cart
   const [search, setSearch] = useState("");
   const [orderType, setOrderType] = useState<"dine_in" | "takeaway" | "delivery" | "counter">(
-    "dine_in",
+    isFoodPos ? "dine_in" : "counter",
   );
+  useEffect(() => {
+    if (catMeta.businessType && !isFoodPos && tables.length === 0 && orderType === "dine_in") {
+      setOrderType("counter");
+    }
+  }, [catMeta.businessType, isFoodPos, tables.length, orderType]);
   const [posTableId, setPosTableId] = useState("");
   const [posCustomerName, setPosCustomerName] = useState("Walk-in");
   const [posDiscount, setPosDiscount] = useState("0");
@@ -383,7 +390,11 @@ export function RestaurantFloorPosPanel({
             [
               { id: "floor", label: "Floor & Tables", icon: LayoutGrid },
               { id: "pos", label: "POS Billing", icon: ShoppingCart },
-              { id: "menu_stations", label: "Menu & KOT Stations", icon: UtensilsCrossed },
+              {
+                id: "menu_stations",
+                label: isFoodPos ? "Menu & KOT Stations" : "Catalogue & Prep Stations",
+                icon: UtensilsCrossed,
+              },
               { id: "reservations", label: "Reservations & Waitlist", icon: CalendarClock },
             ] as const
           ).map(({ id, label, icon: Icon }) => (
@@ -856,8 +867,12 @@ export function RestaurantFloorPosPanel({
         <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
           <div className="space-y-4">
             <SectionCard
-              title="POS Terminal"
-              description="Fast billing with server-side GST math, automatic KOT/BOT routing, split payments & cash drawer shift tracking."
+              title={isFoodPos ? "POS Terminal" : "Counter POS & Quick Billing"}
+              description={
+                isFoodPos
+                  ? "Fast billing with server-side GST math, automatic KOT/BOT routing, split payments & cash drawer shift tracking."
+                  : "Fast billing with tax calculation, split payments & cash drawer shift tracking."
+              }
               actions={
                 <Button
                   type="button"
@@ -1135,7 +1150,11 @@ export function RestaurantFloorPosPanel({
 
           <SectionCard
             title="Current Bill"
-            description="Auto-routes items to KOT / BOT stations on submit."
+            description={
+              isFoodPos
+                ? "Auto-routes items to KOT / BOT stations on submit."
+                : "Fast checkout with automatic tax calculation and receipt printing."
+            }
           >
             <div className="space-y-3 text-sm">
               <div className="grid grid-cols-2 gap-2">
@@ -1145,10 +1164,10 @@ export function RestaurantFloorPosPanel({
                   value={orderType}
                   onChange={(e) => setOrderType(e.target.value as typeof orderType)}
                 >
-                  <option value="dine_in">Dine-in</option>
-                  <option value="takeaway">Takeaway</option>
+                  {(isFoodPos || tables.length > 0) && <option value="dine_in">Dine-in</option>}
+                  <option value="takeaway">{isFoodPos ? "Takeaway" : "Pickup"}</option>
                   <option value="delivery">Delivery</option>
-                  <option value="counter">Counter sale</option>
+                  <option value="counter">{isFoodPos ? "Counter sale" : "Walk-in / Counter"}</option>
                 </select>
                 <select
                   aria-label="Table for order"
@@ -1247,7 +1266,7 @@ export function RestaurantFloorPosPanel({
                 </div>
               </div>
               <Input
-                placeholder="Kitchen / special note"
+                placeholder={isFoodPos ? "Kitchen / special note" : "Order / special note"}
                 value={posNote}
                 onChange={(e) => setPosNote(e.target.value)}
               />
@@ -1301,12 +1320,18 @@ export function RestaurantFloorPosPanel({
                         setPosNowTick(now);
                         return res;
                       },
-                      "Order sent & KOT/BOT tickets generated!",
+                      isFoodPos
+                        ? "Order sent & KOT/BOT tickets generated!"
+                        : "Order created & ready for billing!",
                     )
                   }
                 >
                   <CheckCircle2 className="size-4" />{" "}
-                  {posCooldownSec > 0 ? `Order Sent · Wait ${posCooldownSec}s` : "Send Order & Generate KOT"}
+                  {posCooldownSec > 0
+                    ? `Order Sent · Wait ${posCooldownSec}s`
+                    : isFoodPos
+                      ? "Send Order & Generate KOT"
+                      : "Create Order & Bill"}
                 </Button>
                 <Button
                   type="button"
@@ -1347,13 +1372,21 @@ export function RestaurantFloorPosPanel({
       {tab === "menu_stations" && (
         <div className="space-y-4">
           <SectionCard
-            title="Kitchen & Bar Stations"
-            description="Create Main Kitchen, Tandoor, Chinese, Bakery, Beverage Counter, Dessert or Bar stations."
+            title={isFoodPos ? "Kitchen & Bar Stations" : "Preparation & Service Stations"}
+            description={
+              isFoodPos
+                ? "Create Main Kitchen, Tandoor, Chinese, Bakery, Beverage Counter, Dessert or Bar stations."
+                : "Create service bays, packing counters, or custom prep stations for ticket routing."
+            }
           >
             <div className="flex flex-wrap gap-2">
               <Input
                 className="min-w-[160px] flex-1"
-                placeholder="Station name (e.g. Tandoor)"
+                placeholder={
+                  isFoodPos
+                    ? "Station name (e.g. Tandoor)"
+                    : "Station name (e.g. Express Packing)"
+                }
                 value={stForm.name}
                 onChange={(e) => setStForm({ ...stForm, name: e.target.value })}
               />
@@ -1363,8 +1396,8 @@ export function RestaurantFloorPosPanel({
                 value={stForm.kind}
                 onChange={(e) => setStForm({ ...stForm, kind: e.target.value as "kot" | "bot" })}
               >
-                <option value="kot">Kitchen (KOT)</option>
-                <option value="bot">Bar / Beverage (BOT)</option>
+                <option value="kot">{isFoodPos ? "Kitchen (KOT)" : "Prep Station"}</option>
+                <option value="bot">{isFoodPos ? "Bar / Beverage (BOT)" : "Counter / Beverage"}</option>
               </select>
               <Input
                 className="w-24"
@@ -1463,7 +1496,11 @@ export function RestaurantFloorPosPanel({
 
           <SectionCard
             title="Item Pricing, Routing & GST Mapping"
-            description="Set item prices and map every menu item to its kitchen/bar station and GST rate."
+            description={
+              isFoodPos
+                ? "Set item prices and map every menu item to its kitchen/bar station and GST rate."
+                : "Set item prices and map every item to its prep station and tax rate."
+            }
           >
             <div className="divide-y divide-border text-xs">
               {menu.map((item) => {
@@ -1556,7 +1593,7 @@ export function RestaurantFloorPosPanel({
                         )
                       }
                     >
-                      <option value="">Default Kitchen</option>
+                      <option value="">{isFoodPos ? "Default Kitchen" : "Default Station"}</option>
                       {stations.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name} ({s.station_kind.toUpperCase()})
@@ -2021,9 +2058,11 @@ export function RestaurantFloorPosPanel({
       <Dialog open={editStation !== null} onOpenChange={(o) => !o && setEditStation(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Edit Kitchen / Bar Station</DialogTitle>
+            <DialogTitle>
+              {isFoodPos ? "Edit Kitchen / Bar Station" : "Edit Prep Station"}
+            </DialogTitle>
             <DialogDescription>
-              Update station name, KOT/BOT type, target prep time, or printer mapping.
+              Update station name, routing type, target prep time, or printer mapping.
             </DialogDescription>
           </DialogHeader>
           {editStation && (
@@ -2050,8 +2089,8 @@ export function RestaurantFloorPosPanel({
                       })
                     }
                   >
-                    <option value="kot">Kitchen (KOT)</option>
-                    <option value="bot">Bar / Beverage (BOT)</option>
+                    <option value="kot">{isFoodPos ? "Kitchen (KOT)" : "Prep Station"}</option>
+                    <option value="bot">{isFoodPos ? "Bar / Beverage (BOT)" : "Counter / Beverage"}</option>
                   </select>
                 </div>
                 <div className="grid gap-1.5">
@@ -2142,9 +2181,13 @@ export function RestaurantFloorPosPanel({
             : confirmDelete?.kind === "table"
               ? "Its printed QR code will stop working. Completed order history is preserved; active orders must be closed first."
               : confirmDelete?.kind === "station"
-                ? "Menu items assigned to this station will revert to Default Kitchen."
+                ? isFoodPos
+                  ? "Menu items assigned to this station will revert to Default Kitchen."
+                  : "Items assigned to this station will revert to Default Station."
                 : confirmDelete?.kind === "order"
-                  ? "This cancels the order, voids pending KOT/BOT tickets, and frees the table if occupied."
+                  ? isFoodPos
+                    ? "This cancels the order, voids pending KOT/BOT tickets, and frees the table if occupied."
+                    : "This cancels the order and frees any assigned booking slot or table."
                   : "This entry will be permanently removed."
         }
         confirmLabel={confirmDelete?.kind === "order" ? "Cancel order" : "Delete"}

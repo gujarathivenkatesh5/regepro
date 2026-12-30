@@ -17,7 +17,7 @@ import {
 import { TICKET_STATUS_META } from "@/lib/ops-suite-rules";
 import { emitLiveSync } from "@/lib/live-sync";
 import { errMsg } from "./ShareLink";
-import { useBusinessLocale } from "@/components/ops/common";
+import { useBusinessCategoryMeta, useBusinessLocale } from "@/components/ops/common";
 import { CopyOrderReviewLinkButton } from "@/components/ops/OrderReviewLinkButton";
 import { ThermalPrinterSettingsDialog } from "@/components/ops/ThermalPrinterSettingsDialog";
 import { printThermalOrder } from "@/lib/thermal-printer-client";
@@ -77,6 +77,7 @@ export function OrdersTab({
     prevPlacedRef.current = liveOrderCount;
   }, [liveOrderCount, soundOn]);
   const kotFn = useServerFn(getKotStatusesForOrders);
+  const catMeta = useBusinessCategoryMeta(businessId);
   const orderIds = orders.map((o) => o.id);
   const kotQ = useQuery({
     queryKey: ["order-kot-badges", businessId, orderIds.join(",")],
@@ -136,9 +137,15 @@ export function OrdersTab({
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          {!hideHeading && <h2 className="text-2xl font-bold">Orders &amp; kitchen</h2>}
+          {!hideHeading && (
+            <h2 className="text-2xl font-bold">
+              {catMeta.isFood ? "Orders & kitchen" : "Orders & fulfilment"}
+            </h2>
+          )}
           <p className={hideHeading ? "text-sm text-muted-foreground" : "text-muted-foreground"}>
-            Move each order along as it's prepared. Customers see the status on their phone.
+            {catMeta.isFood
+              ? "Move each order along as it's prepared. Customers see the status on their phone."
+              : "Update each order as it's packed and handed off. Customers see live status on their phone."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

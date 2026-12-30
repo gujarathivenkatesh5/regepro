@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -38,7 +38,7 @@ import {
   updateIndustryRecordStatus,
 } from "@/lib/ops-suite.functions";
 import { INDUSTRY_MODULES, type IndustryKey } from "@/lib/ops-suite-rules";
-import { useBusinessLocale } from "./common";
+import { useBusinessCategoryMeta, useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 
 const LANES = [
@@ -86,15 +86,31 @@ function readPriority(raw: unknown): JobPriority {
 export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
+  const catMeta = useBusinessCategoryMeta(businessId);
   const [industry, setIndustry] = useState<IndustryKey | "all">("all");
   const [staffFilter, setStaffFilter] = useState<string>("all");
 
-  const defaultInd: IndustryKey = "services";
+  const defaultInd: IndustryKey = catMeta.defaultIndustryKey;
   const defaultType =
     INDUSTRY_MODULES.find((m) => m.key === defaultInd)?.recordTypes[0]?.key ?? "work_order";
 
   const [newInd, setNewInd] = useState<IndustryKey>(defaultInd);
   const [recordType, setRecordType] = useState(defaultType);
+  const userPickedIndRef = useRef(false);
+  useEffect(() => {
+    if (!userPickedIndRef.current && catMeta.businessType) {
+      setNewInd(catMeta.defaultIndustryKey);
+      const nextRec =
+        INDUSTRY_MODULES.find((m) => m.key === catMeta.defaultIndustryKey)?.recordTypes[0]?.key ??
+        "work_order";
+      setRecordType(nextRec);
+    }
+  }, [catMeta.businessType, catMeta.defaultIndustryKey]);
+  const orderedIndustries = useMemo(() => {
+    const primary = INDUSTRY_MODULES.find((m) => m.key === catMeta.defaultIndustryKey);
+    if (!primary) return INDUSTRY_MODULES;
+    return [primary, ...INDUSTRY_MODULES.filter((m) => m.key !== primary.key)];
+  }, [catMeta.defaultIndustryKey]);
   const [title, setTitle] = useState("");
   const [staffId, setStaffId] = useState("");
   const [branchId, setBranchId] = useState("");
@@ -333,13 +349,14 @@ export function ServiceJobsScreen({ businessId, onNavigate }: ModuleScreenProps)
             className="h-9 rounded-md border border-border bg-background px-2 text-xs"
             value={newInd}
             onChange={(e) => {
+              userPickedIndRef.current = true;
               const nextInd = e.target.value as IndustryKey;
               const nextDef = INDUSTRY_MODULES.find((m) => m.key === nextInd);
               setNewInd(nextInd);
               setRecordType(nextDef?.recordTypes[0]?.key ?? "work_order");
             }}
           >
-            {INDUSTRY_MODULES.map((m) => (
+            {orderedIndustries.map((m) => (
               <option key={m.key} value={m.key}>
                 {m.title}
               </option>

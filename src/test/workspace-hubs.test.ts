@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { BUSINESS_TYPES } from "@/lib/business-types";
+import { isContextualModuleAllowed, usesFoodDietaryCategory } from "@/lib/feature-registry";
+import { resolveIndustryKeyForBusiness, resolveBlueprintKeysForBusiness } from "@/components/ops/common";
 import { MODULE_CATALOG } from "@/lib/module-catalog";
 import {
   firstAllowedTabInHub,
@@ -7,8 +10,12 @@ import {
   MANAGE_HUB_GROUPS,
   OWNER_WORKSPACE_HUBS,
   resolveManageHubForTab,
+  resolveOwnerHubDisplay,
+  resolveOwnerSubTabDisplay,
+  resolveWorkHubDisplay,
   resolveWorkHubForView,
   searchManageHubSubTabs,
+  type WorkspaceDisplayContext,
   WORK_WORKSPACE_HUBS,
 } from "@/lib/workspace-hubs";
 
@@ -136,5 +143,89 @@ describe("consolidated workspace hubs", () => {
     expect(manageSrc).toContain("<RoomsTab businessId={businessId} hideHeading />");
     expect(manageSrc).toMatch(/<ShootsTab[\s\S]*?businessId=\{businessId\}[\s\S]*?hideHeading/);
     expect(manageSrc).toContain('hideHeading={current === "worldwide_hub"}');
+  });
+
+  it("never leaks Kitchen, Bar & Dispatch, KOT, or Verticals titles to non-food businesses", () => {
+    const salonCtx = {
+      businessType: "beauty_personal_care",
+      industryCategory: "salon_spa",
+      operatingStructures: ["appointments_slots", "walk_in_queue"],
+    };
+    // Searching "kit" on a salon must NEVER match "Kitchen, Bar & Dispatch" or dispatch_board.
+    const salonHits = searchManageHubSubTabs(
+      "kit",
+      (id) => isContextualModuleAllowed(id, salonCtx),
+      salonCtx,
+    );
+    expect(salonHits.some((h) => h.id === "dispatch_board")).toBe(false);
+    expect(salonHits.some((h) => /kitchen|kot|bot|bar\b/i.test(`${h.hubLabel} ${h.label}`))).toBe(
+      false,
+    );
+
+    // Every non-food business type must avoid food/kitchen/verticals jargon across owner & staff hubs.
+    for (const bt of BUSINESS_TYPES) {
+      const ctx: WorkspaceDisplayContext & { operatingStructures: string[] } = {
+        businessType: bt.id,
+        industryCategory: null,
+        operatingStructures: [],
+      };
+      const isFood = usesFoodDietaryCategory({ businessType: bt.id });
+      const workOpsLabel = resolveWorkHubDisplay("ops", ctx, [
+        "appointments",
+        "pos_billing",
+        "orders",
+        "menu",
+        "industry_tools",
+      ]);
+      expect(workOpsLabel, bt.id).not.toMatch(/\bverticals\b/i);
+      if (!isFood) {
+        expect(workOpsLabel, bt.id).not.toMatch(/\bkitchen\b|\bkot\b|\bbot\b/i);
+      }
+      for (const hub of OWNER_WORKSPACE_HUBS) {
+        const activeSubIds = hub.subTabs
+          .filter((s) => isContextualModuleAllowed(s.id, ctx))
+          .map((s) => s.id);
+        if (activeSubIds.length === 0) continue;
+        const resolved = resolveOwnerHubDisplay(hub.id, ctx, activeSubIds);
+        expect(resolved.label, `${bt.id}:${hub.id}`).not.toMatch(/\bverticals\b/i);
+        if (!isFood) {
+          expect(resolved.label, `${bt.id}:${hub.id}`).not.toMatch(/\bkitchen\b|\bbar &\b/i);
+        }
+        for (const subId of activeSubIds) {
+          const subDisp = resolveOwnerSubTabDisplay(subId, ctx);
+          expect(subDisp.label, `${bt.id}:${subId}`).not.toMatch(/\bverticals\b/i);
+          if (!isFood) {
+            expect(subDisp.label, `${bt.id}:${subId}`).not.toMatch(/\bkitchen\b|\bkot\b|\bbot\b/i);
+          }
+        }
+      }
+    }
+
+    // Staff work tabs must localize "ops" hub and hide Kitchen labels for Salon.
+    const salonWorkHubs = groupWorkTabs(
+      [
+        { id: "me", label: "My check-in" },
+        { id: "appointments", label: "Appointments" },
+        { id: "pos_billing", label: "Counter POS" },
+      ],
+      salonCtx,
+    );
+    const opsHub = salonWorkHubs.find((g) => g.id === "ops");
+    expect(opsHub?.label).toBe("Salon Desk & Bookings");
+  });
+
+  it("maps business types to category-specific IndustryToolsHub and blueprint defaults", () => {
+    expect(resolveIndustryKeyForBusiness("beauty_personal_care", "salon_spa")).toBe("salon");
+    expect(resolveIndustryKeyForBusiness("healthcare_wellness", null)).toBe("clinic");
+    expect(resolveIndustryKeyForBusiness("automotive", null)).toBe("automobile");
+    expect(resolveIndustryKeyForBusiness("education_coaching", null)).toBe("education");
+    expect(resolveIndustryKeyForBusiness("jewelry_accessories", null)).toBe("jewellery");
+    expect(resolveIndustryKeyForBusiness("business_professional_services", "sports_fitness_wellness")).toBe("gym");
+
+    expect(resolveBlueprintKeysForBusiness("beauty_personal_care", null)).toEqual(["salon"]);
+    expect(resolveBlueprintKeysForBusiness("healthcare_wellness", null)).toEqual(["clinic"]);
+    expect(resolveBlueprintKeysForBusiness("food_beverage", null)).toEqual(["restaurant"]);
+    expect(resolveBlueprintKeysForBusiness("photography_videography", null)).toEqual(["photography"]);
+    expect(resolveBlueprintKeysForBusiness("custom", null)).not.toEqual(["photography"]);
   });
 });

@@ -8,6 +8,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { deleteDiningTable, saveDiningTable } from "@/lib/ops-suite.functions";
 import type { Database } from "@/integrations/supabase/types";
 import { Button } from "@/components/ui/button";
+import { usesFoodDietaryCategory } from "@/lib/feature-registry";
+import { FOOD_CAPABLE_TYPES } from "@/lib/industry-capabilities";
 import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -55,7 +57,8 @@ export function MenuTab({
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
   const word = catalogueWord(businessType);
-  const isFood = businessType === "food_beverage";
+  const isFood = usesFoodDietaryCategory({ businessType });
+  const supportsTables = FOOD_CAPABLE_TYPES.has(businessType);
   const [edit, setEdit] = useState<Item | "new" | null>(null);
   const [confirmDeleteItem, setConfirmDeleteItem] = useState<Item | null>(null);
   const { data: items = [], error, isLoading, refetch } = useQuery({
@@ -252,7 +255,7 @@ export function MenuTab({
           </table>
         </div>
       )}
-      {isFood && <TablesSection businessId={businessId} />}
+      {supportsTables && isFood && <TablesSection businessId={businessId} />}
       {edit && (
         <ItemDialog
           businessId={businessId}

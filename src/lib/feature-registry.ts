@@ -184,6 +184,23 @@ const INVENTORY_STRUCTURES = new Set<string>([
   "Warehouse-based business",
   "Manufacturing facility",
 ]);
+const STAY_STRUCTURES = new Set<string>([
+  "Hotel / resort / homestay",
+  "Accommodation & stays",
+]);
+const ORDER_DISPATCH_TYPES = new Set<string>([
+  "food_beverage",
+  "retail_ecommerce",
+  "jewelry_accessories",
+  "fashion_lifestyle",
+  "building_materials_hardware",
+  "publishing_stationery",
+  "chemical_pharma_distribution",
+  "manufacturing_industrial",
+  "farming_rural_agritech",
+  "pets_agriculture_nature",
+  "rentals_leasing",
+]);
 
 const FOOD_WORD_RE =
   /\b(food|dish|biryani|dosa|idli|thali|curry|pizza|burger|pasta|bakery|cake|dessert|beverage|coffee|tea|juice|cafe|dining|catering|kitchen|tiffin|snack|meal)\b/i;
@@ -453,6 +470,71 @@ export function evaluateFeatureApplicability(
   }
 
   const effectiveEnabled = ownerOverride ?? defaultEnabled;
+  // Rooms & stays and Housekeeping belong only to accommodation/hospitality unless owner enables Rooms.
+  if (baseKey === "housekeeping") {
+    const roomsOn =
+      toolOv["rooms" as keyof typeof toolOv] === true ||
+      ((bt === "travel_tourism" || structures.some((s) => STAY_STRUCTURES.has(s))) &&
+        catOverride?.disableByDefault?.includes("rooms") !== true &&
+        catOverride?.disableByDefault?.includes("housekeeping") !== true);
+    if (!roomsOn) {
+      return {
+        key: entry.key,
+        label: entry.label,
+        area: entry.area,
+        status: entry.status,
+        core: false,
+        applicabilityType: "CATEGORY",
+        applicable: false,
+        defaultEnabled: false,
+        ownerOverride: null,
+        entitled,
+        permitted,
+        requiredCapability: reqCap,
+        visibleInMenu: false,
+        accessible: false,
+        reason: "Housekeeping applies to hotels, resorts & stays (enable Rooms & stays first).",
+      };
+    }
+  }
+  // Pickup/Delivery Dispatch applies to food, retail/commerce/logistics, or businesses that enabled Orders/Shop.
+  if (baseKey === "dispatch_board") {
+    const dispatchDefault =
+      ORDER_DISPATCH_TYPES.has(bt) ||
+      Boolean(catOverride?.enableByDefault?.includes("dispatch_board")) ||
+      Boolean(catOverride?.enableByDefault?.includes("orders")) ||
+      structures.some((s) => ONLINE_OR_OMNI_STRUCTURES.has(s) || s === "Delivery / dispatch") ||
+      toolOv["orders" as keyof typeof toolOv] === true ||
+      (moduleToolDefault(bt, "orders") && toolOv["orders" as keyof typeof toolOv] !== false) ||
+      (typeof ctx.productsCount === "number" && ctx.productsCount > 0 && toolOv["orders" as keyof typeof toolOv] !== false);
+    const dispatchExplicitOff =
+      catOverride?.disableByDefault?.includes("dispatch_board") ||
+      toolOv["orders" as keyof typeof toolOv] === false;
+    const finalDispatch = Boolean(dispatchDefault && !dispatchExplicitOff);
+    return {
+      key: entry.key,
+      label: entry.label,
+      area: entry.area,
+      status: entry.status,
+      core: false,
+      applicabilityType: "CATEGORY",
+      applicable: finalDispatch || toolOv["orders" as keyof typeof toolOv] === true,
+      defaultEnabled: finalDispatch,
+      ownerOverride:
+        typeof toolOv["orders" as keyof typeof toolOv] === "boolean"
+          ? toolOv["orders" as keyof typeof toolOv]!
+          : null,
+      entitled,
+      permitted,
+      requiredCapability: reqCap,
+      visibleInMenu: entitled && permitted && finalDispatch,
+      accessible: entitled && permitted && finalDispatch,
+      reason: finalDispatch
+        ? "Enabled for delivery, pickup & dispatch workflows."
+        : "Available when Table & online orders or Online shop is enabled.",
+    };
+  }
+
   const visibleInMenu = entitled && permitted && effectiveEnabled;
   // Direct URL access remains open when applicable & entitled & permitted, even if tucked out of sidebar menu.
   // (Only ownerOverride === false or hard capability lock blocks it in the menu helper.)
@@ -486,13 +568,52 @@ export function isToolVisibleForContext(
   const hasRichContext =
     Boolean(ctx.industryCategory) ||
     Boolean(ctx.operatingStructures?.length) ||
-    Boolean(ctx.services?.length);
+    Boolean(ctx.services?.length) ||
+    baseKey === "housekeeping" ||
+    baseKey === "dispatch_board";
   if (!hasRichContext) {
     return toolVisible(ctx.businessType, baseKey, ctx.toolOverrides);
   }
   const ev = evaluateFeatureApplicability(baseKey, ctx);
   if (!ev.applicable) return false;
   return ev.ownerOverride ?? ev.defaultEnabled;
+}
+
+/**
+ * Shared guard for Owner sidebar/search AND Staff "My work" view visibility:
+ * hides food-only, hotel/housekeeping, studio, or order-dispatch modules when irrelevant
+ * to the active business type/category unless explicitly turned on.
+ */
+export function isContextualModuleAllowed(
+  moduleId: string,
+  ctx: BusinessFeatureContext,
+): boolean {
+  const baseKey = moduleId.split("#")[0] ?? moduleId;
+  const bt = effectiveBaseType(ctx);
+  if (!hasCapabilityMatch(baseKey, bt, ctx)) return false;
+  if (sectionHidden(baseKey, ctx.moduleAccess)) return false;
+  if (baseKey === "housekeeping" || baseKey === "rooms") {
+    return isToolVisibleForContext(ctx, "rooms");
+  }
+  if (baseKey === "dispatch_board") {
+    return evaluateFeatureApplicability("dispatch_board", ctx).accessible;
+  }
+  return true;
+}
+
+function hasCapabilityMatch(
+  moduleKey: string,
+  businessType: string,
+  ctx: BusinessFeatureContext,
+): boolean {
+  const reqCap = MODULE_REQUIRED_CAPABILITY[moduleKey];
+  if (!reqCap) return true;
+  return hasCapability(
+    businessType,
+    reqCap,
+    ctx.capabilityOverrides,
+    ctx.industryCapabilityDefaults,
+  );
 }
 
 /** Full applicability matrix across every registered module in `MODULE_CATALOG`. */

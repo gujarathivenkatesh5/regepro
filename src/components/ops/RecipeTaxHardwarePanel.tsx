@@ -30,7 +30,7 @@ import {
   type HardwarePrinterRow,
   type RecipeRow,
 } from "@/lib/ops-suite.functions";
-import { useBusinessLocale } from "./common";
+import { useBusinessCategoryMeta, useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 import { ThermalPrinterSettingsDialog } from "./ThermalPrinterSettingsDialog";
 import { printTestThermalTicket } from "@/lib/thermal-printer-client";
@@ -38,6 +38,8 @@ import { printTestThermalTicket } from "@/lib/thermal-printer-client";
 export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const isFood = catMeta.isFood;
   const fmt = bizLocale.format;
   const [busy, setBusy] = useState(false);
   const [printerSetupOpen, setPrinterSetupOpen] = useState(false);
@@ -249,7 +251,9 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
           </p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Avg Kitchen Prep</p>
+          <p className="text-xs text-muted-foreground">
+            {isFood ? "Avg Kitchen Prep" : "Avg Prep Time"}
+          </p>
           <p className="text-xl font-bold tabular-nums">{d?.analytics.avgPrepMin ?? 0} min</p>
         </div>
       </div>
@@ -497,8 +501,8 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
               }
             >
               <option value="receipt">Receipt</option>
-              <option value="kitchen">Kitchen (KOT)</option>
-              <option value="bar">Bar (BOT)</option>
+              <option value="kitchen">{isFood ? "Kitchen (KOT)" : "Prep Station"}</option>
+              <option value="bar">{isFood ? "Bar (BOT)" : "Counter / Beverage"}</option>
               <option value="invoice_a4">A4 Invoice</option>
               <option value="label">Barcode Label</option>
             </select>
@@ -951,8 +955,8 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
                     }
                   >
                     <option value="receipt">Receipt</option>
-                    <option value="kitchen">Kitchen (KOT)</option>
-                    <option value="bar">Bar (BOT)</option>
+                    <option value="kitchen">{isFood ? "Kitchen (KOT)" : "Prep Station"}</option>
+                    <option value="bar">{isFood ? "Bar (BOT)" : "Counter / Beverage"}</option>
                     <option value="invoice_a4">A4 Invoice</option>
                     <option value="label">Barcode Label</option>
                   </select>
@@ -1057,7 +1061,9 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
         title={`Delete ${confirmDelete?.kind === "recipe" ? "recipe for " : "printer "}${confirmDelete?.label ?? ""}?`}
         description={
           confirmDelete?.kind === "recipe"
-            ? "Future POS orders for this dish will no longer auto-deduct ingredients. Existing stock movements are kept."
+            ? isFood
+              ? "Future POS orders for this dish will no longer auto-deduct ingredients. Existing stock movements are kept."
+              : "Future POS orders for this item will no longer auto-deduct materials. Existing stock movements are kept."
             : "This printer configuration will be permanently removed."
         }
         confirmLabel="Delete"

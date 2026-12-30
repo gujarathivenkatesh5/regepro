@@ -41,6 +41,32 @@ async function requireBizManager(supabase: SupabaseClient<Database>, businessId:
   throw new Error("You don't have permission to configure modules for this business.");
 }
 
+async function requireBizMemberOrManager(supabase: SupabaseClient<Database>, businessId: string) {
+  const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
+  if (!userId) throw new Error("Sign in required.");
+  const [canBiz, isAdmin, db] = await Promise.all([
+    supabase.rpc("can_manage_business", { _business_id: businessId }),
+    supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    dbAdmin(),
+  ]);
+  if (canBiz.data === true || isAdmin.data === true) {
+    return { userId, isManager: true };
+  }
+  const { data: staff } = await db
+    .from<{ id: string }>("staff_members")
+    .select("id")
+    .eq("business_id", businessId)
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .is("deleted_at", null)
+    .is("archived_at", null)
+    .limit(1);
+  if ((staff?.length ?? 0) > 0) {
+    return { userId, isManager: false };
+  }
+  throw new Error("You don't have access to this business.");
+}
+
 async function dbAdmin() {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return asUntypedDb(supabaseAdmin);
@@ -97,14 +123,34 @@ export const getBusinessCapabilities = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    const { isManager } = await requireBizMemberOrManager(context.supabase, data.businessId);
     const db = await dbAdmin();
     const bizRes = await db
-      .from<{ business_type: string | null }>("businesses")
-      .select("business_type")
+      .from<{
+        business_type: string | null;
+        industry_category: string | null;
+        operating_structures: string[] | null;
+        tool_overrides: Record<string, unknown> | null;
+      }>("businesses")
+      .select("business_type, industry_category, operating_structures, tool_overrides")
       .eq("id", data.businessId)
       .maybeSingle();
     const businessType = bizRes.data?.business_type ?? "custom";
+    const industryCategory = bizRes.data?.industry_category ?? null;
+    const operatingStructures = Array.isArray(bizRes.data?.operating_structures)
+      ? bizRes.data.operating_structures
+      : [];
+    const rawToolOverrides =
+      bizRes.data?.tool_overrides &&
+      typeof bizRes.data.tool_overrides === "object" &&
+      !Array.isArray(bizRes.data.tool_overrides)
+        ? (bizRes.data.tool_overrides as Record<string, unknown>)
+        : {};
+    const toolOverrides: Record<string, boolean> = Object.fromEntries(
+      Object.entries(rawToolOverrides).filter(
+        (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
+      ),
+    );
     const [defRes, ovRes] = await Promise.all([
       db
         .from<IndustryCapDefaultRow>("industry_capability_defaults")
@@ -138,11 +184,24 @@ export const getBusinessCapabilities = createServerFn({ method: "POST" })
         foodLocked,
         isMandatory: Boolean(mandatoryMap[def.key]),
         allowOwnerToggle:
-          allowToggleMap[def.key] !== false && !foodLocked && !mandatoryMap[def.key],
+          isManager &&
+          allowToggleMap[def.key] !== false &&
+          !foodLocked &&
+          !mandatoryMap[def.key],
       };
     });
 
-    return { businessType, overrides, defaults, effective, items };
+    return {
+      businessType,
+      industryCategory,
+      operatingStructures,
+      toolOverrides,
+      overrides,
+      defaults,
+      effective,
+      items,
+      canConfigure: isManager,
+    };
   });
 
 export const saveBusinessCapability = createServerFn({ method: "POST" })

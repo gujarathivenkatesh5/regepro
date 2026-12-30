@@ -64,7 +64,7 @@ import {
   INDUSTRY_BLUEPRINTS,
   mergeBlueprintsForCategories,
 } from "@/lib/universal-ops-rules";
-import { useBusinessLocale } from "./common";
+import { useBusinessCategoryMeta, useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 
 type SubTab = "blueprints" | "assets" | "allocations" | "documents" | "shoots";
@@ -161,15 +161,26 @@ function sanitizeIndustries(raw: unknown): string[] {
   ];
 }
 
-function readStoredIndustries(businessId: string): string[] {
-  if (typeof window === "undefined") return ["photography"];
+function hasStoredIndustries(businessId: string): boolean {
+  if (typeof window === "undefined") return false;
   try {
     const raw = window.localStorage.getItem(industryStorageKey(businessId));
-    if (!raw) return ["photography"];
-    const parsed = sanitizeIndustries(JSON.parse(raw));
-    return parsed.length > 0 ? parsed : ["photography"];
+    if (!raw) return false;
+    return sanitizeIndustries(JSON.parse(raw)).length > 0;
   } catch {
-    return ["photography"];
+    return false;
+  }
+}
+
+function readStoredIndustries(businessId: string, fallback: string[]): string[] {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(industryStorageKey(businessId));
+    if (!raw) return fallback;
+    const parsed = sanitizeIndustries(JSON.parse(raw));
+    return parsed.length > 0 ? parsed : fallback;
+  } catch {
+    return fallback;
   }
 }
 
@@ -201,19 +212,39 @@ export function UniversalOpsWorkspace({
 }) {
   const qc = useQueryClient();
   const locale = useBusinessLocale(businessId);
+  const catMeta = useBusinessCategoryMeta(businessId);
   const [tab, setTab] = useState<SubTab>("blueprints");
   const [selectedIndustries, setSelectedIndustries] = useState<string[]>(() =>
-    readStoredIndustries(businessId),
+    readStoredIndustries(businessId, catMeta.defaultBlueprintKeys),
   );
   const userToggledIndustriesRef = useRef(false);
+  const hasDbIndustriesRef = useRef(false);
+  const defaultBlueprintKeysRef = useRef(catMeta.defaultBlueprintKeys);
+  defaultBlueprintKeysRef.current = catMeta.defaultBlueprintKeys;
   const [busy, setBusy] = useState(false);
   const [mediaBusyId, setMediaBusyId] = useState<string | null>(null);
   const [assetSearch, setAssetSearch] = useState("");
   const [assetStatusFilter, setAssetStatusFilter] = useState<"all" | AssetStatus>("all");
 
+  const defaultBpSig = defaultBlueprintKeysRef.current.join(",");
+  useEffect(() => {
+    if (
+      catMeta.businessType &&
+      !userToggledIndustriesRef.current &&
+      !hasDbIndustriesRef.current &&
+      !hasStoredIndustries(businessId)
+    ) {
+      const next = defaultBlueprintKeysRef.current;
+      setSelectedIndustries((prev) =>
+        prev.length === next.length && prev.every((k, i) => k === next[i]) ? prev : next,
+      );
+    }
+  }, [businessId, catMeta.businessType, defaultBpSig]);
+
   useEffect(() => {
     userToggledIndustriesRef.current = false;
-    setSelectedIndustries(readStoredIndustries(businessId));
+    hasDbIndustriesRef.current = false;
+    setSelectedIndustries(readStoredIndustries(businessId, defaultBlueprintKeysRef.current));
     let cancelled = false;
     void (async () => {
       try {
@@ -227,6 +258,7 @@ export function UniversalOpsWorkspace({
         if (raw && typeof raw === "object" && !Array.isArray(raw)) {
           const saved = sanitizeIndustries((raw as Record<string, unknown>)["universal_industries"]);
           if (saved.length > 0) {
+            hasDbIndustriesRef.current = true;
             setSelectedIndustries(saved);
             writeStoredIndustries(businessId, saved);
           }
@@ -677,7 +709,7 @@ export function UniversalOpsWorkspace({
         <div className="space-y-4">
           <SectionCard
             title="Multi-Industry Workspace Composer"
-            description="Select one or multiple divisions operated under this business account (e.g. Photography + Events + Printing) to merge workflows, cards, and equipment categories."
+            description="Select one or multiple divisions operated under this business account to merge workflows, dashboard cards, and equipment categories."
           >
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {INDUSTRY_BLUEPRINTS.map((bp) => {

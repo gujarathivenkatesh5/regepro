@@ -1,3 +1,13 @@
+import { getCategorySpecialisation } from "./business-category-specialisation";
+import { customerWordForContext, usesFoodDietaryCategory } from "./feature-registry";
+
+export interface WorkspaceDisplayContext {
+  businessType?: string | null | undefined;
+  industryCategory?: string | null | undefined;
+  services?: readonly { name?: string | null; service_category?: string | null }[] | null | undefined;
+  capabilityOverrides?: Record<string, boolean> | null | undefined;
+}
+
 export interface HubSubTab {
   id: string;
   label: string;
@@ -359,23 +369,335 @@ export interface HubSearchMatch {
   group: string;
 }
 
+const COMMERCE_TYPES = new Set([
+  "retail_ecommerce",
+  "jewelry_accessories",
+  "fashion_lifestyle",
+  "building_materials_hardware",
+  "publishing_stationery",
+  "chemical_pharma_distribution",
+  "manufacturing_industrial",
+  "farming_rural_agritech",
+  "pets_agriculture_nature",
+]);
+
+function isFoodWorkspace(ctx?: WorkspaceDisplayContext): boolean {
+  if (!ctx) return true;
+  if (usesFoodDietaryCategory(ctx)) return true;
+  const ov = ctx.capabilityOverrides;
+  return Boolean(ov && (ov["food_kot"] || ov["food_bot"] || ov["food_tables"]));
+}
+
+function isCommerceWorkspace(ctx?: WorkspaceDisplayContext): boolean {
+  if (!ctx) return false;
+  if (isFoodWorkspace(ctx)) return false;
+  return Boolean(
+    (ctx.businessType && COMMERCE_TYPES.has(ctx.businessType)) ||
+      ctx.industryCategory === "electronics_technology_retail" ||
+      ctx.industryCategory === "e_commerce_online_businesses" ||
+      ctx.industryCategory === "wholesale_distribution_supply" ||
+      ctx.industryCategory === "art_crafts_handmade_businesses",
+  );
+}
+
+function hasFoodSubTabs(subIds?: readonly string[]): boolean {
+  if (!subIds) return false;
+  return subIds.some((id) =>
+    ["kds_kot", "kds_bot", "runner_pass", "recipes_reports", "pos_floor", "reservations"].includes(id),
+  );
+}
+
+const INDUSTRY_TOOLS_HUB_LABELS: Record<string, { label: string; subLabel: string; description: string }> = {
+  photography_videography: {
+    label: "Shoots, Gear & Multi-Day Events",
+    subLabel: "Studio Operations",
+    description: "Photo/video shoots, multi-day events, camera gear allocations & studio schedules.",
+  },
+  media_printing_advertising: {
+    label: "Productions, Assets & Projects",
+    subLabel: "Production Operations",
+    description: "Creative shoots, campaign productions, studio equipment & client schedules.",
+  },
+  food_beverage: {
+    label: "Kitchen Ops, Gear & Catering",
+    subLabel: "Dining & Catering Ops",
+    description: "Catering projects, kitchen equipment allocations, maintenance & custom ops.",
+  },
+  beauty_personal_care: {
+    label: "Salon Ops, Jobs & Schedules",
+    subLabel: "Salon & Beauty Hub",
+    description: "Packages, stylist jobs, bridal multi-day schedules, tools & client deliverables.",
+  },
+  healthcare_wellness: {
+    label: "Clinical Ops, Care Plans & Assets",
+    subLabel: "Clinic & Care Hub",
+    description: "Care plans, multi-day visits, diagnostic equipment & medical facility schedules.",
+  },
+  automotive: {
+    label: "Workshop, Job Cards & Bays",
+    subLabel: "Auto Workshop Hub",
+    description: "Vehicle job cards, service bays, fleet equipment & multi-stage repairs.",
+  },
+  education_coaching: {
+    label: "Courses, Batches & Resources",
+    subLabel: "Academy Hub",
+    description: "Cohort schedules, lab kits, student tasks & academic batch operations.",
+  },
+  travel_tourism: {
+    label: "Stays, Housekeeping & Tours",
+    subLabel: "Hospitality Desk",
+    description: "Rooms & stays, housekeeping turnovers, tour schedules & guest resources.",
+  },
+  real_estate_construction: {
+    label: "Sites, Phases & Equipment",
+    subLabel: "Site Operations",
+    description: "Site visits, construction phases, machinery allocations & handover milestones.",
+  },
+  events_entertainment: {
+    label: "Events, Staging & Schedules",
+    subLabel: "Event Production Hub",
+    description: "Multi-day event schedules, AV/decor gear allocation, crew tasks & coverage.",
+  },
+  jewelry_accessories: {
+    label: "Custom Orders, Repairs & Vault",
+    subLabel: "Jewellery Workshop",
+    description: "Custom pieces, repairs, appraisal records & high-value deliverables.",
+  },
+  retail_ecommerce: {
+    label: "Store Ops, Exchanges & Assets",
+    subLabel: "Store Operations",
+    description: "Returns/exchanges, credit ledgers, store counters & multi-day rollouts.",
+  },
+  home_services_repairs: {
+    label: "Field Jobs, Dispatch & Tools",
+    subLabel: "Field Service Hub",
+    description: "Field work orders, technician assignments, tools & multi-day installations.",
+  },
+  rentals_leasing: {
+    label: "Fleet, Rentals & Allocations",
+    subLabel: "Rental Operations",
+    description: "Equipment & vehicle allocations, return inspections & leasing contracts.",
+  },
+  legal_notary_compliance: {
+    label: "Matters, Cases & Filings",
+    subLabel: "Legal Practice Hub",
+    description: "Client matters, filing milestones, compliance deadlines & document vaults.",
+  },
+  finance_banking: {
+    label: "Engagements, Audits & Docs",
+    subLabel: "Advisory & Audit Hub",
+    description: "Audit cycles, compliance milestones, client filings & engagement schedules.",
+  },
+  business_professional_services: {
+    label: "Engagements, Milestones & Docs",
+    subLabel: "Consulting Operations",
+    description: "Client retainers, deliverables, contracts & multi-phase advisory schedules.",
+  },
+  technology_communication: {
+    label: "Projects, Sprints & Assets",
+    subLabel: "Tech Delivery Hub",
+    description: "Implementation sprints, device/IT assets, rollouts & client milestones.",
+  },
+};
+
+export function resolveOwnerHubDisplay(
+  hubId: string,
+  ctx?: WorkspaceDisplayContext,
+  activeSubIds?: readonly string[],
+): { label: string; description: string } {
+  const baseHub = OWNER_WORKSPACE_HUBS.find((h) => h.id === hubId) ?? OWNER_WORKSPACE_HUBS[0]!;
+  if (!ctx || (!ctx.businessType && !ctx.industryCategory)) {
+    return { label: baseHub.label, description: baseHub.description };
+  }
+  const food = isFoodWorkspace(ctx) || hasFoodSubTabs(activeSubIds);
+  const commerce = isCommerceWorkspace(ctx);
+  const spec = getCategorySpecialisation(ctx.businessType, ctx.industryCategory);
+
+  if (hubId === "appointments") {
+    if (ctx.industryCategory === "sports_fitness_wellness") {
+      return {
+        label: "Classes, Trainers & Queue",
+        description: "Class schedules, trainer bookings, check-in queue & holiday hours.",
+      };
+    }
+    if (ctx.businessType === "healthcare_wellness") {
+      return {
+        label: "Appointments & OPD Queue",
+        description: "Patient appointments, clinic hours, blockouts & OPD queue tokens.",
+      };
+    }
+    if (ctx.businessType === "beauty_personal_care") {
+      return {
+        label: "Appointments & Walk-ins",
+        description: "Salon appointments, stylist booking page, off days & walk-in queue.",
+      };
+    }
+    if (ctx.businessType === "automotive") {
+      return {
+        label: "Bay Bookings & Queue",
+        description: "Vehicle drop-off slots, workshop hours & service token queue.",
+      };
+    }
+    return { label: baseHub.label, description: baseHub.description };
+  }
+
+  if (hubId === "pos_floor") {
+    if (food) return { label: baseHub.label, description: baseHub.description };
+    if (commerce) {
+      return {
+        label: "POS, Catalogue & Orders",
+        description: "Counter POS billing, product catalogue, online & pickup orders.",
+      };
+    }
+    return {
+      label: "POS, Services & Orders",
+      description: "Counter checkout, service catalogue & customer order tracking.",
+    };
+  }
+
+  if (hubId === "kds_kot") {
+    if (food) return { label: baseHub.label, description: baseHub.description };
+    return {
+      label: "Delivery & Dispatch",
+      description: "Pickup, takeaway & delivery handoffs with live customer notifications.",
+    };
+  }
+
+  if (hubId === "industry_tools") {
+    if (ctx.industryCategory === "sports_fitness_wellness") {
+      return {
+        label: "Fitness Ops, Plans & Assets",
+        description: "Member check-ins, PT sessions, training plans & gym equipment.",
+      };
+    }
+    if (ctx.industryCategory === "transport_logistics_delivery") {
+      return {
+        label: "Fleet, Trips & Dispatch",
+        description: "Vehicle allocations, trip jobs, delivery schedules & client contracts.",
+      };
+    }
+    if (ctx.industryCategory === "construction_building_infrastructure") {
+      return INDUSTRY_TOOLS_HUB_LABELS["real_estate_construction"]!;
+    }
+    if (ctx.industryCategory === "marine_shipping_aviation") {
+      return {
+        label: "Fleet, Cargo & Schedules",
+        description: "Voyage/cargo schedules, equipment allocations & compliance docs.",
+      };
+    }
+    const mapped = ctx.businessType ? INDUSTRY_TOOLS_HUB_LABELS[ctx.businessType] : undefined;
+    if (mapped) return { label: mapped.label, description: mapped.description };
+    return {
+      label: `Jobs, Assets & ${spec.projectNoun.split("/")[0]?.trim() || "Schedules"}s`,
+      description: spec.summary,
+    };
+  }
+
+  return { label: baseHub.label, description: baseHub.description };
+}
+
+export function resolveOwnerSubTabDisplay(
+  subId: string,
+  ctx?: WorkspaceDisplayContext,
+): { label: string; keywords: string } {
+  const baseHub = resolveManageHubForTab(subId);
+  const sub = baseHub.subTabs.find((s) => s.id === subId);
+  const baseLabel = sub?.label ?? subId;
+  const baseKeywords = sub?.keywords ?? "";
+  if (!ctx || (!ctx.businessType && !ctx.industryCategory)) {
+    return { label: baseLabel, keywords: baseKeywords };
+  }
+  const food = isFoodWorkspace(ctx);
+  const commerce = isCommerceWorkspace(ctx);
+  const spec = getCategorySpecialisation(ctx.businessType, ctx.industryCategory);
+
+  if (subId === "customers") {
+    return {
+      label: customerWordForContext(ctx).many,
+      keywords: `${baseKeywords} ${customerWordForContext(ctx).one.toLowerCase()}`,
+    };
+  }
+  if (subId === "menu") {
+    if (food) return { label: "Menu & Catalogue", keywords: baseKeywords };
+    if (commerce) return { label: "Product Catalogue", keywords: "items catalogue pricing barcode" };
+    return { label: "Service Catalogue", keywords: "services packages pricing catalogue" };
+  }
+  if (subId === "pos_billing") {
+    if (food) return { label: baseLabel, keywords: baseKeywords };
+    return { label: "Counter POS & Billing", keywords: "cash drawer billing receipt split pay invoice" };
+  }
+  if (subId === "orders") {
+    if (food) return { label: baseLabel, keywords: baseKeywords };
+    return { label: "Orders & Fulfilment", keywords: "online pickup delivery orders invoice print" };
+  }
+  if (subId === "dispatch_board") {
+    if (food) return { label: baseLabel, keywords: baseKeywords };
+    return { label: "Delivery & Pickup", keywords: "delivery pickup courier parcel handoff whatsapp" };
+  }
+  if (subId === "industry_tools") {
+    if (ctx.industryCategory === "sports_fitness_wellness") {
+      return { label: "Fitness & Gym Hub", keywords: "membership pt trainer workout" };
+    }
+    const mapped = ctx.businessType ? INDUSTRY_TOOLS_HUB_LABELS[ctx.businessType] : undefined;
+    if (mapped) {
+      return { label: mapped.subLabel, keywords: `${spec.label.toLowerCase()} operations tools` };
+    }
+    return { label: `${spec.label.split("&")[0]?.trim() || "Business"} Hub`, keywords: spec.label.toLowerCase() };
+  }
+  if (subId === "universal_workspace") {
+    if (ctx.businessType === "photography_videography" || ctx.businessType === "media_printing_advertising") {
+      return { label: "Camera Gear, Kits & Docs", keywords: "camera lens lighting kit contract call sheet" };
+    }
+    if (ctx.businessType === "automotive" || ctx.businessType === "home_services_repairs") {
+      return { label: "Tools, Bays & Documents", keywords: "tools bay equipment contract checklist" };
+    }
+    if (ctx.businessType === "beauty_personal_care" || ctx.businessType === "healthcare_wellness") {
+      return { label: "Kits, Rooms & Documents", keywords: "kits equipment rooms forms agreements" };
+    }
+    return { label: "Resources, Kits & Docs", keywords: "assets kits resources contracts blueprints" };
+  }
+  if (subId === "service_jobs") {
+    if (ctx.businessType === "automotive") return { label: "Workshop Job Cards", keywords: "job card vehicle repair bay" };
+    if (ctx.businessType === "beauty_personal_care") return { label: "Packages & Client Jobs", keywords: "bridal styling packages work order" };
+    if (ctx.businessType === "healthcare_wellness") return { label: "Care Tasks & Follow-ups", keywords: "visit intake lab follow up" };
+    if (ctx.businessType === "photography_videography") return { label: "Editing & Crew Tasks", keywords: "retouching editing album tasks" };
+    return { label: "Service Work Orders", keywords: "work orders tasks dispatch" };
+  }
+  if (subId === "projects") {
+    return {
+      label: `${spec.projectNoun}s & Schedules`,
+      keywords: `${baseKeywords} ${spec.projectNoun.toLowerCase()}`,
+    };
+  }
+  if (subId === "queue") {
+    if (ctx.businessType === "healthcare_wellness") return { label: "OPD Queue Tokens", keywords: "patient token waiting room" };
+    if (ctx.businessType === "beauty_personal_care") return { label: "Walk-in Queue", keywords: "walkin queue waitlist display" };
+  }
+  return { label: baseLabel, keywords: baseKeywords };
+}
+
 export function searchManageHubSubTabs(
   query: string,
   isAllowed: (id: string) => boolean,
+  ctx?: WorkspaceDisplayContext,
 ): HubSearchMatch[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   const matches: HubSearchMatch[] = [];
   for (const hub of OWNER_WORKSPACE_HUBS) {
-    const hubMatch = hub.label.toLowerCase().includes(q);
+    const enabledSubIds = hub.subTabs.filter((s) => isAllowed(s.id)).map((s) => s.id);
+    if (enabledSubIds.length === 0) continue;
+    const hubDisp = resolveOwnerHubDisplay(hub.id, ctx, enabledSubIds);
+    const hubMatch = hubDisp.label.toLowerCase().includes(q);
     for (const sub of hub.subTabs) {
       if (!isAllowed(sub.id)) continue;
-      const text = `${sub.label} ${sub.id} ${sub.keywords ?? ""}`.toLowerCase();
+      const subDisp = resolveOwnerSubTabDisplay(sub.id, ctx);
+      const text = `${subDisp.label} ${sub.id} ${subDisp.keywords}`.toLowerCase();
       if (hubMatch || text.includes(q)) {
         matches.push({
           id: sub.id,
-          label: sub.label,
-          hubLabel: hub.label,
+          label: subDisp.label,
+          hubLabel: hubDisp.label,
           group: hub.group,
         });
       }
@@ -542,12 +864,48 @@ export interface GroupedWorkHub<T extends { id: string; label: string }> {
   items: T[];
 }
 
+export function resolveWorkHubDisplay(
+  hubId: string,
+  ctx?: WorkspaceDisplayContext,
+  visibleTabIds?: readonly string[],
+): string {
+  const base = WORK_WORKSPACE_HUBS.find((h) => h.id === hubId)?.label ?? "Workspace";
+  if (hubId !== "ops" || !ctx || (!ctx.businessType && !ctx.industryCategory)) {
+    return base;
+  }
+  if (isFoodWorkspace(ctx) || hasFoodSubTabs(visibleTabIds)) {
+    return base;
+  }
+  if (ctx.businessType === "beauty_personal_care") return "Salon Desk & Bookings";
+  if (ctx.industryCategory === "sports_fitness_wellness") return "Classes, PT & Bookings";
+  if (ctx.businessType === "healthcare_wellness") return "Appointments & Care Ops";
+  if (ctx.businessType === "photography_videography" || ctx.businessType === "media_printing_advertising") {
+    return "Shoots, Gear & Schedules";
+  }
+  if (ctx.businessType === "travel_tourism" && ctx.industryCategory !== "marine_shipping_aviation") {
+    return visibleTabIds?.includes("rooms")
+      ? "Front Desk, Stays & Bookings"
+      : "Tours, Itineraries & Bookings";
+  }
+  if (ctx.businessType === "automotive") return "Workshop, Bays & Bookings";
+  if (ctx.businessType === "education_coaching") return "Classes, Batches & Bookings";
+  if (ctx.businessType === "events_entertainment") return "Events, Gear & Schedules";
+  if (isCommerceWorkspace(ctx)) return "POS, Catalogue & Orders";
+  return "Bookings, Jobs & Operations";
+}
+
 export function groupWorkTabs<T extends { id: string; label: string }>(
   visibleTabs: readonly T[],
+  ctx?: WorkspaceDisplayContext,
 ): GroupedWorkHub<T>[] {
+  const visibleIds = visibleTabs.map((t) => t.id);
   const buckets = new Map<string, GroupedWorkHub<T>>();
   for (const hub of WORK_WORKSPACE_HUBS) {
-    buckets.set(hub.id, { id: hub.id, label: hub.label, items: [] });
+    buckets.set(hub.id, {
+      id: hub.id,
+      label: resolveWorkHubDisplay(hub.id, ctx, visibleIds),
+      items: [],
+    });
   }
   const extra: T[] = [];
   for (const tab of visibleTabs) {

@@ -15,6 +15,7 @@ import {
   usesFoodDietaryCategory,
 } from "@/lib/feature-registry";
 import { queryKeysForScope, queryKeysForScopes, type ConfigSyncScope } from "@/lib/config-sync";
+import { isContextualModuleAllowed } from "@/lib/feature-registry";
 
 describe("unified feature registry", () => {
   it("evaluates every MODULE_CATALOG entry for all 28 business types without crashing", () => {
@@ -302,5 +303,43 @@ describe("config-sync scope propagation", () => {
       const keys = queryKeysForScope("BIZ1", s).map((k) => k[0]);
       expect(keys, s).toContain("public-review-config");
     }
+  });
+
+  it("blocks food-only, hotel rooms/housekeeping, and dispatch_board from unrelated industries via isContextualModuleAllowed", () => {
+    const salon = {
+      businessType: "beauty_personal_care",
+      industryCategory: "salon_spa",
+      operatingStructures: ["appointments_slots"],
+    };
+    expect(isContextualModuleAllowed("rooms", salon)).toBe(false);
+    expect(isContextualModuleAllowed("housekeeping", salon)).toBe(false);
+    expect(isContextualModuleAllowed("dispatch_board", salon)).toBe(false);
+    expect(isContextualModuleAllowed("kds_kot", salon)).toBe(false);
+    expect(isContextualModuleAllowed("appointments", salon)).toBe(true);
+
+    const clinic = {
+      businessType: "healthcare_wellness",
+      operatingStructures: ["appointments_slots"],
+    };
+    expect(isContextualModuleAllowed("rooms", clinic)).toBe(false);
+    expect(isContextualModuleAllowed("housekeeping", clinic)).toBe(false);
+    expect(isContextualModuleAllowed("dispatch_board", clinic)).toBe(false);
+
+    const hotel = {
+      businessType: "travel_tourism",
+      industryCategory: "hospitality_tourism",
+      operatingStructures: ["hotel_rooms"],
+    };
+    expect(isContextualModuleAllowed("rooms", hotel)).toBe(true);
+    expect(isContextualModuleAllowed("housekeeping", hotel)).toBe(true);
+
+    const restaurant = {
+      businessType: "food_beverage",
+      operatingStructures: ["food_dine_in", "local_delivery"],
+    };
+    expect(isContextualModuleAllowed("kds_kot", restaurant)).toBe(true);
+    expect(isContextualModuleAllowed("dispatch_board", restaurant)).toBe(true);
+    expect(isContextualModuleAllowed("rooms", restaurant)).toBe(false);
+    expect(isContextualModuleAllowed("housekeeping", restaurant)).toBe(false);
   });
 });

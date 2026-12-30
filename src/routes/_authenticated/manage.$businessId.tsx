@@ -73,6 +73,7 @@ import {
 } from "@/lib/category-features";
 import {
   customerWordForContext,
+  isContextualModuleAllowed,
   isToolVisibleForContext,
 } from "@/lib/feature-registry";
 import { isModuleAllowedForIndustry } from "@/lib/industry-capabilities";
@@ -97,6 +98,8 @@ import {
   firstAllowedTabInHub,
   MANAGE_HUB_GROUPS,
   resolveManageHubForTab,
+  resolveOwnerHubDisplay,
+  resolveOwnerSubTabDisplay,
   searchManageHubSubTabs,
 } from "@/lib/workspace-hubs";
 import { supabase } from "@/integrations/supabase/client";
@@ -518,18 +521,35 @@ function ManagePage() {
     accountStatus: biz?.account_status,
   };
   const canAccessTab = (id: string) =>
-    !(viewing && hiddenInViewAs(id as Tab)) && !sectionHidden(id, moduleAccess) && capAllowed(id);
+    !(viewing && hiddenInViewAs(id as Tab)) &&
+    !sectionHidden(id, moduleAccess) &&
+    capAllowed(id) &&
+    isContextualModuleAllowed(id, featureCtx);
+  const isHubToolAllowed = (id: string) =>
+    canAccessTab(id) && (id !== "google_profile" || Boolean(googleQ.data?.configured));
   const activeHub = resolveManageHubForTab(current);
-  const nav = buildManageNav(MANAGE_HUB_GROUPS, {
+  const contextualHubGroups = MANAGE_HUB_GROUPS.map((g) => ({
+    ...g,
+    items: g.items.map((item) => {
+      const hub = resolveManageHubForTab(item.id);
+      const activeSubIds = hub.subTabs.filter((s) => isHubToolAllowed(s.id)).map((s) => s.id);
+      const display = resolveOwnerHubDisplay(hub.id, featureCtx, activeSubIds);
+      return { ...item, label: display.label };
+    }),
+  }));
+  const nav = buildManageNav(contextualHubGroups, {
     current: activeHub.id,
     allowed: (hubId) =>
-      resolveManageHubForTab(hubId).subTabs.some((s) => canAccessTab(s.id)),
+      resolveManageHubForTab(hubId).subTabs.some((s) => isHubToolAllowed(s.id)),
     inMenu: (hubId) =>
-      resolveManageHubForTab(hubId).subTabs.some((s) => isToolVisibleForContext(featureCtx, s.id)),
+      resolveManageHubForTab(hubId)
+        .subTabs.filter((s) => isHubToolAllowed(s.id))
+        .some((s) => isToolVisibleForContext(featureCtx, s.id)),
     // Completely hide hubs where every sub-tool was explicitly switched off or incompatible
     // instead of dumping them into "More tools (not in your menu)".
     keepHidden: (hubId) =>
       resolveManageHubForTab(hubId).subTabs.every((s) => {
+        if (!isHubToolAllowed(s.id)) return true;
         const ov = ownerOverrides[s.id as keyof typeof ownerOverrides];
         if (ov === false) return true;
         if (categoryModuleIds.has(s.id) && ov !== true) return true;
@@ -617,9 +637,8 @@ function ManagePage() {
                 if (q) {
                   const hits = searchManageHubSubTabs(
                     q,
-                    (id) =>
-                      canAccessTab(id) &&
-                      (id !== "google_profile" || Boolean(googleQ.data?.configured)),
+                    (id) => isHubToolAllowed(id),
+                    featureCtx,
                   ).map((h) => (h.id === "customers" ? { ...h, label: word.many } : h));
                   if (hits.length === 0) {
                     return (
@@ -1004,10 +1023,13 @@ function ManagePage() {
                   const it = g?.items.find((i) => i.id === activeHub.id);
                   const customHeaderTabs = new Set(["overview", "insights", "qr", "print_cards", "invite"]);
                   const hubSubTabs = activeHub.subTabs
-                    .filter((s) => canAccessTab(s.id) && (s.id !== "google_profile" || Boolean(googleQ.data?.configured)))
+                    .filter((s) => isHubToolAllowed(s.id))
                     .map((s) => ({
                       id: s.id,
-                      label: s.id === "customers" ? word.many : s.label,
+                      label:
+                        s.id === "customers"
+                          ? word.many
+                          : resolveOwnerSubTabDisplay(s.id, featureCtx).label,
                     }));
                   const activeSub = hubSubTabs.find((s) => s.id === current);
                   return (

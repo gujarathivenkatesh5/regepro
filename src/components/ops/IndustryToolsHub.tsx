@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -39,7 +39,7 @@ import {
   updateIndustryRecordStatus,
 } from "@/lib/ops-suite.functions";
 import { INDUSTRY_MODULES, type IndustryKey } from "@/lib/ops-suite-rules";
-import { useBusinessLocale } from "./common";
+import { useBusinessCategoryMeta, useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 
 type RecordPriority = "urgent" | "high" | "normal" | "low";
@@ -68,7 +68,25 @@ export function IndustryToolsHub({
 }) {
   const qc = useQueryClient();
   const bizLocale = useBusinessLocale(businessId);
-  const [selected, setSelected] = useState<IndustryKey>("retail");
+  const catMeta = useBusinessCategoryMeta(businessId);
+  const userPickedTabRef = useRef(false);
+  const [selected, setSelected] = useState<IndustryKey>(() => catMeta.defaultIndustryKey);
+  useEffect(() => {
+    if (!userPickedTabRef.current && catMeta.businessType) {
+      setSelected(catMeta.defaultIndustryKey);
+      const nextDef =
+        INDUSTRY_MODULES.find((m) => m.key === catMeta.defaultIndustryKey) ?? INDUSTRY_MODULES[0]!;
+      setForm((prev) => ({
+        ...prev,
+        recordType: nextDef.recordTypes[0]?.key ?? "work_order",
+      }));
+    }
+  }, [catMeta.businessType, catMeta.defaultIndustryKey]);
+  const orderedModules = useMemo(() => {
+    const primary = INDUSTRY_MODULES.find((m) => m.key === catMeta.defaultIndustryKey);
+    if (!primary) return INDUSTRY_MODULES;
+    return [primary, ...INDUSTRY_MODULES.filter((m) => m.key !== primary.key)];
+  }, [catMeta.defaultIndustryKey]);
   const [staffFilter, setStaffFilter] = useState<string>("all");
   const [busy, setBusy] = useState(false);
 
@@ -174,13 +192,14 @@ export function IndustryToolsHub({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        {INDUSTRY_MODULES.map((m) => (
+        {orderedModules.map((m) => (
           <Button
             type="button"
             key={m.key}
             size="sm"
             variant={selected === m.key ? "hero" : "outline"}
             onClick={() => {
+              userPickedTabRef.current = true;
               setSelected(m.key);
               setForm(emptyForm(m.recordTypes[0]?.key ?? "general"));
             }}

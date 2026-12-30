@@ -215,6 +215,15 @@ vi.mock("@/components/ops/common", () => ({
     locale: "en-IN",
     format: (n: number) => `₹${Number(n).toFixed(2)}`,
   }),
+  useBusinessCategoryMeta: () => ({
+    businessType: "food_beverage",
+    industryCategory: null,
+    customBusinessTypeName: null,
+    name: "Test Bistro",
+    isFood: true,
+    defaultIndustryKey: "services" as const,
+    defaultBlueprintKeys: ["restaurant"],
+  }),
 }));
 
 vi.mock("@/components/ops/ThermalPrinterSettingsDialog", () => ({

@@ -9,11 +9,13 @@ export function NextVisitLoopCard({
   businessId,
   hideReviewLink = false,
   hideBookLink = false,
+  reviewSearch,
   className = "",
 }: {
   businessId: string;
   hideReviewLink?: boolean;
   hideBookLink?: boolean;
+  reviewSearch?: { order: string; t: string };
   className?: string;
 }) {
   const { data, isError, error, refetch } = useQuery({
@@ -120,7 +122,11 @@ export function NextVisitLoopCard({
           )}
           {showReview && (
             <Button asChild variant="outline" size="sm">
-              <Link to="/r/$businessId" params={{ businessId }}>
+              <Link
+                to="/r/$businessId"
+                params={{ businessId }}
+                {...(reviewSearch ? { search: reviewSearch } : {})}
+              >
                 <Star className="size-4" aria-hidden /> Leave a review
               </Link>
             </Button>

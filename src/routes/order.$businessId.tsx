@@ -3,7 +3,7 @@ import { getPublicBusinessTheme } from "@/lib/public-review.functions";
 import { routeBusinessKey } from "@/lib/route-business-key";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -19,6 +19,7 @@ import {
   Receipt,
   RefreshCw,
   ShoppingBag,
+  Star,
   Trash2,
   Utensils,
 } from "lucide-react";
@@ -879,6 +880,17 @@ function OrderPage() {
                           >
                             Order more
                           </Button>
+                          {o.token && o.status !== "cancelled" && (
+                            <Button asChild size="sm" variant="hero">
+                              <Link
+                                to="/r/$businessId"
+                                params={{ businessId: resolvedId }}
+                                search={{ order: o.id, t: o.token }}
+                              >
+                                <Star className="size-3.5" aria-hidden /> Review order
+                              </Link>
+                            </Button>
+                          )}
                         </div>
                       </div>
                     </article>
@@ -1228,7 +1240,7 @@ function OrderStatusView({
               </Button>
             </div>
           </div>
-          <NextVisitLoopCard businessId={businessId} />
+          <NextVisitLoopCard businessId={businessId} reviewSearch={{ order: orderId, t: token }} />
         </div>
       )}
     </PublicShell>

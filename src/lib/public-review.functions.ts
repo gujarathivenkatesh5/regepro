@@ -42,3 +42,19 @@ export const getPublicBusinessTheme = createServerFn({ method: "GET" })
     const { loadPublicBusinessTheme } = await import("./public-review.server");
     return loadPublicBusinessTheme(data.id);
   });
+
+/** Loads verified order items for a post-order review link (?order=<uuid>&t=<hmac>); returns null cleanly on mismatch. */
+export const getPublicOrderReviewContext = createServerFn({ method: "GET" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        businessId,
+        orderId: z.string().uuid(),
+        token: z.string().regex(/^[a-f0-9]{32}$/),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const { loadPublicOrderReviewContext } = await import("./public-review.server");
+    return loadPublicOrderReviewContext(data.businessId, data.orderId, data.token);
+  });

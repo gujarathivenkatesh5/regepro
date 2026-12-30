@@ -22,6 +22,7 @@ import { EmojiReactionStyle } from "@/components/review/styles/EmojiReactionStyl
 import { VoiceReviewStyle } from "@/components/review/styles/VoiceReviewStyle";
 import { AdaptiveAiStyle } from "@/components/review/styles/AdaptiveAiStyle";
 import { ReviewForCard } from "@/components/review/styles/shared";
+import { OrderReviewBanner } from "@/components/review/OrderReviewBanner";
 
 export type { WriterInput, StaffGenderToggle };
 
@@ -34,6 +35,7 @@ export function ReviewWriter({
   const [localStaffSignal, setLocalStaffSignal] = useState(0);
   const s = useReviewWriterState({
     ...rest,
+    styleId,
     ...(staffGenderToggle ? { staffGenderToggle } : {}),
     focusStaffSignal: focusStaffSignal + localStaffSignal,
   });
@@ -82,6 +84,7 @@ export function ReviewWriter({
 
   return (
     <>
+      <OrderReviewBanner s={s} />
       <ReviewForCard s={s} />
       {content}
       {staffGenderToggle && staffGenderToggle.hiddenCount > 0 && !staffGenderToggle.showingAll && (

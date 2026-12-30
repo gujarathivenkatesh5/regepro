@@ -303,6 +303,52 @@ export const DEFAULT_ONE_CLICK_CONFIG: OneClickConfig = {
   defaultLength: "",
 };
 
+export const ORDER_REVIEW_BEHAVIORS = ["match_style", "dishes_and_keywords", "dishes_only"] as const;
+export type OrderReviewBehavior = (typeof ORDER_REVIEW_BEHAVIORS)[number];
+export const ORDER_REVIEW_KEYWORDS_MAX = 12;
+
+export const DEFAULT_ORDER_KEYWORD_SUGGESTIONS = [
+  "Freshly prepared",
+  "Authentic taste",
+  "Generous portions",
+  "Neat packaging",
+  "Timely service",
+  "Value for money",
+] as const;
+
+export const orderReviewConfigSchema = z.object({
+  /** Auto-select ordered items when a customer opens the review link after placing an order (?order=...&t=...). */
+  autoSelectOrderedItems: z.boolean().catch(true),
+  /** Controls how additional keywords are pre-populated alongside ordered items. */
+  behavior: z.enum(ORDER_REVIEW_BEHAVIORS).catch("match_style"),
+  /** Owner-managed additional keywords for post-order reviews (customers can always add or remove). */
+  additionalKeywords: z.array(z.unknown()).catch([]),
+});
+
+export type OrderReviewConfig = {
+  autoSelectOrderedItems: boolean;
+  behavior: OrderReviewBehavior;
+  additionalKeywords: string[];
+};
+
+export const DEFAULT_ORDER_REVIEW_CONFIG: OrderReviewConfig = {
+  autoSelectOrderedItems: true,
+  behavior: "match_style",
+  additionalKeywords: [],
+};
+
+export function cleanOrderKeyword(raw: string): string {
+  const clean = raw
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/["<>`{}[\]\\|]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 48);
+  if (clean.length < 2) return "";
+  if (/https?:\/\/|ignore\s+previous|system\s+prompt|act\s+as/i.test(clean)) return "";
+  return clean;
+}
+
 /** Server- and client-safe gate: zero-selection one-click drafts are allowed only when the active style is `one_click`. */
 export function allowOneClickBypass(
   activeStyle: ReviewPageStyleId,
@@ -316,6 +362,7 @@ export type ReviewPageDesignConfig = {
   locationOverrides: Record<string, ReviewPageStyleId>;
   custom: ReviewPageCustomDesign;
   oneClick: OneClickConfig;
+  orderReview: OrderReviewConfig;
 };
 
 export const DEFAULT_PAGE_DESIGN: ReviewPageDesignConfig = {
@@ -323,6 +370,7 @@ export const DEFAULT_PAGE_DESIGN: ReviewPageDesignConfig = {
   locationOverrides: {},
   custom: DEFAULT_CUSTOM_DESIGN,
   oneClick: DEFAULT_ONE_CLICK_CONFIG,
+  orderReview: DEFAULT_ORDER_REVIEW_CONFIG,
 };
 
 const isStyleId = (v: unknown): v is ReviewPageStyleId =>
@@ -372,6 +420,20 @@ export function parsePageDesign(raw: unknown): ReviewPageDesignConfig {
     ),
   ].slice(0, ONE_CLICK_PRESETS_MAX);
 
+  const rawOrderReview =
+    o["orderReview"] && typeof o["orderReview"] === "object" && !Array.isArray(o["orderReview"])
+      ? (o["orderReview"] as Record<string, unknown>)
+      : {};
+  const parsedOrderReview = orderReviewConfigSchema.parse(rawOrderReview);
+  const cleanOrderKeywords = [
+    ...new Set(
+      parsedOrderReview.additionalKeywords
+        .filter((v): v is string => typeof v === "string")
+        .map(cleanOrderKeyword)
+        .filter(Boolean),
+    ),
+  ].slice(0, ORDER_REVIEW_KEYWORDS_MAX);
+
   return {
     style,
     locationOverrides: overrides,
@@ -388,6 +450,11 @@ export function parsePageDesign(raw: unknown): ReviewPageDesignConfig {
       subtitle: parsedOneClick.subtitle.trim(),
       buttonLabel: parsedOneClick.buttonLabel.trim() || DEFAULT_ONE_CLICK_CONFIG.buttonLabel,
       quickVibes: cleanVibes,
+    },
+    orderReview: {
+      autoSelectOrderedItems: parsedOrderReview.autoSelectOrderedItems,
+      behavior: parsedOrderReview.behavior,
+      additionalKeywords: cleanOrderKeywords,
     },
   };
 }

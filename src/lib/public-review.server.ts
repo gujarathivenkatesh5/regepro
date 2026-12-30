@@ -50,6 +50,8 @@ import { readPublicLocations } from "./review-locations.server";
 import { NO_LOCATIONS, type ExperienceLocation } from "./review-locations";
 import { savedReviewSchema } from "./review-job";
 import type { ReviewGenerationInput } from "./review-generation-schema";
+import { cleanOrderKeyword, normalizeOrderLabel, resolveOrderDiet, type PublicOrderReviewContext, type VerifiedOrderItem } from "./order-review";
+import { revealsPrivateGuidance, UNSAFE_CONTENT_MESSAGE, unsafeContentReason } from "./review-safety";
 
 const PUBLIC_BUSINESS_COLUMNS =
   "id, name, location, business_type, custom_business_type_name, industry_category, industry_subcategory, industry_item, custom_subcategory, google_place_id, owner_name, owner_gender, is_gender_specific, logo_url, phone, phone2, phone3, facebook, instagram, youtube, twitter, whatsapp, linkedin, maps_direction_link, manual_review_url, qr_message, setup_completed, subscription_status, demo_end_date, account_status, description, website, business_email, address, city, state, postal_code, suggest_edit_enabled";
@@ -352,7 +354,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const qrSource = cleanSource(data.source);
     const earlyChoiceLang = resolveWriterChoice(settings, data).language;
     // Run every independent preflight/context read concurrently so review writing starts without serial DB round-trips.
-    const [open, places, quotaResult, limitResult, qr, bizMeta, qrContextRes, recentTexts] = await Promise.all([
+    const [open, places, quotaResult, limitResult, qr, bizMeta, qrContextRes, recentTexts, verifiedOrderBundle] = await Promise.all([
       sb.rpc("business_service_open", { _business_id: business.id }),
       readPublicLocations(business.id).catch((lookupError: unknown) => {
         if (data.locationId || data.locationOther) throw lookupError;
@@ -366,6 +368,9 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       loadBusinessSkillMeta(business.id),
       qrSource ? sb.rpc("review_qr_context", { _business_id: business.id, _src: qrSource }) : Promise.resolve({ data: null, error: null }),
       fetchRecentDraftTexts(business.id, earlyChoiceLang),
+      data.orderId && data.orderToken
+        ? loadVerifiedOrderWithCatalog(business.id, data.orderId, data.orderToken).catch(() => null)
+        : Promise.resolve(null),
     ]);
     if (open.error || open.data !== true) throw new Error("This review page is not active right now.");
     // A QR tied to one location decides the location on the server too: whatever the browser sends, the review is
@@ -478,8 +483,57 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     });
     const dynamicTicked = verifiedDynamicAspects(data.experienceAspects, allowedDynamic);
     const ticked = [...new Set([...dbTicked, ...dynamicTicked])];
+    const verifiedOrderedItems: string[] = [];
+    const verifiedOrderedMeta: VerifiedOrderItem[] = [];
+    if (verifiedOrderBundle && Array.isArray(data.orderedItems)) {
+      const seenOrd = new Set<string>();
+      for (const rawItem of data.orderedItems) {
+        const cleanItem = rawItem.trim().slice(0, 100);
+        const norm = normalizeOrderLabel(cleanItem);
+        if (!norm || seenOrd.has(norm)) continue;
+        const allowed = verifiedOrderBundle.allowedItems.get(norm);
+        if (!allowed) continue;
+        seenOrd.add(norm);
+        verifiedOrderedItems.push(allowed.name);
+        verifiedOrderedMeta.push(allowed);
+      }
+    }
+    const verifiedOrderKeywords: string[] = [];
+    if (Array.isArray(data.orderKeywords)) {
+      const tickedNorm = new Set(ticked.map((t) => normalizeOrderLabel(t)));
+      const seenKw = new Set<string>();
+      for (const rawKw of data.orderKeywords) {
+        const kw = cleanOrderKeyword(rawKw);
+        if (!kw || unsafeContentReason(kw)) continue;
+        const norm = normalizeOrderLabel(kw);
+        if (!norm || seenKw.has(norm) || tickedNorm.has(norm)) continue;
+        seenKw.add(norm);
+        verifiedOrderKeywords.push(kw);
+        if (verifiedOrderKeywords.length >= 12) break;
+      }
+    }
+    const pickedAndSubNorms = new Set([
+      ...picked.map((s) => normalizeOrderLabel(s.name)),
+      ...subServices.map((s) => normalizeOrderLabel(s)),
+    ]);
+    const extraOrderedForPrompt = verifiedOrderedItems.filter((item) => !pickedAndSubNorms.has(normalizeOrderLabel(item)));
+    const orderedDiet = resolveOrderDiet(verifiedOrderedMeta);
+    const combinedServiceCategory =
+      !orderedDiet
+        ? effectiveServiceCategory
+        : !effectiveServiceCategory || effectiveServiceCategory === "General" || effectiveServiceCategory === orderedDiet
+          ? orderedDiet
+          : "Veg & Non-Veg";
     const verifiedStaffNotesText = Object.values(verifiedRawStaffNotes).join(" ").trim();
-    if (!isOneClickAllowed && !hasEnoughToWrite(picked.length, data.experience, ticked.length, verifiedStaffNotesText)) {
+    if (
+      !isOneClickAllowed &&
+      !hasEnoughToWrite(
+        picked.length + verifiedOrderedItems.length,
+        data.experience,
+        ticked.length + verifiedOrderKeywords.length,
+        verifiedStaffNotesText,
+      )
+    ) {
       throw new Error("Pick a service or tell us a little about your visit first.");
     }
     const reviewFor = journey.pageDesign?.custom.askReviewFor
@@ -508,12 +562,12 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       reviewerGender: gender,
       ...(reviewFor ? { reviewFor } : {}),
       rating: data.rating,
-      serviceName: main?.name ?? "",
-      mainItem: primary,
-      combinedServices: combined,
+      serviceName: main?.name ?? (picked.length === 0 ? (verifiedOrderedItems[0] ?? "") : ""),
+      mainItem: primary || (picked.length === 0 ? (verifiedOrderedItems[0] ?? "") : ""),
+      combinedServices: combined || (picked.length === 0 ? verifiedOrderedItems.join(", ") : ""),
       selectedGroups,
       serviceType: effectiveServiceType,
-      serviceCategory: effectiveServiceCategory,
+      serviceCategory: combinedServiceCategory,
       staff,
       ...(verifiedStaffMembers.length > 0 ? { staffMembers: verifiedStaffMembers } : {}),
       ...(Object.keys(verifiedStaffNotes).length > 0 ? { staffNotes: verifiedStaffNotes } : {}),
@@ -522,6 +576,9 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       tone: choice.tone,
       length: choice.length,
       checklist: ticked,
+      ...(extraOrderedForPrompt.length > 0 ? { orderedItems: extraOrderedForPrompt } : {}),
+      ...(verifiedOrderBundle?.order.mode ? { orderMode: verifiedOrderBundle.order.mode } : {}),
+      ...(verifiedOrderKeywords.length > 0 ? { orderKeywords: verifiedOrderKeywords } : {}),
       ...(checked.answers.length > 0 ? { journeyAnswers: checked.answers } : {}),
       customInstructions,
       allowedAngles: settings.angles,
@@ -548,7 +605,9 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       business.location,
       ...picked.map((s) => s.name),
       ...subServices,
+      ...verifiedOrderedItems,
       ...ticked,
+      ...verifiedOrderKeywords,
       ...verifiedStaffMembers.map((m) => m.name),
     ];
     const recentDiversity = summarizeRecentDrafts(recentTexts, ignoreFactWords);
@@ -601,9 +660,11 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const savedExperience = [data.experience.trim(), staffNoteSummary].filter(Boolean).join(" — ").slice(0, 1000);
     const payload = {
       id: draftId, client_token: token, business_id: business.id, rating: data.rating,
-      services: picked.map(service => service.name), sub_services: subServices,
+      services: picked.map(service => service.name),
+      sub_services: [...new Set([...subServices, ...verifiedOrderedItems])],
       staff_name: formatStaffNames(verifiedStaffMembers.length > 0 ? verifiedStaffMembers : staff ? [staff] : []), language: choice.language, tone: choice.tone,
-      length: choice.length, experience: savedExperience, checklist: ticked,
+      length: choice.length, experience: savedExperience,
+      checklist: [...new Set([...ticked, ...verifiedOrderKeywords])],
       similarity: 0, draft: "", source: cleanSource(data.source), answers: checked.answers,
       // Snapshot kept with the draft so reports survive a renamed or removed location; the note is unverified customer text.
       location_id: place?.id ?? "", location_name: place?.name ?? "", location_type: place ? place.type : otherPlace ? "other" : "",
@@ -650,7 +711,6 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       console.warn("review_quality_check", JSON.stringify({ language: choice.language, length: choice.length, ...qualityTelemetry }));
     }
     if (!review || !reviewDraftTextFits(review)) throw new Error("The original review could not be saved. Check its status before trying again.");
-    const { unsafeContentReason, UNSAFE_CONTENT_MESSAGE, revealsPrivateGuidance } = await import("./review-safety");
     const unsafe = unsafeContentReason(review) ?? (revealsPrivateGuidance(review, customInstructions) ? "private_guidance" : null);
     if (unsafe) {
       // Never show or save it; close the job so recovery cannot bring it back.
@@ -846,4 +906,104 @@ export async function loadPublicBusinessTheme(key: string) {
     }
     return resolveBusinessThemeWithCatalog(data);
   }
+}
+
+async function loadVerifiedOrderWithCatalog(
+  businessId: string,
+  orderId: string,
+  token: string,
+): Promise<{ order: PublicOrderReviewContext; allowedItems: Map<string, VerifiedOrderItem> } | null> {
+  const { orderTokenMatches } = await import("./order-token.server");
+  if (!(await orderTokenMatches(orderId, token))) return null;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { asUntypedDb } = await import("./untyped-db");
+  const db = asUntypedDb(supabaseAdmin);
+
+  const [ordRes, catRes] = await Promise.all([
+    db
+      .from<{
+        id: string;
+        business_id: string;
+        order_no?: number | string | null;
+        mode?: string | null;
+        order_type?: string | null;
+        table_label?: string | null;
+        items?: unknown;
+        created_at?: string | null;
+      }>("customer_orders")
+      .select("id, business_id, order_no, mode, order_type, table_label, items, created_at")
+      .eq("id", orderId)
+      .eq("business_id", businessId)
+      .maybeSingle(),
+    db
+      .from<{
+        name?: string | null;
+        category?: string | null;
+        diet?: string | null;
+        spice_level?: string | null;
+        menu_window?: string | null;
+      }>("catalog_items")
+      .select("name, category, diet, spice_level, menu_window")
+      .eq("business_id", businessId),
+  ]);
+
+  if (ordRes.error || !ordRes.data) return null;
+  const ord = ordRes.data;
+  const catalogByNorm = new Map<string, VerifiedOrderItem>();
+  for (const c of catRes.data ?? []) {
+    const clean = String(c.name ?? "").trim();
+    const norm = normalizeOrderLabel(clean);
+    if (!norm) continue;
+    catalogByNorm.set(norm, {
+      name: clean,
+      qty: 1,
+      ...(c.diet ? { diet: String(c.diet) } : {}),
+      ...(c.category ? { category: String(c.category) } : {}),
+      ...(c.spice_level ? { spiceLevel: String(c.spice_level) } : {}),
+      ...(c.menu_window ? { menuWindow: String(c.menu_window) } : {}),
+    });
+  }
+
+  const rawItems = Array.isArray(ord.items) ? ord.items : [];
+  const items: VerifiedOrderItem[] = [];
+  const allowedItems = new Map<string, VerifiedOrderItem>(catalogByNorm);
+  for (const it of rawItems) {
+    if (!it || typeof it !== "object") continue;
+    const rec = it as Record<string, unknown>;
+    const cleanName = String(rec["name"] ?? "").trim().slice(0, 100);
+    const norm = normalizeOrderLabel(cleanName);
+    if (!norm) continue;
+    const cat = catalogByNorm.get(norm);
+    const entry: VerifiedOrderItem = {
+      name: cleanName,
+      qty: Math.max(1, Number(rec["qty"] ?? 1) || 1),
+      ...(typeof rec["diet"] === "string" && rec["diet"] ? { diet: rec["diet"] } : cat?.diet ? { diet: cat.diet } : {}),
+      ...(cat?.category ? { category: cat.category } : {}),
+      ...(cat?.spiceLevel ? { spiceLevel: cat.spiceLevel } : {}),
+      ...(cat?.menuWindow ? { menuWindow: cat.menuWindow } : {}),
+    };
+    items.push(entry);
+    allowedItems.set(norm, entry);
+  }
+
+  return {
+    order: {
+      orderId: ord.id,
+      orderNo: Number(ord.order_no ?? 0),
+      mode: String(ord.mode || ord.order_type || "dine_in"),
+      tableLabel: String(ord.table_label ?? ""),
+      createdAt: String(ord.created_at ?? ""),
+      items,
+    },
+    allowedItems,
+  };
+}
+
+export async function loadPublicOrderReviewContext(
+  businessId: string,
+  orderId: string,
+  token: string,
+): Promise<PublicOrderReviewContext | null> {
+  const bundle = await loadVerifiedOrderWithCatalog(businessId, orderId, token).catch(() => null);
+  return bundle ? bundle.order : null;
 }

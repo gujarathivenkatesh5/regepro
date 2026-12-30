@@ -151,6 +151,12 @@ export type PromptInput = {
   avoidWords?: string[];
   /** True when generated via One-Click Review without specific services/highlights/staff. */
   oneClick?: boolean;
+  /** Customer-confirmed dishes/items from a post-order review link. */
+  orderedItems?: string[];
+  /** Verified order channel (dine_in / delivery / pickup / takeaway) for factual context. */
+  orderMode?: string;
+  /** Additional keywords confirmed by the customer (from owner design + custom tags). */
+  orderKeywords?: string[];
   /** A previous draft for the same customer that the new one must not resemble. */
   avoidDraft?: string;
   random?: () => number;
@@ -372,6 +378,34 @@ export function buildReviewPrompt(p: PromptInput): string {
     );
   }
   if (checklist.length) context.push(`**Experiences the customer ticked:** "${checklist.join(", ")}"`);
+  if (p.orderedItems && p.orderedItems.length > 0) {
+    const cleanOrdered = p.orderedItems.map((x) => x.replace(/"/g, "'").trim()).filter(Boolean);
+    if (cleanOrdered.length > 0) {
+      context.push(
+        `**Ordered Dishes / Items Confirmed by Customer (weave naturally using Item blending style; mention ONLY items listed here, never unmentioned dishes):** "${cleanOrdered.join(", ")}"`,
+      );
+    }
+  }
+  if (p.orderKeywords && p.orderKeywords.length > 0) {
+    const cleanKws = p.orderKeywords.map((x) => x.replace(/"/g, "'").trim()).filter(Boolean);
+    if (cleanKws.length > 0) {
+      context.push(
+        `**Additional Focus Keywords Chosen by Customer (express naturally as authentic observations without stiff keyword stuffing):** "${cleanKws.join(", ")}"`,
+      );
+    }
+  }
+  if (p.orderMode?.trim()) {
+    const mode = p.orderMode.trim().toLowerCase();
+    const modeNote =
+      mode === "delivery"
+        ? "This was a delivery order (do NOT mention dining seating, tables, or restaurant ambience)."
+        : mode === "pickup" || mode === "takeaway"
+          ? "This was a takeaway / pickup order (do NOT mention table seating)."
+          : mode === "dine_in"
+            ? "This was a dine-in order at the restaurant."
+            : "";
+    if (modeNote) context.push(`**Order Channel (STRICT context):** ${modeNote}`);
+  }
   if (journeyAnswers.length) {
     const qaLines = journeyAnswers
       .map((a) => `${a.question.replace(/"/g, "'")}: "${a.answer.replace(/"/g, "'")}"`)
@@ -402,6 +436,8 @@ export function buildReviewPrompt(p: PromptInput): string {
     !p.serviceName.trim() &&
     !p.combinedServices.trim() &&
     checklist.length === 0 &&
+    !(p.orderedItems && p.orderedItems.length > 0) &&
+    !(p.orderKeywords && p.orderKeywords.length > 0) &&
     experience.length < 10 &&
     confirmedList.length === 0;
   if (isSparseOneClick) {

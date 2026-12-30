@@ -1,7 +1,7 @@
 // Single shared state & rules hook consumed by ALL 10 public review page styles.
 // Guarantees zero duplicate logic, strict adherence to review-rules / review-page-config,
 // and explicit click-only AI generation (src/components/review/AGENTS.md).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   findRelatedAddOnServices,
   resolveDynamicAspects,
@@ -23,7 +23,22 @@ import {
 } from "@/lib/review-rules";
 import type { BusinessTypeId } from "@/lib/business-types";
 import type { WriterOptions } from "@/components/review/ReviewOptions";
-import type { ButtonStyle, CardStyle, OneClickConfig, ReviewForMode } from "@/lib/review-page-styles";
+import {
+  DEFAULT_ORDER_REVIEW_CONFIG,
+  DEFAULT_REVIEW_PAGE_STYLE,
+  type ButtonStyle,
+  type CardStyle,
+  type OneClickConfig,
+  type OrderReviewConfig,
+  type ReviewForMode,
+  type ReviewPageStyleId,
+} from "@/lib/review-page-styles";
+import {
+  cleanOrderKeyword,
+  deriveOrderReviewSeed,
+  normalizeOrderLabel,
+  type PublicOrderReviewContext,
+} from "@/lib/order-review";
 
 export type WriterInput = {
   serviceIds: string[];
@@ -45,6 +60,10 @@ export type WriterInput = {
   reviewForNote?: string;
   /** True when initiated from the owner-enabled One-Click Review page style. */
   oneClick?: boolean;
+  /** Customer-confirmed ordered dishes from an order review link (never forced if removed). */
+  orderedItems?: string[];
+  /** Customer-confirmed additional keywords from an order review link. */
+  orderKeywords?: string[];
   experience: string;
 };
 
@@ -87,6 +106,12 @@ export type ReviewWriterProps = {
   focusStaffSignal?: number;
   /** Owner-managed settings for Style 10 (One-Click Review). */
   oneClickConfig?: OneClickConfig;
+  /** Active review page style ID (used to adapt order keyword behavior cleanly). */
+  styleId?: ReviewPageStyleId;
+  /** Verified order loaded from ?order=<id>&t=<token> (absent on all standard QR/direct flows). */
+  orderContext?: PublicOrderReviewContext | null;
+  /** Owner-configured post-order auto-selection & keyword behavior. */
+  orderReviewConfig?: OrderReviewConfig;
 };
 
 type QuickPromptSet = {
@@ -391,6 +416,61 @@ export function useReviewWriterState(props: ReviewWriterProps) {
   const [reviewForMode, setReviewForMode] = useState<ReviewForMode>("");
   const [reviewForRelation, setReviewForRelation] = useState("");
   const [reviewForNote, setReviewForNote] = useState("");
+  const [orderedDishes, setOrderedDishes] = useState<string[]>([]);
+  const [availableOrderDishes, setAvailableOrderDishes] = useState<string[]>([]);
+  const [orderKeywords, setOrderKeywords] = useState<string[]>([]);
+  const [orderSuggestedKeywords, setOrderSuggestedKeywords] = useState<string[]>([]);
+  const seededOrderIdRef = useRef<string | null>(null);
+
+  // Seed initial ordered dishes & style-aware keywords ONCE per order link.
+  // Customers can freely add or remove items afterward without any effect overwriting them.
+  useEffect(() => {
+    const order = props.orderContext;
+    if (!order) return;
+    if (seededOrderIdRef.current === order.orderId) return;
+    seededOrderIdRef.current = order.orderId;
+    const cfg = props.orderReviewConfig ?? DEFAULT_ORDER_REVIEW_CONFIG;
+    const initialAspects = resolveDynamicAspects({
+      businessType,
+      industryCategory,
+      industrySubcategory,
+      industryItem,
+      customSubcategory,
+      selectedServices: [],
+      selectedSubServices: [],
+      ownerChecklist: checklist,
+      maxItems: 24,
+    });
+    const seed = deriveOrderReviewSeed({
+      order,
+      services,
+      checklist,
+      dynamicAspects: initialAspects,
+      activeStyle: props.styleId ?? DEFAULT_REVIEW_PAGE_STYLE,
+      config: cfg,
+      oneClickQuickVibes: props.oneClickConfig?.quickVibes ?? [],
+    });
+    setAvailableOrderDishes(seed.availableOrderItems);
+    setOrderSuggestedKeywords(seed.suggestedKeywords);
+    if (seed.serviceIds.length > 0) setServiceIds(seed.serviceIds);
+    if (seed.subServices.length > 0) setSubs(seed.subServices);
+    if (seed.orderedItems.length > 0) setOrderedDishes(seed.orderedItems);
+    if (seed.checklistIds.length > 0) setTicked(seed.checklistIds);
+    if (seed.aspects.length > 0) setPickedAspects(seed.aspects);
+    if (seed.keywords.length > 0) setOrderKeywords(seed.keywords);
+  }, [
+    props.orderContext,
+    props.orderReviewConfig,
+    props.styleId,
+    props.oneClickConfig?.quickVibes,
+    services,
+    checklist,
+    businessType,
+    industryCategory,
+    industrySubcategory,
+    industryItem,
+    customSubcategory,
+  ]);
 
   const copy = useMemo(() => reviewPageUiCopy(options.language), [options.language]);
   const quickPrompts = useMemo<QuickPromptSet>(() => {
@@ -458,11 +538,11 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     combinedExperience.length >= MIN_EXPERIENCE_LENGTH ||
     staffNotesText.length >= MIN_EXPERIENCE_LENGTH;
   const highlightCount =
-    tickedVisible.length + activeAspects.length + (otherHighlight.trim().length >= 3 ? 1 : 0);
+    tickedVisible.length + activeAspects.length + orderKeywords.length + (otherHighlight.trim().length >= 3 ? 1 : 0);
   const ready = hasEnoughToWrite(
-    chosen.length,
+    chosen.length + orderedDishes.length,
     combinedExperience,
-    tickedVisible.length + activeAspects.length,
+    tickedVisible.length + activeAspects.length + orderKeywords.length,
     staffNotesText,
   );
 
@@ -512,6 +592,72 @@ export function useReviewWriterState(props: ReviewWriterProps) {
 
   function toggleAspect(label: string) {
     setPickedAspects((cur) => (cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label]));
+  }
+
+  function toggleOrderedDish(dishName: string) {
+    const clean = dishName.trim().slice(0, 100);
+    if (!clean) return;
+    const norm = normalizeOrderLabel(clean);
+    setOrderedDishes((cur) =>
+      cur.some((d) => normalizeOrderLabel(d) === norm)
+        ? cur.filter((d) => normalizeOrderLabel(d) !== norm)
+        : [...cur, clean].slice(0, 20),
+    );
+  }
+
+  function addCustomOrderDish(raw: string): boolean {
+    const clean = raw.replace(/[\r\n\t<>`{}[\]\\|"]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
+    if (clean.length < 2) return false;
+    const norm = normalizeOrderLabel(clean);
+    setAvailableOrderDishes((cur) =>
+      cur.some((d) => normalizeOrderLabel(d) === norm) ? cur : [...cur, clean].slice(0, 25),
+    );
+    setOrderedDishes((cur) =>
+      cur.some((d) => normalizeOrderLabel(d) === norm) ? cur : [...cur, clean].slice(0, 20),
+    );
+    return true;
+  }
+
+  function toggleOrderKeyword(raw: string) {
+    const kw = cleanOrderKeyword(raw);
+    if (!kw) return;
+    const norm = normalizeOrderLabel(kw);
+    const isActive = orderKeywords.some((k) => normalizeOrderLabel(k) === norm);
+    if (isActive) {
+      setOrderKeywords((cur) => cur.filter((k) => normalizeOrderLabel(k) !== norm));
+      setOrderSuggestedKeywords((cur) =>
+        cur.some((k) => normalizeOrderLabel(k) === norm) ? cur : [...cur, kw].slice(0, 14),
+      );
+    } else {
+      setOrderKeywords((cur) => (cur.length >= 16 ? cur : [...cur, kw]));
+      setOrderSuggestedKeywords((cur) => cur.filter((k) => normalizeOrderLabel(k) !== norm));
+    }
+  }
+
+  function addCustomOrderKeyword(raw: string): boolean {
+    const kw = cleanOrderKeyword(raw);
+    if (!kw) return false;
+    const norm = normalizeOrderLabel(kw);
+    setOrderKeywords((cur) =>
+      cur.some((k) => normalizeOrderLabel(k) === norm) ? cur : [...cur, kw].slice(0, 16),
+    );
+    setOrderSuggestedKeywords((cur) => cur.filter((k) => normalizeOrderLabel(k) !== norm));
+    return true;
+  }
+
+  function clearOrderSelections() {
+    const allKw = [...orderKeywords, ...orderSuggestedKeywords];
+    const dedup: string[] = [];
+    const seen = new Set<string>();
+    for (const k of allKw) {
+      const n = normalizeOrderLabel(k);
+      if (!n || seen.has(n)) continue;
+      seen.add(n);
+      dedup.push(k);
+    }
+    setOrderedDishes([]);
+    setOrderKeywords([]);
+    setOrderSuggestedKeywords(dedup.slice(0, 14));
   }
 
   function toggleStaffMember(name: string) {
@@ -623,6 +769,8 @@ export function useReviewWriterState(props: ReviewWriterProps) {
               : {}),
           }
         : {}),
+      ...(orderedDishes.length > 0 ? { orderedItems: orderedDishes } : {}),
+      ...(orderKeywords.length > 0 ? { orderKeywords } : {}),
       ...(overrides?.oneClick ? { oneClick: true } : {}),
       experience: combinedText,
     };
@@ -702,6 +850,15 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     insertStarterPhrase,
     handleVoiceText,
     resetSelections,
+    orderedDishes,
+    availableOrderDishes,
+    orderKeywords,
+    orderSuggestedKeywords,
+    toggleOrderedDish,
+    addCustomOrderDish,
+    toggleOrderKeyword,
+    addCustomOrderKeyword,
+    clearOrderSelections,
     submit,
     submitOneClick,
   };

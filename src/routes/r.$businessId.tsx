@@ -33,7 +33,13 @@ import { mayStartNewReview, nextReviewAction, reviewNeedsRecovery, REVIEW_RECOVE
 import { getReviewGeneration } from "@/lib/review-job.functions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getDefaultReviewPlatform, getPublicReviewDestinations, getPublicReviewLocations, getReviewQrContext, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
-import { getPublicReviewBusiness, getPublicReviewConfig, getPublicQrAvailable, getPublicBusinessTheme } from "@/lib/public-review.functions";
+import {
+  getPublicBusinessTheme,
+  getPublicOrderReviewContext,
+  getPublicQrAvailable,
+  getPublicReviewBusiness,
+  getPublicReviewConfig,
+} from "@/lib/public-review.functions";
 import { withQrStaff, type StaffLookup } from "@/lib/staff-review-link";
 import { StaffQrCard } from "@/components/review/StaffQrCard";
 import { refineReviewDraft, trackEvent } from "@/lib/growth-public.functions";
@@ -65,15 +71,25 @@ import { resolveWriterChoice, buildStaffList, businessAvailability, filterServic
 
 export const Route = createFileRoute("/r/$businessId")({
   staticData: { sitemap: false },
-  validateSearch: z.object({ src: z.string().max(60).optional(), staff: z.string().max(40).optional() }),
-  loaderDeps: ({ search }) => ({ staff: search.staff ?? "", src: search.src ?? "" }),
+  validateSearch: z.object({
+    src: z.string().max(60).optional(),
+    staff: z.string().max(40).optional(),
+    order: z.string().uuid().optional(),
+    t: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+  }),
+  loaderDeps: ({ search }) => ({
+    staff: search.staff ?? "",
+    src: search.src ?? "",
+    order: search.order ?? "",
+    t: search.t ?? "",
+  }),
   loader: async ({ params, deps }) => {
     const key = await routeBusinessKey(params.businessId);
     if (!key) throw notFound();
     // A staff QR (?staff=<code>) is verified on the server for this exact business — never swapped for someone else.
     if (!(await getPublicQrAvailable({ data: { businessId: key, source: deps.src } }))) throw notFound();
     const qrSource = cleanSource(deps.src);
-    const [data, qrStaff, destinations, defaultPlatform, locations, qrContext, businessTheme] = await Promise.all([
+    const [data, qrStaff, destinations, defaultPlatform, locations, qrContext, businessTheme, orderReview] = await Promise.all([
       getPublicReviewBusiness({ data: { id: key } }),
       deps.staff || deps.src
         ? getReviewStaff({ data: { businessId: key, ...(deps.staff ? { code: deps.staff } : {}), ...(deps.src ? { src: deps.src } : {}) } }).catch((): StaffLookup => ({ state: "error" }))
@@ -87,9 +103,13 @@ export const Route = createFileRoute("/r/$businessId")({
       qrSource ? getReviewQrContext({ data: { businessId: key, src: qrSource } }) : Promise.resolve<QrContext | null>(null),
       // Preload owner/admin theme during SSR so the page paints the right palette and light/dark mode on frame 0.
       getPublicBusinessTheme({ data: { id: key } }).catch(() => null),
+      // Only load verified order context when opened from a post-order review link (?order=<uuid>&t=<hmac>).
+      deps.order && deps.t
+        ? getPublicOrderReviewContext({ data: { businessId: key, orderId: deps.order, token: deps.t } }).catch(() => null)
+        : Promise.resolve(null),
     ]);
     if (!data.business) throw notFound();
-    return { ...data, qrStaff, destinations: destinations as PublicPlatformRow[], defaultPlatform, locations, qrContext, businessTheme };
+    return { ...data, qrStaff, destinations: destinations as PublicPlatformRow[], defaultPlatform, locations, qrContext, businessTheme, orderReview };
   },
   head: ({ loaderData }) => {
     const b = loaderData?.business;
@@ -156,7 +176,8 @@ function safeSessionJson<T>(key: string, fallback: T): T {
 }
 
 function ReviewPage() {
-  const { business: b, team, services, checklist, settings, journey, qrStaff, destinations, defaultPlatform, locations, qrContext, businessTheme } = Route.useLoaderData();
+  const { business: b, team, services, checklist, settings, journey, qrStaff, destinations, defaultPlatform, locations, qrContext, businessTheme, orderReview } = Route.useLoaderData();
+  const routeSearch = Route.useSearch();
   const qrLocked = qrPlace(qrContext, locations).locked;
   useBusinessPageTheme(Route.useParams().businessId, businessTheme);
   const scanned = qrStaff.state === "ok" ? qrStaff.staff : null;
@@ -485,6 +506,9 @@ function ReviewPage() {
       id: requestKey,
       input: {
         businessId: business.id, rating, gender, ...input, ...opts, source, answers, staffCode: scanned?.code || null, requestKey,
+        ...(orderReview && routeSearch.order && routeSearch.t
+          ? { orderId: orderReview.orderId, orderToken: routeSearch.t }
+          : {}),
         ...(showAllGenderStaff && hiddenGenderStaffCount > 0 ? { includeOtherGenderStaff: true } : {}),
         locationId: place.kind === "location" ? place.id : null, locationOther: place.kind === "other", locationNote: place.kind === "other" ? place.note.trim() : "",
       },
@@ -783,6 +807,8 @@ function ReviewPage() {
           showLanguageChoice={pageDesign.custom.allowCustomerLanguageChoice}
           askReviewFor={pageDesign.custom.askReviewFor}
           oneClickConfig={pageDesign.oneClick}
+          orderContext={orderReview}
+          orderReviewConfig={pageDesign.orderReview}
           focusStaffSignal={focusStaffSignal}
           onWrite={(v) => placeOk() && answersOk() && write(v)}
           {...(gender && hiddenGenderStaffCount > 0

@@ -29,6 +29,11 @@ export const reviewGenerationInputSchema = z.object({
   includeOtherGenderStaff: z.boolean().optional(),
   /** True when initiated from the owner-enabled One-Click Review page style. Verified server-side. */
   oneClick: z.boolean().optional(),
+  /** Optional verified post-order review context (?order=...&t=...). Customer selections below remain optional and editable. */
+  orderId: z.string().uuid().optional(),
+  orderToken: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+  orderedItems: z.array(z.string().trim().min(1).max(100)).max(25).optional(),
+  orderKeywords: z.array(z.string().trim().min(1).max(48)).max(16).optional(),
   staffCode: z.string().max(40).nullable().optional(),
   experience: z.string().trim().max(1000),
   language: z.enum(REVIEW_LANGUAGES),

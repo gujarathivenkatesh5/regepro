@@ -39,6 +39,7 @@ import { invalidateBusinessConfig } from "@/lib/config-sync";
 import { parseJourney } from "@/lib/review-journey";
 import {
   ALLOWED_REVIEW_FONTS,
+  cleanOrderKeyword,
   ANIMATION_PRESETS,
   ANIMATION_SPEEDS,
   BACKGROUND_MODES,
@@ -47,9 +48,13 @@ import {
   categoryDefaultStyle,
   DEFAULT_CUSTOM_DESIGN,
   DEFAULT_ONE_CLICK_CONFIG,
+  DEFAULT_ORDER_KEYWORD_SUGGESTIONS,
+  DEFAULT_ORDER_REVIEW_CONFIG,
   DEFAULT_PAGE_DESIGN,
   getStyleMeta,
   ONE_CLICK_PRESETS_MAX,
+  ORDER_REVIEW_BEHAVIORS,
+  ORDER_REVIEW_KEYWORDS_MAX,
   parsePageDesign,
   REVIEW_PAGE_STYLES,
   reviewDesignCssVars,
@@ -61,6 +66,8 @@ import {
   type ButtonStyle,
   type CardStyle,
   type OneClickConfig,
+  type OrderReviewBehavior,
+  type OrderReviewConfig,
   type ReviewPageDesignConfig,
   type ReviewPageStyleId,
   type TransitionStyle,
@@ -269,6 +276,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
   const [busy, setBusy] = useState(false);
   const [genderBusy, setGenderBusy] = useState(false);
   const [newVibeText, setNewVibeText] = useState("");
+  const [newOrderKeyword, setNewOrderKeyword] = useState("");
 
   const q = useQuery({
     queryKey: ["public-review-design", businessId],
@@ -510,6 +518,32 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
     setNewVibeText("");
   }
 
+  function updateOrderReview<K extends keyof OrderReviewConfig>(
+    key: K,
+    value: OrderReviewConfig[K],
+  ) {
+    setDesign((prev) => ({
+      ...prev,
+      orderReview: { ...DEFAULT_ORDER_REVIEW_CONFIG, ...prev.orderReview, [key]: value },
+    }));
+  }
+
+  function addOrderKeyword(raw = newOrderKeyword) {
+    const clean = cleanOrderKeyword(raw);
+    if (!clean) return;
+    const current = design.orderReview.additionalKeywords;
+    if (current.length >= ORDER_REVIEW_KEYWORDS_MAX) {
+      toast.info(`Maximum ${ORDER_REVIEW_KEYWORDS_MAX} additional order keywords allowed.`);
+      return;
+    }
+    if (current.some((v) => v.toLowerCase() === clean.toLowerCase())) {
+      if (raw === newOrderKeyword) setNewOrderKeyword("");
+      return;
+    }
+    updateOrderReview("additionalKeywords", [...current, clean]);
+    if (raw === newOrderKeyword) setNewOrderKeyword("");
+  }
+
   function setLocationOverride(locId: string, value: string) {
     setDesign((prev) => {
       const nextOverrides = { ...prev.locationOverrides };
@@ -525,6 +559,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
       locationOverrides: {},
       custom: { ...DEFAULT_CUSTOM_DESIGN },
       oneClick: { ...DEFAULT_ONE_CLICK_CONFIG },
+      orderReview: { ...DEFAULT_ORDER_REVIEW_CONFIG },
     };
     setDesign(reset);
     void saveDesign(reset, `Restored default style (${getStyleMeta(recommendedId).name})`);
@@ -1173,6 +1208,130 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
               />
               <span>Allow optional details drawer (services, staff &amp; notes)</span>
             </label>
+          </div>
+        </div>
+
+        {/* Post-Order Link Behaviour & Additional Keywords */}
+        <div className="grid min-w-0 gap-4 rounded-2xl border border-primary/20 bg-primary/[0.03] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="flex items-center gap-1.5 text-sm font-semibold">
+                <Sparkles className="size-4 text-primary" aria-hidden />
+                Post-order review behaviour (Order Links only)
+              </h4>
+              <p className="text-xs text-muted-foreground">
+                When a customer opens the review link after placing an order, automatically pre-select their ordered dishes and additional keywords matched to your active review page style. Normal QR &amp; direct review links stay unchanged, and customers can always add or remove any item or keyword.
+              </p>
+            </div>
+            <label className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium">
+              <Switch
+                checked={design.orderReview.autoSelectOrderedItems}
+                onCheckedChange={(v) => updateOrderReview("autoSelectOrderedItems", v)}
+              />
+              <span>Auto-select ordered dishes</span>
+            </label>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="ord-behavior">Additional keyword behaviour</Label>
+              <Select
+                value={design.orderReview.behavior}
+                onValueChange={(v) => updateOrderReview("behavior", v as OrderReviewBehavior)}
+              >
+                <SelectTrigger id="ord-behavior" className="h-9"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {ORDER_REVIEW_BEHAVIORS.map((b) => (
+                    <SelectItem key={b} value={b}>
+                      {b === "match_style"
+                        ? `Match selected style (${activeMeta.name})`
+                        : b === "dishes_and_keywords"
+                          ? "Ordered dishes + additional keywords"
+                          : "Ordered dishes only (no auto keywords)"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="rounded-xl border border-border/70 bg-card/65 p-2.5 text-xs text-muted-foreground">
+              <strong className="text-foreground">How this style behaves:</strong>{" "}
+              {design.orderReview.behavior === "dishes_only"
+                ? "Only the customer's ordered items are pre-selected; keywords appear as optional suggestions."
+                : design.style === "one_click" || design.style === "quick" || design.style === "emoji"
+                  ? "Pre-selects ordered dishes plus up to 3 concise focus keywords for fast 1-tap reviews."
+                  : "Pre-selects ordered dishes plus up to 5 context & owner focus keywords for detailed drafts."}
+            </div>
+          </div>
+
+          <div className="grid gap-2">
+            <Label htmlFor="ord-new-kw">
+              Additional keywords for order reviews ({design.orderReview.additionalKeywords.length}/{ORDER_REVIEW_KEYWORDS_MAX})
+            </Label>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                id="ord-new-kw"
+                maxLength={48}
+                className="min-w-[200px] flex-1"
+                value={newOrderKeyword}
+                onChange={(e) => setNewOrderKeyword(e.target.value)}
+                placeholder="e.g. Freshly prepared, Authentic taste, Neat packaging"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addOrderKeyword();
+                  }
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!newOrderKeyword.trim() || design.orderReview.additionalKeywords.length >= ORDER_REVIEW_KEYWORDS_MAX}
+                onClick={() => addOrderKeyword()}
+              >
+                <Plus className="size-3.5" aria-hidden /> Add keyword
+              </Button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {DEFAULT_ORDER_KEYWORD_SUGGESTIONS.filter(
+                (sugg) => !design.orderReview.additionalKeywords.some((k) => k.toLowerCase() === sugg.toLowerCase()),
+              ).map((sugg) => (
+                <button
+                  key={sugg}
+                  type="button"
+                  disabled={design.orderReview.additionalKeywords.length >= ORDER_REVIEW_KEYWORDS_MAX}
+                  onClick={() => addOrderKeyword(sugg)}
+                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-border bg-background/70 px-2.5 py-0.5 text-[11px] text-muted-foreground hover:border-primary/50 hover:text-foreground disabled:opacity-50"
+                >
+                  <Plus className="size-3" aria-hidden /> {sugg}
+                </button>
+              ))}
+            </div>
+            {design.orderReview.additionalKeywords.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {design.orderReview.additionalKeywords.map((kw) => (
+                  <span
+                    key={kw}
+                    className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-card px-2.5 py-1 text-xs font-medium"
+                  >
+                    <span>{kw}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${kw}`}
+                      onClick={() =>
+                        updateOrderReview(
+                          "additionalKeywords",
+                          design.orderReview.additionalKeywords.filter((x) => x !== kw),
+                        )
+                      }
+                      className="rounded-full p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

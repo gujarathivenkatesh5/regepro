@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowLeft, ArrowUp,
-  BrainCircuit, CheckCircle2, Copy, Download, Eye, EyeOff, Image as ImageIcon, Loader2, Lock, Nfc, Palette, QrCode,
+  BrainCircuit, CheckCircle2, Copy, Download, Eye, EyeOff, Image as ImageIcon, Link2, Loader2, Lock, Nfc, Palette, QrCode,
   Redo2, RefreshCw, RotateCw, Save, ScanLine, Shapes, Sparkles, Trash2, Type, Undo2, Unlock, Wand2, RectangleHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ import {
 } from "@/lib/print-card/model";
 import { formatSize } from "@/lib/print-card/units";
 import { uploadDesignImage } from "@/lib/print-card/assets";
+import { validateExternalImageUrl } from "@/lib/media-rules";
 import { DesignTypeSelect, SizeControls, type SizeTarget } from "./SizeControls";
 import { useDesignCategories, usePalettes, useSizePresets } from "./studio-data";
 import { OFFICIAL_PREFIX, type OfficialTemplate, designFromOfficial, hasNewerVersion } from "@/lib/print-card/official";
@@ -70,6 +71,8 @@ export function CardEditor({ business, sources, templates, initial, onClose, off
   const [scan, setScan] = useState<ScanResult[] | null>(null);
   const [snap, setSnap] = useState(true);
   const [clipboard, setClipboard] = useState<CardElement | null>(null);
+  const [addImgUrlOpen, setAddImgUrlOpen] = useState(false);
+  const [addImgUrl, setAddImgUrl] = useState("");
   /** Master Admin template editing saves images and presets as official ones. */
   const ownerId = saveOverride ? null : business.id;
   const categories = useDesignCategories();
@@ -507,6 +510,7 @@ export function CardEditor({ business, sources, templates, initial, onClose, off
                     finally { setBusy(null); }
                   }} />
                 </label>
+                <Button size="sm" variant={addImgUrlOpen ? "secondary" : "glass"} onClick={() => setAddImgUrlOpen((v) => !v)}><Link2 className="size-4" /> Image URL</Button>
                 <Button size="sm" variant="glass" onClick={() => addElement("image", { src: "{{logo}}", name: "Logo" })} disabled={!business.logo_url}><ImageIcon /> Logo</Button>
                 <Button size="sm" variant="glass" onClick={() => addElement("shape")}><Shapes /> Shape</Button>
                 <Button size="sm" variant="glass" onClick={() => addElement("nfc")}><Nfc /> NFC icon</Button>
@@ -515,6 +519,46 @@ export function CardEditor({ business, sources, templates, initial, onClose, off
                 <Button size="sm" variant="glass" onClick={() => addElement("qr", { qrSource: "primary", name: "QR code" })}><QrCode /> QR</Button>
                 <Button size="sm" variant="glass" onClick={() => addElement("qr")}><QrCode /> Second QR</Button>
               </div>
+              {addImgUrlOpen && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-background/70 p-2">
+                  <Input
+                    type="url"
+                    aria-label="Add image by URL"
+                    placeholder="https://example.com/image.png (saves storage)"
+                    maxLength={1000}
+                    value={addImgUrl}
+                    onChange={(e) => setAddImgUrl(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        const check = validateExternalImageUrl(addImgUrl);
+                        if (!check.ok) { toast.error(check.error); return; }
+                        addElement("image", { src: check.url, name: check.filename.slice(0, 40) || "Image" });
+                        setAddImgUrl("");
+                        setAddImgUrlOpen(false);
+                        toast.success("Image URL added (0 B storage)");
+                      }
+                    }}
+                    className="h-8 min-w-[180px] flex-1 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={!addImgUrl.trim()}
+                    onClick={() => {
+                      const check = validateExternalImageUrl(addImgUrl);
+                      if (!check.ok) { toast.error(check.error); return; }
+                      addElement("image", { src: check.url, name: check.filename.slice(0, 40) || "Image" });
+                      setAddImgUrl("");
+                      setAddImgUrlOpen(false);
+                      toast.success("Image URL added (0 B storage)");
+                    }}
+                  >
+                    Add URL
+                  </Button>
+                </div>
+              )}
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="second-qr">Second QR link (optional, e.g. website)</Label>
@@ -678,6 +722,10 @@ type AlignKey = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
 function ElementEditor({ el, onChange, onDelete, onDuplicate, onAlign, onUpload, canDelete, hasLogo }: {
   el: CardElement; onChange: (el: CardElement, commit?: boolean) => void; onDelete: () => void; onDuplicate: () => void; onAlign: (a: AlignKey) => void; onUpload: (f: File) => Promise<string>; canDelete: boolean; hasLogo: boolean;
 }) {
+  const [imgUrlDraft, setImgUrlDraft] = useState("");
+  useEffect(() => {
+    setImgUrlDraft(el.type === "image" && el.src && /^https:\/\//i.test(el.src) ? el.src : "");
+  }, [el.id, el.type, el.src]);
   const set = (patch: Partial<CardElement>, commit = true) => onChange({ ...el, ...patch }, commit);
   const alignButtons: { key: AlignKey; label: string; icon: ReactNode }[] = [
     { key: "left", label: "Align left", icon: <AlignStartVertical /> }, { key: "hcenter", label: "Centre horizontally", icon: <AlignCenterVertical /> }, { key: "right", label: "Align right", icon: <AlignEndVertical /> },
@@ -742,16 +790,53 @@ function ElementEditor({ el, onChange, onDelete, onDuplicate, onAlign, onUpload,
       )}
       {(el.type === "nfc" || el.type === "ai_brain") && <div className="grid gap-1"><Label className="text-xs">Icon colour</Label><Input type="color" className="h-9 p-1" value={el.color ?? "#000000"} onChange={(e) => set({ color: e.target.value })} /></div>}
       {el.type === "image" && (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="glass" disabled={!hasLogo} onClick={() => set({ src: "{{logo}}" })}>Use business logo</Button>
-          <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent">
-            Replace image
-            <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={async (e) => {
-              const f = e.target.files?.[0]; e.target.value = "";
-              if (!f) return;
-              try { set({ src: await onUpload(f) }); } catch (err) { toast.error(err instanceof Error ? err.message : "Couldn't upload that image"); }
-            }} />
-          </label>
+        <div className="grid gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="glass" disabled={!hasLogo} onClick={() => set({ src: "{{logo}}" })}>Use business logo</Button>
+            <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent">
+              Replace image
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={async (e) => {
+                const f = e.target.files?.[0]; e.target.value = "";
+                if (!f) return;
+                try { set({ src: await onUpload(f) }); } catch (err) { toast.error(err instanceof Error ? err.message : "Couldn't upload that image"); }
+              }} />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Input
+              type="url"
+              aria-label="Image URL"
+              placeholder="Or paste https:// image URL (saves storage)"
+              maxLength={1000}
+              value={imgUrlDraft}
+              onChange={(e) => setImgUrlDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const check = validateExternalImageUrl(imgUrlDraft);
+                  if (!check.ok) { toast.error(check.error); return; }
+                  set({ src: check.url });
+                  toast.success("Image URL updated (0 B storage)");
+                }
+              }}
+              className="h-8 min-w-[160px] flex-1 text-xs"
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={!imgUrlDraft.trim()}
+              onClick={() => {
+                const check = validateExternalImageUrl(imgUrlDraft);
+                if (!check.ok) { toast.error(check.error); return; }
+                set({ src: check.url });
+                toast.success("Image URL updated (0 B storage)");
+              }}
+              className="h-8 text-xs"
+            >
+              Use URL
+            </Button>
+          </div>
         </div>
       )}
       {el.type === "shape" && (

@@ -658,15 +658,10 @@ export function LandingEditor({
                         businessId={business.id}
                         category="campaign"
                         label="Upload cover image"
+                        urlInputId="hb-bg"
                         value={hero.settings["bgImage"] || ""}
                         onUploaded={(a) => setH("bgImage", a.url)}
                         onClear={() => setH("bgImage", "")}
-                      />
-                      <Input
-                        id="hb-bg"
-                        placeholder="Or paste https://…"
-                        value={hero.settings["bgImage"] ?? ""}
-                        onChange={(e) => setH("bgImage", e.target.value)}
                       />
                     </div>
                   </div>
@@ -717,16 +712,10 @@ export function LandingEditor({
                     businessId={business.id}
                     category="campaign"
                     label="Upload share image"
+                    urlInputId="le-og"
                     value={ogImage || ""}
                     onUploaded={(a) => touch(setOgImage)(a.url)}
                     onClear={() => touch(setOgImage)("")}
-                  />
-                  <Input
-                    id="le-og"
-                    maxLength={500}
-                    value={ogImage}
-                    onChange={(e) => touch(setOgImage)(e.target.value)}
-                    placeholder="Or paste https://…"
                   />
                 </div>
                 <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
@@ -1209,37 +1198,23 @@ function SectionFields({
               )}
               {items.extra &&
                 (s.type === "gallery" ? (
-                  <div className="grid gap-2">
-                    <MediaUploader
-                      businessId={businessId}
-                      category="gallery"
-                      label="Upload gallery image"
-                      value={it.extra || ""}
-                      onUploaded={(a) =>
-                        onChange({
-                          items: s.items.map((x, j) => (j === i ? { ...x, extra: a.url } : x)),
-                        })
-                      }
-                      onClear={() =>
-                        onChange({
-                          items: s.items.map((x, j) => (j === i ? { ...x, extra: "" } : x)),
-                        })
-                      }
-                    />
-                    <Input
-                      aria-label={items.extra}
-                      placeholder="Or paste https://…"
-                      maxLength={500}
-                      value={it.extra}
-                      onChange={(e) =>
-                        onChange({
-                          items: s.items.map((x, j) =>
-                            j === i ? { ...x, extra: e.target.value } : x,
-                          ),
-                        })
-                      }
-                    />
-                  </div>
+                  <MediaUploader
+                    businessId={businessId}
+                    category="gallery"
+                    label="Upload gallery image"
+                    urlInputLabel={items.extra}
+                    value={it.extra || ""}
+                    onUploaded={(a) =>
+                      onChange({
+                        items: s.items.map((x, j) => (j === i ? { ...x, extra: a.url } : x)),
+                      })
+                    }
+                    onClear={() =>
+                      onChange({
+                        items: s.items.map((x, j) => (j === i ? { ...x, extra: "" } : x)),
+                      })
+                    }
+                  />
                 ) : (
                   <Input
                     aria-label={items.extra}

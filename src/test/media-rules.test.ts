@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   buildStorageRelDir,
+  externalMediaUrl,
   formatBytes,
   isPathInsideRoot,
   sanitizeSvgContent,
   sniffFileSignature,
+  validateExternalImageUrl,
 } from "@/lib/media-rules";
 
 describe("VPS Media Storage rules", () => {
@@ -29,5 +31,25 @@ describe("VPS Media Storage rules", () => {
     expect(isPathInsideRoot("/var/www/rgp/uploads", "/var/www/rgp/uploads/businesses/1/a.webp")).toBe(true);
     expect(isPathInsideRoot("/var/www/rgp/uploads", "/etc/passwd")).toBe(false);
     expect(formatBytes(2048)).toBe("2.0 KB");
+  });
+
+  it("validates public https:// image URLs and rejects unsafe or local URLs", () => {
+    const ok = validateExternalImageUrl("  https://cdn.example.com/assets/logo.webp?v=2  ");
+    expect(ok).toEqual({ ok: true, url: "https://cdn.example.com/assets/logo.webp?v=2", filename: "logo.webp" });
+
+    expect(validateExternalImageUrl("").ok).toBe(false);
+    expect(validateExternalImageUrl("http://cdn.example.com/a.png").ok).toBe(false);
+    expect(validateExternalImageUrl("javascript:alert(1)").ok).toBe(false);
+    expect(validateExternalImageUrl("data:image/png;base64,AAA").ok).toBe(false);
+    expect(validateExternalImageUrl("https://localhost/a.png").ok).toBe(false);
+    expect(validateExternalImageUrl("https://127.0.0.1/a.png").ok).toBe(false);
+    expect(validateExternalImageUrl("https://192.168.1.5/a.png").ok).toBe(false);
+    expect(validateExternalImageUrl("https://169.254.169.254/meta").ok).toBe(false);
+    expect(validateExternalImageUrl("https://user:pass@cdn.example.com/a.png").ok).toBe(false);
+    expect(validateExternalImageUrl("https://cdn.example.com/bad(1).png").ok).toBe(false);
+
+    expect(externalMediaUrl({ externalUrl: "https://cdn.example.com/logo.png" })).toBe("https://cdn.example.com/logo.png");
+    expect(externalMediaUrl({ externalUrl: "http://cdn.example.com/logo.png" })).toBeNull();
+    expect(externalMediaUrl(null)).toBeNull();
   });
 });

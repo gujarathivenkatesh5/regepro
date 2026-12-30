@@ -1536,18 +1536,12 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
                 businessId={businessId}
                 category="branding"
                 label="Upload store cover banner"
+                urlInputId="sh-cover"
+                urlPlaceholder="Or paste https://example.com/images/cover.jpg"
                 value={s.cover_url || ""}
                 disabled={!perms.all}
                 onUploaded={(a) => setEdit({ ...s, cover_url: a.url })}
                 onClear={() => setEdit({ ...s, cover_url: "" })}
-              />
-              <Input
-                id="sh-cover"
-                disabled={!perms.all}
-                maxLength={1000}
-                placeholder="Or paste https://example.com/images/cover.jpg"
-                value={s.cover_url}
-                onChange={(e) => setEdit({ ...s, cover_url: e.target.value })}
               />
             </div>
             <div className="grid gap-1.5">

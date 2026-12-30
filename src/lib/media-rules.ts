@@ -149,3 +149,57 @@ export function formatBytes(bytes: number): string {
   const idx = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
   return `${(bytes / 1024 ** idx).toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
 }
+
+function isPrivateOrLocalHostname(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) {
+    return true;
+  }
+  if (/^127\.|^10\.|^192\.168\.|^169\.254\.|^0\./.test(h)) return true;
+  const m172 = h.match(/^172\.(\d+)\./);
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+  const m100 = h.match(/^100\.(\d+)\./);
+  if (m100 && Number(m100[1]) >= 64 && Number(m100[1]) <= 127) return true;
+  if (h === "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true;
+  return false;
+}
+
+/** Validates an external public https:// image link (zero server/bucket storage). */
+export function validateExternalImageUrl(
+  raw: string,
+): { ok: true; url: string; filename: string } | { ok: false; error: string } {
+  const v = raw.trim();
+  if (!v) return { ok: false, error: "Paste an https:// image URL." };
+  if (v.length > 1000) return { ok: false, error: "Image URL must be 1000 characters or less." };
+  if (/[\s<>'"()\\]/.test(v)) return { ok: false, error: "Image URL contains unsupported characters." };
+  let parsed: URL;
+  try {
+    parsed = new URL(v);
+  } catch {
+    return { ok: false, error: "Enter a valid public https:// image URL." };
+  }
+  if (parsed.protocol !== "https:") {
+    return { ok: false, error: "Only public https:// image links are supported." };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: "Image URL cannot contain embedded credentials." };
+  }
+  if (isPrivateOrLocalHostname(parsed.hostname) || !parsed.hostname.includes(".")) {
+    return { ok: false, error: "Enter a public https:// domain image URL." };
+  }
+  const normalized = parsed.toString();
+  if (/[\s<>'"()\\]/.test(normalized)) {
+    return { ok: false, error: "Image URL contains unsupported characters." };
+  }
+  const rawSeg = parsed.pathname.split("/").filter(Boolean).pop() ?? "";
+  const filename = decodeURIComponent(rawSeg).replace(/[^\w.-]/g, "-").slice(0, 120) || "external-image";
+  return { ok: true, url: normalized, filename };
+}
+
+/** Extracts an external https:// image URL stored in `vps_media_assets.variant_paths`. */
+export function externalMediaUrl(variantPaths: unknown): string | null {
+  if (!variantPaths || typeof variantPaths !== "object") return null;
+  const raw = (variantPaths as Record<string, unknown>)["externalUrl"];
+  if (typeof raw !== "string") return null;
+  return /^https:\/\/[^\s<>'"()\\]{4,1000}$/i.test(raw) ? raw : null;
+}

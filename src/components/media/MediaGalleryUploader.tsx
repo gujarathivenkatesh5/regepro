@@ -64,6 +64,7 @@ export function MediaGalleryUploader({
         businessId={businessId}
         category={mediaCategory}
         accessType={entityType === "document" ? "private" : "public"}
+        persistUrl
         label={label}
         onUploaded={(asset) => {
           void attachFn({

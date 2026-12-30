@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { externalMediaUrl } from "./media-rules";
 import { asUntypedDb } from "./untyped-db";
 
 const uuid = z.string().uuid();
@@ -141,6 +142,20 @@ export const getGrowthBrandStudio = createServerFn({ method: "POST" })
           ) / 10
         : 0;
 
+    const galleryRows = galRes.data ?? [];
+    const assetIds = [...new Set(galleryRows.map((g) => g.media_asset_id).filter(Boolean))];
+    const assetUrls = new Map<string, string>();
+    if (assetIds.length > 0) {
+      const { data: mediaRows } = await db
+        .from<{ id: string; variant_paths: unknown }>("vps_media_assets")
+        .select("id, variant_paths")
+        .in("id", assetIds);
+      for (const m of mediaRows ?? []) {
+        const ext = externalMediaUrl(m.variant_paths);
+        if (ext) assetUrls.set(m.id, ext);
+      }
+    }
+
     return {
       profile: profRes.data ?? {
         business_id: data.businessId,
@@ -159,11 +174,14 @@ export const getGrowthBrandStudio = createServerFn({ method: "POST" })
         icon_style_pref: "rounded_square" as const,
         pinned_tools: [],
       },
-      gallery: (galRes.data ?? []).map((g) => ({
-        ...g,
-        url: `/api/media/${g.media_asset_id}`,
-        thumbUrl: `/api/media/${g.media_asset_id}?variant=thumb`,
-      })),
+      gallery: galleryRows.map((g) => {
+        const ext = assetUrls.get(g.media_asset_id);
+        return {
+          ...g,
+          url: ext ?? `/api/media/${g.media_asset_id}`,
+          thumbUrl: ext ?? `/api/media/${g.media_asset_id}?variant=thumb`,
+        };
+      }),
       customIndustries: customIndRes.data ?? [],
       metrics: {
         totalCustomers: (custCountRes.data ?? []).length,
@@ -260,13 +278,14 @@ export const attachGalleryMedia = createServerFn({ method: "POST" })
     const userId = await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
     const { data: mediaRow, error: mediaErr } = await db
-      .from<{ id: string }>("vps_media_assets")
-      .select("id")
+      .from<{ id: string; variant_paths: unknown }>("vps_media_assets")
+      .select("id, variant_paths")
       .eq("id", data.mediaAssetId)
       .eq("business_id", data.businessId)
       .maybeSingle();
     if (mediaErr) throw new Error(mediaErr.message);
     if (!mediaRow) throw new Error("Media asset not found in this business.");
+    const ext = externalMediaUrl(mediaRow.variant_paths);
     if (data.isPrimary) {
       const { error: resetErr } = await db
         .from("business_media_galleries")
@@ -293,8 +312,8 @@ export const attachGalleryMedia = createServerFn({ method: "POST" })
     if (error || !row) throw new Error(error?.message ?? "Failed to attach media.");
     return {
       ...row,
-      url: `/api/media/${row.media_asset_id}`,
-      thumbUrl: `/api/media/${row.media_asset_id}?variant=thumb`,
+      url: ext ?? `/api/media/${row.media_asset_id}`,
+      thumbUrl: ext ?? `/api/media/${row.media_asset_id}?variant=thumb`,
     };
   });
 

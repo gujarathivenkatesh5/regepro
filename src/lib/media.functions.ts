@@ -1,12 +1,18 @@
 // Authenticated server functions for ReviewGeniePro's Centralized VPS Media Storage.
 // All uploads verify magic bytes, sanitize SVG, optimize via Sharp, and store binaries
 // outside the application release directory.
+import crypto from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { MEDIA_CATEGORIES } from "./media-rules";
+import {
+  externalMediaUrl,
+  MEDIA_CATEGORIES,
+  safeSegment,
+  validateExternalImageUrl,
+} from "./media-rules";
 import { asUntypedDb } from "./untyped-db";
 import { readAllPages } from "./complete-read";
 
@@ -156,6 +162,66 @@ export const uploadMediaAsset = createServerFn({ method: "POST" })
     };
   });
 
+/** Registers an external public https:// image link as a 0-byte media record so galleries & libraries avoid disk storage. */
+export const registerExternalMediaUrl = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId.nullable().default(null),
+        url: z.string().trim().min(8).max(1000),
+        category: z.enum(MEDIA_CATEGORIES).default("general"),
+        altText: z.string().max(240).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = await requireBizOrAdmin(context.supabase, data.businessId);
+    if (data.category === "document") {
+      throw new Error("Documents must be uploaded securely rather than linked externally.");
+    }
+    const check = validateExternalImageUrl(data.url);
+    if (!check.ok) throw new Error(check.error);
+    const db = await dbAdmin();
+    const { activeMediaProvider } = await import("./media.server");
+    const assetId = crypto.randomUUID();
+    const scope = data.businessId ? safeSegment(data.businessId) : "platform";
+    const { data: row, error } = await db
+      .from<VpsMediaAssetRow>("vps_media_assets")
+      .insert({
+        id: assetId,
+        business_id: data.businessId,
+        owner_user_id: userId,
+        storage_provider: activeMediaProvider(),
+        storage_path: `external/${scope}/${assetId}`,
+        optimized_path: null,
+        thumbnail_path: null,
+        variant_paths: { externalUrl: check.url },
+        original_filename: check.filename,
+        stored_filename: assetId,
+        mime_type: "image/external",
+        file_extension: "url",
+        file_size: 0,
+        optimized_size: 0,
+        width: null,
+        height: null,
+        media_category: data.category,
+        access_type: "public",
+        sha256: "",
+        alt_text: data.altText || check.filename.replace(/\.[^.]+$/, ""),
+        status: "active",
+      })
+      .select("*")
+      .single();
+
+    if (error || !row) throw new Error(error?.message ?? "Failed to save image URL record.");
+    return {
+      ...row,
+      url: check.url,
+      thumbUrl: check.url,
+    };
+  });
+
 export const listBusinessMedia = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -189,11 +255,14 @@ export const listBusinessMedia = createServerFn({ method: "POST" })
     );
     const totalBytes = filtered.reduce((sum, r) => sum + Number(r.file_size ?? 0), 0);
     return {
-      items: filtered.map((r) => ({
-        ...r,
-        url: `/api/media/${r.id}`,
-        thumbUrl: `/api/media/${r.id}?variant=thumb`,
-      })),
+      items: filtered.map((r) => {
+        const externalUrl = externalMediaUrl(r.variant_paths);
+        return {
+          ...r,
+          url: externalUrl ?? `/api/media/${r.id}`,
+          thumbUrl: externalUrl ?? `/api/media/${r.id}?variant=thumb`,
+        };
+      }),
       totalBytes,
     };
   });
@@ -216,16 +285,19 @@ export const deleteMediaAsset = createServerFn({ method: "POST" })
       isAdmin ||
       (asset.business_id ? asset.business_id === data.businessId : asset.owner_user_id === userId);
     if (!allowed) throw new Error("Forbidden");
-    const { deleteMediaFiles } = await import("./media.server");
-    const variants = Object.values((asset.variant_paths ?? {}) as Record<string, string>);
-    await deleteMediaFiles(
-      [
-        asset.storage_path,
-        asset.optimized_path ?? "",
-        asset.thumbnail_path ?? "",
-        ...variants,
-      ].filter(Boolean),
-    );
+    const isExternal = externalMediaUrl(asset.variant_paths) !== null;
+    if (!isExternal) {
+      const { deleteMediaFiles } = await import("./media.server");
+      const variants = Object.values((asset.variant_paths ?? {}) as Record<string, string>);
+      await deleteMediaFiles(
+        [
+          asset.storage_path,
+          asset.optimized_path ?? "",
+          asset.thumbnail_path ?? "",
+          ...variants,
+        ].filter(Boolean),
+      );
+    }
     const delQuery = db.from("vps_media_assets").delete().eq("id", asset.id);
     const { error: delErr } = await (asset.business_id
       ? delQuery.eq("business_id", asset.business_id)

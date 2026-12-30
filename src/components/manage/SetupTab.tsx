@@ -1948,17 +1948,11 @@ export function SetupTab({
               businessId={business.id}
               category="logo"
               label="Upload business logo"
+              urlPlaceholder="Or paste https:// logo link (square PNG/WebP looks sharpest)"
               value={b.logo_url || ""}
               onUploaded={(a) => set("logo_url", a.url)}
               onClear={() => set("logo_url", "")}
             />
-            <Field label="…or paste a logo link" hint="Square PNG or WebP logos look sharpest.">
-              <Input
-                placeholder="https://…"
-                value={b.logo_url.startsWith("data:") ? "" : b.logo_url}
-                onChange={(e) => set("logo_url", e.target.value.trim())}
-              />
-            </Field>
           </div>
         </div>
       </Section>

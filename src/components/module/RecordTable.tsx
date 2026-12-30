@@ -279,18 +279,12 @@ export function RecordForm({
                   businessId={businessId ?? null}
                   category="product"
                   label={f.label}
+                  urlInputId={id}
+                  urlPlaceholder={f.placeholder ?? "Or paste an https:// image link"}
                   value={strVal}
                   disabled={!!f.readOnly}
                   onUploaded={(a) => onChange(f.key, a.url)}
                   onClear={() => onChange(f.key, "")}
-                />
-                <Input
-                  id={id}
-                  maxLength={f.max ?? 1000}
-                  placeholder={f.placeholder ?? "Or paste an https:// image link"}
-                  readOnly={f.readOnly}
-                  value={strVal}
-                  onChange={(e) => onChange(f.key, e.target.value)}
                 />
                 {f.help && <p className="text-xs text-muted-foreground">{f.help}</p>}
               </div>

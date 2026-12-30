@@ -5,6 +5,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { createPublicClient } from "@/lib/public-client.server";
+import { externalMediaUrl } from "@/lib/media-rules";
 import { readMediaFile } from "@/lib/media.server";
 import { asUntypedDb } from "@/lib/untyped-db";
 
@@ -60,6 +61,17 @@ export const Route = createFileRoute("/api/media/$id")({
           .maybeSingle();
 
         if (error || !asset) return new Response("Not found", { status: 404 });
+
+        const extUrl = externalMediaUrl(asset.variant_paths);
+        if (extUrl) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              Location: extUrl,
+              "Cache-Control": "public, max-age=3600",
+            },
+          });
+        }
 
         // Enforce strict authorization for private assets
         if (asset.access_type === "private") {

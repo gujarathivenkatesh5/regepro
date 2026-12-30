@@ -51,6 +51,7 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
         <MediaUploader
           businessId={businessId}
           category={uploadCat}
+          persistUrl
           label={`Upload to ${uploadCat}`}
           onUploaded={() => void q.refetch()}
         />
@@ -114,8 +115,9 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
               <div className="min-w-0">
                 <p className="truncate font-medium">{item.original_filename}</p>
                 <p className="text-[11px] text-muted-foreground tabular-nums">
-                  {formatBytes(item.file_size)}
-                  {item.width && item.height ? ` · ${item.width}×${item.height}` : ""}
+                  {Number(item.file_size) === 0 && item.mime_type === "image/external"
+                    ? "External URL · 0 B"
+                    : `${formatBytes(item.file_size)}${item.width && item.height ? ` · ${item.width}×${item.height}` : ""}`}
                 </p>
               </div>
               <div className="flex items-center justify-between gap-1">
@@ -130,7 +132,7 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
                     aria-label="Copy media URL"
                     onClick={() =>
                       void navigator.clipboard
-                        .writeText(`${publicOrigin()}${item.url}`)
+                        .writeText(item.url.startsWith("http") ? item.url : `${publicOrigin()}${item.url}`)
                         .then(() => toast.success("Copied URL"), () => toast.error("Could not copy URL"))
                     }
                   >

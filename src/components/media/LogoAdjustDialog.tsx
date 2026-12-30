@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
+import { validateExternalImageUrl } from "@/lib/media-rules";
 import {
   DEFAULT_LOGO_ADJUST,
   drawLogoOnCanvas,
@@ -76,6 +77,7 @@ export function LogoAdjustDialog({
   const dragRef = useRef<{ x: number; y: number; startOx: number; startOy: number } | null>(null);
 
   const [sourceUrl, setSourceUrl] = useState(logoUrl);
+  const [linkInput, setLinkInput] = useState("");
   const [imgEl, setImgEl] = useState<HTMLImageElement | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -86,6 +88,7 @@ export function LogoAdjustDialog({
   useEffect(() => {
     if (!open) return;
     setSourceUrl(logoUrl);
+    setLinkInput(/^https:\/\//i.test(logoUrl) ? logoUrl : "");
     setParams({ ...DEFAULT_LOGO_ADJUST });
     setLoadError("");
   }, [open, logoUrl]);
@@ -194,6 +197,33 @@ export function LogoAdjustDialog({
     reader.readAsDataURL(file);
   }
 
+  async function applyExternalLogoUrl() {
+    const check = validateExternalImageUrl(linkInput);
+    if (!check.ok) {
+      toast.error(check.error);
+      return;
+    }
+    setSaving(true);
+    try {
+      if (onApply) {
+        await onApply(check.url);
+      } else if (businessId) {
+        const { error } = await supabase
+          .from("businesses")
+          .update({ logo_url: check.url })
+          .eq("id", businessId);
+        if (error) throw new Error(error.message);
+        await invalidateBusinessConfig(qc, businessId, ["setup", "profile"]);
+        toast.success("Logo URL saved (0 B storage used)");
+      }
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save logo URL");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function applyAndSave() {
     if (!sourceUrl || !imgEl) return;
     setSaving(true);
@@ -293,6 +323,47 @@ export function LogoAdjustDialog({
               >
                 <RotateCcw className="size-3.5" aria-hidden /> Reset
               </Button>
+            </div>
+            <div className="grid gap-1.5 rounded-xl border border-border/70 bg-secondary/15 p-2.5">
+              <Label htmlFor="logo-adjust-url" className="text-[11px] text-muted-foreground">
+                Or paste https:// logo URL (0 B storage)
+              </Label>
+              <div className="flex flex-wrap gap-1.5">
+                <Input
+                  id="logo-adjust-url"
+                  type="url"
+                  placeholder="https://example.com/logo.png"
+                  value={linkInput}
+                  maxLength={1000}
+                  onChange={(e) => setLinkInput(e.target.value)}
+                  className="h-8 min-w-0 flex-1 text-xs"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!linkInput.trim() || saving}
+                  onClick={() => {
+                    const check = validateExternalImageUrl(linkInput);
+                    if (!check.ok) { toast.error(check.error); return; }
+                    setSourceUrl(check.url);
+                    setParams({ ...DEFAULT_LOGO_ADJUST });
+                  }}
+                  className="h-8 text-xs"
+                >
+                  Preview
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={!linkInput.trim() || saving}
+                  onClick={() => void applyExternalLogoUrl()}
+                  className="h-8 text-xs"
+                >
+                  Use URL
+                </Button>
+              </div>
             </div>
 
             {previewUrl && (
